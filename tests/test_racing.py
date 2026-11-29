@@ -828,7 +828,7 @@ class TheGames(unittest.TestCase):
 
     def test_it_is_off_by_default_with_the_usual_ports(self):
         d = Config(Path(self.tmp.name) / "other.json").data["games"]["racing"]
-        self.assertEqual(d, {"on": False, "forza_port": 5300, "f1_port": 20777, "outgauge_port": 4444})
+        self.assertEqual(d, {"on": False, "forza_port": 5300, "f1_port": 20777, "outgauge_port": 4444, "gt7_address": ""})
         self.assertEqual((FORZA_PORT, F1_PORT), (5300, 20777))
         self.assertFalse(self.g.racing_on())
         self.assertEqual(self.g.racing_ports(), (5300, 20777, 4444))
@@ -837,7 +837,7 @@ class TheGames(unittest.TestCase):
         path = Path(self.tmp.name) / "old.json"
         path.write_text('{"games": {"cs2": true, "rl": false}}', encoding="utf-8")
         d = Config(path).data["games"]
-        self.assertEqual(d["racing"], {"on": False, "forza_port": 5300, "f1_port": 20777, "outgauge_port": 4444})
+        self.assertEqual(d["racing"], {"on": False, "forza_port": 5300, "f1_port": 20777, "outgauge_port": 4444, "gt7_address": ""})
         self.assertTrue(d["cs2"])
 
     def test_switching_on_opens_the_ports_and_off_closes_them(self):
@@ -891,7 +891,7 @@ class TheGames(unittest.TestCase):
 
     def test_describe_follows_the_race(self):
         d = self.g.describe()
-        self.assertEqual(set(d["racing"]), {"on", "forzaPort", "f1Port", "outgaugePort", "receiving", "inRace", "game", "seen", "problem"})
+        self.assertEqual(set(d["racing"]), {"on", "forzaPort", "f1Port", "outgaugePort", "gt7Address", "receiving", "inRace", "game", "seen", "problem"})
         self.assertFalse(d["racing"]["on"])
         self.g.settings["racing"]["on"] = True
         now = time.monotonic()
@@ -1071,7 +1071,7 @@ class TheApiAndTheEngine(unittest.TestCase):
         g = mock.Mock()
         api = Api(SimpleNamespace(manager=SimpleNamespace(games=g)))
         self.assertEqual(api.games_racing(True, 5300, 20777), {"ok": True, "result": None})
-        g.set_racing.assert_called_once_with(True, 5300, 20777, None)
+        g.set_racing.assert_called_once_with(True, 5300, 20777, None, None)
         g.set_racing.side_effect = ValueError("Forza, F1 and OutGauge need three different ports")
         self.assertEqual(api.games_racing(True, 5400, 5400), {"ok": False, "error": "Forza, F1 and OutGauge need three different ports"})
 

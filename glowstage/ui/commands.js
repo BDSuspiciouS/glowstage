@@ -17,6 +17,7 @@
      { type: "relative", target, delta }          { type: "power", target, on }
      { type: "effect", target, effect }           { type: "show", want: "toggle" | "on" | "off" }
      { type: "sleep", minutes }   { type: "sleepStop" }   { type: "focus", work, rest | null }   { type: "focusStop" }
+     { type: "breathe", pattern: "calm" | "box" | "478" | null, minutes: 1 | 3 | 5 | 10 | null }   { type: "breatheStop" }
      { type: "pause", minutes: 60 | 180 | "tomorrow" }    { type: "resume" }
    target: { kind: "every" } (the lights that are on) | { kind: "group", name } | { kind: "light", id }
            | { kind: "scope", scope: "pc" | "room" } */
@@ -147,6 +148,30 @@ const Commands = (() => {
     if (!workChoices.includes(work) || (rest !== null && !restChoices.includes(rest))) return null;
     const label = `Focus timer: ${plural(work, "minute")}` + (rest !== null ? `, ${rest} minute break` : "");
     return [{ label, action: { type: "focus", work, rest } }];
+  }
+
+  /** "breathe", "breathe 5", "breathe box", "breathe 4-7-8 10", "stop breathe": the breathing exercise (null: the last choice). */
+  function breatheCommand(t) {
+    if (!t.includes("breathe")) return null;
+    const others = ownTokens(t, "breathe");
+    const noise = ["start", "begin", "run", "a", "an", "exercise", "session", "timer", "with", "my", "lights", "light", "min", "mins", "minute", "minutes", "m", "pattern", "mode", "and"];
+    if (others.some(w => STOP_VERBS.has(w) || w === "off")) {
+      const left = others.filter(w => !STOP_VERBS.has(w) && w !== "off" && !FILLER.has(w) && !noise.includes(w));
+      return left.length ? null : [{ label: "Stop the breathing exercise", action: { type: "breatheStop" } }];
+    }
+    let rest = others.filter(w => !FILLER.has(w)).filter(w => !noise.includes(w));
+    let pattern = null;
+    for (let i = 0; i < rest.length; i++) {                       // ("4-7-8" and "4 7 8" are three numbers here, "478" one)
+      if (rest[i] === "4" && rest[i + 1] === "7" && rest[i + 2] === "8") { pattern = "478"; rest.splice(i, 3); break; }
+    }
+    rest = rest.filter(w => { if (w === "478") { pattern = "478"; return false; } if (w === "calm" || w === "box") { pattern = w; return false; } return true; });
+    if (rest.length > 1 || rest.some(w => !/^\d+$/.test(w))) return null;
+    const minutes = rest.length ? +rest[0] : null;
+    if (minutes !== null && ![1, 3, 5, 10].includes(minutes)) return null;      // (the exercise offers 1, 3, 5 or 10 minutes)
+    const name = { calm: "Calm", box: "Box", "478": "4-7-8" }[pattern];
+    const label = pattern || minutes !== null
+      ? "Breathe: " + [name, minutes !== null ? plural(minutes, "minute") : ""].filter(Boolean).join(", ") : "Breathe with your lights";
+    return [{ label, action: { type: "breathe", pattern, minutes } }];
   }
 
   function pauseCommand(t) {
@@ -304,7 +329,7 @@ const Commands = (() => {
     const isPreset = (ctx.presets || []).some(p => words(p).join(" ") === plain);
 
     let out = null;
-    for (const f of [sleepCommand, focusCommand, pauseCommand, showCommand]) {
+    for (const f of [sleepCommand, focusCommand, breatheCommand, pauseCommand, showCommand]) {
       out = f(t, ctx);
       if (out) break;
     }

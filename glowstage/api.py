@@ -84,6 +84,7 @@ class Api:
                  "wake": self._m.wake.describe(),
                  "cycle": self._m.cycle.describe(),
                  "focus": self._m.focus.describe(),
+                 "breathe": self._m.breathe.describe(),
                  "night": self._m.night.describe(),
                  "presence": self._m.presence.describe(),
                  "lockKeys": self._m.locks.describe(),
@@ -139,6 +140,16 @@ class Api:
         """Focus timer: work, a break the lights show in green, a few rounds (focus.py)."""
         self._m.remember()      # (the work light is a change by hand: Undo goes back to before it)
         self._m.focus.start(work, rest, rounds, look)
+
+    @_safe
+    def start_breathe(self, pattern="calm", minutes=3, color="", group=""):
+        """Breathe with your lights: a short guided breathing exercise in light (breathe.py)."""
+        self._m.remember()      # (the calm look is a change by hand: Undo goes back to before it)
+        self._m.breathe.start(pattern, minutes, color, group)
+
+    @_safe
+    def stop_breathe(self):
+        self._m.breathe.cancel()
 
     @_safe
     def pause_automatic(self, minutes):
@@ -208,12 +219,12 @@ class Api:
 
     @_safe
     def show_inputs(self):
-        """The PC's microphones for "Listen to" on the Light show page (listing opens none of them)."""
+        """The PC's microphones and the programs with sound open, for "Listen to" on the Light show page (listing opens none)."""
         return self._m.show_inputs()
 
     @_safe
     def set_show_input(self, value):
-        """What the light show listens to: "" (what the PC plays), "default" or a microphone's id."""
+        """What the light show listens to: "" (what the PC plays), "default", a microphone's id or "app:<exe>" (one program)."""
         self._m.set_show_input(value)
 
     def _ask_support(self) -> bool:
@@ -811,9 +822,9 @@ class Api:
         self._app.manager.games.set_elite(on)
 
     @_safe
-    def games_racing(self, on, forza_port, f1_port, outgauge_port=None):
-        """Racing games: listen for what Forza, the F1 and DiRT games, BeamNG.drive and Live for Speed send to this PC (or not), and on which ports."""
-        self._app.manager.games.set_racing(on, forza_port, f1_port, outgauge_port)
+    def games_racing(self, on, forza_port, f1_port, outgauge_port=None, gt7_address=None):
+        """Racing games: listen for what Forza, the F1 and DiRT games, BeamNG.drive and Live for Speed send to this PC (or not), and on which ports (and the address of a PlayStation for Gran Turismo 7, or "")."""
+        self._app.manager.games.set_racing(on, forza_port, f1_port, outgauge_port, gt7_address)
 
     @_safe
     def games_lol(self, on):

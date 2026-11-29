@@ -12,8 +12,8 @@ they are, and stay, the same as always:
     Ctrl+Alt+Shift+Z     undo the last big change (a preset, all on or off, the show)
 
 More actions start without a key (the PC's or the room's lights, next and previous preset, the
-focus timer, stop presets in turn, colors from the wallpaper, muting the microphone), and any preset can get a key of
-its own by name.
+focus timer, a breathing exercise, stop presets in turn, colors from the wallpaper, muting the
+microphone), and any preset can get a key of its own by name.
 
 The defaults have three modifiers, so they don't take a shortcut from another program
 (Ctrl+Alt+L, say, is a command in several editors, and a global hotkey would take it from them
@@ -134,6 +134,7 @@ ACTIONS = [
     ("next_preset", "Next preset", ""),
     ("prev_preset", "Previous preset", ""),
     ("focus", "Focus timer: start it, or stop it", ""),
+    ("breathe", "Breathing exercise: start it, or stop it", ""),
     ("stop_cycle", "Stop presets in turn", ""),
     ("wallpaper", "Colors from my wallpaper", ""),
     ("pause_auto", "Automatic looks: pause for an hour, or resume", ""),
@@ -450,6 +451,15 @@ class Hotkeys:
                         m.focus.start_last()
                     except ValueError:
                         pass            # no lights on: nothing to show a break with
+            elif action == "breathe":
+                if m.breathe.active:
+                    m.breathe.cancel()
+                else:
+                    try:
+                        m.remember()
+                        m.breathe.start_last()
+                    except ValueError:
+                        pass            # no lights on: nothing to breathe with
             elif action == "stop_cycle":
                 m.cycle.cancel()
             elif action == "pause_auto":

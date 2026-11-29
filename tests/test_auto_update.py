@@ -275,9 +275,10 @@ class WhenItInstalls(Base):
         self.assertEqual(self.auto.tick(), "")
 
     def test_the_busy_check_in_the_app_covers_show_game_call_focus_and_sleep(self):
-        def manager(show=False, auto=None, focus=False, sleep=0):
+        def manager(show=False, auto=None, focus=False, sleep=0, breathe=False):
             return SimpleNamespace(show_running=lambda: show, automations=SimpleNamespace(active=auto),
-                                   focus=SimpleNamespace(active=focus), sleep=SimpleNamespace(until=sleep))
+                                   focus=SimpleNamespace(active=focus), breathe=SimpleNamespace(active=breathe),
+                                   sleep=SimpleNamespace(until=sleep))
         busy = lambda **kw: App._busy_for_update(SimpleNamespace(manager=manager(**kw)))   # noqa: E731
         self.assertFalse(busy())
         self.assertTrue(busy(show=True))              # the light show
@@ -285,6 +286,7 @@ class WhenItInstalls(Base):
         self.assertTrue(busy(auto="app:photoshop.exe"))
         self.assertTrue(busy(auto="call"))            # a call
         self.assertTrue(busy(focus=True))             # a focus timer
+        self.assertTrue(busy(breathe=True))           # a breathing exercise
         self.assertTrue(busy(sleep=time.time() + 600))  # a sleep timer
 
     def test_on_quit_it_swaps_in_after_we_close_and_stays_closed(self):

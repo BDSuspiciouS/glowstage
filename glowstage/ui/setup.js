@@ -662,7 +662,7 @@ function eliteCard() {
         onchange: async ev => { await call("games_elite", ev.target.checked); S.settingsSig = ""; refresh(true); } })));
 }
 
-/* Setup → Games: racing games (racing.py, simracing.py). Forza, the F1 and DiRT games, BeamNG.drive and Live for Speed send their telemetry as UDP to an address typed into the game's own settings; this listens on this PC only. iRacing and Assetto Corsa publish theirs in shared memory, read-only, with nothing to set up. Both only while the switch is on. */
+/* Setup → Games: racing games (racing.py, simracing.py). Forza, the F1 and DiRT games, BeamNG.drive and Live for Speed send their telemetry as UDP to an address typed into the game's own settings; this listens on this PC only. iRacing, Assetto Corsa, Automobilista 2 and Project CARS publish theirs in shared memory, read-only. Gran Turismo 7 sends its own to this PC once Glowstage asks the console for it. All of it only while the switch is on. */
 function racingCard() {
   const r = ((S.data.games || {}).racing) || {};
   const status = !r.on ? "Off"
@@ -670,29 +670,32 @@ function racingCard() {
     : r.inRace ? `In a race${r.game ? " · " + r.game : ""}`
     : r.seen ? `${r.seen} is running · no race yet`
     : "Listening · no race yet";
-  const apply = async (on, forza, f1, gauge) => {
-    const r2 = await callRaw("games_racing", on, forza, f1, gauge);
+  const apply = async (on, forza, f1, gauge, gt7) => {
+    const r2 = await callRaw("games_racing", on, forza, f1, gauge, gt7);
     if (!r2 || r2.ok === false) toast((r2 && r2.error) || "Couldn't save that", true);
     else if (on !== !!r.on) toast(on ? "On: start a race" : "Racing games are off");
     S.settingsSig = "";
     refresh(true);
   };
   const forza = h("input", { class: "text-input mono", type: "number", min: 1024, max: 65535, value: r.forzaPort || 5300,
-    style: "width:90px", "aria-label": "Forza port", onchange: () => apply(!!r.on, forza.value, f1.value, gauge.value) });
+    style: "width:90px", "aria-label": "Forza port", onchange: () => apply(!!r.on, forza.value, f1.value, gauge.value, gt7.value) });
   const f1 = h("input", { class: "text-input mono", type: "number", min: 1024, max: 65535, value: r.f1Port || 20777,
-    style: "width:90px", "aria-label": "F1 port", onchange: () => apply(!!r.on, forza.value, f1.value, gauge.value) });
+    style: "width:90px", "aria-label": "F1 port", onchange: () => apply(!!r.on, forza.value, f1.value, gauge.value, gt7.value) });
   const gauge = h("input", { class: "text-input mono", type: "number", min: 1024, max: 65535, value: r.outgaugePort || 4444,
-    style: "width:90px", "aria-label": "OutGauge port", onchange: () => apply(!!r.on, forza.value, f1.value, gauge.value) });
+    style: "width:90px", "aria-label": "OutGauge port", onchange: () => apply(!!r.on, forza.value, f1.value, gauge.value, gt7.value) });
+  const gt7 = h("input", { class: "text-input mono", type: "text", inputmode: "decimal", maxlength: 15, value: r.gt7Address || "", placeholder: "192.168.1.20",
+    style: "width:130px", "aria-label": "Your PlayStation's address", onchange: () => apply(!!r.on, forza.value, f1.value, gauge.value, gt7.value) });
   return h("div", { class: "league-card", style: "margin-top:22px" },
     h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (r.on && !r.problem ? " is-on" : "") }), h("strong", { text: "Racing games" }), h("span", { class: "muted", text: " · " + status })),
     h("p", { class: "hint", style: "margin-bottom:10px", text: "While you race, your lights are the rev lights of a real wheel: the revs fill the stage from left to right in green, yellow and red, and pulse blue at the limiter. In the F1 games the start lights come on, a yellow flag or the safety car shows as an amber band, DRS as a green edge, your fastest lap as a purple sweep and the chequered flag as a slow black and white checker." }),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: "Works with Forza, the F1 games, BeamNG.drive, Live for Speed, DiRT Rally, DiRT 4, GRID, iRacing, Assetto Corsa and Assetto Corsa Competizione. Uses the telemetry these games share on purpose: the game tells this PC how the car is doing. Nothing reads or changes the game, and Glowstage only listens while this is on." }),
+    h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: "Works with Forza, the F1 games, BeamNG.drive, Live for Speed, DiRT Rally, DiRT 4, GRID, iRacing, Assetto Corsa, Assetto Corsa Competizione, Automobilista 2, Project CARS 2 and 3, and Gran Turismo 7. Uses the telemetry these games share on purpose: the game tells this PC how the car is doing. Nothing reads or changes the game, and Glowstage only listens while this is on." }),
     h("label", { class: "toggle-row" }, h("span", { text: "Play along with racing games" }),
       h("input", { type: "checkbox", checked: !!r.on, "aria-label": "Play along with racing games",
-        onchange: e => apply(e.target.checked, forza.value, f1.value, gauge.value) })),
+        onchange: e => apply(e.target.checked, forza.value, f1.value, gauge.value, gt7.value) })),
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Forza port" }), forza),
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "F1 and DiRT port" }), f1),
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "OutGauge port" }), gauge),
+    h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Your PlayStation's address" }), gt7),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "Forza: in Settings, open HUD and Gameplay (Gameplay and HUD in Motorsport 7), scroll down to Data out and set it to On, the IP address to 127.0.0.1 and the port to the number above. Forza Motorsport 7, Motorsport and Horizon 4 and 5 work." }),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "F1 23 and F1 24: in Settings, open Telemetry settings and set UDP telemetry to On, the IP address to 127.0.0.1, the port to the number above (the game's own is 20777) and the UDP format to 2023 or 2024. F1 25 works too, with its format set to 2025." }),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "BeamNG.drive: in Options, open Other, scroll to OutGauge and turn on Enable OutGauge, set the IP address to 127.0.0.1 and the port to the OutGauge number above (the game's own is 4444). The lights flash at the limiter when the car's shift light does, and the top of the bar is learned from the highest revs you reach in each car." }),
@@ -700,6 +703,8 @@ function racingCard() {
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "DiRT Rally 2.0, DiRT Rally, DiRT 4 and GRID: close the game, then open hardware_settings_config.xml (in the hardwaresettings folder of the game under Documents, My Games) and in the udp line set enabled to true, extradata to 3, ip to 127.0.0.1 and port to the F1 and DiRT number above (20777 is the game's own). Edit the file yourself: Glowstage never changes game files." }),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "iRacing: nothing to set up. Start the sim and drive, and the lights follow the shift lights of your car (a yellow flag shows as the amber band and the chequered flag as the checker)." }),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "Assetto Corsa and Assetto Corsa Competizione: nothing to set up either. Start a session and drive: the revs follow your car's limit, and a yellow or chequered flag shows as in the other games." }),
+    h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "Automobilista 2, Project CARS 2 and 3: switch it on once in the game, under Options, System, Shared Memory, and pick Project CARS 2. Then drive: the lights follow your revs while you're on the track, not in the menus." }),
+    h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "Gran Turismo 7: type your PlayStation's address above (on a PS5: Settings, Network, Connection Status) and keep the console on the same network as this PC. Glowstage asks it for the game's telemetry, and nothing is sent anywhere else. The first time, Windows Firewall may ask if Glowstage may use the network: say yes." }),
     h("p", { class: "hint", style: "font-size:12px", text: "These games send only while you drive. If the status says a port is busy, another program is using it: pick another number here and in the game." }));
 }
 
@@ -1106,6 +1111,8 @@ function linksPart(r) {
       [`group/${encodeURIComponent(g.name)}/off`, `Group ${g.name}: off`],
       [`group/${encodeURIComponent(g.name)}/toggle`, `Group ${g.name}: switch on or off`],
       [`group/${encodeURIComponent(g.name)}/brightness/50`, `Group ${g.name}: brightness 50 % (0 to 100)`]]),
+    ["flash/00e05a", "Flash: a soft green pulse, then back (swap the code for any color)"],
+    ["flash/ff1a1a/3", "Flash red 3 times: a doorbell (1 to 5 times)"],
     ["show/start", "Start the light show"], ["show/stop", "Stop the light show"],
     ["sleep/30", "Sleep timer 30 min"], ["sleep/cancel", "Cancel the sleep timer"],
     ["pause/60", "Pause automatic looks for an hour"], ["pause/tomorrow", "Pause automatic looks until tomorrow"],

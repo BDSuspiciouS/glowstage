@@ -199,6 +199,7 @@ class Presence:
         m.cycle.cancel()
         m.wallpaper.cancel()
         m.focus.cancel()
+        m.breathe.cancel()
         m.sleep.cancel()
         m.wake.cancel()
         with self._lock:

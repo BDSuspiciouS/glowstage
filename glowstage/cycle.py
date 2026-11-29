@@ -80,6 +80,7 @@ class PresetCycle:
         now = time.time() if now is None else now
         m.wallpaper.cancel()            # these don't both decide what the lights look like
         m.focus.cancel()
+        m.breathe.cancel()
         with self._lock:
             self.names, self.minutes, self.shuffle = names, minutes, bool(shuffle)
             self._queue, self._current = [], ""

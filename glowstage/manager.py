@@ -10,7 +10,7 @@ import threading
 import time
 from typing import Callable
 
-from . import genre_install
+from . import apploopback, genre_install
 from .audio import DEFAULT_MIC, clean_source
 from .config import Config
 from .devices import asrock_gpu, qmk_keyboard
@@ -21,6 +21,7 @@ from .micmute import MicMute
 from .volume import VolumeKeys
 from .attention import Attention
 from .cycle import PresetCycle
+from .breathe import BreatheTimer
 from .focus import FocusTimer
 from .night import NightLimit
 from .presence import Presence
@@ -199,6 +200,7 @@ class DeviceManager:
         self.wake = WakeUp(self)
         self.cycle = PresetCycle(self)
         self.focus = FocusTimer(self)
+        self.breathe = BreatheTimer(self)
         self.wallpaper = WallpaperFollow(self)
         self.night = NightLimit(self)
         self.presence = Presence(self)
@@ -246,6 +248,7 @@ class DeviceManager:
         self.wake.stop()
         self.cycle.stop()
         self.focus.stop()
+        self.breathe.stop()
         self.wallpaper.stop()
         self.night.stop()
         self.presence.stop()
@@ -900,7 +903,8 @@ class DeviceManager:
         if ids:
             # Lights the sleep timer was fading go off at their own brightness: back as they were.
             own = self.sleep.release(ids)
-            self._apply({i: {"on": False, **({"brightness": own[i]} if i in own else {})} for i in ids},
+            looks = self.breathe.release(ids)       # (lights that were breathing go off in the look they had before it)
+            self._apply({i: {**looks.get(i, {}), "on": False, **({"brightness": own[i]} if i in own else {})} for i in ids},
                         preset=preset, save=False)
         with self.lock:
             return {i: self._touches.get(i, 0) for i in ids}
@@ -1655,7 +1659,9 @@ class DeviceManager:
             "genreAi": {**genre_install.describe(), "active": self.engine.show.genre.model_name},
             "audio": {"device": self.engine.audio.device, "listening": self.engine.audio.active,
                       "kind": self.engine.audio.device_kind, "sync": self.show_sync(),
-                      "source": self.engine.audio.source, "missing": self.engine.audio.missing},
+                      "source": self.engine.audio.source, "missing": self.engine.audio.missing,
+                      "app": getattr(self.engine.audio, "app_info", lambda: None)(),    # (one program: its name and whether it is heard)
+                      "appsOk": getattr(self.engine.audio, "apps", None) is not None and self.engine.audio.apps.available()},
             "show": self.engine.show.info() if self.engine.show_active else None,
             "auto": self.automations.active,
             "autoPaused": self.automations.paused_until(),
@@ -1706,7 +1712,7 @@ class DeviceManager:
         from how it is connected. Bluetooth plays the sound ~0.2 s after the PC sends it."""
         audio = self.engine.audio
         saved = self.config.data.get("show_sync") or {}
-        if audio.source:    # a microphone hears the music right away: 0 ms unless set for this microphone
+        if audio.source and not apploopback.parse_source(audio.source):    # a microphone hears the music right away: 0 ms unless set for this microphone
             name = audio.device if audio.device_kind == "microphone" else ""
             if name and name in saved:
                 return {"ms": int(saved[name]), "auto": False}
@@ -1723,7 +1729,7 @@ class DeviceManager:
         saved = self.config.data.setdefault("show_sync", {})
         audio = self.engine.audio
         key = audio.device or ""
-        if audio.source and (not key or audio.device_kind != "microphone"):
+        if audio.source and not apploopback.parse_source(audio.source) and (not key or audio.device_kind != "microphone"):
             raise ValueError("Glowstage doesn't know the microphone's name yet: start the show once")
         if ms is None:
             saved.pop(key, None)
@@ -1735,17 +1741,29 @@ class DeviceManager:
     # ---- what the light show listens to: the PC's sound (default) or a microphone -----------------
 
     def show_inputs(self) -> dict:
-        """The PC's microphones, Windows' default marked, and what is chosen now ("" = the PC's sound)."""
-        found = self.engine.audio.microphones()
+        """The PC's microphones, Windows' default marked, the programs that have sound open (and the one
+        chosen before), and what is chosen now ("" = the PC's sound)."""
+        audio = self.engine.audio
+        found = audio.microphones()
         inputs = [{"id": m["id"], "name": m["name"], "default": m["id"] == found["default"]} for m in found["inputs"]]
-        return {"inputs": inputs, "input": self.engine.audio.source}
+        ok = audio.apps.available()
+        return {"inputs": inputs, "input": audio.source, "appsOk": ok,
+                "apps": audio.apps.choices(audio.source) if ok else []}
 
     def set_show_input(self, value) -> None:
-        """Listen to "" (what the PC plays), "default" (Windows' default microphone) or a
-        microphone's id. Nothing opens until the show or a music look needs the sound."""
+        """Listen to "" (what the PC plays), "default" (Windows' default microphone), a microphone's id
+        or "app:<exe>" (one program). Nothing opens until the show or a music look needs the sound."""
+        asked = str(value or "").strip()
         value = clean_source(value)
         name = ""
-        if value:
+        exe = apploopback.parse_source(value)
+        if asked.lower().startswith(apploopback.PREFIX) and not exe:
+            raise ValueError("Choose a program from the list")
+        if exe:
+            if not self.engine.audio.apps.available():
+                raise ValueError("This Windows can't listen to one program (it needs Windows 11)")
+            name = self.engine.audio.apps.name(exe)
+        elif value:
             found = self.engine.audio.microphones()
             names = {m["id"]: m["name"] for m in found["inputs"]}
             wanted = found["default"] if value == DEFAULT_MIC else value

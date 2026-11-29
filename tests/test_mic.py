@@ -429,6 +429,7 @@ class Choosing(unittest.TestCase):
         a = AudioAnalyzer()
         found = {"inputs": [{"id": "mic-a", "name": "Microphone (A)"}, {"id": "mic-b", "name": "Microphone (B)"}], "default": "mic-b"}
         a.microphones = lambda timeout=5.0: found
+        a.apps = types.SimpleNamespace(available=lambda: False)        # (no real Windows calls in the tests)
         config = DictConfig({"settings": {"show_input": ""}})
         m = types.SimpleNamespace(engine=types.SimpleNamespace(audio=a), config=config, changes=0)
         m._changed = lambda: setattr(m, "changes", m.changes + 1)

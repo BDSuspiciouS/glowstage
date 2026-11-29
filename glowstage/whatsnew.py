@@ -13,27 +13,27 @@ from .paths import VERSION
 
 # go: "setup:<section>" (that part of Setup: automatic, phone, schedule, backups, games, lights, app),
 # "effect:<id>" (the effects panel, at that look), "sleep" (the sleep timer), "focus" (the focus
-# timer), "search" (the quick search), "presets:<button>" (the Presets page, at that button:
+# timer), "breathe" (the breathing exercise), "search" (the quick search), "presets:<button>" (the Presets page, at that button:
 # picture, turns), "show:colors" (the Light show page, at its colors).
-GOES = ("sleep", "focus", "search", "pulse", "setup:pc", "show:colors", "setup:automatic", "setup:phone", "setup:schedule", "setup:backups",
+GOES = ("sleep", "focus", "breathe", "search", "pulse", "setup:pc", "show:colors", "setup:automatic", "setup:phone", "setup:schedule", "setup:backups",
         "setup:games", "setup:lights", "setup:app", "presets:picture", "presets:turns")
 
 NOTES: dict[str, list[dict]] = {
     "0.9.10": [
         {"title": "Pulse with the music", "go": "pulse",
-         "text": "Any look, or a plain color, can swell gently with the beat of what your PC plays, without becoming a light show."},
+         "text": "Any look can swell gently with the beat, and the light show can listen to one program: Spotify, not Discord."},
+        {"title": "Breathe with your lights", "go": "breathe",
+         "text": "A calm few minutes: your lights brighten as you breathe in and dim as you breathe out, then go back as they were."},
         {"title": "When a program wants you", "go": "setup:automatic",
-         "text": "A Discord, Teams or WhatsApp message flashes on the taskbar, and your lights give a soft pulse in its color."},
-        {"title": "Elite Dangerous, War Thunder and more racing", "go": "setup:games",
-         "text": "Your cockpit in your room, your throttle as a bar, and rev lights in BeamNG.drive, Live for Speed and DiRT."},
+         "text": "A message flashes on the taskbar, or Home Assistant's doorbell rings: your lights give a soft pulse in its color."},
+        {"title": "Elite Dangerous, War Thunder, Gran Turismo 7", "go": "setup:games",
+         "text": "Your cockpit in your room, and rev lights from your PlayStation, in Automobilista 2, BeamNG.drive and DiRT."},
         {"title": "Mute and volume on your keyboard", "go": "setup:app",
          "text": "One key mutes your microphone, a key turns red while it's muted, and 1 to 0 show the volume as you change it."},
         {"title": "Your lights from a shortcut or a Stream Deck", "go": "setup:app",
          "text": "Put a preset on your desktop, or start one from a Stream Deck or a script, without opening the window."},
         {"title": "Updates that install themselves", "go": "setup:app",
          "text": "Switch it on and a new version downloads quietly and goes in when you quit, or while your PC sits unused."},
-        {"title": "Your PC's lights after a restart", "go": "setup:pc",
-         "text": "When Windows keeps OpenRGB's port for itself, OpenRGB now moves to a free one, so your PC's lights stay."},
     ],
     "0.9.9": [
         {"title": "Rev lights for racing games", "go": "setup:games",

@@ -137,6 +137,8 @@ class EffectEngine:
             ctx["racing"] = self.manager.games.racing.snapshot(now)
         if any(st.effect == "game_elite" for _, st in targets):
             ctx["elite"] = self.manager.games.elite.snapshot(now)
+        if any(st.effect == "breathe" for _, st in targets):
+            ctx["breathe"] = self.manager.breathe.snapshot(now)        # (when it began and which pattern: breathe.py)
         if any(st.effect == "typing" for _, st in targets):
             ctx["keys"] = self.keys.recent(now)
         if any(st.effect == "pc_load" for _, st in targets):

@@ -28,6 +28,7 @@
       <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></symbol>
       <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/></symbol>
       <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7"/><path d="M12 9.5v4l2.5 1.5M9.5 3.5h5"/></symbol>
+      <symbol id="i-breath" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="8"/></symbol>
       <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z"/></symbol>
       <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3.5v8"/><path d="M6.6 6.9a7.5 7.5 0 1 0 10.8 0"/></symbol>
       <symbol id="i-strip" viewBox="0 0 24 24"><rect x="2.5" y="9.5" width="19" height="5" rx="2.5"/><path d="M6.5 12h.01M10 12h.01M13.5 12h.01M17 12h.01"/></symbol>
@@ -79,6 +80,7 @@
         <div class="head-actions">
           <button id="all-color" class="btn" type="button"><svg aria-hidden="true" focusable="false"><use href="#i-palette"/></svg>Color &amp; effects</button>
           <button id="focus-timer" class="btn" type="button" title="Work and break rounds: your lights show the break"><svg aria-hidden="true" focusable="false"><use href="#i-timer"/></svg>Focus timer</button>
+          <button id="breathe" class="btn" type="button" title="A calm minute of breathing in light: your lights brighten as you breathe in and dim as you breathe out"><svg aria-hidden="true" focusable="false"><use href="#i-breath"/></svg>Breathe</button>
           <button id="sleep-timer" class="btn" type="button" title="Fade out and switch off after a while"><svg aria-hidden="true" focusable="false"><use href="#i-moon"/></svg>Sleep timer</button>
           <button id="all-power" class="btn btn-power" type="button"><svg aria-hidden="true" focusable="false"><use href="#i-power"/></svg><span>All off</span></button>
         </div>
@@ -187,8 +189,13 @@
             <span class="control-text"><span class="control-title" role="heading" aria-level="2">Listen to</span><span id="show-listen-sub" class="muted"></span></span>
             <div class="seg" role="radiogroup" aria-label="What the show listens to">
               <button id="show-listen-pc" type="button" role="radio" aria-checked="true">What this PC plays</button>
+              <button id="show-listen-app" type="button" role="radio" aria-checked="false" hidden>One program</button>
               <button id="show-listen-mic" type="button" role="radio" aria-checked="false">A microphone</button>
             </div>
+          </div>
+          <div id="show-app-box" class="listen-box" hidden>
+            <select id="show-app-pick" aria-label="Program"></select>
+            <span id="show-app-note" class="muted"></span>
           </div>
           <div id="show-mic-box" class="listen-box" hidden>
             <select id="show-mic-pick" aria-label="Microphone"></select>

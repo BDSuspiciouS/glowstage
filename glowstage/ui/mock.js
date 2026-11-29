@@ -28,6 +28,16 @@
     { id: "mic-array", name: "Microphone Array (Realtek(R) Audio)", default: true }];
   // ?mic starts on the default microphone, ?mic=usb on the USB one, and &missing makes it one that isn't there
   const micAsked = (location.search.match(/[?&]mic=usb(?=&|$)/) ? "usb" : /[?&]mic(&|$)/.test(location.search) ? "default" : "");
+  // ?app starts on one program (Spotify), ?app=discord on one that isn't running; ?noapps is a Windows without it
+  const fakeApps = [{ exe: "spotify.exe", name: "Spotify", playing: true }, { exe: "chrome.exe", name: "Google Chrome", playing: true },
+    { exe: "discord.exe", name: "Discord", playing: false }];
+  const appAsked = /[?&]app=discord(?=&|$)/.test(location.search) ? "discord.exe" : /[?&]app(&|$)/.test(location.search) ? "spotify.exe" : "";
+  const appsOk = !/[?&]noapps\b/.test(location.search);
+  const appAudio = exe => {
+    const found = fakeApps.find(a => a.exe === exe), name = found ? found.name : exe.replace(/\.exe$/, "");
+    return { device: "Headphones (WH-1000XM4)", listening: false, kind: "bluetooth", source: `app:${exe}`, missing: false, appsOk,
+      app: { exe, name, state: exe === "discord.exe" ? "not_running" : "listening" }, sync: { ms: 200, auto: true } };
+  };
   // ?groups: two of your own groups to start with (Setup → Lights → Your groups; Home; the phone)
   const groupDefs = /[?&]groups\b/.test(location.search)
     ? [{ name: "Desk", ids: ["wled:1", "wled:2", "qmk:gx87"] }, { name: "Evening", ids: ["wled:1", "nanoleaf:1", "hue:001788:3", "gone:lamp"] }] : [];
@@ -100,7 +110,8 @@
         { args: "--toggle", text: "Off when any light is on, on when none is" }, { args: "--preset \"Movie night\"", text: "Apply a preset" },
         { args: "--brightness 40", text: "Brightness from 0 to 100, for the lights that are on" },
         { args: "--color \"#ffb46b\"", text: "A plain color on the lights" }, { args: "--effect \"Aurora\"", text: "A look, by its name" },
-        { args: "--group room --off", text: "Only the lights of pc, room or one of your groups" }] } },
+        { args: "--group room --off", text: "Only the lights of pc, room or one of your groups" },
+        { args: "--flash \"#00e05a\" --times 3", text: "A soft pulse in a color, then your lights go on as they were: a doorbell, a finished download (1 to 5 times)" }] } },
     openrgb: { ...(/[?&]asking/.test(location.search)
         ? { status: "asking", message: "Windows asks whether OpenRGB may start as administrator. Choose Yes on that prompt: if you don't see it, it waits behind a blinking shield on the taskbar." }
         : { status: "connected", message: "Connected · 2 devices" }),
@@ -145,10 +156,10 @@
       { name: "Red room", effects: ["music_pulse"], colors: ["#c8001a", "#5a00c8"] },
       { name: "After dark", effects: ["music_bloom", "music_heart", "music_romantic"], colors: ["#1a10c8", "#7a00a8", "#c0001c", "#6a0060"] }],
     effects,
-    audio: micAsked
+    audio: appAsked ? appAudio(appAsked) : micAsked
       ? { device: micAsked === "usb" ? fakeMics[0].name : fakeMics[1].name, listening: false, kind: "microphone",
-          source: micAsked === "usb" ? "mic-usb" : "default", missing: /[?&]missing/.test(location.search), sync: { ms: 0, auto: true } }
-      : { device: "Headphones (WH-1000XM4)", listening: false, kind: "bluetooth", source: "", missing: false, sync: { ms: 200, auto: true } },
+          source: micAsked === "usb" ? "mic-usb" : "default", missing: /[?&]missing/.test(location.search), appsOk, sync: { ms: 0, auto: true } }
+      : { device: "Headphones (WH-1000XM4)", listening: false, kind: "bluetooth", source: "", missing: false, appsOk, sync: { ms: 200, auto: true } },
     show: { style: "Techno", ai: true, aiError: "", confidence: 0.62, genres: ["Techno", "Electronic music"],
       mood: "Exciting", section: "drop", scene: "chase16", bpm: 128, half: false, chord: /[?&]mycolors/.test(location.search) ? "" : "Am in C", mine: /[?&]mycolors/.test(location.search) },
     autoPaused: /[?&]paused/.test(location.search) ? Date.now() / 1000 + 50 * 60 : 0,
@@ -165,7 +176,7 @@
       { title: "Pulse with the music", go: "pulse", text: "Any look, or a plain color, can swell gently with the beat of what your PC plays, without becoming a light show." },
       { title: "Updates that install themselves", go: "setup:app", text: "Switch it on and a new version downloads quietly and goes in when you quit, or while your PC sits unused." },
       { title: "Your PC's lights after a restart", go: "setup:pc", text: "When Windows keeps OpenRGB's port for itself, OpenRGB now moves to a free one, so your PC's lights stay." },
-      { title: "Rev lights for racing games", go: "setup:games", text: "Forza, F1, BeamNG.drive, Live for Speed, DiRT, iRacing and Assetto Corsa fill your room like a rev counter, and F1's start lights come on above your desk." },
+      { title: "Rev lights for racing games", go: "setup:games", text: "Forza, F1, BeamNG.drive, Live for Speed, DiRT, iRacing, Assetto Corsa, Automobilista 2 and Gran Turismo 7 fill your room like a rev counter, and F1's start lights come on above your desk." },
       { title: "Ctrl+K understands you", go: "search", text: "Type \"desk red\", \"30%\", \"storm\", \"sleep 45\" or \"pause 1h\" and press Enter." },
       { title: "Someone's home, while you're away", go: "setup:schedule", text: "On holiday, your room's lights come on in the evening and go off at night, a little different every day." },
       { title: "WiZ, Razer and SteelSeries", go: "setup:lights", text: "WiZ bulbs on your network, and Razer and SteelSeries devices through Synapse or GG when those hold them." }] } : null,
@@ -175,6 +186,7 @@
     cycle: /[?&]cycle/.test(location.search) ? { names: ["Cozy", "Reading", "Late night"], minutes: 10, shuffle: false,
       now: "Cozy", next: "Reading", at: Date.now() / 1000 + 600 } : null,
     focus: /[?&]focus/.test(location.search) ? { phase: "work", round: 2, rounds: 4, work: 25, rest: 5, look: "Focus", at: Date.now() / 1000 + 18 * 60 } : null,
+    breathe: /[?&]breathe/.test(location.search) ? { pattern: "calm", minutes: 3, color: "teal", group: "", started: Date.now() / 1000, breaths: 18 } : null,
     wallpaper: /[?&]wallpaper/.test(location.search) ? { since: Date.now() / 1000 - 120 } : null,
     wake: /[?&]wake/.test(location.search) ? { until: Date.now() / 1000 + 900, minutes: 30 } : null,
     sun: { place: "Netherlands", sunrise: "08:18", sunset: "16:31", phase: "golden hour", kelvin: 3640, level: 0.9 },
@@ -203,9 +215,9 @@
       elite: { on: /[?&]elite\b/.test(location.search), found: true, running: /[?&]elite\b/.test(location.search), where: /[?&]elite\b/.test(location.search) ? "in supercruise" : "" },
       wt: { on: /[?&]wt\b/.test(location.search), port: 8111, name: "", receiving: /[?&]wt\b/.test(location.search),
         inGame: /[?&]wt\b/.test(location.search), inVehicle: /[?&]wt\b/.test(location.search), kind: "air" },
-      racing: { on: /[?&]racing\b/.test(location.search), forzaPort: 5300, f1Port: 20777, outgaugePort: 4444, receiving: /[?&]racing\b/.test(location.search),
-        inRace: /[?&]racing\b/.test(location.search), game: (location.search.match(/[?&]racing=(Forza|F1 24|BeamNG.drive|Live for Speed|DiRT \/ GRID|iRacing|Assetto Corsa)/) || [])[1] || "Forza", seen: "", problem: "" } },
-    settings: { recent_colors: ["#ff8800", "#2d9cff", "#ffb46b", "#9b59ff", "#00e0a0"], close_to_tray: true, start_minimized: false, restore_on_launch: true, autostart: false, show_strobe: true, glide: "smooth", theme: (location.search.match(/[?&]theme=(light|system|dark)/) || [])[1] || "dark", show_colors: /[?&]mycolors/.test(location.search) ? ["#ff3ca0", "#00d9ff", "#ffd000"] : [], soft_flashes: /[?&]soft/.test(location.search), auto_show: /[?&]auto=music/.test(location.search), show_input: micAsked === "usb" ? "mic-usb" : micAsked, auto_game: "preset:Gaming", auto_video: "", auto_call: /[?&]auto=call/.test(location.search) ? "preset:Gaming" : "", auto_live: /[?&](auto=live|obs)/.test(location.search) ? "preset:Focus" : "",
+      racing: { on: /[?&]racing\b/.test(location.search), forzaPort: 5300, f1Port: 20777, outgaugePort: 4444, gt7Address: "", receiving: /[?&]racing\b/.test(location.search),
+        inRace: /[?&]racing\b/.test(location.search), game: (location.search.match(/[?&]racing=(Forza|F1 24|BeamNG.drive|Live for Speed|DiRT \/ GRID|iRacing|Assetto Corsa|Automobilista 2|Gran Turismo 7)/) || [])[1] || "Forza", seen: "", problem: "" } },
+    settings: { recent_colors: ["#ff8800", "#2d9cff", "#ffb46b", "#9b59ff", "#00e0a0"], close_to_tray: true, start_minimized: false, restore_on_launch: true, autostart: false, show_strobe: true, glide: "smooth", theme: (location.search.match(/[?&]theme=(light|system|dark)/) || [])[1] || "dark", show_colors: /[?&]mycolors/.test(location.search) ? ["#ff3ca0", "#00d9ff", "#ffd000"] : [], soft_flashes: /[?&]soft/.test(location.search), auto_show: /[?&]auto=music/.test(location.search), show_input: appAsked ? `app:${appAsked}` : micAsked === "usb" ? "mic-usb" : micAsked, auto_game: "preset:Gaming", auto_video: "", auto_call: /[?&]auto=call/.test(location.search) ? "preset:Gaming" : "", auto_live: /[?&](auto=live|obs)/.test(location.search) ? "preset:Focus" : "",
       lock_keys: /[?&]lockkeys/.test(location.search), lock_keys_which: ["caps", "num", "scroll"], lock_keys_color: "",
       mic_mute_key: /[?&]micmute/.test(location.search) ? "scroll" : "", mic_mute_light: "", mic_mute_call: false, mic_mute_color: "",
       volume_keys: /[?&]volume\b/.test(location.search), volume_color: "",
@@ -286,7 +298,7 @@
       ["show", "The light show on or off", "Ctrl+Alt+Shift+S"], ["brighter", "Brighter (hold it to keep going)", "Ctrl+Alt+Shift+Up"],
       ["darker", "Darker (hold it to keep going)", "Ctrl+Alt+Shift+Down"], ["sleep", "Sleep timer: fade out in 30 minutes, or cancel it", "Ctrl+Alt+Shift+N"],
       ["undo", "Undo", "Ctrl+Alt+Shift+Z"], ["next_preset", "Next preset", ""], ["prev_preset", "Previous preset", ""],
-      ["focus", "Focus timer: start it, or stop it", ""], ["stop_cycle", "Stop presets in turn", ""], ["wallpaper", "Colors from my wallpaper", ""], ["pause_auto", "Automatic looks: pause for an hour, or resume", ""],
+      ["focus", "Focus timer: start it, or stop it", ""], ["breathe", "Breathing exercise: start it, or stop it", ""], ["stop_cycle", "Stop presets in turn", ""], ["wallpaper", "Colors from my wallpaper", ""], ["pause_auto", "Automatic looks: pause for an hour, or resume", ""],
       ["mic_mute", "Mute the microphone, or unmute it (for every program)", ""]],
     over: {},
     reserved: ["Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z", "Ctrl+Y", "Ctrl+A", "Ctrl+S", "Alt+F4", "Alt+Tab", "Alt+Space", "Ctrl+Alt+Delete", "Win+L", "Win+D", "Win+E", "Win+R", "Win+Tab", "Win+Space"],
@@ -391,6 +403,19 @@
         f.label = f.phase === "work" ? `Focus · ${left} min left` + (f.rounds > 1 ? ` · round ${f.round} of ${f.rounds}` : "") : `Break · ${left} min left`;
         f.text = f.phase === "break" ? "Your lights go back to your work light when it's over."
           : f.round >= f.rounds ? "Then your lights go back to how they were." : `Then a break of ${f.rest} minutes: your lights turn soft green.`;
+      }
+      const b = state.breathe;
+      if (b) {   // (what breathe.py's describe() says: the step changes with the clock here too; Done for a few seconds at the end)
+        const P = { calm: ["Calm", 4, 0, 6, 0], box: ["Box", 4, 4, 4, 4], "478": ["4-7-8", 4, 7, 8, 0] }[b.pattern], cycle = P[1] + P[2] + P[3] + P[4];
+        const age = Date.now() / 1000 - b.started, end = b.breaths * cycle - P[4];
+        if (age >= end + 3 + 8) data.breathe = state.breathe = null;
+        else if (age >= end + 3) Object.assign(b, { phase: "done", label: "Done", text: "Your lights are back as they were." });
+        else {
+          const i = Math.min(Math.floor(age / cycle), b.breaths - 1), t = age - i * cycle;
+          b.phase = age < 0 ? "ready" : age >= end ? "back" : t < P[1] ? "in" : t < P[1] + P[2] ? "hold" : t < P[1] + P[2] + P[3] ? "out" : "rest";
+          b.label = { ready: "Get ready", in: "Breathe in", hold: "Hold", out: "Breathe out", rest: "Hold", back: "Breathe normally" }[b.phase];
+          b.text = `${P[0]} · breath ${Math.max(i + 1, 1)} of ${b.breaths} · ${Math.max(1, Math.ceil((end + 3 - age) / 60))} min left`;
+        }
       }
       return ok(state); },
     // your own groups, with the app's rules: 12 at most, names of 1-24 letters that differ, a light in several
@@ -503,6 +528,10 @@
       else { f.phase = "work"; f.round++; f.at = now + f.work * 60; }
       data.revision++; return ok(); },
     stop_focus: () => { data.focus = null; data.revision++; return ok(); },
+    start_breathe: (pattern, minutes, color, group) => { const cycle = { calm: 10, box: 16, "478": 19 }[pattern] || 10;
+      data.breathe = { pattern, minutes, color: color || "teal", group: group || "", started: Date.now() / 1000 + 3, breaths: Math.max(1, Math.round(minutes * 60 / cycle)) };
+      data.settings.breathe_last = { pattern, minutes, color: color || "teal", group: group || "" }; data.revision++; return ok(); },
+    stop_breathe: () => { data.breathe = null; data.revision++; return ok(); },
     cancel_wake: () => { data.wake = null; return ok(); },
     whats_new_seen: () => { data.whatsNew = null; return ok(); },
     undo: () => ok(),
@@ -579,11 +608,12 @@
       data.obs.hasPassword = true; obsFake(); data.revision++; return ok(); },
     obs_clear_password: () => { data.obs.hasPassword = false; obsFake(); data.revision++; return ok(); },
     games_connect: () => { Object.assign(data.games.cs2, { connected: true }); data.revision++; return ok(); },
-    games_racing: (on, forza, f1, gauge) => { forza = Number(forza); f1 = Number(f1); gauge = Number(gauge || data.games.racing.outgaugePort);
+    games_racing: (on, forza, f1, gauge, gt7) => { gt7 = String(gt7 === undefined || gt7 === null ? data.games.racing.gt7Address : gt7).trim();
+      if (gt7 && !/^(10\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}|192\.168\.\d{1,3})\.\d{1,3}$/.test(gt7)) return Promise.resolve({ ok: false, error: "Type your PlayStation's address as four numbers, like 192.168.1.20 (it starts with 10, 172.16 to 172.31 or 192.168)" }); forza = Number(forza); f1 = Number(f1); gauge = Number(gauge || data.games.racing.outgaugePort);
       if (![forza, f1, gauge].every(p => p >= 1024 && p <= 65535)) return Promise.resolve({ ok: false, error: "A port is a number from 1024 to 65535" });
       if (new Set([forza, f1, gauge]).size < 3) return Promise.resolve({ ok: false, error: "Forza, F1 and OutGauge need three different ports" });
       const here = /[?&]racing\b/.test(location.search);
-      Object.assign(data.games.racing, { on: !!on, forzaPort: forza, f1Port: f1, outgaugePort: gauge, receiving: !!on && here, inRace: !!on && here });
+      Object.assign(data.games.racing, { on: !!on, gt7Address: gt7, forzaPort: forza, f1Port: f1, outgaugePort: gauge, receiving: !!on && here, inRace: !!on && here });
       data.revision++; return ok(); },
     games_elite: on => { Object.assign(data.games.elite, { on: !!on, running: !!on && /[?&]elite\b/.test(location.search), where: !!on && /[?&]elite\b/.test(location.search) ? "in supercruise" : "" }); data.revision++; return ok(); },
     games_lol: on => { Object.assign(data.games.lol, { on: !!on, receiving: !!on && /[?&]lol\b/.test(location.search), inMatch: !!on && /[?&]lol\b/.test(location.search) }); data.revision++; return ok(); },
@@ -621,17 +651,27 @@
       data.revision++;
       return ok();
     },
-    set_show_sync: ms => { data.audio.sync = ms === null ? { ms: data.audio.source ? 0 : 200, auto: true } : { ms, auto: false }; return ok(); },
+    set_show_sync: ms => { data.audio.sync = ms === null ? { ms: data.audio.source && !data.audio.app ? 0 : 200, auto: true } : { ms, auto: false }; return ok(); },
     // A couple of fake microphones (add ?mic to start on the default one, ?mic&missing for one that isn't there).
-    show_inputs: () => ok({ inputs: fakeMics.map(m => ({ ...m })), input: data.audio.source }),
+    show_inputs: () => ok({ inputs: fakeMics.map(m => ({ ...m })), input: data.audio.source, appsOk,
+      apps: appsOk ? fakeApps.filter(a => a.playing || data.audio.source === `app:${a.exe}`).map(a => ({ ...a })) : [] }),
     set_show_input: value => {
       value = String(value || "");
+      if (value.startsWith("app:")) {
+        const exe = value.slice(4).toLowerCase();
+        if (!appsOk) return Promise.resolve({ ok: false, error: "This Windows can't listen to one program (it needs Windows 11)" });
+        if (!exe) return Promise.resolve({ ok: false, error: "Choose a program from the list" });
+        data.settings.show_input = `app:${exe}`;
+        data.audio = appAudio(exe);
+        data.revision++;
+        return ok();
+      }
       const mic = value === "default" ? fakeMics.find(m => m.default) : fakeMics.find(m => m.id === value);
       if (value && !mic && value !== "default") return Promise.resolve({ ok: false, error: "That microphone isn't there" });
       data.settings.show_input = value;
       data.audio = value
-        ? { device: mic ? mic.name : "", listening: false, kind: "microphone", source: value, missing: false, sync: { ms: 0, auto: true } }
-        : { device: "Headphones (WH-1000XM4)", listening: false, kind: "bluetooth", source: "", missing: false, sync: { ms: 200, auto: true } };
+        ? { device: mic ? mic.name : "", listening: false, kind: "microphone", source: value, missing: false, appsOk, sync: { ms: 0, auto: true } }
+        : { device: "Headphones (WH-1000XM4)", listening: false, kind: "bluetooth", source: "", missing: false, appsOk, sync: { ms: 200, auto: true } };
       data.revision++;
       return ok();
     },

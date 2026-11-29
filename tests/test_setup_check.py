@@ -406,6 +406,10 @@ class Games(Base):
         self.assertEqual((rows["game_racing"].level, rows["game_racing"].text), (BAD, "Port 5300 is busy."))
         g.info["racing"].update(problem="", seen="Forza")
         self.assertIn("Forza is sending", {r.id: r for r in self.run_check(setup_check.check_games)}["game_racing"].text)
+        g.info["racing"].update(seen="Gran Turismo 7 · Automobilista 2", gt7Address="192.168.1.20")
+        text = {r.id: r for r in self.run_check(setup_check.check_games)}["game_racing"].text
+        self.assertIn("Gran Turismo 7 · Automobilista 2 is sending", text)
+        self.assertIn("PlayStation at 192.168.1.20", text)
 
     def test_obs(self):
         self.app.manager.obs = SimpleNamespace(describe=lambda: {"on": True, "status": "waiting", "text": "OBS isn't running, or its WebSocket server is off"})

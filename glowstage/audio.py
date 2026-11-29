@@ -2,13 +2,16 @@
 microphone) and turns it into what the music effects need: loudness, 16 frequency bands from
 bass to treble, beats, snare/hi-hat hits and the tempo. Runs only while a music effect is in use.
 
-Only when the person chooses it, it listens to a microphone instead (for music that doesn't come
+Only when the person chooses it, it listens to one program instead (apploopback.py: "app:spotify.exe":
+the sound of that program and nothing else, so Discord voices, game sounds and notification dings leave
+the lights alone), or to a microphone instead (for music that doesn't come
 from the PC: a record player, a party, a band). It is the same analysis, on sound that is thrown
 away as it is analyzed; the stream is only open while something needs the sound."""
 
 from __future__ import annotations
 
 import collections
+import contextlib
 import logging
 import queue
 import threading
@@ -17,7 +20,7 @@ import warnings
 
 import numpy as np
 
-from . import harmony
+from . import apploopback, harmony
 from .impacts import Impacts
 
 log = logging.getLogger(__name__)
@@ -41,6 +44,8 @@ MIC_MAX_GAIN = MIC_TARGET / MIC_FLOOR
 MIC_MEMORY = 0.995           # the loudest recent level fades by this much per block: ~4 s
 FOLLOW_SECONDS = 2.0         # how often it looks for a switch of output or microphone
 DEFAULT_MIC = "default"      # the setting's value that follows Windows' default microphone
+APP_LOOK_SECONDS = 3.0       # how often it looks for a program that isn't running
+APP_RETRY_SECONDS = 30.0     # after listening to the PC instead (activation failed): when it tries the program again
 
 
 def quiet() -> dict:
@@ -142,8 +147,12 @@ class MicGain:
 
 
 def clean_source(value) -> str:
-    """The setting "show_input": "" (what the PC plays), "default" or a microphone's id."""
-    return str(value or "").strip()[:300]
+    """The setting "show_input": "" (what the PC plays), "default", a microphone's id, or "app:<exe>"
+    (one program: "app:spotify.exe"; one that isn't a program's name is nothing)."""
+    text = str(value or "").strip()[:300]
+    if text.lower().startswith(apploopback.PREFIX):
+        return apploopback.make_source(text[len(apploopback.PREFIX):])
+    return text
 
 
 def list_microphones(sc) -> dict:
@@ -161,7 +170,11 @@ class AudioAnalyzer:
     def __init__(self):
         self.device = ""
         self.device_kind = "local"      # "local", "bluetooth", "remote", or "microphone"
-        self.source = ""                # what it listens to: "" the PC's sound, "default" or a microphone's id
+        self.source = ""                # what it listens to: "" the PC's sound, "default" or a microphone's id, or "app:<exe>"
+        self.apps = apploopback.Apps()
+        self.app_name = ""              # the program's friendly name ("Spotify")
+        self.app_state = ""             # "listening", "not_running" (look again every few seconds) or "fallback" (the PC's sound instead)
+        self._app_logged = ""
         self.missing = False            # the chosen microphone isn't there
         self._pc_until = 0.0            # asked for the PC's own sound until then, whatever the source (see request)
         self._agc: MicGain | None = None
@@ -217,17 +230,37 @@ class AudioAnalyzer:
 
     # ---- used by the effect engine ----------------------------------------------------------
 
+    @property
+    def app_exe(self) -> str:
+        """The program listened to ("spotify.exe"), or "" when it isn't one program."""
+        return apploopback.parse_source(self.source)
+
+    @property
+    def microphone(self) -> bool:
+        return bool(self.source) and not self.app_exe
+
+    def app_info(self) -> dict | None:
+        exe = self.app_exe
+        if not exe:
+            return None
+        return {"exe": exe, "name": self.app_name or apploopback.fallback_name(exe), "state": self.app_state or "waiting"}
+
     def set_source(self, source, name: str = "") -> None:
-        """Listen to the PC's sound ("") or a microphone ("default" or its id; `name` is what to show
-        until the stream says it). The stream follows on its own within a moment."""
+        """Listen to the PC's sound (""), a microphone ("default" or its id; `name` is what to show
+        until the stream says it) or one program ("app:spotify.exe"; `name` its friendly name). The
+        stream follows on its own within a moment."""
         source = clean_source(source)
         self.missing = False
         self._last_failure = ""
         if source == self.source and not name:
             return
         self.source = source
-        self.device = name if source else ""
-        self.device_kind = "microphone" if source else "local"
+        mic = self.microphone
+        self.device = name if mic else ""
+        self.device_kind = "microphone" if mic else "local"
+        self.app_name = name if self.app_exe else ""
+        self.app_state = ""
+        self._app_logged = ""
 
     def pc_requested(self) -> bool:
         return time.monotonic() < self._pc_until
@@ -356,7 +389,7 @@ class AudioAnalyzer:
             # (No sound output at all, e.g. a Remote Desktop session that was closed: say so
             # once, then retry ever more calmly. A line every 2 s filled the log in a day and
             # pushed out everything else in it.)
-            mic = bool(self._source_now())
+            mic = bool(self._source_now()) and not apploopback.parse_source(self._source_now())
             failed = str(e)
             if failed != self._last_failure:
                 log.warning("Listening to the %s failed: %s", "microphone" if mic else "PC's audio", failed)
@@ -375,12 +408,17 @@ class AudioAnalyzer:
         """One stretch of listening: until nothing needs the sound, or the output, the microphone or
         the choice between them changes. The stream is closed when it returns."""
         source = self._source_now()
-        if source:
+        exe = apploopback.parse_source(source)
+        if exe:
+            self._listen_app(sc, source, exe)
+        elif source:
             self._listen_microphone(sc, source)
         else:
             self._listen_pc(sc)
 
-    def _listen_pc(self, sc) -> None:
+    def _listen_pc(self, sc, source: str = "", seconds: float | None = None) -> None:
+        """The PC's sound. `source` is what the setting says now ("" or, when one program can't be
+        listened to, that program: this is then its fallback, for `seconds` at most)."""
         speaker = sc.default_speaker()
         mic = sc.get_microphone(id=str(speaker.name), include_loopback=True)
         self.device_kind = output_kind(speaker)
@@ -389,15 +427,104 @@ class AudioAnalyzer:
         self._agc = None
         log.info("Listening to %s (%s) for music effects", speaker.name, self.device_kind)
         self._reset()
-        checked = time.monotonic()
+        checked = started = time.monotonic()
         with mic.recorder(samplerate=RATE, blocksize=BLOCK) as rec:
-            while self.active and not self._source_now():
+            while self.active and self._source_now() == source and (
+                    seconds is None or time.monotonic() - started < seconds):
                 self._serve_jobs(sc)
                 self._analyze(rec.record(numframes=BLOCK))
                 if time.monotonic() - checked > FOLLOW_SECONDS:  # follow a switch to speakers/headphones
                     checked = time.monotonic()
                     if sc.default_speaker().id != speaker.id:
                         break
+
+    def _note_output(self, sc) -> None:
+        """Which output the sound goes to (for the sync): one program's sound goes where the PC's does."""
+        try:
+            speaker = sc.default_speaker()
+            self.device, self.device_kind = str(speaker.name), output_kind(speaker)
+        except Exception:
+            self.device, self.device_kind = "", "local"
+
+    def _wait_for(self, sc, source: str, seconds: float) -> None:
+        end = time.monotonic() + seconds
+        while self.active and self._source_now() == source and time.monotonic() < end:
+            self._serve_jobs(sc)
+            time.sleep(0.2)
+
+    def _listen_app(self, sc, source: str, exe: str) -> None:
+        """One program's sound (apploopback.py). A program that isn't running is silence, looked for
+        every few seconds, so one that is restarted is found again. Where that can't work (an older
+        Windows, or Windows refuses) it listens to the PC's sound instead and says so, once."""
+        apps = self.apps
+        self.missing = False
+        self._agc = None
+        if not apps.available():
+            self._app_fallback(sc, source, "Windows here can't listen to one program", None)
+            return
+        pid = apps.find(exe)
+        if pid is None:
+            if self.app_state != "not_running":
+                log.info("%s isn't running: the light show waits for it", exe)
+            self.app_state = "not_running"
+            self.app_name = apps.name(exe)
+            self._note_output(sc)
+            with self._lock:
+                self._snap = quiet()
+            self._wait_for(sc, source, APP_LOOK_SECONDS)
+            return
+        try:
+            cap = apps.open(pid)
+        except Exception as e:
+            self._app_fallback(sc, source, f"Windows wouldn't let it listen to {exe} ({e})", APP_RETRY_SECONDS)
+            return
+        self.app_state = "listening"
+        self.app_name = apps.name(exe, pid)
+        self._note_output(sc)
+        self._app_logged = ""
+        log.info("Listening to %s (%s) for music effects", exe, self.device or "the default output")
+        self._reset()
+        pending = np.zeros((0, apploopback.CHANNELS), dtype=np.float32)
+        step = BLOCK / RATE
+        fed = checked = time.monotonic()
+        with contextlib.closing(cap):
+            while self.active and self._source_now() == source:
+                self._serve_jobs(sc)
+                try:
+                    data = cap.read()
+                except OSError as e:
+                    log.info("The sound of %s stopped: %s", exe, e)
+                    time.sleep(1.0)
+                    return
+                now = time.monotonic()
+                if data is not None:
+                    pending = np.concatenate([pending, data])
+                while len(pending) >= BLOCK:
+                    self._analyze(pending[:BLOCK])
+                    pending = pending[BLOCK:]
+                    fed = now
+                if data is None and now - fed >= 2 * step:
+                    # (a program that plays nothing may send nothing: the clock keeps running with silence)
+                    pad = np.zeros((BLOCK, apploopback.CHANNELS), dtype=np.float32)
+                    pad[:len(pending)] = pending
+                    pending = pending[:0]
+                    self._analyze(pad)
+                    fed = now
+                if now - checked > FOLLOW_SECONDS:    # the program ended (or was restarted): look for it again
+                    checked = now
+                    self._note_output(sc)
+                    if not apps.alive(pid, exe):
+                        break
+                time.sleep(0.005)
+
+    def _app_fallback(self, sc, source: str, why: str, retry: float | None) -> None:
+        """Listen to what the PC plays while one program can't be listened to (and try the program again
+        after `retry` seconds, when it may have been a passing failure; None: never, it can't work here)."""
+        if self._app_logged != why:
+            log.warning("%s: listening to what the PC plays instead", why)
+            self._app_logged = why
+        self.app_state = "fallback"
+        self._listen_pc(sc, source, retry)
 
     def _listen_microphone(self, sc, source: str) -> None:
         wanted = list_microphones(sc)["default"] if source == DEFAULT_MIC else source

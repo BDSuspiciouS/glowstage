@@ -33,7 +33,7 @@ log = logging.getLogger(__name__)
 
 EVENT = "Glowstage.Command"
 POWER = {"--on": "on", "--off": "off", "--toggle": "toggle"}
-VALUED = ("--preset", "--brightness", "--color", "--effect", "--group")
+VALUED = ("--preset", "--brightness", "--color", "--effect", "--group", "--flash", "--times")
 MAX_NAME = 80
 _COUNT = itertools.count()    # (every command of this process gets its own name, whichever box sent it)
 STALE = 120          # seconds: a command file older than this was left by a copy that never ran it
@@ -49,6 +49,7 @@ HELP = (
     ('--color "#ffb46b"', "A plain color on the lights"),
     ('--effect "Aurora"', "A look, by its name"),
     ("--group room --off", "Only the lights of pc, room or one of your groups"),
+    ('--flash "#00e05a" --times 3', "A soft pulse in a color, then your lights go on as they were: a doorbell, a finished download (1 to 5 times)"),
 )
 
 
@@ -71,6 +72,8 @@ class Command:
     color: str | None = None          # #rrggbb
     effect: str | None = None
     group: str | None = None
+    flash: str | None = None          # #rrggbb: a pulse in this color, then back (attention.notify)
+    times: int | None = None          # ... this many times (1 to 5)
 
     def is_empty(self) -> bool:
         return all(getattr(self, f.name) is None for f in fields(self))
@@ -85,7 +88,8 @@ class Command:
         power = data.get("power")
         return cls(preset=_name(data.get("preset")), power=power if power in ("on", "off", "toggle") else None,
                    brightness=_brightness(data.get("brightness")), color=_color(data.get("color")),
-                   effect=_name(data.get("effect")), group=_name(data.get("group")))
+                   effect=_name(data.get("effect")), group=_name(data.get("group")),
+                   flash=_color(data.get("flash")), times=_times(data.get("times")))
 
 
 @dataclass
@@ -109,6 +113,18 @@ def _brightness(value) -> int | None:
         return None
     n = int(value)
     return n if 0 <= n <= 100 else None
+
+
+def _times(value) -> int | None:
+    """How many pulses of --flash: 1 to 5."""
+    if isinstance(value, str):
+        value = value.strip()
+        if not re.fullmatch(r"\d", value):
+            return None
+    elif isinstance(value, bool) or not isinstance(value, int):
+        return None
+    n = int(value)
+    return n if 1 <= n <= 5 else None
 
 
 def _color(value) -> str | None:
@@ -146,7 +162,8 @@ def parse(argv: list[str]) -> Parsed:
                     problems.append(f"{key} needs a value")
                     continue
             seen[key] = value
-    clean = {"--preset": _name, "--brightness": _brightness, "--color": _color, "--effect": _name, "--group": _name}
+    clean = {"--preset": _name, "--brightness": _brightness, "--color": _color, "--effect": _name, "--group": _name,
+             "--flash": _color, "--times": _times}
     got: dict[str, object] = {}
     for key, value in seen.items():
         result = clean[key](value)
@@ -154,6 +171,9 @@ def parse(argv: list[str]) -> Parsed:
             problems.append(f"{key} {value!r} isn't a valid value: ignored")
         else:
             got[key[2:]] = result
+    if "times" in got and "flash" not in got:
+        problems.append("--times goes with --flash: ignored")
+        del got["times"]
     if "color" in got and "effect" in got:
         problems.append("--color and --effect together: the effect counts")
         del got["color"]
@@ -298,7 +318,27 @@ def _scope(m, group: str | None):
 def run(m, command: Command) -> bool:
     """Do what the command says, with the same calls as the tray menu: Undo covers it and lights
     you leave alone stay as they are. Anything that isn't there (a preset, a look, a group) is
-    logged and left out. True when something changed."""
+    logged and left out. --flash comes last, on top of what the rest made. True when something
+    changed (a flash changes nothing: the lights go on as they were)."""
+    changed = _change(m, command)
+    if command.flash:
+        _flash(m, command)
+    return changed
+
+
+def _flash(m, command: Command) -> None:
+    try:
+        ids, _ = _scope(m, command.group)
+        if ids is not None and not ids:
+            log.info("Command: no lights in %s to flash right now", command.group)
+            return
+        count = m.attention.notify(command.flash, ids, command.times or 1)
+        log.info("Command: flash %s on %d light%s", command.flash, count, "" if count == 1 else "s")
+    except ValueError as e:
+        log.warning("Command: --flash: %s", e)
+
+
+def _change(m, command: Command) -> bool:
     changed = False
 
     def change() -> None:       # (one Undo step for the whole command: remembered before the first change)

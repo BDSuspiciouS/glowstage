@@ -1,6 +1,7 @@
 """Phone remote: a small page on your phone (same Wi-Fi) to switch the lights on and off, set the
-brightness, pick a preset, a color or a look, start the light show, the focus timer or the sleep
-timer, or light the room in the colors of a photo you take there and then (Setup → Phone remote).
+brightness, pick a preset, a color or a look, start the light show, the focus timer, a breathing
+exercise or the sleep timer, or light the room in the colors of a photo you take there and then
+(Setup → Phone remote).
 
 Off until you switch it on. Then Glowstage listens on your home network, on a port it keeps
 (a new one if that's taken), and answers only to its secret link: the code in Setup, which
@@ -24,6 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import effects
+from .breathe import PATTERNS, pattern_id
 from .paths import UI_DIR
 from .devices.net import QuickHTTPServer
 
@@ -67,6 +69,7 @@ LOOKS = (
     ("screen", ("#3a6bff", "#ff8a3a", "#2bd3c4")),
 )
 FOCUS_ACTIONS = ("start", "skip", "stop")
+BREATHE_ACTIONS = ("start", "stop")
 
 
 def lan_ip() -> str:
@@ -281,6 +284,7 @@ class Remote:
         on = [st for st in lights if st.on]
         on_free = [st for st in free if st.on]
         focus = m.focus.describe() or {}
+        breathe = m.breathe.describe() or {}
         groups = []
         for key, name in GROUPS:
             mine = [r for r in rows if r["group"] == key]
@@ -308,6 +312,9 @@ class Remote:
             "looks": [{"id": i, "name": effects.EFFECTS[i].name, "colors": list(c)} for i, c in LOOKS],
             "focus": {"phase": focus.get("phase", ""), "label": focus.get("label", ""),
                       "text": focus.get("text", ""), "last": self._focus_line()},
+            "breathe": {"phase": breathe.get("phase", ""), "label": breathe.get("label", ""),
+                        "text": breathe.get("text", ""), "last": self._breathe_line(),
+                        "patterns": [{"id": k, "name": p.name} for k, p in PATTERNS.items()]},
             "sleep": m.sleep.describe(),
             "canUndo": m.can_undo(),
             "notes": self._notes(),
@@ -340,6 +347,8 @@ class Remote:
             return self._act_look(what, req)
         if what == "focus":
             return self._act_focus(req)
+        if what == "breathe":
+            return self._act_breathe(req)
         if what in ("power", "preset", "show"):
             m.remember()                      # (undo works for the phone's changes too)
         if what == "power":
@@ -453,6 +462,25 @@ class Remote:
         else:
             m.focus.cancel()
 
+    def _act_breathe(self, req: dict) -> None:
+        """Start the breathing exercise (with the pattern asked for, else the last one) or stop it."""
+        m, what = self.manager, req.get("action")
+        if what not in BREATHE_ACTIONS:
+            raise ValueError("Unknown breathing action")
+        if what == "stop":
+            return m.breathe.cancel()
+        c = m.breathe.last()
+        pattern = req.get("pattern")
+        if pattern not in (None, "") and pattern_id(pattern) is None:
+            raise ValueError("There's no such pattern")
+        m.remember()                      # (the calm look is a change by hand: Undo brings the lights back)
+        m.breathe.start(pattern_id(pattern) or c["pattern"], c["minutes"], c["color"], c["group"])
+
+    def _breathe_line(self) -> str:
+        """What Start will do, in words: "Calm, 3 minutes"."""
+        c = self.manager.breathe.last()
+        return f"{PATTERNS[c['pattern']].name}, {c['minutes']} minute" + ("" if c["minutes"] == 1 else "s")
+
     def _focus_line(self) -> str:
         """What Start will do, in words: "25 min of work, 5 min breaks, 4 rounds"."""
         c = self.manager.focus.last()
@@ -537,6 +565,19 @@ class Remote:
                     m.sleep.start(minutes)
                 except ValueError as e:
                     return fail(400, str(e))
+        elif action == "flash" and len(args) in (1, 2):
+            # A soft pulse in a color and back (attention.notify): Home Assistant's doorbell, a finished
+            # download. /do/flash/<color>[/<1-5 times>]. Changes nothing, so it isn't an Undo step.
+            if not HEX.fullmatch("#" + args[0]):
+                return fail(400, "A color looks like 00e05a")
+            times = number(args[1]) if len(args) == 2 else 1
+            if times is None or not 1 <= times <= 5:
+                return fail(400, "Times goes from 1 to 5")
+            try:
+                count = m.attention.notify("#" + args[0].lower(), None, times)
+            except ValueError as e:
+                return fail(409, str(e))
+            return 200, {"ok": True, "action": "/".join([action, *args]), "lights": count}
         else:
             return fail(404, "Unknown action")
         return 200, {"ok": True, "action": "/".join([action, *args])}

@@ -167,6 +167,20 @@
     </div>
   </section>
   <section>
+    <h2>Breathe</h2>
+    <div id="breathe-off">
+      <p class="hint" id="breathe-last"></p>
+      <div class="chips" id="breathe-patterns"></div>
+    </div>
+    <div id="breathe-on" hidden>
+      <div class="focus-label" id="breathe-label"></div>
+      <p class="hint" id="breathe-text"></p>
+      <div class="chips">
+        <button class="chip" id="breathe-stop" type="button">Stop</button>
+      </div>
+    </div>
+  </section>
+  <section>
     <h2>Sleep timer</h2>
     <div id="sleep"></div>
   </section>
@@ -401,6 +415,22 @@ function render(s) {
   $("focus-last").textContent = s.focus.last;
   $("focus-label").textContent = s.focus.label;
   $("focus-text").textContent = s.focus.text;
+  const breathing = !!s.breathe.phase;       // (also for a moment after it ended by itself: "Done")
+  $("breathe-off").hidden = breathing;
+  $("breathe-on").hidden = !breathing;
+  $("breathe-last").textContent = `Your lights brighten as you breathe in and dim as you breathe out. Last time: ${s.breathe.last}.`;
+  $("breathe-label").textContent = s.breathe.label;
+  $("breathe-text").textContent = s.breathe.text;
+  $("breathe-stop").hidden = s.breathe.phase === "done";
+  const patterns = $("breathe-patterns");
+  if (!patterns.children.length) {           // (built once: the three patterns)
+    for (const p of s.breathe.patterns) {
+      const c = document.createElement("button");
+      c.className = "chip"; c.type = "button"; c.textContent = p.name;
+      c.onclick = () => act({ do: "breathe", action: "start", pattern: p.id });
+      patterns.append(c);
+    }
+  }
   const sleep = $("sleep");
   if (s.sleep) {
     sleep.innerHTML = "";
@@ -499,6 +529,7 @@ $("show").onclick = () => act({ do: "show" });
 $("focus-start").onclick = () => act({ do: "focus", action: "start" });
 $("focus-skip").onclick = () => act({ do: "focus", action: "skip" });
 $("focus-stop").onclick = () => act({ do: "focus", action: "stop" });
+$("breathe-stop").onclick = () => act({ do: "breathe", action: "stop" });
 
 // Color: the quick colors are built once; "More colors" opens the phone's own picker, and the
 // color is sent when it is chosen (not on every drag over it).

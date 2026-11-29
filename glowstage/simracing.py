@@ -1,5 +1,5 @@
-"""Rev lights for the sims that publish their telemetry through Windows shared memory: iRacing, and
-Assetto Corsa with Assetto Corsa Competizione. That is the way these games ship for dashboards, wheels
+"""Rev lights for the sims that publish their telemetry through Windows shared memory: iRacing,
+Assetto Corsa with Assetto Corsa Competizione, and Automobilista 2 with Project CARS 2 and 3. That is the way these games ship for dashboards, wheels
 and lights: the game fills a named, memory-mapped block on purpose and any program may look at it. This
 file opens those blocks read-only (FILE_MAP_READ: it cannot write a byte), copies what it needs and
 closes them again. It never reads the game's own memory and touches no game file, so anti-cheat has
@@ -47,7 +47,34 @@ which Assetto Corsa and Competizione share up to there (fairly sure, not seen on
 is only read when the page is long enough and the value is 0 to 8, and it only ever adds the amber band
 and the chequered checker, never a rev. Assetto Corsa and Competizione share the block names and these
 fields, so they can't be told apart here and both are called "Assetto Corsa". Nothing here has run
-against a real game."""
+against a real game.
+
+---- Automobilista 2, Project CARS 2 and 3: "$pcars2$" (SharedMemory.h of Project CARS 2) -------------
+The player switches it on in the game once (Options -> System -> Shared Memory -> "Project CARS 2").
+The three games share the block and its leading layout (later versions only add fields at the end).
+Natural alignment, little-endian. The offsets follow from the published struct (the test file builds
+that struct again with ctypes, as a check):
+
+      0 u32 mVersion   4 u32 mBuildVersionNumber   8 u32 mGameState (0 exited, 1 front end, 2 playing,
+        3 paused, 4 menu with the clock running, 5 restarting, 6 replay, 7 front end replay)
+     12 u32 mSessionState  16 u32 mRaceState  20 s32 mViewedParticipantIndex  24 s32 mNumParticipants
+     28 ParticipantInfo mParticipantInfo[64], 100 bytes each (bool, char[64], float[3], float, 3 x u32,
+        s32: 97 bytes, padded to 100)
+   6428 f32 mUnfilteredThrottle, Brake, Steering, Clutch   6444 char mCarName[64]   6508 char mCarClassName[64]
+   6572 u32 mLapsInEvent   6576 char mTrackLocation[64]   6640 char mTrackVariation[64]   6704 f32 mTrackLength
+   6708 s32 mNumSectors   6712 bool mLapInvalidated   6716 21 floats (lap and sector times)
+   6800 5 x u32 (mHighestFlagColour, Reason, PitMode, PitSchedule, mCarFlags)
+   6820 f32 mOilTempCelsius, mOilPressureKPa, mWaterTempCelsius, mWaterPressureKPa, mFuelPressureKPa,
+        mFuelLevel, mFuelCapacity   6848 f32 mSpeed (m/s)   6852 f32 mRpm   6856 f32 mMaxRPM
+   6860 f32 mBrake, mThrottle, mClutch, mSteering   6876 s32 mGear (-1 reverse, 0 neutral, 1 up)   6880 s32 mNumGears
+
+Only mGameState 2 (playing) counts as live: not the menus, the pause or a replay. The game gives no shift
+light and no rev limiter flag that is read here (the speed limiter bit of mCarFlags is the pit limiter),
+so the limiter flash is the bar's own (a little below the top, with give) and the flags aren't read. No
+counter that ticks every frame is read either, so a crashed game that leaves its last numbers is told by
+every number standing still for STALL seconds. The three games can't be told apart and are all called
+"Automobilista 2". How sure: the layout is from the public header (sure for the early part, which the
+later versions don't move); nothing here has run against a real game."""
 
 from __future__ import annotations
 
@@ -70,6 +97,7 @@ STALL = 2.0         # seconds a game's counter may stand still before we say it 
 MAX_COPY = 1 << 20  # the most one read may take: nothing we use is anywhere near this
 
 IRACING_MAP = "Local\\IRSDKMemMapFileName"
+PC2_MAP = "$pcars2$"
 AC_MAPS = {"physics": "Local\\acpmf_physics", "graphics": "Local\\acpmf_graphics", "static": "Local\\acpmf_static"}
 
 FILE_MAP_READ = 0x0004
@@ -367,6 +395,68 @@ class AssettoCorsa:
         return out
 
 
+# ---- Automobilista 2 / Project CARS 2 and 3 ------------------------------------------------------
+
+_PC2_HEAD = struct.Struct("<7I")                 # mVersion .. mNumParticipants (the last two are signed in the header: 0 .. 64 either way)
+_PC2_CAR = struct.Struct("<14f2i")               # mOilTempCelsius .. mSteering (14 floats), mGear, mNumGears
+PC2_HEAD_AT, PC2_INPUTS_AT, PC2_CAR_AT, PC2_END = 0, 6428, 6820, 6884
+PC2_SPEED, PC2_RPM, PC2_MAXRPM = 7, 8, 9         # indexes into the 14 floats of the car
+PC2_PLAYING = 2                                  # mGameState: INGAME_PLAYING
+
+
+def pc2_sample(head: bytes | None, inputs: bytes | None, car: bytes | None, peak: float = 0.0) -> tuple[dict, float]:
+    """(what the rest needs, the highest rpm seen). `peak` stands in for the limit when the game gives no mMaxRPM."""
+    if not head or not car or len(head) < _PC2_HEAD.size or len(car) < _PC2_CAR.size:
+        return NOT_LIVE, peak
+    version, _, state = _PC2_HEAD.unpack_from(head, 0)[:3]
+    f = _PC2_CAR.unpack_from(car, 0)
+    rpm, top, speed, gear = f[PC2_RPM], f[PC2_MAXRPM], f[PC2_SPEED], f[14]
+    if version == 0 or not _finite(rpm, top, speed):
+        return NOT_LIVE, peak
+    peak = max(peak, float(rpm), 3000.0)
+    top = top if 1000 <= top <= 30000 else peak
+    bar = max(0.0, min(1.0, (rpm / top - AC_BAR_FROM) / (1 - AC_BAR_FROM))) if rpm > 0 else 0.0
+    out = {"live": state == PC2_PLAYING, "rpm": bar, "gear": int(gear) if -1 <= gear <= 12 else 0,
+           "speed": float(speed) * 3.6 if 0 <= speed < 400 else 0.0, "limiter": None, "caution": False, "chequered": False}
+    return out, peak
+
+
+class Automobilista2:
+    game = "Automobilista 2"
+
+    def __init__(self):
+        self.map: Mapping | None = None
+        self._moving = _Moving()
+        self._peak = 0.0
+
+    def open(self, opener) -> bool:
+        m = opener(PC2_MAP)
+        if m is None:
+            return False
+        if m.size < PC2_END:
+            m.close()
+            return False
+        self.map, self._moving, self._peak = m, _Moving(), 0.0
+        return True
+
+    def close(self) -> None:
+        if self.map is not None:
+            self.map.close()
+            self.map = None
+
+    def poll(self, now: float) -> dict:
+        m = self.map
+        if m is None:
+            return NOT_LIVE
+        head = m.read(PC2_HEAD_AT, _PC2_HEAD.size)
+        inputs = m.read(PC2_INPUTS_AT, 16)
+        car = m.read(PC2_CAR_AT, _PC2_CAR.size)
+        out, self._peak = pc2_sample(head, inputs, car, self._peak)
+        if inputs and car and not self._moving.ticking((inputs, car), now):
+            out = NOT_LIVE
+        return out
+
+
 # ---- looking for the games and reading them ------------------------------------------------------
 
 class SimReader:
@@ -380,7 +470,7 @@ class SimReader:
         self.feed = feed
         self.opener = opener or open_mapping
         self.clock = clock
-        self.sources = [IRacing(), AssettoCorsa()]
+        self.sources = [IRacing(), AssettoCorsa(), Automobilista2()]
         self.active: list = []
         self.dark: dict[str, float] = {}      # game -> since when it isn't live
         self.seeks = 0                        # how many times we looked for a block: for the tests

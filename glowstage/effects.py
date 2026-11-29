@@ -10,7 +10,7 @@ import random
 
 import numpy as np
 
-from . import keys, show, sun
+from . import breathe, keys, show, sun
 from .audio import quiet
 from .colors import RGB, hex_to_rgb, hsv, lerp, scale
 from .elite import LENGTH as ED_LENGTH
@@ -117,6 +117,22 @@ class Breathing(Effect):
         if ctx.get("flow"):                 # a breath that rolls across the room
             return [self._one(phase - 0.6 * u, st, own) for u in _places(n, ctx)]
         return [self._one(phase, st, own)] * n
+
+
+class Breathe(Effect):
+    """The breathing exercise (breathe.py): one calm color (the light's own color) that eases up as you
+    breathe in, stays while you hold and eases down as you breathe out. The timer says when it began
+    and which pattern it is (ctx["breathe"]); the brightness here only ever goes down from the light's
+    own, which the engine applies after. Slow lights (Hue and the like) get the same curve, which is
+    already slow. Without a timer (picked by hand) it is a steady glow."""
+    id, name = breathe.EFFECT, "Breathe"
+    group = "timer"                    # not in the picker: it only runs from the exercise
+    uses = ()
+
+    def render(self, t, n, st, mem, ctx):
+        g = ctx.get("breathe")
+        f = breathe.level(g["age"], g["pattern"], g["breaths"]) if g else 1.0
+        return [scale(hex_to_rgb(st.color), f)] * n
 
 
 class Wave(Effect):
@@ -1960,7 +1976,7 @@ def _rgb(arr: np.ndarray) -> list[RGB]:
 
 
 EFFECTS: dict[str, Effect] = {e.id: e for e in (
-    Rainbow(), Spectrum(), Breathing(), Wave(), Gradient(), Comet(), Twinkle(), Fire(), Aurora(), Candle(), Ocean(), Lava(), Storm(), Snow(), StringLights(), CandyCane(), Fireflies(), Rain(), Plasma(), Sunset(), Typing(), PcLoad(), Daylight(),
+    Rainbow(), Spectrum(), Breathing(), Breathe(), Wave(), Gradient(), Comet(), Twinkle(), Fire(), Aurora(), Candle(), Ocean(), Lava(), Storm(), Snow(), StringLights(), CandyCane(), Fireflies(), Rain(), Plasma(), Sunset(), Typing(), PcLoad(), Daylight(),
     Screen(), ScreenSound(),
     LightShow(), Party(), BassRipple(), MusicSpectrum(), BeatPulse(), VuMeter(), Romantic(),
     ColorOrgan(), CenterBloom(), Sparkle(), Meteor(), MusicFire(), NorthernLights(), Heartbeat(), CS2(), LeagueOfLegends(), Dota2(), RocketLeague(), Racing(), EliteDangerous(), WarThunder(),

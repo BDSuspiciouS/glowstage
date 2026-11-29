@@ -44,7 +44,7 @@ import winreg
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import racing, rocket_league
+from . import gt7, racing, rocket_league
 from .elite import EliteReader
 from .lol import ABSORB, END_LINGER, MIN_GAP, PAUSE, STALE, LolPoller
 from .racing import RacingListener
@@ -521,7 +521,7 @@ class Games:
         if self.settings.get("rl"):
             self._start_rl()
         if self.racing_on():
-            self.racing.start(*self.racing_ports())
+            self.racing.start(*self.racing_ports(), gt7_address=self.racing_gt7())
         if self.elite_on():
             self.elite.start()
         if self.wt_on():
@@ -748,7 +748,7 @@ class Games:
         """You're in a Rocket League match and the game is sending."""
         return bool(self.settings.get("rl")) and self.rl.in_match(now)
 
-    # -- racing games (Forza, F1, DiRT, BeamNG, Live for Speed, iRacing, Assetto Corsa) --
+    # -- racing games (Forza, F1, DiRT, BeamNG, Live for Speed, iRacing, Assetto Corsa, Automobilista 2, Gran Turismo 7) --
 
     def racing_settings(self) -> dict:
         s = self.settings.get("racing")
@@ -763,23 +763,36 @@ class Games:
         return (_port(s.get("forza_port")) or racing.FORZA_PORT, _port(s.get("f1_port")) or racing.F1_PORT,
                 _port(s.get("outgauge_port")) or racing.OUTGAUGE_PORT)
 
-    def set_racing(self, on, forza_port, f1_port, outgauge_port=None) -> None:
+    def racing_gt7(self) -> str:
+        """The Gran Turismo 7 console's address as set ("" = off, also for anything that isn't a private address)."""
+        return gt7.valid_address(self.racing_settings().get("gt7_address")) or ""
+
+    def set_racing(self, on, forza_port, f1_port, outgauge_port=None, gt7_address=None) -> None:
         """The switch in Setup → Games: listen for what Forza, the F1 and DiRT games, BeamNG.drive and Live for Speed
         send (on these three UDP ports of this PC) and look for iRacing's and Assetto Corsa's shared memory, only
-        while it's on. No OutGauge port given: the one set stays."""
+        while it's on. No OutGauge port given: the one set stays. `gt7_address` is the PlayStation's address for Gran
+        Turismo 7 ("" = none; a private IPv4 address only; None = the one set stays)."""
         forza, f1 = _port(forza_port), _port(f1_port)
         gauge = self.racing_ports()[2] if outgauge_port in (None, "") else _port(outgauge_port)
         if forza is None or f1 is None or gauge is None:
             raise ValueError("A port is a number from 1024 to 65535")
         if len({forza, f1, gauge}) < 3:
             raise ValueError("Forza, F1 and OutGauge need three different ports")
+        if gt7_address is None:
+            console = self.racing_gt7()
+        elif not str(gt7_address).strip():
+            console = ""
+        else:
+            console = gt7.valid_address(str(gt7_address))
+            if console is None:
+                raise ValueError("Type your PlayStation's address as four numbers, like 192.168.1.20 (it starts with 10, 172.16 to 172.31 or 192.168)")
         s = self.settings.setdefault("racing", {})
-        again = (bool(s.get("on")), self.racing_ports()) != (bool(on), (forza, f1, gauge))
-        s.update(on=bool(on), forza_port=forza, f1_port=f1, outgauge_port=gauge)
+        again = (bool(s.get("on")), self.racing_ports(), self.racing_gt7()) != (bool(on), (forza, f1, gauge), console)
+        s.update(on=bool(on), forza_port=forza, f1_port=f1, outgauge_port=gauge, gt7_address=console)
         self.config.save_soon()
         if again:
             if on:
-                self.racing.start(forza, f1, gauge)
+                self.racing.start(forza, f1, gauge, gt7_address=console)
             else:
                 self.racing.stop()
         self.on_change()
@@ -897,11 +910,11 @@ class Games:
         }, "elite": {
             "on": elite_on, "found": elite_on and self.elite_found(), "running": elite_on and self.elite.running, "where": elite_where,
         }, "racing": {
-            "on": racing_on, "forzaPort": forza_port, "f1Port": f1_port, "outgaugePort": outgauge_port,
+            "on": racing_on, "forzaPort": forza_port, "f1Port": f1_port, "outgaugePort": outgauge_port, "gt7Address": self.racing_gt7(),
             "receiving": racing_on and self.racing.receiving(now), "inRace": racing_on and self.racing.in_race(now),
             "game": self.racing.label() if racing_on and self.racing.in_race(now) else "",
             "seen": self.racing.seen() if racing_on else "",
-            "problem": " · ".join(v for _, v in sorted(self.racing.problems.items())) if racing_on else "",
+            "problem": self.racing.problem() if racing_on else "",
         }, "rl": {
             "found": rl_folder is not None, "connected": rl_on and rl_folder is not None,
             "fileThere": bool(rl_folder) and self._rl_file_there,

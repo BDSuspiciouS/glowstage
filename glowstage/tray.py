@@ -11,6 +11,7 @@ import pystray
 from pystray import Menu, MenuItem
 
 from . import effects
+from .breathe import PATTERNS
 from .colors import hex_to_rgb
 from .icon import icon_image
 from .paths import APP_NAME
@@ -114,6 +115,9 @@ def tray_lines(m, ids=None) -> list[str]:
     focus = m.focus.describe() if m.focus.active else None
     if focus:
         out.append(("Focus" if focus["phase"] == "work" else "Break") + f" until {_clock(focus['at'])}")
+    breathe = getattr(m, "breathe", None)
+    if breathe is not None and breathe.active:
+        out.append(f"Breathing until {_clock(breathe.describe()['at'])}")
     if m.sleep.active:
         out.append(f"Sleep timer: lights off at {_clock(m.sleep.until)}")
     if m.night.applied is not None:
@@ -227,6 +231,10 @@ class Tray:
             yield MenuItem("Stop focus timer", lambda: m.focus.cancel())
         else:
             yield MenuItem("Start focus timer", self._focus_start)
+        if m.breathe.active:
+            yield MenuItem("Stop breathing exercise", lambda: m.breathe.cancel())
+        else:
+            yield MenuItem("Breathe", Menu(*self._breathe_items()))
         if m.wallpaper.active:
             yield MenuItem("Stop following my wallpaper", lambda: m.wallpaper.cancel())
         until = m.automations.paused_until()
@@ -302,6 +310,23 @@ class Tray:
             m.focus.start_last()
         except ValueError:
             pass   # no lights on: nothing to show a break with
+
+    def _breathe_items(self):
+        """The three patterns, each for the length you chose last time (and its color and lights)."""
+        last = self.app.manager.breathe.last()
+        for key, pattern in PATTERNS.items():
+            yield MenuItem(f"{pattern.name}, {last['minutes']} min", self._breathe_start(key))
+
+    def _breathe_start(self, key: str):
+        def start():
+            m = self.app.manager
+            c = m.breathe.last()
+            try:
+                m.remember()
+                m.breathe.start(key, c["minutes"], c["color"], c["group"])
+            except ValueError:
+                pass   # no lights on: nothing to breathe with
+        return start
 
     def _quick_items(self):
         for name, color in QUICK_COLORS:

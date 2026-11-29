@@ -109,6 +109,7 @@ class FocusTimer:
         now = time.time() if now is None else now
         m.cycle.cancel()                # presets in turn would change the lights under the timer
         m.wallpaper.cancel()            # ... and so would following the wallpaper
+        m.breathe.cancel()              # ... and a breathing exercise
         with self._lock:
             if self.active:             # a new start begins again (from the work look, not a green room)
                 self.cancel()

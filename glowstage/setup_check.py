@@ -237,6 +237,14 @@ def check_remote(app, p: Probes) -> Result | None:
 def check_sound(app, p: Probes) -> Result:
     audio = app.manager.engine.audio
     title = "Sound for the light show"
+    exe = getattr(audio, "app_exe", "")
+    if exe:
+        name = getattr(audio, "app_name", "") or exe
+        if audio.app_state == "fallback":
+            return Result("sound", title, WARN, f"Glowstage can't listen to just {name} here, so the light show hears everything the PC plays.",
+                          tip="Choose what the PC plays under Light show → Listen to, or try the program again.")
+        return Result("sound", title, OK, f"The light show listens to {name} only"
+                      + (" (it isn't running right now)." if audio.app_state == "not_running" else "."))
     if audio.source:
         if audio.missing:
             return Result("sound", title, BAD, "The microphone you chose isn't there.",
@@ -304,7 +312,8 @@ def check_games(app, p: Probes) -> list[Result] | None:
                               tip="Pick other ports in Setup → Games, or close the program that uses them."))
         else:
             out.append(Result("game_racing", "Racing games", OK,
-                              f"Listening on ports {r['forzaPort']} (Forza), {r['f1Port']} (F1 and DiRT) and {r['outgaugePort']} (BeamNG and Live for Speed); " + (f"{r['seen']} is sending." if r["seen"] else "no racing game is sending yet.")))
+                              f"Listening on ports {r['forzaPort']} (Forza), {r['f1Port']} (F1 and DiRT) and {r['outgaugePort']} (BeamNG and Live for Speed); " + (f"{r['seen']} is sending." if r["seen"] else "no racing game is sending yet.")
+                              + (f" Asking the PlayStation at {r['gt7Address']} for Gran Turismo 7." if r.get("gt7Address") else "")))
     e = d.get("elite")
     if e and e["on"] and (e["found"] or e["running"]):      # (a PC without Elite gets no row: there is nothing to check)
         out.append(Result("game_elite", "Elite Dangerous", OK,

@@ -81,15 +81,16 @@ def report(app) -> str:
         f"Dota 2 {'connected' if m.games.settings.get('dota') else 'off'}",
         f"Rocket League {'connected' if m.games.settings.get('rl') else 'off'}",
         f"Elite Dangerous {'on' if m.games.settings.get('elite', True) else 'off'}",
-        "Racing games " + (f"on (Forza port {m.games.racing_ports()[0]}, F1 port {m.games.racing_ports()[1]}, OutGauge port {m.games.racing_ports()[2]}, sees {m.games.racing.seen() or 'no sim'})" if m.games.racing_on() else "off"), f"OBS {m.obs.summary()}",
+        "Racing games " + (f"on (Forza port {m.games.racing_ports()[0]}, F1 port {m.games.racing_ports()[1]}, OutGauge port {m.games.racing_ports()[2]}, Gran Turismo 7 {'asked' if m.games.racing_gt7() else 'off'}, sees {m.games.racing.seen() or 'no sim'})" if m.games.racing_on() else "off"), f"OBS {m.obs.summary()}",
         f"OBS look {s.get('auto_live') or 'off'}"]))
     keys = getattr(app, "hotkeys", None)      # (the keys another program already has: which actions)
     taken = [f"{keys.label(a)} {k}" for a, k in keys.taken.items()] if keys else []
     out.append("Also: " + ", ".join([
         f"phone remote {'on' if app.remote.settings.get('on') else 'off'}",
-        f"hotkeys {hotkeys.summary(s, m.preset_names(), taken)}", f"presets in turn {'on' if m.cycle.active else 'off'}", f"focus timer {'on' if m.focus.active else 'off'}", f"following the wallpaper {'on' if m.wallpaper.active else 'off'}", f"someone's home {'on' if m.presence.active else 'off'}", f"lock keys {m.locks.summary()}", f"mute display {m.micmute.summary()}", f"volume keys {m.volume.summary()}", f"pulse for programs {m.attention.summary()}",f"automatic looks {'paused' if m.automations.paused_until() else 'on'}", f"night limit {m.night.describe()['max']}% now" if m.night.applied is not None else f"night limit {'on' if m.night.settings['on'] else 'off'}", f"schedules {len(app.config.data.get('schedules') or [])}",
+        f"hotkeys {hotkeys.summary(s, m.preset_names(), taken)}", f"presets in turn {'on' if m.cycle.active else 'off'}", f"focus timer {'on' if m.focus.active else 'off'}", f"breathing exercise {'on' if m.breathe.active else 'off'}", f"following the wallpaper {'on' if m.wallpaper.active else 'off'}", f"someone's home {'on' if m.presence.active else 'off'}", f"lock keys {m.locks.summary()}", f"mute display {m.micmute.summary()}", f"volume keys {m.volume.summary()}", f"pulse for programs {m.attention.summary()}",f"automatic looks {'paused' if m.automations.paused_until() else 'on'}", f"night limit {m.night.describe()['max']}% now" if m.night.applied is not None else f"night limit {'on' if m.night.settings['on'] else 'off'}", f"schedules {len(app.config.data.get('schedules') or [])}",
         f"sound {m.engine.audio.device or 'not listening now'}"
-        + (" (microphone" + (", not there" if m.engine.audio.missing else "") + ")" if m.engine.audio.source else " (PC's sound)")]))
+        + (f" (one program: {m.engine.audio.app_exe}, {m.engine.audio.app_state or 'not yet'})" if getattr(m.engine.audio, "app_exe", "")
+           else " (microphone" + (", not there" if m.engine.audio.missing else "") + ")" if m.engine.audio.source else " (PC's sound)")]))
     problems = recent_problems()
     out.append("Last warnings in the log:" if problems else "No warnings in the log.")
     out += problems

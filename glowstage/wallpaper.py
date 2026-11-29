@@ -159,6 +159,7 @@ class WallpaperFollow:
         now = time.time() if now is None else now
         m.cycle.cancel()                # these don't both decide what the lights look like
         m.focus.cancel()
+        m.breathe.cancel()
         with self._lock:
             self.since, self.next_look = now, now + LOOK_EVERY
             self._stamp = stamp()

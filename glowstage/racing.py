@@ -1,10 +1,12 @@
 """Racing game lighting: rev lights, start lights and flags for Forza, the F1 games, BeamNG.drive, Live for
-Speed, the older Codemasters games (DiRT, GRID), iRacing and Assetto Corsa (with Competizione). Forza, F1,
+Speed, the older Codemasters games (DiRT, GRID), iRacing, Assetto Corsa (with Competizione), Automobilista 2
+(with Project CARS 2 and 3) and Gran Turismo 7. Forza, F1,
 OutGauge and the Codemasters games have an official setting that sends the car's telemetry
 over UDP to an address you type in (the game's own "Data out" or "Telemetry" settings). iRacing and
 Assetto Corsa publish theirs in Windows shared memory, which is their documented way for dashboards
 and wheels: simracing.py reads that, read-only. Glowstage listens on this PC (127.0.0.1) and looks for
-those blocks only while the switch in Setup -> Games is on; nothing reads the game's own memory and no
+those blocks only while the switch in Setup -> Games is on (Automobilista 2 and Project CARS read the block
+"$pcars2$" the same way; Gran Turismo 7 on a PlayStation is asked for its telemetry by gt7.py, at the console's address); nothing reads the game's own memory and no
 game file is touched, so anti-cheat has nothing to say about it.
 
 This file holds what is specific to the racing games: the packet formats (pure functions, below),
@@ -110,6 +112,8 @@ import time
 from typing import Callable
 
 from .lol import MIN_GAP, PAUSE, STALE
+from . import gt7
+from .gt7 import Gt7Client
 from .simracing import SimReader
 
 log = logging.getLogger(__name__)
@@ -538,13 +542,15 @@ class RacingListener:
     is injectable so tests never open a real port."""
 
     def __init__(self, on_change: Callable[[], None] | None = None, make_socket: Callable[[int], object] | None = None,
-                 clock: Callable[[], float] = time.monotonic, sim_opener: Callable | None = None):
+                 clock: Callable[[], float] = time.monotonic, sim_opener: Callable | None = None,
+                 gt7_socket: Callable[[int], object] | None = None):
         self.state = RacingState()
         self.on_change = on_change or (lambda: None)
         self.make_socket = make_socket or _bind
         self.clock = clock
         self.ports = {"forza": FORZA_PORT, "f1": F1_PORT, "outgauge": OUTGAUGE_PORT}
         self.sim = SimReader(self._sim_read, opener=sim_opener, clock=clock)
+        self.gt7 = Gt7Client(self._sim_read, make_socket=gt7_socket, clock=clock)    # Gran Turismo 7: asks one console on this network
         self.problems: dict[str, str] = {}      # game -> why its port isn't open
         self.ignored = 0                        # packets from anywhere but this PC, or that no game sends: for the log and the tests
         self._was = False
@@ -589,8 +595,11 @@ class RacingListener:
         self._noticed()
 
     def seen(self) -> str:
-        """The sim whose shared memory is open now ("iRacing", "Assetto Corsa"), or ""."""
-        return " · ".join(self.sim.seen())
+        """The sims whose shared memory is open now ("iRacing", "Assetto Corsa"), and the console that is sending, or ""."""
+        found = self.sim.seen()
+        if self.gt7.receiving(self.clock()):
+            found.append(gt7.GAME)
+        return " · ".join(found)
 
     def _noticed(self) -> None:
         """Tell the window when a race starts or ends (the rest it reads every second)."""
@@ -611,8 +620,17 @@ class RacingListener:
     def label(self) -> str:
         return self.state.label()
 
-    def start(self, forza_port: int = FORZA_PORT, f1_port: int = F1_PORT, outgauge_port: int = OUTGAUGE_PORT) -> None:
-        """Opens the three ports and starts looking for the sims' shared memory (again, with these numbers, when it was running)."""
+    def problem(self) -> str:
+        """Why a port isn't open (all of them, one line), or ""."""
+        found = dict(self.problems)
+        if self.gt7.problem:
+            found["gt7"] = self.gt7.problem
+        return " · ".join(v for _, v in sorted(found.items()))
+
+    def start(self, forza_port: int = FORZA_PORT, f1_port: int = F1_PORT, outgauge_port: int = OUTGAUGE_PORT,
+              gt7_address: str = "") -> None:
+        """Opens the three ports and starts looking for the sims' shared memory (again, with these numbers, when it was
+        running). With a console's address, also asks that Gran Turismo 7 console for its telemetry."""
         self.stop()
         self.ports = {"forza": int(forza_port), "f1": int(f1_port), "outgauge": int(outgauge_port)}
         self._stop = stop = threading.Event()
@@ -621,12 +639,14 @@ class RacingListener:
         for t in self._threads:
             t.start()
         self.sim.start()
+        self.gt7.start(gt7_address)
         log.info("Game lighting: listening for racing games (Forza %s, F1 and DiRT %s, BeamNG and LFS %s, iRacing and Assetto Corsa in shared memory)",
                  forza_port, f1_port, outgauge_port)
 
     def stop(self) -> None:
         self._stop.set()
         self.sim.stop()
+        self.gt7.stop()
         self._threads = []
         self.problems = {}
         self.state.last = -1e9                  # (no race any more, at once)

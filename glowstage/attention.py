@@ -23,6 +23,10 @@ it. Nothing is saved: the look simply continues afterwards. It can't get stuck:
   - a light whose state you changed meanwhile is simply let go (your change is already showing).
 The night limit keeps applying: the plain color goes through the light's own ceiling like any other.
 
+The same pulse can be asked for from outside (notify): `Glowstage.exe --flash "#00e05a" --times 3` or
+the link /do/flash/00e05a/3, for a doorbell in Home Assistant or a script that finished. That works
+with the switch for programs off too, goes first over a program's pulse, and runs 1 to 5 times.
+
 The logic (who flashed, which color, how often, the curve of the pulse, which lights) is plain
 Python without Windows. Everything that touches Windows sits in `ShellHook` and `window_program`;
 tests give `Attention` a stand-in for the hook and call `tick` themselves.
@@ -57,6 +61,7 @@ EVERY = 20.0                   # seconds between two pulses for the same program
 FAST_STEP = 0.07               # seconds between two colors sent to a light that takes many (local lights)
 SLOW_STEP = 0.25               # ... to a light on the network
 IDLE = 5.0                     # the thread looks this often when nothing is going on
+MAX_ROUNDS = 5                 # a notification (notify) pulses at most this many times in a row
 
 HSHELL_WINDOWACTIVATED = 4
 HSHELL_RUDEAPPACTIVATED = 0x8004
@@ -193,6 +198,8 @@ class Pulse:
     own: int
     step: float
     sent: float = -1e9
+    rounds: int = 1         # pulses in a row (a notification can ask for more: notify)
+    asked: bool = False     # asked for by a command or a link (notify), not by a program's flash
 
 
 @dataclass
@@ -491,6 +498,46 @@ class Attention:
                 self._end_glow()
                 self._mark()
 
+    def notify(self, color: str, ids: list[str] | None = None, rounds: int = 1, now: float | None = None) -> int:
+        """A pulse asked for by a command or a link (commandline.py --flash, remote.py /do/flash): a
+        doorbell, a finished download, a message from Home Assistant. The same soft swells in `color`,
+        `rounds` times, on `ids` (None: every light), whether or not the switch for programs is on.
+        It goes first: a program's pulse that runs is ended. Lights that are off or that you leave
+        alone are passed by, and the light show keeps its lights. How many lights pulse; ValueError
+        when none can."""
+        color = clean_color(color)
+        if not color:
+            raise ValueError("A color looks like #00ff00")
+        rounds = max(1, min(MAX_ROUNDS, int(rounds)))
+        now = time.monotonic() if now is None else now
+        if self._stop.is_set():
+            raise ValueError("Glowstage is closing")
+        with self._lock:
+            if self.m.show_running():
+                raise ValueError("The light show has the lights now")
+            lights = self._takeable(self.m.targets(ids))
+            if not lights:
+                raise ValueError("No light can show it now: they're off or left alone")
+            soft = self.soft()
+            for dev_id in [d for d in self._pulses if d not in lights]:
+                del self._pulses[dev_id]          # (a program's pulse ends where this one doesn't go)
+                self._send(dev_id, None)
+            for dev_id in lights:
+                dev, st = self.m.devices[dev_id], self.m.states[dev_id]
+                self._pulses[dev_id] = Pulse(now, color, soft, st, st.brightness,
+                                             FAST_STEP if getattr(dev, "fades", False) else SLOW_STEP,
+                                             rounds=rounds, asked=True)
+            self._mark()
+            self._ensure_thread()
+        self._wake.set()
+        return len(lights)
+
+    def _ensure_thread(self) -> None:
+        with self._lock:
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(target=self._run, name="attention", daemon=True)
+                self._thread.start()
+
     def _game_full_screen(self) -> bool:
         try:
             return self._full_screen() == "game"
@@ -528,10 +575,7 @@ class Attention:
             return
         if not self._hook.running():
             self.failed = not self._hook.start()
-        with self._lock:
-            if self._thread is None or not self._thread.is_alive():
-                self._thread = threading.Thread(target=self._run, name="attention", daemon=True)
-                self._thread.start()
+        self._ensure_thread()
         self._wake.set()
 
     def stop(self) -> None:
@@ -541,16 +585,22 @@ class Attention:
         self._wake.set()
 
     def _run(self) -> None:
-        while not self._stop.is_set() and self.enabled():
+        while True:
+            with self._lock:            # (decided under the lock notify takes: a pulse it adds is never lost)
+                if self._stop.is_set() or not (self.enabled() or self.active()):
+                    self.release()
+                    self._thread = None
+                    return
             try:
                 wait = self.tick(time.monotonic())
             except Exception:
                 log.exception("attention: a step failed")
                 self.release()
                 wait = IDLE
+            if not self.enabled() and not self.active():
+                continue                # (a notification is over and the switch is off: end now, not after IDLE)
             self._wake.wait(wait)
             self._wake.clear()
-        self.release()
 
     @property
     def painted(self) -> frozenset:
@@ -578,15 +628,16 @@ class Attention:
                 self._mark()
 
     def _step(self, now: float) -> float:
-        if not self.enabled() or self._stop.is_set() or (self.active() and self.m.show_running()):
-            self.release()
+        if self._stop.is_set() or (self.active() and self.m.show_running()) or (
+                not self.enabled() and not any(p.asked for p in self._pulses.values())):
+            self.release()               # (a notification runs to its end with the switch off; the rest stops)
             return IDLE
         wait = IDLE
         for dev_id in list(self._pulses):
             pulse = self._pulses[dev_id]
             state = self._status(dev_id, pulse.st)
             t = now - pulse.start
-            if state != "ok" or not 0 <= t < duration(pulse.soft):
+            if state != "ok" or not 0 <= t < duration(pulse.soft) * pulse.rounds:
                 del self._pulses[dev_id]
                 glow = self._glow
                 if state == "changed":
@@ -598,7 +649,7 @@ class Attention:
                 continue
             if now - pulse.sent >= pulse.step:
                 pulse.sent = now
-                self._send(dev_id, pulse.color, level(t, pulse.own, pulse.soft))
+                self._send(dev_id, pulse.color, level(t % duration(pulse.soft), pulse.own, pulse.soft))
             wait = min(wait, pulse.step)
         glow = self._glow
         if glow is not None:

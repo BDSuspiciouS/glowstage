@@ -365,13 +365,14 @@ function renderHomeNotes() {
   const wake = S.data.wake;
   const cycle = S.data.cycle;
   const focus = S.data.focus;
+  const breathe = S.data.breathe;
   const paused = S.data.autoPaused;
   const night = S.data.night && S.data.night.active ? S.data.night : null;
   const home = S.data.presence && S.data.presence.on ? S.data.presence : null;
   const news = !S.newsClosed && S.data.whatsNew;
   const asking = (S.data.openrgb || {}).status === "asking";   // a Windows prompt for OpenRGB waits for an answer
   const sig = JSON.stringify([asking, home && [home.plan, home.going], showUpdate && up, showSupport, S.data.auto, upd.state, upd.ready, Math.round((upd.progress || 0) * 50), upd.message,
-    sleep && sleep.until, wake && wake.until, cycle && [cycle.now, cycle.next, cycle.at], focus && [focus.phase, focus.label, focus.text], !!S.data.wallpaper, paused, night && [night.max, night.until], news && news.version, showOff && gone.map(d => [d.id, d.name, d.error]), S.offChecking]);
+    sleep && sleep.until, wake && wake.until, cycle && [cycle.now, cycle.next, cycle.at], focus && [focus.phase, focus.label, focus.text], breathe && [breathe.phase, breathe.label, breathe.text], !!S.data.wallpaper, paused, night && [night.max, night.until], news && news.version, showOff && gone.map(d => [d.id, d.name, d.error]), S.offChecking]);
   if (host.dataset.sig === sig) return;
   host.dataset.sig = sig;
   // (the notes are rebuilt when what they say changes, every minute for the focus timer: a button
@@ -413,6 +414,11 @@ function renderHomeNotes() {
       h("div", { class: "note-actions" },
         h("button", { class: "btn", type: "button", text: "Skip", onclick: skipFocus }),
         h("button", { class: "btn", type: "button", text: "Stop", onclick: stopFocus }))) : null,
+    breathe ? h("div", { class: "note card", role: "status" },
+      h("span", { class: "note-icon" }, icon("breath")),
+      h("div", { class: "note-text" }, h("strong", { text: breathe.label }), h("span", { class: "muted", text: breathe.text })),
+      breathe.phase === "done" ? null : h("div", { class: "note-actions" },
+        h("button", { class: "btn", type: "button", text: "Stop", onclick: stopBreathe }))) : null,
     S.data.wallpaper ? h("div", { class: "note card", role: "status" },
       h("span", { class: "note-icon" }, icon("palette")),
       h("div", { class: "note-text" }, h("strong", { text: "Following your wallpaper" }),
@@ -500,6 +506,7 @@ function renderHomeNotes() {
 function showNew(where) {
   if (where === "sleep") return openSleepTimer();
   if (where === "focus") return openFocus();
+  if (where === "breathe") return openBreathe();
   if (where === "show:colors") {         // the Light show page, at its Colors choice
     go("show");
     const pick = $("#show-colors-mine");
@@ -676,6 +683,50 @@ function openFocus() {
     },
   });
   setTimeout(() => work.focus(), 30);
+}
+
+/** Home → Breathe: a short breathing exercise in light (breathe.py). */
+function openBreathe() {
+  const d = S.data, running = d.breathe && d.breathe.phase !== "done" && d.breathe.pattern ? d.breathe : null;
+  const last = (d.settings || {}).breathe_last || {};
+  const choose = (id, label, options, value) => {
+    const select = h("select", { id, "aria-label": label }, options.map(([v, t]) => h("option", { value: String(v), text: t, selected: String(v) === String(value) })));
+    return [h("label", { class: "field-label", for: id, text: label }), select];
+  };
+  const places = [["", "All lights"]];
+  if (groupIds("pc").length) places.push(["pc", "PC lights"]);
+  if (groupIds("room").length) places.push(["room", "Room lights"]);
+  for (const g of d.groups || []) if (myGroupIds(g).length) places.push([g.name, g.name]);
+  const group = running ? running.group : last.group || "";
+  const [patternLabel, pattern] = choose("breathe-pattern", "Pattern", [
+    ["calm", "Calm: in 4, out 6"], ["box", "Box: in 4, hold 4, out 4, hold 4"], ["478", "4-7-8: in 4, hold 7, out 8"]], (running ? running.pattern : last.pattern) || "calm");
+  const [lengthLabel, length] = choose("breathe-length", "Length", [1, 3, 5, 10].map(m => [m, plainMinutes(m)]), (running ? running.minutes : last.minutes) || 3);
+  const [colorLabel, color] = choose("breathe-color", "Color", [
+    ["teal", "Teal blue"], ["blue", "Soft blue"], ["lavender", "Lavender"], ["green", "Sage green"], ["amber", "Warm amber"]], (running ? running.color : last.color) || "teal");
+  const [placeLabel, place] = choose("breathe-place", "Lights", places, places.some(p => p[0] === group) ? group : "");
+  openModal({
+    title: "Breathe",
+    body: h("div", {},
+      h("p", { class: "hint", text: running
+        ? `Running now: ${running.label}. Starting again begins with the first breath.`
+        : "A calm minute in light. Your lights brighten slowly as you breathe in and dim as you breathe out. Afterwards they go back as they were." }),
+      h("div", { class: "focus-grid" }, patternLabel, pattern, lengthLabel, length, colorLabel, color, placeLabel, place)),
+    ok: "Start",
+    onOk: async () => {
+      const r = await callRaw("start_breathe", pattern.value, +length.value, color.value, place.value);
+      if (!r || r.ok === false) return (r && r.error) || "Couldn't start";
+      toast(`Breathing exercise started: ${plainMinutes(+length.value)}`);
+      refresh(true);
+      return true;
+    },
+  });
+  setTimeout(() => pattern.focus(), 30);
+}
+
+const plainMinutes = n => `${n} minute${n === 1 ? "" : "s"}`;
+
+async function stopBreathe() {
+  await call("stop_breathe"); toast("Breathing exercise stopped: your lights are back"); refresh(true);
 }
 
 async function skipFocus() {
@@ -2294,7 +2345,7 @@ function buildEffects() {
     class: "fx-card" + (e.group === "music" ? " fx-music" : ""), type: "button", "data-fx": e.id,
     onclick: () => sendTargets({ mode: "effect", on: true, effect: e.id }, "fx"),
   }, h("canvas", { height: "14" }), h("span", { class: "fx-name", text: e.name, title: e.name }));
-  const anim = S.data.effects.filter(e => e.group !== "music" && e.group !== "game");
+  const anim = S.data.effects.filter(e => e.group !== "music" && e.group !== "game" && e.group !== "timer");
   const music = S.data.effects.filter(e => e.group === "music");
   fill($("#fx-grid"), 
     h("div", { class: "fx-group" }, icon("spark"), "Animations"),
@@ -2542,7 +2593,10 @@ function renderShow() {
       ? `Started by itself for the music · back to your lights after 30 s of quiet`
       : running.length ? `Running on ${running.length} of ${all.length} lights`
       : out ? `Uses ${all.length} lights, ${out} sit${out === 1 ? "s" : ""} it out` : `Uses all ${all.length} lights`)
-    + (audio.source ? (audio.missing ? " · The microphone isn't there" : ` · listening to ${audio.device || "your microphone"}`)
+    + (audio.app ? (audio.app.state === "not_running" ? ` · ${audio.app.name} isn't running`
+                    : audio.app.state === "fallback" ? ` · listening to ${audio.device || "your PC's sound output"} (${audio.app.name} can't be heard alone)`
+                    : ` · listening to ${audio.app.name} only`)
+      : audio.source ? (audio.missing ? " · The microphone isn't there" : ` · listening to ${audio.device || "your microphone"}`)
                     : ` · listening to ${audio.device || "your PC's sound output"}`);
   const p = running[0] || all[0];
   if (S.dragging !== "__intensity") {
@@ -2557,7 +2611,8 @@ function renderShow() {
   $("#show-auto").checked = !!S.data.settings.auto_show;
   renderShowColors();
   const g = S.data.genreAi;
-  const hears = audio.source ? "Listens to your microphone on this PC only (the sound is analyzed as it comes in and thrown away: nothing is recorded, saved or sent)"
+  const hears = audio.app ? `Listens to the sound of ${audio.app.name} only (the sound is analyzed on this PC as it plays and thrown away: nothing is recorded, saved or sent)`
+              : audio.source ? "Listens to your microphone on this PC only (the sound is analyzed as it comes in and thrown away: nothing is recorded, saved or sent)"
                              : "Listens to what your PC plays (no microphone)";
   $("#show-how").textContent = g && g.installed
     ? `${hears}, hears which of 400 music styles it is with the enhanced genre AI on this PC, and follows the beat, build-ups and drops.`
@@ -2567,11 +2622,14 @@ function renderShow() {
   renderSync(audio);
 }
 
-/* Listen to: what this PC plays (the default) or a microphone, for music that doesn't come from the PC.
-   The list of microphones is asked for only once "A microphone" is chosen; listing them opens none. */
+/* Listen to: what this PC plays (the default), one program (only its sound moves the lights), or a
+   microphone, for music that doesn't come from the PC. The lists of microphones and programs are asked
+   for only once one of them is chosen; listing them opens none. */
 const MIC_NOTE = "Windows shows its microphone icon in the taskbar while the show or a music look is running, and the microphone is let go when it stops. "
   + "The sound is analyzed on this PC as it comes in and thrown away: nothing is recorded, saved or sent. "
   + "Start by itself still follows the PC's own sound, never the room.";
+const APP_NOTE = "Only this program's sound is analyzed, on this PC, as it plays and thrown away: nothing is recorded, saved or sent. "
+  + "When it plays nothing, the lights stay quiet. Start by itself still follows the PC's own sound.";
 let micsLoading = false;
 
 async function loadMics() {
@@ -2580,19 +2638,51 @@ async function loadMics() {
   const r = await callRaw("show_inputs");
   micsLoading = false;
   S.mics = r && r.ok !== false && r.result ? r.result.inputs : (S.mics || []);
-  if (!r || r.ok === false) toast((r && r.error) || "Couldn't list the microphones", true);
+  S.apps = r && r.ok !== false && r.result ? (r.result.apps || []) : (S.apps || []);
+  if (!r || r.ok === false) toast((r && r.error) || "Couldn't list the microphones and programs", true);
   if (S.data) renderListen(S.data.audio || {});
 }
 
+function renderApps(audio) {
+  const apps = S.apps || [];
+  const chosen = audio.app ? audio.app.exe : "";
+  const key = JSON.stringify([chosen, apps]);
+  const pick = $("#show-app-pick");
+  if (S.appKey !== key) {      // (not rebuilt every second: that would close the open list)
+    S.appKey = key;
+    const options = [...(chosen ? [] : [["", "Choose a program"]]),
+      ...apps.map(a => [`app:${a.exe}`, a.playing ? a.name : `${a.name} (not playing now)`])];
+    if (chosen && !apps.some(a => a.exe === chosen)) options.push([`app:${chosen}`, audio.app.name]);
+    fill(pick, options.map(([v, t]) => h("option", { value: v, text: t, selected: v === (chosen ? `app:${chosen}` : "") })));
+    pick.value = chosen ? `app:${chosen}` : "";
+  }
+  const note = $("#show-app-note"), state = audio.app && audio.app.state;
+  const warn = state === "not_running" || state === "fallback";
+  note.classList.toggle("is-warn", warn);
+  note.textContent = state === "not_running" ? `${audio.app.name} isn't running. The show waits for it and listens again when it starts.`
+    : state === "fallback" ? "Glowstage can't listen to just this program on this PC right now, so the show hears everything the PC plays."
+    : !chosen && !apps.length ? "No program is playing sound right now. Start one, play something, then pick it here."
+    : APP_NOTE;
+}
+
 function renderListen(audio) {
-  const mic = !!audio.source;
-  $("#show-listen-pc").setAttribute("aria-checked", String(!mic));
+  const app = !!audio.app || !!S.appPending, mic = !!audio.source && !audio.app && !S.appPending;
+  const pc = !app && !mic;
+  $("#show-listen-pc").setAttribute("aria-checked", String(pc));
+  $("#show-listen-app").setAttribute("aria-checked", String(app));
   $("#show-listen-mic").setAttribute("aria-checked", String(mic));
+  $("#show-listen-app").hidden = audio.appsOk === false && !app;      // (not on a Windows without it)
   rovingRadios($("#show-listen-pc").parentElement);
-  $("#show-listen-sub").textContent = mic
-    ? "A microphone hears the room: for a record player, a party or a band."
+  $("#show-listen-sub").textContent = app
+    ? (audio.app ? `Only ${audio.app.name}: Discord and game sounds don't move the lights` : "Only the program you pick: other sounds don't move the lights")
+    : mic ? "A microphone hears the room: for a record player, a party or a band."
     : "The sound this PC plays, as it always has. No microphone.";
+  $("#show-app-box").hidden = !app;
   $("#show-mic-box").hidden = !mic;
+  if (app) {
+    if (!S.apps && !micsLoading) loadMics();
+    renderApps(audio);
+  }
   if (!mic) return;
   if (!S.mics && !micsLoading) loadMics();
   const mics = S.mics || [];
@@ -2690,8 +2780,8 @@ function renderSync(audio) {
   }
   const out = audio.device ? audio.device.replace(/^\w+ \((?:\d+- )?(.+)\)$/, "$1") : "";
   $("#show-sync-hint").textContent = !sync.auto
-    ? `Set for ${out || (audio.source ? "this microphone" : "every sound output")}.`
-    : audio.source ? "A microphone hears the music as it plays, so the lights don't wait. Lights ahead of the music? Slide right."
+    ? `Set for ${out || (audio.source && !audio.app ? "this microphone" : "every sound output")}.`
+    : audio.source && !audio.app ? "A microphone hears the music as it plays, so the lights don't wait. Lights ahead of the music? Slide right."
     : audio.kind === "bluetooth" ? "Bluetooth plays the sound about 0.2 s late, so the lights wait for it."
     : audio.kind === "remote" ? "Remote Desktop delays the sound. Lights ahead of the music? Slide right."
     : "Lights ahead of the music? Slide right. Behind it? Slide left.";
@@ -2888,6 +2978,7 @@ function bindStatic() {
   $("#all-power").addEventListener("click", () => toggleStrip("__all"));
   $("#sleep-timer").addEventListener("click", openSleepTimer);
   $("#focus-timer").addEventListener("click", openFocus);
+  $("#breathe").addEventListener("click", openBreathe);
   bindSlider($("#master-slider"), "__all", v => send(null, { brightness: v }, "bri:all"));
   $("#sheet-close").addEventListener("click", closeSheet);
   $("#sheet-power").addEventListener("click", () => {
@@ -2979,14 +3070,24 @@ function bindStatic() {
   const listen = async value => {
     const r = await callRaw("set_show_input", value);
     if (!r || r.ok === false) { toast((r && r.error) || "Something went wrong", true); return; }
-    S.mics = null;
-    S.micKey = "";
+    S.mics = S.apps = null;
+    S.micKey = S.appKey = "";
+    S.appPending = false;
     refresh(true);
   };
-  $("#show-listen-pc").addEventListener("click", () => { if (S.data.audio.source) listen(""); });
-  $("#show-listen-mic").addEventListener("click", () => { if (!S.data.audio.source) listen("default"); });
+  const micChosen = () => !!S.data.audio.source && !S.data.audio.app;
+  $("#show-listen-pc").addEventListener("click", () => { if (S.data.audio.source || S.appPending) listen(""); });
+  $("#show-listen-app").addEventListener("click", () => {
+    if (S.data.audio.app || S.appPending) return;
+    S.appPending = true;      // (the choice is made in the list: until then the show keeps listening as it did)
+    S.apps = null;
+    renderListen(S.data.audio);
+  });
+  $("#show-listen-mic").addEventListener("click", () => { if (!micChosen()) listen("default"); });
   $("#show-mic-pick").addEventListener("change", e => listen(e.target.value));
-  $("#show-mic-pick").addEventListener("focus", () => { if (S.data.audio.source) loadMics(); });   // (a microphone plugged in since)
+  $("#show-mic-pick").addEventListener("focus", () => { if (micChosen()) loadMics(); });   // (a microphone plugged in since)
+  $("#show-app-pick").addEventListener("change", e => { if (e.target.value) listen(e.target.value); });
+  $("#show-app-pick").addEventListener("focus", () => loadMics());   // (a program that started playing since)
   $("#show-auto").addEventListener("change", async e => {
     await call("set_setting", "auto_show", e.target.checked);
     if (e.target.checked) toast("The show starts by itself when music plays");
@@ -3055,6 +3156,8 @@ function searchItems() {
   if (d.cycle) add(0, "Stop presets in turn", stopCycle);
   add(0, "Start a focus timer", openFocus);
   if (d.focus) add(0, "Stop the focus timer", stopFocus);
+  add(0, "Breathe with your lights", openBreathe);
+  if (d.breathe && d.breathe.phase !== "done") add(0, "Stop the breathing exercise", stopBreathe);
   if (d.autoPaused) add(0, "Resume automatic looks", resumeAutomatic);
   else {
     add(0, "Pause automatic looks for an hour", () => pauseAutomatic(60));
@@ -3076,7 +3179,7 @@ function searchItems() {
   add(0, "Keyboard shortcuts", openKeys);
   for (const p of d.presets || []) add(1, p.name, () => applyPreset(p));
   for (const l of visible()) add(2, l.name, () => selectStrip(l.id, false));
-  for (const e of d.effects || []) add(3, e.name, () => {
+  for (const e of (d.effects || []).filter(e => e.group !== "timer")) add(3, e.name, () => {   // (the breathing look only runs from its exercise)
     S.selected = null;                                  // (every light, as with all lights chosen in Color & effects)
     sendTargets({ mode: "effect", on: true, effect: e.id }, "fx");
     toast(`${e.name} is on for all lights`);
@@ -3102,7 +3205,7 @@ function commandContext() {
     presets: (d.presets || []).map(p => p.name),
     groups: (d.groups || []).filter(g => myGroupIds(g).length).map(g => ({ name: g.name })),
     lights: visible().map(l => ({ id: l.id, name: l.name, group: l.group === "pc" ? "pc" : "room" })),
-    effects: (d.effects || []).map(e => ({ id: e.id, name: e.name, group: e.group })),
+    effects: (d.effects || []).filter(e => e.group !== "timer").map(e => ({ id: e.id, name: e.name, group: e.group })),
     showOn: runningShow().length > 0,
     focus: { lastWork: last.work, lastRest: last.rest },
   };
@@ -3217,6 +3320,16 @@ async function runCommand(a, label) {
     }
     case "focusStop":
       return S.data.focus ? stopFocus() : toast("No focus timer is running");
+    case "breathe": {
+      const b = (S.data.settings || {}).breathe_last || {};
+      const pattern = a.pattern || b.pattern || "calm", minutes = a.minutes || b.minutes || 3;
+      const r = await callRaw("start_breathe", pattern, minutes, b.color || "", b.group || "");
+      if (!r || r.ok === false) return toast((r && r.error) || "Couldn't start", true);
+      refresh(true);
+      return toast(`Breathing exercise started: ${plainMinutes(minutes)}`);
+    }
+    case "breatheStop":
+      return S.data.breathe && S.data.breathe.phase !== "done" ? stopBreathe() : toast("No breathing exercise is running");
     case "pause":
       return pauseAutomatic(a.minutes);
     case "resume":
