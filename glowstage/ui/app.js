@@ -367,7 +367,8 @@ function renderHomeNotes() {
   const night = S.data.night && S.data.night.active ? S.data.night : null;
   const home = S.data.presence && S.data.presence.on ? S.data.presence : null;
   const news = !S.newsClosed && S.data.whatsNew;
-  const sig = JSON.stringify([home && [home.plan, home.going], showUpdate && up, showSupport, S.data.auto, upd.state, upd.ready, Math.round((upd.progress || 0) * 50), upd.message,
+  const asking = (S.data.openrgb || {}).status === "asking";   // a Windows prompt for OpenRGB waits for an answer
+  const sig = JSON.stringify([asking, home && [home.plan, home.going], showUpdate && up, showSupport, S.data.auto, upd.state, upd.ready, Math.round((upd.progress || 0) * 50), upd.message,
     sleep && sleep.until, wake && wake.until, cycle && [cycle.now, cycle.next, cycle.at], focus && [focus.phase, focus.label, focus.text], !!S.data.wallpaper, paused, night && [night.max, night.until], news && news.version, showOff && gone.map(d => [d.id, d.name, d.error]), S.offChecking]);
   if (host.dataset.sig === sig) return;
   host.dataset.sig = sig;
@@ -376,6 +377,11 @@ function renderHomeNotes() {
   const had = host.contains(document.activeElement) ? document.activeElement : null;
   const keep = had && { at: [...host.children].indexOf(had.closest(".note")), text: had.textContent };
   fill(host,
+    asking ? h("div", { class: "note card note-offline", role: "status" },
+      h("span", { class: "note-icon" }, icon("power")),
+      h("div", { class: "note-text" },
+        h("strong", { role: "heading", "aria-level": "2", text: "Windows is asking about OpenRGB" }),
+        h("span", { class: "muted", text: "Your PC's lights come back once you choose Yes on the Windows prompt. Don't see it? It waits behind a blinking shield on the taskbar." }))) : null,
     home ? h("div", { class: "note card", role: "status" },
       h("span", { class: "note-icon" }, icon("bulb")),
       h("div", { class: "note-text" },
@@ -1280,6 +1286,15 @@ function openPresetMenu(p) {
           } }),
         h("button", { class: "btn", type: "button", text: "Copy as a code", title: "A short text to paste on Reddit or Discord: it holds the looks, never your light names",
           onclick: () => copyPresetCode(p) }),
+        h("button", { class: "btn", type: "button", text: "Desktop shortcut", title: "A shortcut on your Desktop that switches this preset on",
+          onclick: async () => {
+            const r = await callRaw("preset_shortcut", p.name);
+            if (!r || r.ok === false) { toast((r && r.error) || "That didn't work", true); return; }
+            closeModal();
+            toast(`“${r.result}” is on your desktop`);
+          } }),
+        h("button", { class: "btn", type: "button", text: "Copy command", title: "The command line for a Stream Deck, AutoHotkey or a script",
+          onclick: () => copyPresetCommand(p) }),
         h("button", { class: "btn btn-quiet", type: "button", text: "Delete…", onclick: () => { closeModal(); confirmDeletePreset(p.name); } }))),
     ok: "Save name",
     onOk: async () => {
@@ -1319,6 +1334,19 @@ async function copyPresetCode(p) {
   const box = h("textarea", { class: "code-box", readonly: true, "aria-label": "The preset code" });
   box.value = r.result;
   openModal({ title: `Code for ${p.name}`, body: h("div", {}, h("p", { class: "hint", style: "margin-bottom:10px", text: "Select it, copy it and paste it anywhere to share." }), box),
+    ok: "Done", cancel: false, onOk: () => true });
+  setTimeout(() => { box.focus(); box.select(); }, 30);
+}
+
+/** A preset's menu → Copy command. If the clipboard won't take it, the command is shown to copy by hand. */
+async function copyPresetCommand(p) {
+  const r = await callRaw("preset_command", p.name);
+  if (!r || r.ok === false) { toast((r && r.error) || "That didn't work", true); return; }
+  closeModal();
+  if (await copyText(r.result)) { toast("Copied"); return; }
+  const box = h("textarea", { class: "code-box", readonly: true, "aria-label": "The command" });
+  box.value = r.result;
+  openModal({ title: `Command for ${p.name}`, body: h("div", {}, h("p", { class: "hint", style: "margin-bottom:10px", text: "Select it and copy it." }), box),
     ok: "Done", cancel: false, onOk: () => true });
   setTimeout(() => { box.focus(); box.select(); }, 30);
 }

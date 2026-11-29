@@ -74,12 +74,13 @@ def _plain(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", re.sub(r"^\s*key\s*:", "", str(name or "").lower()))
 
 
-def _by_name(dev) -> dict[str, int]:
-    """OpenRGB: the LED that is named after the key. (Not the motherboard's headers: their pixels
-    are only some of the device's LEDs.)"""
+def _by_name(dev, labels=LABELS) -> dict[str, int]:
+    """OpenRGB: the LED that is named after the key (`labels`: key -> a name, or several). (Not the
+    motherboard's headers: their pixels are only some of the device's LEDs.)"""
     if getattr(dev, "zone_names", None):
         return {}
-    wanted = {_plain(label): name for name, label in LABELS.items()}
+    wanted = {_plain(label): name for name, names in labels.items()
+              for label in ([names] if isinstance(names, str) else names)}
     out: dict[str, int] = {}
     for i, led in enumerate(getattr(getattr(dev, "_dev", None), "leds", None) or []):
         name = wanted.get(_plain(getattr(led, "name", "")))
@@ -88,13 +89,13 @@ def _by_name(dev) -> dict[str, int]:
     return out
 
 
-def _by_layout(dev) -> dict[str, int]:
+def _by_layout(dev, vks=VK) -> dict[str, int]:
     """QMK: the pixel nearest to where keys.py puts the key, when one is close enough."""
     geometry = (getattr(dev, "fixture", None) or {}).get("geometry")
     if not geometry:
         return {}
     out: dict[str, int] = {}
-    for name, vk in VK.items():
+    for name, vk in vks.items():
         at = key_table.KEYS.get(vk)        # (a tenkeyless board has no Num Lock: nothing is lit then)
         if not at:
             continue
@@ -108,25 +109,26 @@ def _by_layout(dev) -> dict[str, int]:
     return out
 
 
-def _razer(dev) -> dict[str, int]:
+def _razer(dev, spots=RAZER_KEYS) -> dict[str, int]:
     """Razer's keyboard: pixels run column by column (RazerLight), 6 rows by 22 columns."""
     if getattr(dev, "type_id", "") != "keyboard" or (getattr(dev, "rows", 0), getattr(dev, "cols", 0)) != (6, 22):
         return {}
-    return {name: c * 6 + r for name, (r, c) in RAZER_KEYS.items()}
+    return {name: c * 6 + r for name, (r, c) in spots.items()}
 
 
-def find_leds(dev) -> dict[str, int]:
+def find_leds(dev, vks=VK, labels=LABELS, spots=RAZER_KEYS) -> dict[str, int]:
     """Which pixel of this light is each lock's key: {"caps": 53, ...}; {} for anything that isn't
-    a keyboard Glowstage knows the keys of."""
+    a keyboard Glowstage knows the keys of. The three tables say what to look for (virtual key,
+    OpenRGB name, Razer grid spot); micmute.py asks for other keys the same way."""
     if not getattr(dev, "pixel_count", 0):
         return {}
     kind = getattr(dev, "kind", "")
     if kind == "openrgb":
-        return _by_name(dev)
+        return _by_name(dev, labels)
     if kind == "qmk":
-        return _by_layout(dev)
+        return _by_layout(dev, vks)
     if kind == "razer":
-        return _razer(dev)
+        return _razer(dev, spots)
     return {}
 
 

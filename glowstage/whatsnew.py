@@ -26,6 +26,12 @@ NOTES: dict[str, list[dict]] = {
          "text": "Switch it on and a new version downloads quietly and goes in when you quit, or while your PC sits unused."},
         {"title": "Your PC's lights after a restart", "go": "setup:pc",
          "text": "When Windows keeps OpenRGB's port for itself, OpenRGB now moves to a free one, so your PC's lights stay."},
+        {"title": "Mute your microphone with one key", "go": "setup:app",
+         "text": "One key mutes the microphone for every program, and a key on your keyboard or a light turns red while it's muted."},
+        {"title": "Your lights from a shortcut or a Stream Deck", "go": "setup:app",
+         "text": "Put a preset on your desktop, or start one from a Stream Deck or a script, without opening the window."},
+        {"title": "BeamNG.drive, Live for Speed and DiRT", "go": "setup:games",
+         "text": "Rev lights now in BeamNG.drive, Live for Speed, DiRT Rally 2.0, DiRT 4 and GRID too: one setting in the game."},
     ],
     "0.9.9": [
         {"title": "Rev lights for racing games", "go": "setup:games",

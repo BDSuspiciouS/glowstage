@@ -94,8 +94,17 @@
       "nanoleaf:1": { start: 0, end: 1, layer: "back", custom: false }, "hue:001788:3": { start: 0, end: 1, layer: "back", custom: false },
     },
     about: { name: "Glowstage", version: "0.9.10", repo: "https://github.com/example/glowstage",
-      donate: [{ name: "GitHub Sponsors", url: "https://github.com/sponsors/example" }, { name: "Card or iDEAL", url: "https://buy.stripe.com/example" }, { name: "PayPal", url: "https://paypal.me/example" }] },
-    openrgb: { status: "connected", message: "Connected · 2 devices", path: "C:\\Program Files\\Glowstage\\tools\\OpenRGB\\OpenRGB.exe",
+      donate: [{ name: "GitHub Sponsors", url: "https://github.com/sponsors/example" }, { name: "Card or iDEAL", url: "https://buy.stripe.com/example" }, { name: "PayPal", url: "https://paypal.me/example" }],
+      commandLine: { prefix: "\"C:\\Program Files\\Glowstage\\Glowstage.exe\"", rows: [
+        { args: "--on", text: "Switch the lights on" }, { args: "--off", text: "Switch the lights off" },
+        { args: "--toggle", text: "Off when any light is on, on when none is" }, { args: "--preset \"Movie night\"", text: "Apply a preset" },
+        { args: "--brightness 40", text: "Brightness from 0 to 100, for the lights that are on" },
+        { args: "--color \"#ffb46b\"", text: "A plain color on the lights" }, { args: "--effect \"Aurora\"", text: "A look, by its name" },
+        { args: "--group room --off", text: "Only the lights of pc, room or one of your groups" }] } },
+    openrgb: { ...(/[?&]asking/.test(location.search)
+        ? { status: "asking", message: "Windows asks whether OpenRGB may start as administrator. Choose Yes on that prompt: if you don't see it, it waits behind a blinking shield on the taskbar." }
+        : { status: "connected", message: "Connected · 2 devices" }),
+      path: "C:\\Program Files\\Glowstage\\tools\\OpenRGB\\OpenRGB.exe",
       bundled: true, elevated: false, pawnio: true, autoLaunch: true, install: { state: "idle", progress: 0, message: "", version: "1.1" },
       port: /[?&]port/.test(location.search) ? 6743 : 6742,
       portNote: /[?&]port/.test(location.search) ? "Windows keeps port 6742 for itself since it started, so OpenRGB uses port 6743 for now." : "" },
@@ -156,7 +165,7 @@
       { title: "Pulse with the music", go: "pulse", text: "Any look, or a plain color, can swell gently with the beat of what your PC plays, without becoming a light show." },
       { title: "Updates that install themselves", go: "setup:app", text: "Switch it on and a new version downloads quietly and goes in when you quit, or while your PC sits unused." },
       { title: "Your PC's lights after a restart", go: "setup:pc", text: "When Windows keeps OpenRGB's port for itself, OpenRGB now moves to a free one, so your PC's lights stay." },
-      { title: "Rev lights for racing games", go: "setup:games", text: "Forza, F1, iRacing and Assetto Corsa fill your room like a rev counter, and F1's start lights come on above your desk." },
+      { title: "Rev lights for racing games", go: "setup:games", text: "Forza, F1, BeamNG.drive, Live for Speed, DiRT, iRacing and Assetto Corsa fill your room like a rev counter, and F1's start lights come on above your desk." },
       { title: "Ctrl+K understands you", go: "search", text: "Type \"desk red\", \"30%\", \"storm\", \"sleep 45\" or \"pause 1h\" and press Enter." },
       { title: "Someone's home, while you're away", go: "setup:schedule", text: "On holiday, your room's lights come on in the evening and go off at night, a little different every day." },
       { title: "WiZ, Razer and SteelSeries", go: "setup:lights", text: "WiZ bulbs on your network, and Razer and SteelSeries devices through Synapse or GG when those hold them." }] } : null,
@@ -175,6 +184,9 @@
       status: "off", version: "", streaming: /[?&]auto=live/.test(location.search), recording: false, live: false, text: "" },
     lockKeys: { on: /[?&]lockkeys/.test(location.search), which: ["caps", "num", "scroll"], color: "",   // (?nokeys: no keyboard it knows the keys of)
       keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard", locks: ["Caps Lock", "Scroll Lock"] }] },
+    micMute: { key: /[?&]micmute/.test(location.search) ? "scroll" : "", light: "", call: false, color: "", muted: false, shown: false,   // (?nokeys: no keyboard it knows the keys of)
+      keys: [{ id: "scroll", label: "Scroll Lock" }, { id: "pause", label: "Pause" }, { id: "esc", label: "Esc" }, { id: "caps", label: "Caps Lock" }, { id: "num", label: "Num Lock" }],
+      keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard", keys: ["Scroll Lock", "Pause", "Esc", "Caps Lock"] }] },
     games: { cs2: { found: true, connected: /[?&]cs2\b/.test(location.search), fileThere: true, receiving: /[?&]cs2\b/.test(location.search),
       inMatch: /[?&]cs2\b/.test(location.search), team: "CT", health: 87 },
       lol: { on: /[?&]lol\b/.test(location.search), receiving: /[?&]lol\b/.test(location.search),
@@ -183,10 +195,11 @@
         inMatch: /[?&]dota\b/.test(location.search), team: "radiant", health: 64 },
       rl: { found: true, connected: /[?&]rl\b/.test(location.search), fileThere: true, receiving: /[?&]rl\b/.test(location.search),
         inMatch: /[?&]rl\b/.test(location.search), team: "orange", boost: 64 },
-      racing: { on: /[?&]racing\b/.test(location.search), forzaPort: 5300, f1Port: 20777, receiving: /[?&]racing\b/.test(location.search),
-        inRace: /[?&]racing\b/.test(location.search), game: (location.search.match(/[?&]racing=(Forza|F1 24|iRacing|Assetto Corsa)/) || [])[1] || "Forza", seen: "", problem: "" } },
+      racing: { on: /[?&]racing\b/.test(location.search), forzaPort: 5300, f1Port: 20777, outgaugePort: 4444, receiving: /[?&]racing\b/.test(location.search),
+        inRace: /[?&]racing\b/.test(location.search), game: (location.search.match(/[?&]racing=(Forza|F1 24|BeamNG.drive|Live for Speed|DiRT \/ GRID|iRacing|Assetto Corsa)/) || [])[1] || "Forza", seen: "", problem: "" } },
     settings: { recent_colors: ["#ff8800", "#2d9cff", "#ffb46b", "#9b59ff", "#00e0a0"], close_to_tray: true, start_minimized: false, restore_on_launch: true, autostart: false, show_strobe: true, glide: "smooth", theme: (location.search.match(/[?&]theme=(light|system|dark)/) || [])[1] || "dark", show_colors: /[?&]mycolors/.test(location.search) ? ["#ff3ca0", "#00d9ff", "#ffd000"] : [], soft_flashes: /[?&]soft/.test(location.search), auto_show: /[?&]auto=music/.test(location.search), show_input: micAsked === "usb" ? "mic-usb" : micAsked, auto_game: "preset:Gaming", auto_video: "", auto_call: /[?&]auto=call/.test(location.search) ? "preset:Gaming" : "", auto_live: /[?&](auto=live|obs)/.test(location.search) ? "preset:Focus" : "",
       lock_keys: /[?&]lockkeys/.test(location.search), lock_keys_which: ["caps", "num", "scroll"], lock_keys_color: "",
+      mic_mute_key: /[?&]micmute/.test(location.search) ? "scroll" : "", mic_mute_light: "", mic_mute_call: false, mic_mute_color: "",
       lights_on_at_startup: true, pc_lights_off_at_shutdown: true, room_lights_off_at_shutdown: true, away_lights: "", flow: false,
       setup_done: !/[?&]tour\b/.test(location.search) },
   };
@@ -263,7 +276,8 @@
       ["show", "The light show on or off", "Ctrl+Alt+Shift+S"], ["brighter", "Brighter (hold it to keep going)", "Ctrl+Alt+Shift+Up"],
       ["darker", "Darker (hold it to keep going)", "Ctrl+Alt+Shift+Down"], ["sleep", "Sleep timer: fade out in 30 minutes, or cancel it", "Ctrl+Alt+Shift+N"],
       ["undo", "Undo", "Ctrl+Alt+Shift+Z"], ["next_preset", "Next preset", ""], ["prev_preset", "Previous preset", ""],
-      ["focus", "Focus timer: start it, or stop it", ""], ["stop_cycle", "Stop presets in turn", ""], ["wallpaper", "Colors from my wallpaper", ""], ["pause_auto", "Automatic looks: pause for an hour, or resume", ""]],
+      ["focus", "Focus timer: start it, or stop it", ""], ["stop_cycle", "Stop presets in turn", ""], ["wallpaper", "Colors from my wallpaper", ""], ["pause_auto", "Automatic looks: pause for an hour, or resume", ""],
+      ["mic_mute", "Mute the microphone, or unmute it (for every program)", ""]],
     over: {},
     reserved: ["Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z", "Ctrl+Y", "Ctrl+A", "Ctrl+S", "Alt+F4", "Alt+Tab", "Alt+Space", "Ctrl+Alt+Delete", "Win+L", "Win+D", "Win+E", "Win+R", "Win+Tab", "Win+Space"],
     keyNames: /^([A-Z0-9]|F([1-9]|1\d|2[0-4])|Up|Down|Left|Right|Home|End|PageUp|PageDown|Insert|Delete|Space|Tab|Num[0-9*+\-./])$/,
@@ -445,6 +459,7 @@
       if (k === "auto_update" && v && data.update && !data.updating.ready)   // the quiet download
         setTimeout(() => { data.updating.ready = data.update.version; data.revision++; }, 1500);
       if (k.startsWith("lock_keys")) Object.assign(data.lockKeys, { on: !!data.settings.lock_keys, which: data.settings.lock_keys_which, color: data.settings.lock_keys_color });
+      if (k.startsWith("mic_mute")) Object.assign(data.micMute, { key: data.settings.mic_mute_key, light: data.settings.mic_mute_light, call: !!data.settings.mic_mute_call, color: data.settings.mic_mute_color });
       data.revision++; return ok();
     },
     stop_automation: () => { data.auto = null; data.revision++; return ok(); },
@@ -481,6 +496,8 @@
     rename_preset: (o, n) => { const p = data.presets.find(x => x.name === o); if (p) p.name = n; data.revision++; return ok(); },
     move_preset: (name, step) => { const i = data.presets.findIndex(x => x.name === name); const [p] = data.presets.splice(i, 1);
       data.presets.splice(Math.max(0, Math.min(data.presets.length, i + step)), 0, p); data.revision++; return ok(); },
+    preset_command: name => data.presets.some(p => p.name === name) ? ok(`"C:\\Program Files\\Glowstage\\Glowstage.exe" --preset "${name}"`) : Promise.resolve({ ok: false, error: "There's no such preset" }),
+    preset_shortcut: name => data.presets.some(p => p.name === name) ? ok(`Glowstage \u2013 ${name}`) : Promise.resolve({ ok: false, error: "There's no such preset" }),
     preset_code: name => { if (!data.presets.some(p => p.name === name)) return Promise.resolve({ ok: false, error: "There's no such preset" }); return ok("GLOWSTAGE1:eJyrVkrOSSwuVrJSKkrNK0lNVrJSSs7PSylNLlHSUcpLzU0syczPAwBvsA0H"); },
     preview_code: code => /GLOWSTAGE1:[A-Za-z0-9_-]{8,}/.test(code || "") ? ok({ name: data.presets.some(p => p.name === "Sunset pair") ? "Sunset pair 2" : "Sunset pair",
       groups: { pc: [{ w: 1, off: false, mode: "color", color: "#ff5a00", color2: "#00e5ff", effect: null }],
@@ -549,11 +566,11 @@
       data.obs.hasPassword = true; obsFake(); data.revision++; return ok(); },
     obs_clear_password: () => { data.obs.hasPassword = false; obsFake(); data.revision++; return ok(); },
     games_connect: () => { Object.assign(data.games.cs2, { connected: true }); data.revision++; return ok(); },
-    games_racing: (on, forza, f1) => { forza = Number(forza); f1 = Number(f1);
-      if (!(forza >= 1024 && forza <= 65535 && f1 >= 1024 && f1 <= 65535)) return Promise.resolve({ ok: false, error: "A port is a number from 1024 to 65535" });
-      if (forza === f1) return Promise.resolve({ ok: false, error: "Forza and F1 need two different ports" });
+    games_racing: (on, forza, f1, gauge) => { forza = Number(forza); f1 = Number(f1); gauge = Number(gauge || data.games.racing.outgaugePort);
+      if (![forza, f1, gauge].every(p => p >= 1024 && p <= 65535)) return Promise.resolve({ ok: false, error: "A port is a number from 1024 to 65535" });
+      if (new Set([forza, f1, gauge]).size < 3) return Promise.resolve({ ok: false, error: "Forza, F1 and OutGauge need three different ports" });
       const here = /[?&]racing\b/.test(location.search);
-      Object.assign(data.games.racing, { on: !!on, forzaPort: forza, f1Port: f1, receiving: !!on && here, inRace: !!on && here });
+      Object.assign(data.games.racing, { on: !!on, forzaPort: forza, f1Port: f1, outgaugePort: gauge, receiving: !!on && here, inRace: !!on && here });
       data.revision++; return ok(); },
     games_lol: on => { Object.assign(data.games.lol, { on: !!on, receiving: !!on && /[?&]lol\b/.test(location.search), inMatch: !!on && /[?&]lol\b/.test(location.search) }); data.revision++; return ok(); },
     games_dota_connect: () => { Object.assign(data.games.dota, { connected: true }); data.revision++; return ok(); },

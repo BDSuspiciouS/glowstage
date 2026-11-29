@@ -177,7 +177,7 @@ class EffectEngine:
             if not dev.hardware_brightness and brightness < 100:
                 f = brightness / 100
                 colors = [scale(c, f) for c in colors]
-            paint = self.manager.locks.overlay(dev, brightness)    # (Caps Lock and the like on a per-key keyboard: lockkeys.py)
+            paint = self.manager.overlay(dev, brightness)    # (Caps Lock and the like, the muted microphone, on a per-key keyboard: lockkeys.py, micmute.py)
             if paint:
                 colors = list(colors)
                 for i, lit in paint.items():

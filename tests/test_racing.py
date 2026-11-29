@@ -737,9 +737,9 @@ class TheListener(unittest.TestCase):
         lis = RacingListener(make_socket=make)
         lis.start(5301, 20778)
         deadline = time.time() + 3
-        while len(opened) < 2 and time.time() < deadline:
+        while len(opened) < 3 and time.time() < deadline:
             time.sleep(0.005)
-        self.assertEqual(sorted(p for p, _ in opened), [5301, 20778])
+        self.assertEqual(sorted(p for p, _ in opened), [4444, 5301, 20778])
         threads = list(lis._threads)
         lis.stop()
         for t in threads:
@@ -765,10 +765,10 @@ class TheListener(unittest.TestCase):
         lis = RacingListener(make_socket=make)
         lis.start(5300, 20777)
         deadline = time.time() + 3
-        while (not opened or "forza" not in lis.problems) and time.time() < deadline:
+        while (len(opened) < 2 or "forza" not in lis.problems) and time.time() < deadline:
             time.sleep(0.005)
         self.assertEqual(lis.problems, {"forza": "Port 5300 is busy"})
-        self.assertEqual(opened, [20777])
+        self.assertEqual(sorted(opened), [4444, 20777])
         threads = list(lis._threads)
         lis.stop()
         for t in threads:
@@ -782,9 +782,9 @@ class TheListener(unittest.TestCase):
         lis.start(5300, 20777)
         lis.start(6000, 6001)
         deadline = time.time() + 3
-        while len(opened) < 4 and time.time() < deadline:
+        while len(opened) < 6 and time.time() < deadline:
             time.sleep(0.005)
-        self.assertEqual(sorted(opened), [5300, 6000, 6001, 20777])
+        self.assertEqual(sorted(opened), [4444, 4444, 5300, 6000, 6001, 20777])
         lis.stop()
 
     def test_stopping_ends_the_race_at_once(self):
@@ -828,22 +828,22 @@ class TheGames(unittest.TestCase):
 
     def test_it_is_off_by_default_with_the_usual_ports(self):
         d = Config(Path(self.tmp.name) / "other.json").data["games"]["racing"]
-        self.assertEqual(d, {"on": False, "forza_port": 5300, "f1_port": 20777})
+        self.assertEqual(d, {"on": False, "forza_port": 5300, "f1_port": 20777, "outgauge_port": 4444})
         self.assertEqual((FORZA_PORT, F1_PORT), (5300, 20777))
         self.assertFalse(self.g.racing_on())
-        self.assertEqual(self.g.racing_ports(), (5300, 20777))
+        self.assertEqual(self.g.racing_ports(), (5300, 20777, 4444))
 
     def test_an_old_config_without_it_gets_the_defaults(self):
         path = Path(self.tmp.name) / "old.json"
         path.write_text('{"games": {"cs2": true, "rl": false}}', encoding="utf-8")
         d = Config(path).data["games"]
-        self.assertEqual(d["racing"], {"on": False, "forza_port": 5300, "f1_port": 20777})
+        self.assertEqual(d["racing"], {"on": False, "forza_port": 5300, "f1_port": 20777, "outgauge_port": 4444})
         self.assertTrue(d["cs2"])
 
     def test_switching_on_opens_the_ports_and_off_closes_them(self):
         self.g.set_racing(True, 5300, 20777)
-        self.wait_for(2)
-        self.assertEqual(sorted(self.opened), [5300, 20777])
+        self.wait_for(3)
+        self.assertEqual(sorted(self.opened), [4444, 5300, 20777])
         self.assertTrue(self.g.settings["racing"]["on"])
         self.assertTrue(self.changed)
         threads = list(self.g.racing._threads)
@@ -862,27 +862,27 @@ class TheGames(unittest.TestCase):
         self.assertFalse(self.g.racing_on())
         self.assertEqual(self.opened, [])
         self.g.set_racing(False, "5400", "5401")                                  # (numbers typed into a box arrive as text)
-        self.assertEqual(self.g.racing_ports(), (5400, 5401))
+        self.assertEqual(self.g.racing_ports(), (5400, 5401, 4444))
 
     def test_changing_a_port_while_on_listens_on_the_new_one(self):
         self.g.set_racing(True, 5300, 20777)
-        self.wait_for(2)
+        self.wait_for(3)
         self.g.set_racing(True, 5400, 20777)
-        self.wait_for(4)
-        self.assertEqual(sorted(self.opened), [5300, 5400, 20777, 20777])
+        self.wait_for(6)
+        self.assertEqual(sorted(self.opened), [4444, 4444, 5300, 5400, 20777, 20777])
 
     def test_saving_the_same_thing_twice_doesnt_restart_it(self):
         self.g.set_racing(True, 5300, 20777)
-        self.wait_for(2)
+        self.wait_for(3)
         self.g.set_racing(True, 5300, 20777)
         time.sleep(0.05)
-        self.assertEqual(len(self.opened), 2)
+        self.assertEqual(len(self.opened), 3)
 
     def test_the_games_start_listens_when_it_was_on(self):
         self.g.settings["racing"].update(on=True, forza_port=5500, f1_port=5501)
         self.g.start()
-        self.wait_for(2)
-        self.assertEqual(sorted(self.opened), [5500, 5501])
+        self.wait_for(3)
+        self.assertEqual(sorted(self.opened), [4444, 5500, 5501])
 
     def test_nothing_is_opened_when_it_is_off(self):
         self.g.start()
@@ -891,7 +891,7 @@ class TheGames(unittest.TestCase):
 
     def test_describe_follows_the_race(self):
         d = self.g.describe()
-        self.assertEqual(set(d["racing"]), {"on", "forzaPort", "f1Port", "receiving", "inRace", "game", "seen", "problem"})
+        self.assertEqual(set(d["racing"]), {"on", "forzaPort", "f1Port", "outgaugePort", "receiving", "inRace", "game", "seen", "problem"})
         self.assertFalse(d["racing"]["on"])
         self.g.settings["racing"]["on"] = True
         now = time.monotonic()
@@ -1071,9 +1071,9 @@ class TheApiAndTheEngine(unittest.TestCase):
         g = mock.Mock()
         api = Api(SimpleNamespace(manager=SimpleNamespace(games=g)))
         self.assertEqual(api.games_racing(True, 5300, 20777), {"ok": True, "result": None})
-        g.set_racing.assert_called_once_with(True, 5300, 20777)
-        g.set_racing.side_effect = ValueError("Forza and F1 need two different ports")
-        self.assertEqual(api.games_racing(True, 5400, 5400), {"ok": False, "error": "Forza and F1 need two different ports"})
+        g.set_racing.assert_called_once_with(True, 5300, 20777, None)
+        g.set_racing.side_effect = ValueError("Forza, F1 and OutGauge need three different ports")
+        self.assertEqual(api.games_racing(True, 5400, 5400), {"ok": False, "error": "Forza, F1 and OutGauge need three different ports"})
 
     def test_the_engine_hands_the_effect_its_snapshot_only_while_it_runs(self):
         import inspect

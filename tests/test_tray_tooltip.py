@@ -14,13 +14,14 @@ def light(**kw):
     return st
 
 
-def manager(active=None, paused=0.0, focus=None, sleep_until=0.0, night=None, offline=()):
+def manager(active=None, paused=0.0, focus=None, sleep_until=0.0, night=None, offline=(), openrgb="connected"):
     devices = {i: NS(online=i not in offline) for i in ("a", "b", "c")}
     return NS(
         automations=NS(active=active, paused_until=lambda: paused),
         focus=NS(active=focus is not None, describe=lambda: focus),
         sleep=NS(active=sleep_until > 0, until=sleep_until),
         night=NS(applied=night),
+        openrgb=NS(status=openrgb),
         devices=devices,
         visible_ids=lambda: list(devices),
     )
@@ -42,6 +43,11 @@ class Title(unittest.TestCase):
 class Lines(unittest.TestCase):
     def test_nothing_going_on(self):
         self.assertEqual(tray_lines(manager()), [])
+
+    def test_a_windows_prompt_for_openrgb(self):
+        self.assertEqual(tray_lines(manager(openrgb="asking", offline=("a",))),
+                         ["PC lights wait for your Yes on a Windows prompt", "1 light not answering"])
+        self.assertEqual(tray_lines(manager(openrgb="launching")), [])
 
     def test_what_holds_the_lights(self):
         at = time.mktime((2026, 11, 29, 21, 30, 0, 0, 0, -1))

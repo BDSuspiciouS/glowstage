@@ -61,6 +61,11 @@ WSAEACCES, WSAEADDRINUSE = 10013, 10048
 # (Windows keeps ports in blocks of about a hundred, so a neighbour may be gone as well).
 SPARE_PORTS = tuple(range(1, 31)) + tuple(range(1000, 30001, 1000))
 
+ASKING = ("Windows asks whether OpenRGB may start as administrator. Choose Yes on that prompt: "
+          "if you don't see it, it waits behind a blinking shield on the taskbar.")
+DECLINED = ("OpenRGB didn't start: the Windows prompt got a No. Press Restart as administrator to be asked again, "
+            "or Restart normally to start it without the RAM lighting.")
+
 
 def port_state(port: int) -> str:
     """"free" (nothing has it: OpenRGB can open it), "taken" (another program listens on it) or
@@ -409,14 +414,26 @@ class OpenRGBProvider:
         elif mine and action[1] == winutil.task_arguments(args):
             if winutil.run_openrgb_task():
                 return
-        elif winutil.create_openrgb_task(exe, self._args(exe, winutil.PORT_ARG)):
+        else:
+            self._asking()
+            made = winutil.create_openrgb_task(exe, self._args(exe, winutil.PORT_ARG))
+            if made is None:
+                raise PermissionError(DECLINED)    # (one "No" is enough: no second prompt right after it)
             action = winutil.openrgb_task_action()
-            if action and action[0] == str(exe) and winutil.run_openrgb_task(port):
+            if made and action and action[0] == str(exe) and winutil.run_openrgb_task(port):
                 return
+        self._asking()
         params = winutil.task_arguments(args)
         rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", str(exe), params, str(exe.parent), 0)
         if rc <= 32:
-            raise PermissionError("Administrator start was cancelled.")
+            raise PermissionError(DECLINED)
+
+    def _asking(self) -> None:
+        """A Windows prompt is about to open, and this thread waits until it is answered: maybe for
+        hours, when it opened while nobody looked (a prompt from a program in the background waits
+        behind a blinking shield on the taskbar). Say so, or the PC's lights just seem gone."""
+        self.status, self.message = "asking", ASKING
+        self.on_change()
 
     def restart(self, elevated: bool) -> None:
         self.kill()

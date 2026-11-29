@@ -13,7 +13,7 @@ from logging.handlers import RotatingFileHandler
 
 import webview
 
-from . import webfix, whatsnew, winutil
+from . import commandline, webfix, whatsnew, winutil
 from .api import Api
 from .config import Config
 from .hotkeys import Hotkeys
@@ -55,6 +55,7 @@ class App:
         self._windows_shutdown = False
         self._preset_names: tuple = ()
         self._watch_stop = threading.Event()
+        self._lights_ready = threading.Event()   # the saved lights have had their chance to connect (commands wait for it)
         self.manager.listeners.append(self._on_change)
 
     def _busy_for_update(self) -> bool:
@@ -71,6 +72,7 @@ class App:
         winutil.set_app_id()
         winutil.watch_windows(self._on_windows_shutdown, self.manager.away.set)
         self.manager.start()
+        threading.Thread(target=self._settle, name="settle", daemon=True).start()
         self.tray.start()
         self.hotkeys.set_enabled(bool(self.config["settings"].get("hotkeys")))
         self.online.start()
@@ -103,6 +105,18 @@ class App:
         self.manager.stop()
         if not self._restarting:    # (the settings are saved by now; the new copy swaps itself in as we close)
             self.autoupdate.install_on_quit(windows_shutdown=self._windows_shutdown)
+
+    def _settle(self) -> None:
+        try:
+            commandline.wait_until_ready(self.manager)
+        finally:
+            self._lights_ready.set()
+
+    def run_command(self, command: commandline.Command) -> None:
+        """A light command from the command line (--preset, --off, ...), once the lights are there."""
+        self._lights_ready.wait(commandline.READY_WAIT + 10)
+        log.info("Command: %s", command.to_dict())
+        commandline.run(self.manager, command)
 
     def _on_change(self) -> None:
         self.hotkeys.sync(wait=False)   # (a preset renamed or deleted moves or drops its key)
@@ -190,16 +204,31 @@ def main() -> None:
     if "--after" in sys.argv:  # restarting: let the old copy finish closing first
         winutil.wait_for_exit(int(sys.argv[sys.argv.index("--after") + 1]), timeout=20)
 
+    # Light commands (--preset "Movie night", --off, ...): a copy that is already running does them
+    # and this one ends at once, without a window; with none running this one starts in the tray and does them.
+    asked = commandline.parse(sys.argv[1:])
+    for problem in asked.problems:
+        log.warning("Command: %s", problem)
     holder: dict[str, App] = {}
-    if not winutil.claim_single_instance(lambda: holder["app"].show_window() if "app" in holder else None):
-        log.info("Already running; asked the running copy to show its window")
+    box = commandline.CommandBox()
+    if not winutil.claim_single_instance(lambda: holder["app"].show_window() if "app" in holder else None,
+                                         show_when_running=not asked.asked):
+        if asked.asked:
+            if not asked.command.is_empty():
+                box.send(asked.command)
+            log.info("Already running; gave the command to the running copy")
+        else:
+            log.info("Already running; asked the running copy to show its window")
         return
     winutil.migrate_legacy()
     webfix.install()
     threading.Thread(target=winutil.ensure_shortcut, name="shortcut", daemon=True).start()
     from . import updater
     threading.Thread(target=updater.clean_up, name="update-cleanup", daemon=True).start()
-    app = holder["app"] = App(start_minimized="--minimized" in sys.argv, autostart="--autostart" in sys.argv)
+    app = holder["app"] = App(start_minimized="--minimized" in sys.argv or asked.asked, autostart="--autostart" in sys.argv)
+    box.serve(app.run_command)      # (commands that came in while this copy started are waiting in the folder)
+    if not asked.command.is_empty():
+        box.send(asked.command)
     try:
         app.run()
     except Exception:

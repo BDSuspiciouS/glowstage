@@ -3,6 +3,7 @@ OpenRGB as administrator without a prompt, and reacting to shutdown."""
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import logging
 import os
@@ -54,8 +55,9 @@ def set_autostart(enabled: bool) -> None:
 _instance_handles: list = []
 
 
-def claim_single_instance(on_show) -> bool:
-    """Return True if this is the first instance. Otherwise ask the running one to show itself.
+def claim_single_instance(on_show, show_when_running: bool = True) -> bool:
+    """Return True if this is the first instance. Otherwise ask the running one to show itself
+    (not when show_when_running is False: a light command, commandline.py, comes in quietly).
 
     Uses a named mutex and event, not a TCP port: on PCs with Hyper-V or WSL every port from
     1024 up can be handed out to other programs, and a busy port made the app quit silently."""
@@ -70,8 +72,9 @@ def claim_single_instance(on_show) -> bool:
     already_running = ctypes.get_last_error() == 183  # ERROR_ALREADY_EXISTS
     show = k32.CreateEventW(None, False, False, f"Local\\{APP_NAME}.Show")
     if already_running:
-        ctypes.windll.user32.AllowSetForegroundWindow(-1)  # let the running instance take focus
-        k32.SetEvent(show)
+        if show_when_running:
+            ctypes.windll.user32.AllowSetForegroundWindow(-1)  # let the running instance take focus
+            k32.SetEvent(show)
         return False
     _instance_handles.extend([mutex, show])  # keep them open for the life of the process
 
@@ -81,6 +84,31 @@ def claim_single_instance(on_show) -> bool:
 
     threading.Thread(target=serve, name="instance", daemon=True).start()
     return True
+
+
+# Named events for the commands (commandline.py): any copy of the app can open the same one by its name.
+
+def _kernel32():
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateEventW.restype = wt.HANDLE
+    k32.CreateEventW.argtypes = [ctypes.c_void_p, wt.BOOL, wt.BOOL, wt.LPCWSTR]
+    k32.SetEvent.argtypes = [wt.HANDLE]
+    k32.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
+    return k32
+
+
+def open_event(name: str):
+    """The named event (made if it isn't there yet), one that resets itself when a waiter wakes."""
+    return _kernel32().CreateEventW(None, False, False, f"Local\\{name}")
+
+
+def set_event(handle) -> None:
+    _kernel32().SetEvent(handle)
+
+
+def wait_event(handle, timeout_ms: int) -> bool:
+    """True when the event was set, False when the time ran out."""
+    return _kernel32().WaitForSingleObject(handle, timeout_ms) == 0
 
 
 def wait_for_exit(pid: int, timeout: float) -> None:
@@ -155,6 +183,46 @@ def ensure_shortcut() -> None:
             marker.write_text(here, encoding="utf-8")
 
 
+def desktop_folder() -> Path:
+    """The user's Desktop (also when OneDrive keeps it somewhere else)."""
+    buf = ctypes.create_unicode_buffer(260)
+    if ctypes.windll.shell32.SHGetFolderPathW(None, 0x10, None, 0, buf) == 0 and buf.value:   # CSIDL_DESKTOPDIRECTORY
+        return Path(buf.value)
+    return Path.home() / "Desktop"
+
+
+def shortcut_file_name(label: str) -> str:
+    """"Glowstage – Movie night.lnk": the label with what a file name can't hold taken out."""
+    clean = "".join(c for c in label if c not in '<>:"/\\|?*' and ord(c) >= 32).strip(" .")
+    return f"{APP_NAME} – {clean[:80].strip(' .') or 'lights'}.lnk"
+
+
+# A shortcut made from values in the environment, so no name can break the quoting.
+_SHORTCUT_PS = ("$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:GS_LNK); "
+                "$s.TargetPath = $env:GS_TARGET; $s.Arguments = $env:GS_ARGS; $s.WorkingDirectory = $env:GS_DIR; "
+                "$s.IconLocation = $env:GS_ICON; $s.Description = $env:GS_DESC; $s.Save()")
+
+
+def make_command_shortcut(label: str, args: list[str], folder: Path | None = None, icon: Path | None = None,
+                          run=subprocess.run) -> Path:
+    """A shortcut on the Desktop (or in `folder`) that starts Glowstage with `args`, e.g.
+    ["--preset", "Movie night"], with the app's icon. Its path. Raises OSError if Windows says no."""
+    from .icon import icon_file
+    folder = Path(folder) if folder else desktop_folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    lnk = folder / shortcut_file_name(label)
+    target, *rest = launch_command(*args)
+    icon = Path(icon) if icon else (Path(sys.executable) if FROZEN else icon_file(APP_DIR))
+    env = {**os.environ, "GS_LNK": str(lnk), "GS_TARGET": target, "GS_ARGS": subprocess.list2cmdline(rest),
+           "GS_DIR": str(INSTALL_DIR), "GS_ICON": f"{icon},0", "GS_DESC": f"{APP_NAME}: {label}"}
+    r = run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", _SHORTCUT_PS],
+            capture_output=True, text=True, env=env, creationflags=NO_WINDOW)
+    if r.returncode != 0 or not lnk.exists():
+        log.warning("Could not make the shortcut %s: %s", lnk, (r.stderr or r.stdout).strip()[:300])
+        raise OSError("Windows couldn't make the shortcut")
+    return lnk
+
+
 # ---- OpenRGB as administrator, without a UAC prompt every time ------------------------------
 # A scheduled task with "run with highest privileges" is registered once (one UAC approval).
 # The signed-in user can then start and stop it from a normal process, no prompt needed.
@@ -206,24 +274,32 @@ def task_arguments(args: list[str]) -> str:
     return " ".join(f'"{a}"' if " " in a else a for a in args)
 
 
-def create_openrgb_task(exe: Path, args: list[str], timeout: float = 90.0) -> bool:
+def create_openrgb_task(exe: Path, args: list[str], timeout: float = 90.0) -> bool | None:
     """Register the task (Windows asks for approval once). True when it runs what was asked
     afterwards: a task from before may exist already, so "it exists" isn't enough, the
-    registration that was just approved may not have replaced it yet."""
-    params = f'/Create /TN "{openrgb_task()}" /XML "{write_openrgb_task_xml(exe, args)}" /F'
-    rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", "schtasks.exe", params, None, 0)
-    if rc <= 32:
-        return False  # approval was declined
-    want = (str(exe), task_arguments(args))
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if openrgb_task_action() == want:
-            return True
-        time.sleep(0.5)
-    return False
+    registration that was just approved may not have replaced it yet. None when the prompt got
+    a No, False when the task still wasn't there after `timeout` seconds."""
+    xml = write_openrgb_task_xml(exe, args)
+    try:
+        params = f'/Create /TN "{openrgb_task()}" /XML "{xml}" /F'
+        rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", "schtasks.exe", params, None, 0)
+        if rc <= 32:
+            return None   # approval was declined
+        want = (str(exe), task_arguments(args))
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if openrgb_task_action() == want:
+                return True
+            time.sleep(0.5)
+        return False
+    finally:
+        with contextlib.suppress(OSError):
+            xml.unlink()
 
 
-def write_openrgb_task_xml(exe: Path, args: list[str]) -> Path:
+def write_openrgb_task_xml(exe: Path, args: list[str], folder: Path | None = None) -> Path:
+    """The task as a file for schtasks, under a name of its own: Windows reads it only once the prompt
+    gets its Yes, which can be hours later, and by then nothing else may have written over it."""
     user = f"{os.environ.get('USERDOMAIN', '')}\\{os.environ.get('USERNAME', '')}".lstrip("\\")
     arguments = task_arguments(args)
     xml = f"""<?xml version="1.0" encoding="UTF-16"?>
@@ -255,7 +331,9 @@ def write_openrgb_task_xml(exe: Path, args: list[str]) -> Path:
   </Actions>
 </Task>
 """
-    path = Path(tempfile.gettempdir()) / "glowstage_openrgb_task.xml"
+    handle, name = tempfile.mkstemp(prefix="glowstage_openrgb_task_", suffix=".xml", dir=folder)
+    os.close(handle)
+    path = Path(name)
     path.write_text(xml, encoding="utf-16")
     return path
 

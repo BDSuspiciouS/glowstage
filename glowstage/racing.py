@@ -1,5 +1,6 @@
-"""Racing game lighting: rev lights, start lights and flags for Forza, the F1 games, iRacing and
-Assetto Corsa (with Competizione). Forza and F1 have an official setting that sends the car's telemetry
+"""Racing game lighting: rev lights, start lights and flags for Forza, the F1 games, BeamNG.drive, Live for
+Speed, the older Codemasters games (DiRT, GRID), iRacing and Assetto Corsa (with Competizione). Forza, F1,
+OutGauge and the Codemasters games have an official setting that sends the car's telemetry
 over UDP to an address you type in (the game's own "Data out" or "Telemetry" settings). iRacing and
 Assetto Corsa publish theirs in Windows shared memory, which is their documented way for dashboards
 and wheels: simracing.py reads that, read-only. Glowstage listens on this PC (127.0.0.1) and looks for
@@ -77,7 +78,26 @@ Packets used (all others are ignored):
 
 How sure: the header, the event codes and the car telemetry layout are the published ones for 2023
 and 2024 (sure). Format 2025 is believed to keep all of them (fairly sure); nothing here is checked
-against a real game, so every packet is size-checked before it is read and anything else is ignored."""
+against a real game, so every packet is size-checked before it is read and anything else is ignored.
+
+---- OutGauge (BeamNG.drive, Live for Speed) ------------------------------------------------------
+One UDP packet per update, little-endian, 92 bytes (96 with an int ID on the end). Set in BeamNG under
+Options -> Other -> OutGauge (IP 127.0.0.1) and in Live for Speed in cfg.txt (OutGauge Mode 1):
+
+    u32 Time   char Car[4]   u16 Flags   u8 Gear (0 reverse, 1 neutral, 2 first ...)   u8 PLID
+    f32 Speed (m/s)  RPM  Turbo  EngTemp  Fuel (0..1)  OilPressure  OilTemp   u32 DashLights  ShowLights
+    f32 Throttle  Brake  Clutch   char Display1[16]  Display2[16]   [s32 ID]             (92 bytes)
+
+ShowLights bit 0 is the shift light; DashLights says which lights the car has at all. There is no
+maximum rpm in the packet: the top is learned from the highest rpm seen in this car (see
+RacingState._outgauge). BeamNG sends the car name "beam", which is how the two games are told apart.
+
+---- Codemasters' older format (DiRT Rally 2.0, DiRT Rally, DiRT 4, GRID) -------------------------
+With extradata="3" in the game's hardware_settings_config.xml these send 66 little-endian floats (264
+bytes) to the same port as F1 (20777). F1 packets are never exactly that long, so the F1 port tells
+them apart by size alone. Used: 7 speed (m/s), 33 gear, 37 engine rate, 63 max rpm, 64 idle rpm.
+DiRT Rally 2.0 sends the three rpm values divided by 10; only their ratio is used, so that cancels.
+How sure: the indices are the ones the community dashboards use (fairly sure); no real game was used."""
 
 from __future__ import annotations
 
@@ -94,7 +114,7 @@ from .simracing import SimReader
 
 log = logging.getLogger(__name__)
 
-FORZA_PORT, F1_PORT = 5300, 20777
+FORZA_PORT, F1_PORT, OUTGAUGE_PORT = 5300, 20777, 4444
 LOCAL = "127.0.0.1"
 ALIVE = 3.0             # seconds without a packet after which the race counts as gone (the games send 10 to 60 a second)
 END_LINGER = 4.0        # an F1 session that ended still counts this long, so the last moment shows
@@ -222,6 +242,54 @@ def _f1_event(data: bytes, game: str, player: int) -> dict | None:
     return out
 
 
+# ---- OutGauge (BeamNG.drive, Live for Speed) -----------------------------------------------------
+
+OUTGAUGE_LENGTHS = (92, 96)
+_OUTGAUGE = struct.Struct("<I4sHBBfffffffIIfff")     # Time .. Clutch: the first 60 bytes (the two display strings follow)
+DL_SHIFT = 1                                          # bit 0 of DashLights (the car has one) and of ShowLights (it is on)
+OG_GEAR_MAX = 12
+
+
+def parse_outgauge(data: bytes) -> dict | None:
+    """One OutGauge packet, or None when it isn't one (another length, or numbers that can't be right).
+    Returns {"source": "outgauge", "game", "car", "rpm" (real rpm), "speed" (km/h), "gear",
+    "shift_light" (the car has one), "shift" (it is on now)}."""
+    if len(data) not in OUTGAUGE_LENGTHS:
+        return None
+    _, car, _, gear, _, speed, rpm, _, _, _, _, _, dash, show, _, _, _ = _OUTGAUGE.unpack_from(data, 0)
+    if not _finite(speed, rpm) or not 0 <= rpm <= 50_000 or not -1000 <= speed < 1000:
+        return None
+    name = car.rstrip(b"\0 ").decode("ascii", "replace")
+    return {"source": "outgauge", "game": "BeamNG.drive" if name.lower() == "beam" else "Live for Speed", "car": name,
+            "rpm": rpm, "speed": abs(speed) * 3.6, "gear": gear - 1 if 0 <= gear <= OG_GEAR_MAX else 0,
+            "shift_light": bool(dash & DL_SHIFT), "shift": bool(show & DL_SHIFT)}
+
+
+# ---- Codemasters' older format (DiRT Rally 2.0, DiRT Rally, DiRT 4, GRID) ------------------------
+
+CODEMASTERS_LENGTH = 264                              # 66 floats
+_CM_SPEED, _CM_GEAR, _CM_RPM, _CM_MAX, _CM_IDLE = 7, 33, 37, 63, 64
+
+
+def parse_codemasters(data: bytes) -> dict | None:
+    """One packet of the older Codemasters format, or None when it isn't one. Returns {"source":
+    "codemasters", "game", "rpm" (0..1, idle to limit), "speed" (km/h), "gear"}."""
+    if len(data) != CODEMASTERS_LENGTH:
+        return None
+    f = struct.unpack("<66f", data)
+    speed, gear, rpm, top, idle = f[_CM_SPEED], f[_CM_GEAR], f[_CM_RPM], f[_CM_MAX], f[_CM_IDLE]
+    if not _finite(speed, gear, rpm, top, idle) or top <= 0 or top > 50_000 or min(rpm, idle) < 0 or not -1000 < speed < 1000:
+        return None
+    g = round(gear)
+    return {"source": "codemasters", "game": "DiRT / GRID", "rpm": rpm_fraction(rpm, idle, top), "speed": abs(speed) * 3.6,
+            "gear": -1 if g < 0 or g == 10 else (g if g <= 9 else 0)}
+
+
+def parse_f1_port(data: bytes) -> dict | None:
+    """A packet on the F1 port: the older Codemasters games share it and are told by their size."""
+    return parse_codemasters(data) if len(data) == CODEMASTERS_LENGTH else parse_f1(data)
+
+
 # ---- what is happening in the race ---------------------------------------------------------------
 
 class RacingState:
@@ -235,8 +303,10 @@ class RacingState:
 
     def _reset(self) -> None:
         """A new session: forget the old one."""
-        self.source = ""                # "forza" | "f1" | "sim" (iRacing, Assetto Corsa: shared memory)
-        self.game = ""                  # "Forza" | "F1 24"
+        self.source = ""                # "forza" | "f1" | "outgauge" | "codemasters" | "sim" (iRacing, Assetto Corsa: shared memory)
+        self.game = ""                  # "Forza" | "F1 24" | "BeamNG.drive" ...
+        self.car = ""                   # OutGauge: the car, whose highest rpm is the top of the bar
+        self.peak = 0.0
         self.race_on = False            # Forza: IsRaceOn; the sims: you're driving (on track, live)
         self.chequered_seen = False     # the sims: the flag is up now (so it counts once, not every read)
         self.rpm = 0.0                  # 0..1, idle to limit (F1: the game's own rev lights)
@@ -264,6 +334,10 @@ class RacingState:
                 self._forza(p, now)
             elif p.get("source") == "f1":
                 self._f1(p, now)
+            elif p.get("source") == "outgauge":
+                self._outgauge(p, now)
+            elif p.get("source") == "codemasters":
+                self._codemasters(p, now)
             elif p.get("source") == "sim":
                 self._sim(p, now)
             self._pump(now)
@@ -280,6 +354,33 @@ class RacingState:
         self.rpm = rpm_fraction(p["rpm"], p["idle"], p["max"])
         self.gear, self.speed = p.get("gear", self.gear), p.get("speed", self.speed)
         # (with a little give, so an engine bouncing off its limit doesn't start and stop the blink)
+        self.limiter = self.rpm >= 0.985 or (self.limiter and self.rpm >= 0.96)
+
+    def _outgauge(self, p: dict, now: float) -> None:
+        """One OutGauge packet. It has no maximum rpm: the top is the highest rpm seen in this car (and
+        forgotten when the car changes), like Assetto Corsa's fallback in simracing.py. The bar starts
+        at 30 % of it, as there, since idle isn't known either. A car with a shift light flashes at the
+        limiter exactly when the game lights it; one without, a little below the top, with give."""
+        if self.source != "outgauge" or self.game != p["game"] or self.car != p["car"]:
+            self._reset()
+            self.source, self.game, self.car = "outgauge", p["game"], p["car"]
+        self.last, self.race_on = now, True
+        self.peak = max(self.peak, p["rpm"], 3000.0)
+        bar = (p["rpm"] / self.peak - 0.3) / 0.7 if p["rpm"] > 0 else 0.0
+        self.rpm = max(0.0, min(1.0, bar))
+        self.gear, self.speed = p["gear"], p["speed"]
+        if p["shift_light"]:
+            self.limiter = p["shift"]
+        else:
+            self.limiter = self.rpm >= 0.97 or (self.limiter and self.rpm >= 0.94)
+
+    def _codemasters(self, p: dict, now: float) -> None:
+        """One packet of the older Codemasters format: the game gives idle and limit, so the bar is exact."""
+        if self.source != "codemasters":
+            self._reset()
+            self.source, self.game = "codemasters", p["game"]
+        self.last, self.race_on = now, True
+        self.rpm, self.gear, self.speed = p["rpm"], p["gear"], p["speed"]
         self.limiter = self.rpm >= 0.985 or (self.limiter and self.rpm >= 0.96)
 
     def _sim(self, p: dict, now: float) -> None:
@@ -391,7 +492,7 @@ class RacingState:
         stop driving (IsRaceOn); F1 says when the session ends; both stop when the packets do."""
         if now - self.last >= ALIVE:
             return False
-        if self.source in ("forza", "sim"):
+        if self.source in ("forza", "sim", "outgauge", "codemasters"):
             return self.race_on
         if self.source == "f1":
             return self.ended is None or now - self.ended <= END_LINGER
@@ -442,7 +543,7 @@ class RacingListener:
         self.on_change = on_change or (lambda: None)
         self.make_socket = make_socket or _bind
         self.clock = clock
-        self.ports = {"forza": FORZA_PORT, "f1": F1_PORT}
+        self.ports = {"forza": FORZA_PORT, "f1": F1_PORT, "outgauge": OUTGAUGE_PORT}
         self.sim = SimReader(self._sim_read, opener=sim_opener, clock=clock)
         self.problems: dict[str, str] = {}      # game -> why its port isn't open
         self.ignored = 0                        # packets from anywhere but this PC, or that no game sends: for the log and the tests
@@ -453,7 +554,7 @@ class RacingListener:
     def serve(self, kind: str, sock, stop: threading.Event | None = None) -> None:
         """Reads packets from `sock` until `stop` is set or the socket closes."""
         stop = stop or self._stop
-        parse = parse_forza if kind == "forza" else parse_f1
+        parse = {"forza": parse_forza, "outgauge": parse_outgauge}.get(kind, parse_f1_port)
         try:
             sock.settimeout(READ_WAIT)
         except (AttributeError, OSError):
@@ -510,17 +611,18 @@ class RacingListener:
     def label(self) -> str:
         return self.state.label()
 
-    def start(self, forza_port: int = FORZA_PORT, f1_port: int = F1_PORT) -> None:
-        """Opens both ports and starts looking for the sims' shared memory (again, with these numbers, when it was running)."""
+    def start(self, forza_port: int = FORZA_PORT, f1_port: int = F1_PORT, outgauge_port: int = OUTGAUGE_PORT) -> None:
+        """Opens the three ports and starts looking for the sims' shared memory (again, with these numbers, when it was running)."""
         self.stop()
-        self.ports = {"forza": int(forza_port), "f1": int(f1_port)}
+        self.ports = {"forza": int(forza_port), "f1": int(f1_port), "outgauge": int(outgauge_port)}
         self._stop = stop = threading.Event()
         self._threads = [threading.Thread(target=self._run, args=(kind, port, stop), name=f"racing-{kind}", daemon=True)
                          for kind, port in self.ports.items()]
         for t in self._threads:
             t.start()
         self.sim.start()
-        log.info("Game lighting: listening for racing games (Forza %s, F1 %s, iRacing and Assetto Corsa in shared memory)", forza_port, f1_port)
+        log.info("Game lighting: listening for racing games (Forza %s, F1 and DiRT %s, BeamNG and LFS %s, iRacing and Assetto Corsa in shared memory)",
+                 forza_port, f1_port, outgauge_port)
 
     def stop(self) -> None:
         self._stop.set()

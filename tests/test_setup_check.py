@@ -52,7 +52,7 @@ class FakeGames:
         self.info = {k: {"found": True, "fileThere": True, "receiving": False, "inMatch": False}
                      for k in ("cs2", "dota", "rl")}
         self.info["lol"] = {"inMatch": False}
-        self.info["racing"] = {"problem": "", "forzaPort": 5300, "f1Port": 20777, "seen": ""}
+        self.info["racing"] = {"problem": "", "forzaPort": 5300, "f1Port": 20777, "outgaugePort": 4444, "seen": ""}
         self.racing = False
         self.calls = []
 
@@ -234,6 +234,10 @@ class OpenRGB(Base):
         r = self.check(status="offline", path="")
         self.assertEqual(r.level, OK)
         self.assertIsNone(r.action)
+
+    def test_a_windows_prompt_waits(self):
+        r = self.check(status="asking", message="Windows asks whether OpenRGB may start as administrator.")
+        self.assertEqual((r.level, r.text, r.action), (WARN, "Windows asks whether OpenRGB may start as administrator.", None))
 
     def test_starting_and_an_error(self):
         self.assertEqual(self.check(status="launching").level, WARN)

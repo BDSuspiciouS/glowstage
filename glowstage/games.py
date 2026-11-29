@@ -24,7 +24,7 @@ game's DefaultStatsAPI.ini (disconnecting puts the line back), and the game then
 whoever connects to it on this PC, which is what the reader there does while a match runs.
 
 Forza and the F1 games send their telemetry as UDP packets to an address typed into the game's own
-settings; racing.py opens one port per family on 127.0.0.1 while a switch in Setup → Games is on."""
+settings; racing.py opens one port per family (Forza, F1 and DiRT, OutGauge) on 127.0.0.1 while a switch in Setup → Games is on."""
 
 from __future__ import annotations
 
@@ -720,7 +720,7 @@ class Games:
         """You're in a Rocket League match and the game is sending."""
         return bool(self.settings.get("rl")) and self.rl.in_match(now)
 
-    # -- racing games (Forza, F1, iRacing, Assetto Corsa) --
+    # -- racing games (Forza, F1, DiRT, BeamNG, Live for Speed, iRacing, Assetto Corsa) --
 
     def racing_settings(self) -> dict:
         s = self.settings.get("racing")
@@ -729,26 +729,29 @@ class Games:
     def racing_on(self) -> bool:
         return bool(self.racing_settings().get("on"))
 
-    def racing_ports(self) -> tuple[int, int]:
-        """(Forza's port, the F1 games' port) as set; the defaults for anything that isn't a good port."""
+    def racing_ports(self) -> tuple[int, int, int]:
+        """(Forza's port, the F1 and DiRT games' port, OutGauge's port) as set; the defaults for anything that isn't a good port."""
         s = self.racing_settings()
-        return (_port(s.get("forza_port")) or racing.FORZA_PORT, _port(s.get("f1_port")) or racing.F1_PORT)
+        return (_port(s.get("forza_port")) or racing.FORZA_PORT, _port(s.get("f1_port")) or racing.F1_PORT,
+                _port(s.get("outgauge_port")) or racing.OUTGAUGE_PORT)
 
-    def set_racing(self, on, forza_port, f1_port) -> None:
-        """The switch in Setup → Games: listen for what Forza and the F1 games send (on these two UDP
-        ports of this PC) and look for iRacing's and Assetto Corsa's shared memory, only while it's on."""
+    def set_racing(self, on, forza_port, f1_port, outgauge_port=None) -> None:
+        """The switch in Setup → Games: listen for what Forza, the F1 and DiRT games, BeamNG.drive and Live for Speed
+        send (on these three UDP ports of this PC) and look for iRacing's and Assetto Corsa's shared memory, only
+        while it's on. No OutGauge port given: the one set stays."""
         forza, f1 = _port(forza_port), _port(f1_port)
-        if forza is None or f1 is None:
+        gauge = self.racing_ports()[2] if outgauge_port in (None, "") else _port(outgauge_port)
+        if forza is None or f1 is None or gauge is None:
             raise ValueError("A port is a number from 1024 to 65535")
-        if forza == f1:
-            raise ValueError("Forza and F1 need two different ports")
+        if len({forza, f1, gauge}) < 3:
+            raise ValueError("Forza, F1 and OutGauge need three different ports")
         s = self.settings.setdefault("racing", {})
-        again = (bool(s.get("on")), self.racing_ports()) != (bool(on), (forza, f1))
-        s.update(on=bool(on), forza_port=forza, f1_port=f1)
+        again = (bool(s.get("on")), self.racing_ports()) != (bool(on), (forza, f1, gauge))
+        s.update(on=bool(on), forza_port=forza, f1_port=f1, outgauge_port=gauge)
         self.config.save_soon()
         if again:
             if on:
-                self.racing.start(forza, f1)
+                self.racing.start(forza, f1, gauge)
             else:
                 self.racing.stop()
         self.on_change()
@@ -783,9 +786,9 @@ class Games:
         rl_on = bool(self.settings.get("rl"))
         rl = self.rl.snapshot(now)
         racing_on = self.racing_on()
-        forza_port, f1_port = self.racing_ports()
+        forza_port, f1_port, outgauge_port = self.racing_ports()
         return {"racing": {
-            "on": racing_on, "forzaPort": forza_port, "f1Port": f1_port,
+            "on": racing_on, "forzaPort": forza_port, "f1Port": f1_port, "outgaugePort": outgauge_port,
             "receiving": racing_on and self.racing.receiving(now), "inRace": racing_on and self.racing.in_race(now),
             "game": self.racing.label() if racing_on and self.racing.in_race(now) else "",
             "seen": self.racing.seen() if racing_on else "",

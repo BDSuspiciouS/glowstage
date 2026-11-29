@@ -12,12 +12,13 @@ from pathlib import Path
 
 import webview
 
-from . import automations, backups, diagnostics, genre_install, online, palette, screen, setup_check, show, wallpaper, webfix, whatsnew, winutil
+from . import automations, backups, commandline, diagnostics, genre_install, online, palette, screen, setup_check, show, wallpaper, webfix, whatsnew, winutil
 from .devices import openrgb_install as installer
 from .manager import friendly_error
 from .paths import APP_NAME, DONATE, REPO, VERSION
 from .away import SCOPES
 from .lockkeys import clean_color, clean_which
+from .micmute import clean_key as clean_mic_key, clean_light as clean_mic_light
 from .sun import SUN
 
 log = logging.getLogger(__name__)
@@ -72,7 +73,7 @@ class Api:
                  "hotkeyKeys": [{"id": a["id"], "label": a["label"], "key": a["key"]}
                                 for a in self._app.hotkeys.actions() if a["key"]],
                  "about": {"name": APP_NAME, "version": VERSION, "repo": f"https://github.com/{REPO}",
-                           "donate": self._app.online.donate_links()},
+                           "donate": self._app.online.donate_links(), "commandLine": commandline.help_for_window()},
                  "update": self._app.online.update(),
                  "updating": self._app.updater.describe(),
                  "updateResult": self._app.update_result,
@@ -86,6 +87,7 @@ class Api:
                  "night": self._m.night.describe(),
                  "presence": self._m.presence.describe(),
                  "lockKeys": self._m.locks.describe(),
+                 "micMute": self._m.micmute.describe(),
                  "wallpaper": self._m.wallpaper.describe(),
                  "askSupport": self._ask_support(),
                  "whatsNew": whatsnew.card(self._app.config["settings"]),
@@ -452,6 +454,21 @@ class Api:
         """A copy of a preset right after it: the copy's name."""
         return self._m.duplicate_preset(name)
 
+    def _known_preset(self, name) -> str:
+        if name not in self._m.preset_names():
+            raise ValueError("There's no such preset")
+        return name
+
+    @_safe
+    def preset_command(self, name):
+        """The command line that applies a preset (Glowstage.exe --preset "Name"), to paste anywhere."""
+        return commandline.command_text("--preset", self._known_preset(name))
+
+    @_safe
+    def preset_shortcut(self, name):
+        """A shortcut on the Desktop that applies a preset: its name, as the Desktop shows it."""
+        return winutil.make_command_shortcut(self._known_preset(name), ["--preset", name]).stem
+
     @_safe
     def preset_code(self, name):
         """A preset as a short text code to share (no light is named in it)."""
@@ -658,8 +675,16 @@ class Api:
             return
         if key == "glide":
             return self._app.manager.set_glide(str(value))
-        if key in ("lock_keys", "auto_update"):
+        if key in ("lock_keys", "auto_update", "mic_mute_call"):
             value = bool(value)
+        if key == "mic_mute_key":   # "" or a key of micmute.KEYS
+            value = clean_mic_key(value)
+        if key == "mic_mute_light":   # "" or the id of a light
+            value = clean_mic_light(value)
+            if value and value not in self._m.devices:
+                raise ValueError("Choose a light from the list")
+        if key == "mic_mute_color":   # "" (red) or #rrggbb
+            value = clean_color(value)
         if key == "lock_keys_which":   # a list of "caps", "num" and "scroll"
             value = clean_which(value)
         if key == "lock_keys_color":   # "" (white) or #rrggbb
@@ -668,6 +693,8 @@ class Api:
         self._app.config.save_soon()
         if key.startswith("lock_keys"):
             self._m.locks.changed()
+        if key.startswith("mic_mute"):
+            self._m.micmute.changed()
         if key == "hotkeys":
             self._app.hotkeys.set_enabled(bool(value))
 
@@ -767,9 +794,9 @@ class Api:
         self._app.manager.games.disconnect_rl()
 
     @_safe
-    def games_racing(self, on, forza_port, f1_port):
-        """Racing games: listen for what Forza and the F1 games send to this PC (or not), and on which ports."""
-        self._app.manager.games.set_racing(on, forza_port, f1_port)
+    def games_racing(self, on, forza_port, f1_port, outgauge_port=None):
+        """Racing games: listen for what Forza, the F1 and DiRT games, BeamNG.drive and Live for Speed send to this PC (or not), and on which ports."""
+        self._app.manager.games.set_racing(on, forza_port, f1_port, outgauge_port)
 
     @_safe
     def games_lol(self, on):

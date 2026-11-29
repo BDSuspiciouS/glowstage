@@ -647,7 +647,7 @@ function rocketLeagueCard() {
         onclick: async () => { await call("games_rl_disconnect"); toast("Rocket League is disconnected: restart it if it's open"); refresh(true); } }) : null));
 }
 
-/* Setup → Games: racing games (racing.py, simracing.py). Forza and the F1 games send their telemetry as UDP to an address typed into the game's own settings; this listens on this PC only. iRacing and Assetto Corsa publish theirs in shared memory, read-only, with nothing to set up. Both only while the switch is on. */
+/* Setup → Games: racing games (racing.py, simracing.py). Forza, the F1 and DiRT games, BeamNG.drive and Live for Speed send their telemetry as UDP to an address typed into the game's own settings; this listens on this PC only. iRacing and Assetto Corsa publish theirs in shared memory, read-only, with nothing to set up. Both only while the switch is on. */
 function racingCard() {
   const r = ((S.data.games || {}).racing) || {};
   const status = !r.on ? "Off"
@@ -655,31 +655,37 @@ function racingCard() {
     : r.inRace ? `In a race${r.game ? " · " + r.game : ""}`
     : r.seen ? `${r.seen} is running · no race yet`
     : "Listening · no race yet";
-  const apply = async (on, forza, f1) => {
-    const r2 = await callRaw("games_racing", on, forza, f1);
+  const apply = async (on, forza, f1, gauge) => {
+    const r2 = await callRaw("games_racing", on, forza, f1, gauge);
     if (!r2 || r2.ok === false) toast((r2 && r2.error) || "Couldn't save that", true);
     else if (on !== !!r.on) toast(on ? "On: start a race" : "Racing games are off");
     S.settingsSig = "";
     refresh(true);
   };
   const forza = h("input", { class: "text-input mono", type: "number", min: 1024, max: 65535, value: r.forzaPort || 5300,
-    style: "width:90px", "aria-label": "Forza port", onchange: () => apply(!!r.on, forza.value, f1.value) });
+    style: "width:90px", "aria-label": "Forza port", onchange: () => apply(!!r.on, forza.value, f1.value, gauge.value) });
   const f1 = h("input", { class: "text-input mono", type: "number", min: 1024, max: 65535, value: r.f1Port || 20777,
-    style: "width:90px", "aria-label": "F1 port", onchange: () => apply(!!r.on, forza.value, f1.value) });
+    style: "width:90px", "aria-label": "F1 port", onchange: () => apply(!!r.on, forza.value, f1.value, gauge.value) });
+  const gauge = h("input", { class: "text-input mono", type: "number", min: 1024, max: 65535, value: r.outgaugePort || 4444,
+    style: "width:90px", "aria-label": "OutGauge port", onchange: () => apply(!!r.on, forza.value, f1.value, gauge.value) });
   return h("div", { class: "league-card", style: "margin-top:22px" },
     h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (r.on && !r.problem ? " is-on" : "") }), h("strong", { text: "Racing games" }), h("span", { class: "muted", text: " · " + status })),
     h("p", { class: "hint", style: "margin-bottom:10px", text: "While you race, your lights are the rev lights of a real wheel: the revs fill the stage from left to right in green, yellow and red, and pulse blue at the limiter. In the F1 games the start lights come on, a yellow flag or the safety car shows as an amber band, DRS as a green edge, your fastest lap as a purple sweep and the chequered flag as a slow black and white checker." }),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: "Works with Forza, the F1 games, iRacing, Assetto Corsa and Assetto Corsa Competizione. Uses the telemetry these games share on purpose: the game tells this PC how the car is doing. Nothing reads or changes the game, and Glowstage only listens while this is on." }),
+    h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: "Works with Forza, the F1 games, BeamNG.drive, Live for Speed, DiRT Rally, DiRT 4, GRID, iRacing, Assetto Corsa and Assetto Corsa Competizione. Uses the telemetry these games share on purpose: the game tells this PC how the car is doing. Nothing reads or changes the game, and Glowstage only listens while this is on." }),
     h("label", { class: "toggle-row" }, h("span", { text: "Play along with racing games" }),
       h("input", { type: "checkbox", checked: !!r.on, "aria-label": "Play along with racing games",
-        onchange: e => apply(e.target.checked, forza.value, f1.value) })),
+        onchange: e => apply(e.target.checked, forza.value, f1.value, gauge.value) })),
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Forza port" }), forza),
-    h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "F1 port" }), f1),
+    h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "F1 and DiRT port" }), f1),
+    h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "OutGauge port" }), gauge),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "Forza: in Settings, open HUD and Gameplay (Gameplay and HUD in Motorsport 7), scroll down to Data out and set it to On, the IP address to 127.0.0.1 and the port to the number above. Forza Motorsport 7, Motorsport and Horizon 4 and 5 work." }),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "F1 23 and F1 24: in Settings, open Telemetry settings and set UDP telemetry to On, the IP address to 127.0.0.1, the port to the number above (the game's own is 20777) and the UDP format to 2023 or 2024. F1 25 works too, with its format set to 2025." }),
+    h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "BeamNG.drive: in Options, open Other, scroll to OutGauge and turn on Enable OutGauge, set the IP address to 127.0.0.1 and the port to the OutGauge number above (the game's own is 4444). The lights flash at the limiter when the car's shift light does, and the top of the bar is learned from the highest revs you reach in each car." }),
+    h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "Live for Speed: open cfg.txt in the LFS folder and set OutGauge Mode to 1, OutGauge IP to 127.0.0.1 and OutGauge Port to the OutGauge number above. LFS only reads cfg.txt when it starts, so restart it. It works the same way as BeamNG.drive." }),
+    h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "DiRT Rally 2.0, DiRT Rally, DiRT 4 and GRID: close the game, then open hardware_settings_config.xml (in the hardwaresettings folder of the game under Documents, My Games) and in the udp line set enabled to true, extradata to 3, ip to 127.0.0.1 and port to the F1 and DiRT number above (20777 is the game's own). Edit the file yourself: Glowstage never changes game files." }),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "iRacing: nothing to set up. Start the sim and drive, and the lights follow the shift lights of your car (a yellow flag shows as the amber band and the chequered flag as the checker)." }),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "Assetto Corsa and Assetto Corsa Competizione: nothing to set up either. Start a session and drive: the revs follow your car's limit, and a yellow or chequered flag shows as in the other games." }),
-    h("p", { class: "hint", style: "font-size:12px", text: "The F1 and Forza games send only while you drive. If the status says a port is busy, another program is using it: pick another number here and in the game." }));
+    h("p", { class: "hint", style: "font-size:12px", text: "These games send only while you drive. If the status says a port is busy, another program is using it: pick another number here and in the game." }));
 }
 
 function automaticSection() {
@@ -1130,6 +1136,41 @@ function lockKeysRows() {
   return out;
 }
 
+/* "Show it when my microphone is muted": a key on the keyboard and/or one light turns red while the
+   Windows mute is on. The mute itself is the hotkey "Mute the microphone" under Change keys (micmute.py). */
+const MIC_COLORS = [["", "Red"], ["#ffb400", "Amber"], ["#00ff64", "Green"], ["#2d9cff", "Blue"], ["#ffffff", "White"]];
+
+function micMuteRows() {
+  const s = S.data.settings, mm = S.data.micMute || {}, boards = mm.keyboards || [];
+  const save = async (key, value) => {
+    const r = await callRaw("set_setting", key, value);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const pick = (label, key, options, current) => h("label", { class: "toggle-row" }, h("span", { text: label }),
+    h("select", { onchange: e => save(key, e.target.value) },
+      options.map(([v, t]) => h("option", { value: v, text: t, selected: v === current }))));
+  const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
+  const out = [
+    pick("When my microphone is muted, turn this key on my keyboard red", "mic_mute_key",
+      [["", "No key"], ...(mm.keys || []).map(k => [k.id, k.label])], s.mic_mute_key || ""),
+    pick("And show it on this light", "mic_mute_light", [["", "No light"], ...lights], s.mic_mute_light || ""),
+  ];
+  if (!s.mic_mute_key && !s.mic_mute_light) {
+    out.push(h("p", { class: "hint", text: "Mute the microphone with a key of your own: under Change keys, choose one for Mute the microphone." }));
+    return out;
+  }
+  out.push(h("label", { class: "toggle-row" }, h("span", { text: "Only during a call (while a program uses the microphone)" }),
+    h("input", { type: "checkbox", checked: !!s.mic_mute_call, onchange: e => save("mic_mute_call", e.target.checked) })));
+  out.push(pick("Color", "mic_mute_color", MIC_COLORS, s.mic_mute_color || ""));
+  out.push(h("p", { class: "hint", text: (boards.length
+    ? `The key works on ${boards.map(b => `${b.name} (${b.keys.join(", ")})`).join("; ")}.`
+    : "None of your lights is a keyboard Glowstage knows the keys of yet, so only a light can show it.")
+    + " The light goes back to its own look when you unmute. Mute the microphone itself with a key under Change keys." }));
+  return out;
+}
+
 function autoUpdateRows(s) {
   const can = !!(S.data.updating || {}).canInstall;
   return [
@@ -1145,6 +1186,21 @@ function autoUpdateRows(s) {
         } })),
     !can ? h("p", { class: "hint", text: "This copy of Glowstage can't update itself (it isn't the installed app, or its folder can't be written to), so this setting does nothing." })
       : s.auto_update ? h("p", { class: "hint", text: "New versions are downloaded and checked in the background. They go in when you quit Glowstage, or when this PC has had no keyboard or mouse use for 20 minutes and no light show, game or app look, call or focus timer is running. Never while you are using the window." }) : null,
+  ];
+}
+
+/** Setup → App → Command line: every option with what it does and a button that copies the whole line. */
+function commandLineRows(info) {
+  if (!info || !(info.rows || []).length) return [];
+  const copy = async text => toast((await copyText(text)) ? "Copied" : "Couldn't reach the clipboard", false);
+  return [
+    h("h4", { class: "set-sub", text: "Command line" }),
+    h("p", { class: "hint", text: "Run these from a Stream Deck button, AutoHotkey, Task Scheduler or a shortcut. Glowstage does it and no window opens. Options can be combined, like --group room --color \"#ffb46b\" --brightness 40." }),
+    h("div", { class: "cmd-list" }, info.rows.map(r => h("div", { class: "cmd-row" },
+      h("code", { text: r.args }),
+      h("span", { text: r.text }),
+      h("button", { class: "btn btn-quiet", type: "button", text: "Copy", "aria-label": `Copy the command for ${r.text}`,
+        onclick: () => copy(`${info.prefix} ${r.args}`) })))),
   ];
 }
 
@@ -1174,6 +1230,7 @@ function appSection() {
     row("soft_flashes", "Soften flashes: no look flashes, every light brightens and dims softly"),
     s.soft_flashes ? h("p", { class: "hint", text: "For people who are sensitive to flashing light. Lightning, kills in games and the beats of the light show swell softly instead, and the light show leaves out its strobes." }) : null,
     ...lockKeysRows(),
+    ...micMuteRows(),
     row("check_updates", "Check once a day for a new version (asks GitHub; sends nothing about you)"),
     ...autoUpdateRows(s),
     row("hotkeys", "Hotkeys from any program: your lights, presets and timers from a key, also in a game"),
@@ -1182,6 +1239,7 @@ function appSection() {
       ? h("p", { class: "hint", text: `Another program already uses ${S.data.hotkeysTaken.map(t => `${t.key} (${t.label})`).join(", ")}: that doesn't work here. Choose another key under Change keys.` }) : null,
     h("div", { class: "form-actions" },
       h("button", { class: "btn", type: "button", text: "Change keys", onclick: openHotkeys })),
+    ...commandLineRows(about.commandLine),
     h("div", { class: "form-actions", style: "margin-top:14px" },
       h("button", { class: "btn", type: "button", text: "Show the welcome tour", onclick: () => { closeSettings(); openWizard(); } }),
       h("button", { class: "btn", type: "button", text: "Restart Glowstage",

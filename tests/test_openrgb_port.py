@@ -1,5 +1,6 @@
 import socket
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -147,10 +148,12 @@ class Elevated(unittest.TestCase):
     """The scheduled task that starts OpenRGB as administrator without a prompt each time."""
 
     def setUp(self):
-        self.p = OpenRGBProvider({"port": 6742}, lambda: None)
         self.calls = []
+        self.p = OpenRGBProvider({"port": 6742}, lambda: self.calls.append(("told", self.p.status)))
         self.action = None
         self.run_ok = True
+        self.made = True          # what registering the task gives: True, False (not there in time) or None (a No)
+        self.prompt_rc = 42       # what the plain administrator prompt gives (32 or less: a No)
         self.patches = [
             mock.patch.object(openrgb_dev, "bundled_exe", lambda: EXE),
             mock.patch.object(winutil, "openrgb_task_action", lambda: self.action),
@@ -166,13 +169,13 @@ class Elevated(unittest.TestCase):
             p.stop()
 
     def fake_ctypes(self):
-        calls = self.calls
+        test = self
 
         class Shell:
             @staticmethod
             def ShellExecuteW(hwnd, verb, exe, params, cwd, show):
-                calls.append(("prompt", params))
-                return 42
+                test.calls.append(("prompt", params))
+                return test.prompt_rc
 
         return mock.Mock(windll=mock.Mock(shell32=Shell))
 
@@ -182,11 +185,13 @@ class Elevated(unittest.TestCase):
 
     def fake_create(self, exe, args):
         self.calls.append(("create", winutil.task_arguments(args)))
-        self.action = (str(exe), winutil.task_arguments(args))
-        return True
+        if self.made:
+            self.action = (str(exe), winutil.task_arguments(args))
+        return self.made
 
     def launch(self, port):
         self.p._launch_elevated(EXE, self.p._args(EXE, port), port)
+        self.calls = [c for c in self.calls if c[0] != "told"]
 
     def test_a_task_from_before_whose_port_fits(self):
         self.action = (str(EXE), "--server --server-port 6742 --localconfig")
@@ -218,6 +223,36 @@ class Elevated(unittest.TestCase):
         self.launch(6743)
         self.assertEqual(self.calls, [("run", 6743), ("prompt", "--server --server-port 6743 --localconfig")])   # (not registered again)
 
+    def test_it_says_a_prompt_waits_before_it_opens(self):
+        """The prompt may wait for hours behind the taskbar: the window and the tray say so meanwhile."""
+        self.p._launch_elevated(EXE, self.p._args(EXE, 6742), 6742)
+        self.assertEqual(self.calls[:2], [("told", "asking"), ("create", "--server --server-port $(Arg0) --localconfig")])
+        self.assertIn("blinking shield", self.p.message)
+
+    def test_no_prompt_when_the_task_runs_as_it_is(self):
+        self.action = (str(EXE), "--server --server-port $(Arg0) --localconfig")
+        self.p._launch_elevated(EXE, self.p._args(EXE, 6750), 6750)
+        self.assertNotIn(("told", "asking"), self.calls)
+
+    def test_one_no_is_enough(self):
+        self.made = None
+        with self.assertRaises(PermissionError) as e:
+            self.launch(6742)
+        self.assertEqual([c for c in self.calls if c[0] != "told"],
+                         [("create", "--server --server-port $(Arg0) --localconfig")])   # (no second prompt)
+        self.assertIn("Restart as administrator", str(e.exception))
+
+    def test_a_task_that_doesnt_turn_up_falls_back_to_the_prompt(self):
+        self.made = False
+        self.launch(6742)
+        self.assertEqual([c[0] for c in self.calls], ["create", "prompt"])
+
+    def test_a_no_on_the_plain_prompt(self):
+        self.made, self.prompt_rc = False, 5
+        with self.assertRaises(PermissionError) as e:
+            self.launch(6742)
+        self.assertEqual(str(e.exception), openrgb_dev.DECLINED)
+
 
 class Task(unittest.TestCase):
     XML = """<?xml version="1.0" encoding="UTF-16"?>
@@ -225,6 +260,23 @@ class Task(unittest.TestCase):
 <Command>C:\\Tools\\Open &amp; RGB\\OpenRGB.exe</Command>
 <Arguments>--server --server-port $(Arg0) --localconfig</Arguments>
 </Exec></Actions></Task>"""
+
+    def setUp(self):
+        # Never the real temp folder: a Windows prompt of the running Glowstage may be waiting to read
+        # its own file there (that is how a test once ended up in the real task).
+        self.tmp = tempfile.TemporaryDirectory()
+        real = winutil.write_openrgb_task_xml
+        self.written = []
+
+        def write(exe, args, folder=None):
+            path = real(exe, args, folder or Path(self.tmp.name))
+            self.written.append(path)
+            return path
+
+        patch = mock.patch.object(winutil, "write_openrgb_task_xml", write)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(self.tmp.cleanup)
 
     def test_reads_the_action(self):
         with mock.patch.object(winutil, "_task_xml", lambda name: self.XML):
@@ -238,6 +290,23 @@ class Task(unittest.TestCase):
     def test_the_xml_has_the_placeholder(self):
         path = winutil.write_openrgb_task_xml(EXE, ["--server", "--server-port", winutil.PORT_ARG])
         self.assertIn("<Arguments>--server --server-port $(Arg0)</Arguments>", path.read_text(encoding="utf-16"))
+        self.assertEqual(path.parent, Path(self.tmp.name))
+
+    def test_each_registration_has_a_file_of_its_own(self):
+        """A prompt reads its file only when it gets its Yes: a second registration can't write over it."""
+        first = winutil.write_openrgb_task_xml(EXE, ["--server", "--server-port", "6742"])
+        second = winutil.write_openrgb_task_xml(Path(r"C:\Else\OpenRGB.exe"), ["--server"])
+        self.assertNotEqual(first, second)
+        self.assertIn("--server-port 6742", first.read_text(encoding="utf-16"))
+
+    def test_the_file_is_cleaned_up(self):
+        for rc in (42, 5):     # (a Yes whose task never turns up, and a No)
+            shell = mock.Mock(windll=mock.Mock(shell32=mock.Mock(ShellExecuteW=lambda *a, rc=rc: rc)))
+            with mock.patch.object(winutil, "ctypes", shell), mock.patch.object(winutil, "openrgb_task", lambda: "Glowstage\\OpenRGB"), \
+                 mock.patch.object(winutil, "openrgb_task_action", lambda: None):
+                winutil.create_openrgb_task(EXE, ["--server"], timeout=0.01)
+        self.assertEqual(len(self.written), 2)
+        self.assertFalse(any(p.exists() for p in self.written))
 
     def test_runs_with_the_port(self):
         seen = []
@@ -275,7 +344,7 @@ class Task(unittest.TestCase):
             self.assertFalse(winutil.create_openrgb_task(EXE, ["--server", "--server-port", winutil.PORT_ARG], timeout=0.05))
         declined = mock.Mock(windll=mock.Mock(shell32=mock.Mock(ShellExecuteW=lambda *a: 5)))
         with mock.patch.object(winutil, "ctypes", declined), mock.patch.object(winutil, "openrgb_task", lambda: "Glowstage\\OpenRGB"):
-            self.assertFalse(winutil.create_openrgb_task(EXE, ["--server"]))
+            self.assertIsNone(winutil.create_openrgb_task(EXE, ["--server"]))     # (a No: not the same as "not there in time")
 
     def test_a_failed_start(self):
         with mock.patch.object(winutil, "openrgb_task", lambda: r"RGB Control\OpenRGB"), \

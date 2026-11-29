@@ -12,7 +12,7 @@ they are, and stay, the same as always:
     Ctrl+Alt+Shift+Z     undo the last big change (a preset, all on or off, the show)
 
 More actions start without a key (the PC's or the room's lights, next and previous preset, the
-focus timer, stop presets in turn, colors from the wallpaper), and any preset can get a key of
+focus timer, stop presets in turn, colors from the wallpaper, muting the microphone), and any preset can get a key of
 its own by name.
 
 The defaults have three modifiers, so they don't take a shortcut from another program
@@ -137,6 +137,7 @@ ACTIONS = [
     ("stop_cycle", "Stop presets in turn", ""),
     ("wallpaper", "Colors from my wallpaper", ""),
     ("pause_auto", "Automatic looks: pause for an hour, or resume", ""),
+    ("mic_mute", "Mute the microphone, or unmute it (for every program)", ""),
 ]
 POSITIONS = [(f"preset_{n}", f"Preset {n}", f"{LABEL}{n}") for n in range(1, 10)]
 FIXED = {a[0]: a for a in ACTIONS + POSITIONS}
@@ -456,6 +457,8 @@ class Hotkeys:
                     m.automations.resume()
                 else:
                     m.automations.pause(60)
+            elif action == "mic_mute":
+                m.micmute.pressed()     # (the one place that sets the Windows mute; the lights follow)
             elif action == "wallpaper":
                 try:
                     m.light_from_wallpaper()

@@ -17,6 +17,7 @@ from .devices import asrock_gpu, qmk_keyboard
 from .automations import Automations, clean_app_looks
 from .away import Away
 from .lockkeys import LockKeys
+from .micmute import MicMute
 from .cycle import PresetCycle
 from .focus import FocusTimer
 from .night import NightLimit
@@ -183,6 +184,7 @@ class DeviceManager:
         self.steelseries = SteelSeriesProvider(config["steelseries"], self._on_steelseries_change, config.save_soon)   # (SteelSeries GG's GameSense, beta)
         self.discovery = Discovery(self._on_discovered)
         self.locks = LockKeys(self)        # Caps Lock and the like on per-key keyboards (lockkeys.py)
+        self.micmute = MicMute(self)       # the muted microphone in a key or a light (micmute.py)
         self.engine = EffectEngine(self)
         self.engine.audio.set_source(config["settings"].get("show_input", ""))   # (a microphone only if you chose one)
         self.games = Games(config, self._changed)
@@ -231,6 +233,7 @@ class DeviceManager:
     def stop(self) -> None:
         self._stop.set()
         self.locks.stop()
+        self.micmute.stop()
         self.automations.stop()
         self.sleep.stop()
         self.wake.stop()
@@ -253,6 +256,7 @@ class DeviceManager:
     def _changed(self) -> None:
         self.revision += 1
         self.locks.sync()
+        self.micmute.sync()
         for fn in list(self.listeners):
             try:
                 fn()
@@ -275,7 +279,15 @@ class DeviceManager:
             self._balance_device(dev)
             self.night.fit(dev)
             dev.glide = dev.moment = self.glide_seconds()
-            dev.overlay = self.locks.overlay
+            dev.overlay = self.overlay
+
+    def overlay(self, dev: Device, level: int) -> dict[int, RGB] | None:
+        """The pixels to light on top of a look: the locks (lockkeys.py), and over them the muted
+        microphone (micmute.py). None when there is nothing (nearly always)."""
+        locks, mute = self.locks.overlay(dev, level), self.micmute.overlay(dev, level)
+        if locks and mute:
+            return {**locks, **mute}
+        return locks or mute
 
     def _add_entry(self, dev_id: str, entry: dict) -> Device | Hub | None:
         """Make the light (or hub) for a config entry and connect it in the background."""
@@ -319,6 +331,11 @@ class DeviceManager:
             with self.lock:
                 self._connecting.discard(hub.id)
             self._changed()
+
+    def connecting(self) -> bool:
+        """Is any light still being connected? (A command at a cold start waits for this to end.)"""
+        with self.lock:
+            return bool(self._connecting)
 
     def _connect_async(self, dev: Device) -> None:
         with self.lock:
@@ -461,8 +478,8 @@ class DeviceManager:
         out = []
         for dev_id, dev in list(self.devices.items()):
             st = self.states.get(dev_id)
-            if dev_id in self._identifying:
-                continue   # (flashing: the effect must not draw over it)
+            if dev_id in self._identifying or dev_id == self.micmute.painted:
+                continue   # (flashing, or red for the muted microphone: the effect must not draw over it)
             if st and dev.streaming and dev.online and st.on and (st.mode == "effect" or st.pulses_plain) and dev.pixel_count:
                 out.append((dev, st))
         return out

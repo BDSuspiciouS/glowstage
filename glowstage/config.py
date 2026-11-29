@@ -97,7 +97,7 @@ DEFAULTS = {
                           #   "days": [0..6] (Monday = 0), "action": "off" | "on" | "show" | "preset:<name>", "enabled": true}]
     "games": {"cs2": False, "lol": False, "dota": False, "rl": False, "port": 0, "token": "",   # game lighting (games.py): CS2, Dota 2 and Rocket League connected, League switched on, where CS2 and Dota send to
               "rl_port": 49123, "rl_original": None,
-              "racing": {"on": False, "forza_port": 5300, "f1_port": 20777}},   # racing games (racing.py): the switch and the two UDP ports the games send to. Rocket League's Stats API: the port its ini names, and what PacketSendRate and Port held before we switched it on (put back when disconnecting)
+              "racing": {"on": False, "forza_port": 5300, "f1_port": 20777, "outgauge_port": 4444}},   # racing games (racing.py): the switch and the three UDP ports the games send to (Forza; F1 and DiRT; BeamNG and Live for Speed). Rocket League's Stats API: the port its ini names, and what PacketSendRate and Port held before we switched it on (put back when disconnecting)
     "remote": {"on": False, "port": 0, "token": ""},   # the phone remote (remote.py)
     "obs": {"on": False, "port": 4455, "password": "", "when": "both"},   # OBS Studio (obs.py): "when" is stream, record or both; the password is kept protected by Windows, never as text
     "app_looks": [],      # [{"exe": "photoshop.exe", "name": "Adobe Photoshop", "action": "preset:Focus"}]: while open
@@ -110,6 +110,10 @@ DEFAULTS = {
                  "lock_keys": False,     # Caps Lock, Num Lock and Scroll Lock shown on per-key keyboards (lockkeys.py)
                  "lock_keys_which": ["caps", "num", "scroll"],   # ... which of them
                  "lock_keys_color": "",  # ... in what color ("" = white)
+                 "mic_mute_key": "",     # a key of a per-key keyboard that turns red while the microphone is muted: "" (none), "scroll", "pause", "esc", "caps" or "num" (micmute.py)
+                 "mic_mute_light": "",   # ... and/or a light (its id) that shows it
+                 "mic_mute_call": False,  # ... only while a program uses the microphone
+                 "mic_mute_color": "",   # ... in what color ("" = red)
                  "glide": "smooth",      # how lights change: "instant", "smooth" or "slow" (devices/base.py GLIDES)
                  "theme": "dark",        # the look of the window: "dark", "light" or "system" (like Windows); see winutil.THEMES
                  "setup_done": False,    # the welcome tour ran (or was skipped)

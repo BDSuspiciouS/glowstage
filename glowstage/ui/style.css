@@ -432,6 +432,13 @@ button.tile-open { align-items: stretch; padding: 0; border: 0; border-radius: 6
   font: 600 12.5px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: nowrap;
 }
 .keys-row span { color: var(--muted); font-size: 13.5px; }
+/* Setup → App → Command line */
+.set-sub { margin: 18px 0 4px; font-family: var(--f-display); font-size: 14px; font-weight: 600; }
+.cmd-list { display: flex; flex-direction: column; }
+.cmd-row { display: grid; grid-template-columns: minmax(170px, max-content) minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); }
+.cmd-row:first-child { border-top: 0; }
+.cmd-row code { justify-self: start; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--card-2); font: 600 12.5px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: nowrap; }
+.cmd-row span { color: var(--muted); font-size: 13.5px; }
 /* the dialog that changes the hotkeys */
 .hk .hint { margin: 0 0 8px; }
 .hk-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }

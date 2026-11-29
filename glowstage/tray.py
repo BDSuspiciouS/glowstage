@@ -101,7 +101,7 @@ def _clock(at: float) -> str:
 
 def tray_lines(m, ids=None) -> list[str]:
     """The lines under the first: an automatic look that's on (or paused), a focus or sleep timer,
-    the night limit, and lights that don't answer. `m` is the manager."""
+    the night limit, a Windows prompt OpenRGB waits for, and lights that don't answer. `m` is the manager."""
     out = []
     active = m.automations.active or ""
     if active.startswith("app:"):
@@ -119,6 +119,8 @@ def tray_lines(m, ids=None) -> list[str]:
     if m.night.applied is not None:
         out.append(f"Night limit: at most {m.night.applied}%")
     gone = [i for i in (m.visible_ids() if ids is None else ids) if i in m.devices and not m.devices[i].online]
+    if getattr(getattr(m, "openrgb", None), "status", "") == "asking":
+        out.append("PC lights wait for your Yes on a Windows prompt")
     if gone:
         out.append(f"{len(gone)} light{'s' if len(gone) > 1 else ''} not answering")
     return out

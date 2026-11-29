@@ -185,6 +185,8 @@ def check_openrgb(app, p: Probes) -> Result:
                       tip="Install it in Setup → PC lighting if you want that.")
     if status == "launching":
         return Result("openrgb", title, WARN, "OpenRGB is starting. Check again in a moment.")
+    if status == "asking":
+        return Result("openrgb", title, WARN, o.get("message") or "Windows asks whether OpenRGB may start as administrator.")
     why = o.get("message") or "OpenRGB isn't running."
     return Result("openrgb", title, BAD, why if status == "error" else "OpenRGB isn't running, so the lights in your PC can't be reached.",
                   action=act("start_openrgb", "Start OpenRGB"))
@@ -296,7 +298,7 @@ def check_games(app, p: Probes) -> list[Result] | None:
                               tip="Pick other ports in Setup → Games, or close the program that uses them."))
         else:
             out.append(Result("game_racing", "Racing games", OK,
-                              f"Listening on ports {r['forzaPort']} (Forza) and {r['f1Port']} (F1); " + (f"{r['seen']} is sending." if r["seen"] else "no racing game is sending yet.")))
+                              f"Listening on ports {r['forzaPort']} (Forza), {r['f1Port']} (F1 and DiRT) and {r['outgaugePort']} (BeamNG and Live for Speed); " + (f"{r['seen']} is sending." if r["seen"] else "no racing game is sending yet.")))
     o = app.manager.obs.describe()
     if o["on"]:
         if o["status"] == "connected":

@@ -29,6 +29,7 @@ _roaming = Path(os.environ.get("APPDATA", Path.home()))
 _local = Path(os.environ.get("LOCALAPPDATA", _roaming))
 APP_DIR = _roaming / APP_NAME           # settings, lights, presets, log
 DATA_DIR = _local / APP_NAME            # downloads the app manages itself (OpenRGB)
+COMMAND_DIR = APP_DIR / "commands"      # light commands waiting for the running copy (commandline.py)
 LEGACY_APP_DIR = _roaming / "RGBControl"   # where the app kept its settings before it was renamed
 
 
