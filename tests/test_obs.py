@@ -88,7 +88,8 @@ SALT, CHALLENGE = "lM1GncleQOaCu9lT1yeUZhFYnqhsLLP1G5lAGo3ixaI=", "+IxH4CnCiqpX1
 def answer(server, request, streaming, recording):
     kind = request["d"]["requestType"]
     data = {"GetVersion": {"obsVersion": "30.2.3", "obsWebSocketVersion": "5.5.2"},
-            "GetStreamStatus": {"outputActive": streaming}, "GetRecordStatus": {"outputActive": recording}}[kind]
+            "GetStreamStatus": {"outputActive": streaming}, "GetRecordStatus": {"outputActive": recording},
+            "GetSceneList": getattr(server, "scene_list", {"currentProgramSceneName": "", "scenes": []})}[kind]
     server.send({"op": 7, "d": {"requestType": kind, "requestId": request["d"]["requestId"],
                                 "requestStatus": {"result": True, "code": 100}, "responseData": data}})
 
@@ -101,14 +102,14 @@ def obs_says(server, password=None, streaming=False, recording=False, after=None
         hello["d"]["authentication"] = {"challenge": CHALLENGE, "salt": SALT}
     server.send(hello)
     ident = server.json()
-    assert ident["op"] == 1 and ident["d"]["rpcVersion"] == 1 and ident["d"]["eventSubscriptions"] == 64, ident
+    assert ident["op"] == 1 and ident["d"]["rpcVersion"] == 1 and ident["d"]["eventSubscriptions"] == 68, ident
     if password and ident["d"].get("authentication") != auth_string(password, SALT, CHALLENGE):
         server.close(obs.WRONG_PASSWORD)
         return
     if not password:
         assert "authentication" not in ident["d"]
     server.send({"op": 2, "d": {"negotiatedRpcVersion": 1}})
-    for _ in range(3):
+    for _ in range(4):
         answer(server, server.json(), streaming, recording)
     if after:
         after(server)
@@ -890,8 +891,8 @@ class OnAir(unittest.TestCase):
     def test_the_rule_is_there_for_the_loop(self):
         self.assertIn("live", automations.RULES)
         self.assertEqual(self.a.rules()["live"], "preset:Focus")
-        self.assertEqual(list(self.a.rules())[0], "live")          # first: see Automations.rules
-        self.assertEqual(automations.RULES[0], "live")
+        self.assertEqual(list(self.a.rules())[1], "live")          # first: see Automations.rules
+        self.assertEqual(automations.RULES[1], "live")
 
 
 class TheLoop(unittest.TestCase):

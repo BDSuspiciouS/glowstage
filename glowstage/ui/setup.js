@@ -28,7 +28,7 @@ S.addForm = { kind: "wled", values: {} };
 function settingsSignature() {
   const d = S.data;
   return JSON.stringify([d.devices.map(x => [x.id, x.name, x.online, x.error, x.paired, x.hidden, x.zones, x.label, x.balance]), d.locked,
-    d.hubs, d.openrgb, d.razer, d.steelseries, d.genreAi, d.settings, d.games, d.obs, (d.drivers || []).length, d.stage, d.schedules,
+    d.hubs, d.openrgb, d.razer, d.steelseries, d.genreAi, d.settings, d.games, d.obs, d.mqtt, (d.drivers || []).length, d.stage, d.schedules,
     (d.presets || []).map(p => p.name), d.hotkeysTaken, d.hotkeyKeys, d.remote, d.appLooks, d.groups]);
 }
 
@@ -39,7 +39,7 @@ function renderSettings(force = false) {
   if (!force && sig === S.settingsSig) return;
   S.settingsSig = sig;
   const scroll = body.scrollTop;
-  fill(body, lightsSection(), hubsSection(), addSection(), openrgbSection(), razerSection(), steelseriesSection(), genreSection(), gamesSection(), automaticSection(), scheduleSection(), phoneSection(), backupSection(), appSection());
+  fill(body, lightsSection(), hubsSection(), addSection(), openrgbSection(), razerSection(), steelseriesSection(), genreSection(), gamesSection(), automaticSection(), scheduleSection(), phoneSection(), mqttSection(), backupSection(), appSection());
   // (the page title is a level 1: the sections are level 2 and what's inside them level 3, whatever their size)
   for (const hd of body.querySelectorAll("h3")) hd.setAttribute("aria-level", "2");
   for (const hd of body.querySelectorAll("h4")) hd.setAttribute("aria-level", "3");
@@ -844,6 +844,22 @@ function obsLooks(pick) {
     refresh(true);
   };
   const changing = !o.hasPassword || S.obsChange;
+  const saved = { ...(s.obs_scenes || {}) };
+  const setScene = async (name, value) => {
+    const next = { ...(S.data.settings.obs_scenes || {}) };
+    if (value) next[name] = value; else delete next[name];
+    const r = await callRaw("obs_set_scenes", next);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const presetOptions = [["", "Nothing"], ...(S.data.presets || []).map(p => ["preset:" + p.name, p.name])];
+  const inObs = o.status === "connected" ? (o.scenes || []) : [];
+  const gone = o.status === "connected" ? Object.keys(saved).filter(n => saved[n] && !inObs.includes(n)) : [];
+  const sceneRow = (name, missing) => h("label", { class: "toggle-row", style: missing ? "opacity:.55" : "" },
+    h("span", { text: missing ? `${name} (not in OBS now)` : name }),
+    h("select", { class: "auto-look", "aria-label": `Look for the scene ${name}`, onchange: e => setScene(name, e.target.value) },
+      presetOptions.map(([v, t]) => h("option", { value: v, text: t, selected: v === (saved[name] || "") }))));
   const lines = ["Connected", "Live now"].some(t => (o.text || "").startsWith(t));
   return h("div", { class: "obs-looks" },
     h("h4", { text: "When you stream or record in OBS" }),
@@ -865,6 +881,12 @@ function obsLooks(pick) {
         [["both", "Stream or record"], ["stream", "Stream"], ["record", "Record"]].map(([v, t]) => h("option", { value: v, text: t, selected: v === (o.when || "both") })))),
     pick("auto_live", "Your lights while you're on air",
       [["", "Nothing"], ...(S.data.presets || []).map(p => ["preset:" + p.name, p.name])], s.auto_live || ""),
+    h("h4", { text: "A look for each OBS scene" }),
+    o.status === "connected"
+      ? (inObs.length || gone.length ? h("div", {}, ...inObs.map(n => sceneRow(n, false)), ...gone.map(n => sceneRow(n, true)))
+          : h("p", { class: "hint", text: "OBS has no scenes yet." }))
+      : h("p", { class: "hint", text: "Your OBS scenes show here once Glowstage is connected to OBS." }),
+    h("p", { class: "hint", text: "The look of the scene on screen in OBS applies while it is there, and your lights go back when you switch to a scene with Nothing or close OBS. A scene's look goes before the on air look while you stream; a scene with Nothing leaves the on air look alone. Change a light yourself and Glowstage leaves them be until the scene is over." }),
     h("p", { class: "hint", text: "Make a preset that sets just one light, a red one say, and it works as an ON AIR sign: presets only change the lights they hold, the others stay as they are. In OBS, switch the WebSocket server on under Tools, WebSocket Server Settings. Glowstage only talks to OBS on this PC, and the password stays protected by Windows." }));
 }
 
@@ -1091,6 +1113,73 @@ function phoneSection() {
     linksPart(r));
 }
 
+/* Setup → Home Assistant (MQTT): your lights as lights in Home Assistant, through its MQTT broker (mqtt.py). The password goes to Glowstage and never comes back: only "Saved" shows. */
+function mqttSection() {
+  const q = S.data.mqtt || {};
+  const apply = async (on) => {
+    const r = await callRaw("mqtt_set", on, host.value, port.value, user.value, tls.checked, base.value);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const host = h("input", { class: "text-input", type: "text", autocomplete: "off", value: q.host || "", placeholder: "192.168.1.20",
+    style: "width:200px", "aria-label": "MQTT broker address", onchange: () => apply(!!q.on) });
+  const port = h("input", { class: "text-input mono", type: "number", min: 1, max: 65535, value: q.port || 1883,
+    style: "width:90px", "aria-label": "MQTT broker port", onchange: () => apply(!!q.on) });
+  const tls = h("input", { type: "checkbox", checked: !!q.tls, "aria-label": "Use TLS",
+    onchange: () => { if (tls.checked && +port.value === 1883) port.value = 8883; else if (!tls.checked && +port.value === 8883) port.value = 1883; apply(!!q.on); } });
+  const user = h("input", { class: "text-input", type: "text", autocomplete: "off", value: q.user || "", placeholder: "Username (if the broker has one)",
+    style: "width:240px", "aria-label": "MQTT username", onchange: () => apply(!!q.on) });
+  const base = h("input", { class: "text-input mono", type: "text", autocomplete: "off", value: q.base || "", placeholder: q.defaultBase || "glowstage/my-pc",
+    style: "width:240px", "aria-label": "MQTT base topic", onchange: () => apply(!!q.on) });
+  const secret = h("input", { class: "text-input", type: "password", autocomplete: "off", placeholder: "Broker password",
+    style: "width:200px", "aria-label": "MQTT password" });
+  const keep = async () => {
+    const r = await callRaw("mqtt_set_password", secret.value);
+    secret.value = "";
+    if (!r || r.ok === false) { toast((r && r.error) || "Couldn't save that", true); return; }
+    S.mqttChange = false;
+    S.settingsSig = "";
+    refresh(true);
+  };
+  secret.addEventListener("keydown", e => { if (e.key === "Enter") keep(); });
+  const forget = async () => {
+    await call("mqtt_clear_password");
+    S.mqttChange = false;
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const testLine = h("span", { class: "muted", role: "status" });
+  const test = async () => {
+    testLine.textContent = "Trying…";
+    const r = await callRaw("mqtt_test");
+    const res = r && r.ok !== false ? r.result : null;
+    testLine.textContent = res ? res.text : (r && r.error) || "Couldn't try that";
+  };
+  const changing = !q.hasPassword || S.mqttChange;
+  return h("section", { class: "set-section", id: "set-mqtt" },
+    h("h3", { text: "Home Assistant (MQTT)" }),
+    h("p", { class: "hint", text: "Show your lights in Home Assistant as lights of their own, with on and off, brightness, color and your looks as effects, so the RGB in your PC works in its automations, dashboards and voice assistants. It needs an MQTT broker, such as the Mosquitto add-on." }),
+    h("label", { class: "toggle-row" }, h("span", { text: "Show my lights in Home Assistant" }),
+      h("input", { type: "checkbox", checked: !!q.on, "aria-label": "Show my lights in Home Assistant", onchange: e => apply(e.target.checked) })),
+    q.on ? h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (q.status === "connected" ? " is-on" : "") }), h("span", { class: "muted", text: q.text || "" })) : null,
+    h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Broker address" }), host),
+    h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Port" }), port),
+    h("label", { class: "toggle-row" }, h("span", { text: "Use TLS" }), tls),
+    h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Username" }), user),
+    h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Password" }),
+      changing
+        ? h("div", { class: "form-actions", style: "margin:0" }, secret,
+            h("button", { class: "btn", type: "button", text: "Save", onclick: keep }),
+            q.hasPassword ? h("button", { class: "btn btn-quiet", type: "button", text: "Cancel", onclick: () => { S.mqttChange = false; S.settingsSig = ""; refresh(true); } }) : null)
+        : h("div", { class: "form-actions", style: "margin:0" }, h("span", { class: "muted", text: "Saved" }),
+            h("button", { class: "btn", type: "button", text: "Change", onclick: () => { S.mqttChange = true; S.settingsSig = ""; refresh(true); } }),
+            h("button", { class: "btn btn-quiet", type: "button", text: "Remove", onclick: forget }))),
+    h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Base topic" }), base),
+    h("div", { class: "form-actions" }, h("button", { class: "btn", type: "button", text: "Test", onclick: test }), testLine),
+    h("p", { class: "hint", text: "Each light, and one for all lights, shows up in Home Assistant under a device called Glowstage on this PC. A command for one light there works like its row on the phone: it reaches the light even when you leave it alone. Commands for all lights skip the lights you leave alone. The password stays protected by Windows." }));
+}
+
 /* "Use from other apps": plain links (remote.py's /do/...) for Stream Deck, AutoHotkey, Home Assistant. */
 let linkPick = "on";                                   // (kept while the page redraws)
 function linksPart(r) {
@@ -1288,6 +1377,23 @@ function volumeRows() {
   return out;
 }
 
+/* "Show my timers on F1 to F12": the F-keys empty as the focus or sleep timer runs (timerkeys.py). */
+function timerKeysRows() {
+  const s = S.data.settings, tk = S.data.timerKeys || {}, boards = tk.keyboards || [];
+  const out = [h("label", { class: "toggle-row" }, h("span", { text: "Show my focus and sleep timers on F1 to F12" }),
+    h("input", { type: "checkbox", checked: !!s.timer_keys, onchange: async e => {
+      const r = await callRaw("set_setting", "timer_keys", e.target.checked);
+      if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+      S.settingsSig = "";
+      refresh(true);
+    } }))];
+  if (!s.timer_keys) return out;
+  out.push(h("p", { class: "hint", text: boards.length
+    ? `Works on ${boards.map(b => b.name).join(", ")}. While a timer runs, F1 to F12 empty as its minutes go: warm white while you focus, soft green in a break, amber for the sleep timer.`
+    : "None of your lights is a keyboard Glowstage knows the F-keys of yet. It works on the MCHOSE GX87, on Razer keyboards through Synapse and on OpenRGB keyboards that name their keys." }));
+  return out;
+}
+
 function autoUpdateRows(s) {
   const can = !!(S.data.updating || {}).canInstall;
   return [
@@ -1349,6 +1455,7 @@ function appSection() {
     ...lockKeysRows(),
     ...micMuteRows(),
     ...volumeRows(),
+    ...timerKeysRows(),
     row("check_updates", "Check once a day for a new version (asks GitHub; sends nothing about you)"),
     ...autoUpdateRows(s),
     row("hotkeys", "Hotkeys from any program: your lights, presets and timers from a key, also in a game"),

@@ -333,6 +333,8 @@ class Remote:
         if paused:
             out.append({"id": "paused", "text": f"Automatic looks paused until {time.strftime('%H:%M', time.localtime(paused))}",
                         "action": "Resume"})
+        if m.automations.active == "scene":
+            out.append({"id": "scene", "text": "You're live in OBS: your lights show the look of the scene", "action": ""})
         if m.automations.active == "live":
             out.append({"id": "live", "text": "You're live: your lights show your on air look", "action": ""})
         return out

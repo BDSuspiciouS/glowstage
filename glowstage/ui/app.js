@@ -760,6 +760,7 @@ const FX_LOOK = {
   screen: "linear-gradient(90deg, #3a6bff, #ff8a3a, #2bd3c4)",
   screen_sound: "linear-gradient(90deg, #fff0dc, #3a6bff 30%, #2bd3c4 70%, #ff8a3a)",
   daylight: "linear-gradient(90deg, #ff9a45, #ffe0c7, #ffb06a)",
+  weather: "linear-gradient(90deg, #ffd68c, #ffe6b4 30%, #8a9fc0 55%, #6f86b0 70%, #c8ced8)",
   candle: "linear-gradient(90deg, #6b2200, #ff7a10, #ffc13a, #ff8a14, #7a2800)",
   ocean: "linear-gradient(90deg, #00125a, #0046a0, #0096a5, #d2f6fa 52%, #0096a5, #00125a)",
   lava: "linear-gradient(90deg, #1a0406, #aa0818, #ff6908 35%, #e11478 62%, #aa0818 80%, #1a0406)",
@@ -1201,6 +1202,7 @@ const PRESET_PALETTES = {
   music_ripple: ["#2b6bff", "#00e5ff", "#ff2f92"], music_sparkle: ["#ffd23b", "#ff3bd2", "#3bc8ff"],
   music_meteor: ["#ff5f3b", "#ffd23b", "#3b6bff"], screen: ["#3a6bff", "#ff8a3a", "#2bd3c4"],
   daylight: ["#ffe6cc", "#ff8a3a", "#ffc27a", "#c2541a"],
+  weather: ["#ffd68c", "#8a9fc0", "#6f86b0", "#c8ced8"],
   fire: ["#ffd25a", "#ff5a00", "#8a1500"], music_fire: ["#ffd25a", "#ff5a00", "#8a1500"],
   aurora: ["#2bff9a", "#2bd3ff", "#8a4bff"], music_aurora: ["#2bff9a", "#2bd3ff", "#8a4bff"],
   music_organ: ["#ff2a2a", "#2aff5a", "#2a6bff"], music_show: ["#00e5ff", "#ff00c8", "#2a4bff", "#ff0040"],
@@ -2191,6 +2193,16 @@ const PREVIEW = {
     const idle = hexToRgb(st.color), busy = hexToRgb(st.color2), fill = lerp(idle, busy, load), dim = scaleRgb(idle, 0.12);
     return Array.from({ length: n }, (_, i) => lerp(dim, fill, load * n - i));
   },
+  weather: (t, n, st) => {   /* the weather outside (the real one when known, else a round of them): warm sun, drifting shade, grey-blue, rain, snow, storm, fog */
+    const known = S.data && S.data.weather && S.data.weather.kind;
+    const kinds = ["sunny", "clouds", "overcast", "rain", "snow", "storm", "fog"], kind = known || kinds[Math.floor(t / 5) % kinds.length];
+    if (kind === "rain" || kind === "snow" || kind === "storm") return PREVIEW[kind](t, n, st);
+    const u = i => (i + 0.5) / n, sunny = [255, 214, 140];
+    return Array.from({ length: n }, (_, i) => kind === "sunny" ? sunny
+      : kind === "clouds" ? scaleRgb(sunny, 0.5 + 0.5 * clamp((noise(u(i) * 1.4 + t * 0.02, 91) - 0.25) * 2, 0, 1))
+      : kind === "overcast" ? scaleRgb([112, 134, 166], 0.88 + 0.2 * noise(u(i) * 1.4 + t * 0.02, 91))
+      : [140, 144, 151]);
+  },
   daylight: (t, n) => {
     const k = (t * 1.0) % SUN_DAY.length, i = Math.floor(k);
     return Array(n).fill(lerp(SUN_DAY[i], SUN_DAY[(i + 1) % SUN_DAY.length], k - i));
@@ -2464,6 +2476,7 @@ function renderEffects() {
     : fx.id === "screen" ? "Follows the main colors on your screen, every light the part where it sits. Great for the monitor strip during games and films."
     : fx.id === "screen_sound" ? `Follows your screen, and every shot or explosion in the game flashes the lights on the side it came from. Listening to ${audio.device || "your PC's sound output"}.`
     : fx.id === "daylight" ? sunNote(S.data.sun)
+    : fx.id === "weather" ? "Your room shows the weather outside: warm light when it's sunny, soft shade drifting when it's partly cloudy, grey-blue when overcast, rain, snow or a thunderstorm when it comes, and pale white in fog. Dimmer and bluer at night, a touch bluer in the cold and warmer in the heat."
     : fx.id === "gradient" ? "A still blend from the first color to the second along each light, through the colors between them. With Flow on, one blend runs across your whole setup and every light takes the part where it stands."
     : fx.id === "typing" ? "Every key you press lights up and sends a ripple across your keyboard; your other lights glow where the key sits, left to right. Speed sets how quickly it fades. Glowstage only looks at which key is down while this runs, keeps that for three seconds, and saves and sends nothing."
     : fx.id === "candle" ? "A candle flame on every light, each one flickering on its own, with a gust now and then that makes it dip and recover. Speed sets how lively the flame is."
@@ -2483,6 +2496,47 @@ function renderEffects() {
     : fx.uses.includes("color") || fx.uses.includes("palette") ? "" : "This effect uses its own colors.";
   if (mineOn && FX_MINE_NOTE[fx.id]) $("#fx-note").textContent = FX_MINE_NOTE[fx.id] + " Dark and grey picks are brightened for LEDs.";
   renderScreenPick(fx);
+  renderWeatherPick(fx);
+}
+
+/* Weather outside: what it asks and where, the weather now, and a town to look up. The matches live only
+   here until one is picked (saved with set_weather_place); typing is never sent anywhere until Search. */
+function renderWeatherPick(fx) {
+  const box = $("#fx-weather"), wanted = !!fx && fx.id === "weather";
+  box.hidden = !wanted;
+  if (!wanted) return;
+  const w = (S.data && S.data.weather) || {};
+  $("#fx-weather-now").textContent = `Asks Open-Meteo for the weather at ${w.place || "your country"} every 15 minutes while this look is on. Nothing else is sent. `
+    + (w.text ? `Now: ${w.text}.` : "No weather yet.");
+}
+
+function weatherNote(text, bad) {
+  const note = $("#fx-weather-note");
+  note.textContent = text;
+  note.hidden = !text;
+  note.classList.toggle("bad", !!bad);
+}
+
+async function weatherSearch(e) {
+  e.preventDefault();
+  const q = $("#fx-weather-town").value.trim(), box = $("#fx-weather-matches");
+  fill(box);
+  if (q.length < 2) { weatherNote("Type the name of a town", true); return; }
+  weatherNote("Searching…");
+  const r = await callRaw("weather_search", q);
+  if (!r || r.ok === false) { weatherNote((r && r.error) || "Couldn't search", true); return; }
+  const found = r.result || [];
+  weatherNote(found.length ? "Pick your town" : "No town found with that name", !found.length);
+  fill(box, ...found.map(m => h("button", { class: "btn", type: "button", text: m.label, onclick: () => weatherPick(m) })));
+}
+
+async function weatherPick(m) {
+  const r = await callRaw("set_weather_place", { name: m.name, lat: m.lat, lon: m.lon });
+  if (!r || r.ok === false) { weatherNote((r && r.error) || "Couldn't save that town", true); return; }
+  fill($("#fx-weather-matches"));
+  $("#fx-weather-town").value = "";
+  weatherNote(`Now using ${m.label}`);
+  refresh(true);
 }
 
 /* Screen sync and Screen + sound: which display to follow. Only worth showing with two or more displays;
@@ -3037,6 +3091,7 @@ function bindStatic() {
     S.displaysAt = 0;
     refresh(true);
   });
+  $("#fx-weather-form").addEventListener("submit", weatherSearch);
   $("#fx-c1").addEventListener("input", e => sendTargets({ color: e.target.value }, "c1"));
   $("#fx-c2").addEventListener("input", e => sendTargets({ color2: e.target.value }, "c2"));
   $("#fx-mine-own").addEventListener("click", () => { if (fxMineList(currentFxState()).length) setFxMine([]); });

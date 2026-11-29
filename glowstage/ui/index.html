@@ -351,6 +351,16 @@
         </label>
         <p id="fx-screen-note" class="hint fx-note" role="status" hidden></p>
       </div>
+      <div id="fx-weather" hidden>
+        <p id="fx-weather-now" class="hint fx-note" role="status"></p>
+        <form id="fx-weather-form" class="field-row fx-screen">
+          <label class="field-label" for="fx-weather-town">Town</label>
+          <input type="text" id="fx-weather-town" maxlength="60" autocomplete="off" placeholder="Type a town">
+          <button type="submit" class="btn">Search</button>
+        </form>
+        <div id="fx-weather-matches" class="fx-weather-matches" role="group" aria-label="Towns found"></div>
+        <p id="fx-weather-note" class="hint fx-note" role="status" hidden></p>
+      </div>
       <div id="fx-grid" class="fx-grid"></div>
     </section>
 

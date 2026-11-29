@@ -19,6 +19,7 @@ from .away import Away
 from .lockkeys import LockKeys
 from .micmute import MicMute
 from .volume import VolumeKeys
+from .timerkeys import TimerKeys
 from .attention import Attention
 from .cycle import PresetCycle
 from .breathe import BreatheTimer
@@ -30,6 +31,8 @@ from .wallpaper import WallpaperFollow
 from .timer import SleepTimer
 from .wake import WakeUp, wake_minutes
 from .games import Games
+from . import obs
+from .mqtt import HomeAssistant
 from .obs import ObsWatcher
 from .devices.base import COLOR_ORDERS, GLIDES, MAX_FLOOR, WARMTH_RANGE, Device
 from .devices.discovery import Discovery
@@ -189,11 +192,13 @@ class DeviceManager:
         self.locks = LockKeys(self)        # Caps Lock and the like on per-key keyboards (lockkeys.py)
         self.micmute = MicMute(self)       # the muted microphone in a key or a light (micmute.py)
         self.volume = VolumeKeys(self)     # the volume on the number keys when it changes (volume.py)
+        self.timerkeys = TimerKeys(self)   # the focus and sleep timers on the F-keys (timerkeys.py)
         self.attention = Attention(self)   # a soft pulse when a program flashes its taskbar button (attention.py)
         self.engine = EffectEngine(self)
         self.engine.audio.set_source(config["settings"].get("show_input", ""))   # (a microphone only if you chose one)
         self.games = Games(config, self._changed)
         self.obs = ObsWatcher(config, self._changed)
+        self.mqtt = HomeAssistant(self, config, self._changed)   # (your lights in Home Assistant: mqtt.py)
         self.automations = Automations(self)
         self.away = Away(self)
         self.sleep = SleepTimer(self)
@@ -217,6 +222,7 @@ class DeviceManager:
         self.engine.start()
         self.games.start()
         self.obs.start()
+        self.mqtt.start()
         self.automations.start()
         self.night.start()
         self.presence.start()
@@ -242,6 +248,7 @@ class DeviceManager:
         self.locks.stop()
         self.micmute.stop()
         self.volume.stop()
+        self.timerkeys.stop()
         self.attention.stop()
         self.automations.stop()
         self.sleep.stop()
@@ -254,6 +261,7 @@ class DeviceManager:
         self.presence.stop()
         self.games.stop()
         self.obs.stop()
+        self.mqtt.stop()
         self.engine.stop()
         self.discovery.stop()
         self.openrgb.stop()
@@ -268,6 +276,7 @@ class DeviceManager:
         self.locks.sync()
         self.micmute.sync()
         self.volume.sync()
+        self.timerkeys.sync()
         for fn in list(self.listeners):
             try:
                 fn()
@@ -294,10 +303,10 @@ class DeviceManager:
 
     def overlay(self, dev: Device, level: int) -> dict[int, RGB] | None:
         """The pixels to light on top of a look: the locks (lockkeys.py), the volume while it changes
-        (volume.py), and over them the muted microphone (micmute.py). None when there is nothing
+        (volume.py), a running timer on the F-keys (timerkeys.py), and over them the muted microphone (micmute.py). None when there is nothing
         (nearly always)."""
         parts = [p for p in (self.locks.overlay(dev, level), self.volume.overlay(dev, level),
-                             self.micmute.overlay(dev, level)) if p]
+                             self.timerkeys.overlay(dev, level), self.micmute.overlay(dev, level)) if p]
         if len(parts) > 1:
             return {k: v for p in parts for k, v in p.items()}
         return parts[0] if parts else None
@@ -927,6 +936,14 @@ class DeviceManager:
             time.sleep(0.05)
         return True
 
+    def set_obs_scenes(self, scenes) -> None:
+        """Setup → Automatic → OBS: a look per scene (automations.py), checked."""
+        if not isinstance(scenes, dict):
+            raise ValueError("Choose a look for each scene")
+        self.config["settings"]["obs_scenes"] = obs.clean_scenes(scenes, self.preset_names())
+        self.config.save_soon()
+        self._changed()
+
     def set_app_looks(self, items) -> None:
         """Setup → Automatic → Apps: a look while an app is open (automations.py)."""
         self.config.data["app_looks"] = clean_app_looks(items, self.preset_names())
@@ -1497,6 +1514,7 @@ class DeviceManager:
             for key in ("auto_game", "auto_video", "auto_call", "auto_live"):
                 if s.get(key) == f"preset:{old}":
                     s[key] = f"preset:{new}"
+            s["obs_scenes"] = {k: (f"preset:{new}" if v == f"preset:{old}" else v) for k, v in (s.get("obs_scenes") or {}).items()}
             for item in [*(self.config.data.get("schedules") or []), *(self.config.data.get("app_looks") or [])]:
                 if item.get("action") == f"preset:{old}":
                     item["action"] = f"preset:{new}"
@@ -1667,6 +1685,7 @@ class DeviceManager:
             "autoPaused": self.automations.paused_until(),
             "games": self.games.describe(),
             "obs": self.obs.describe(),
+            "mqtt": self.mqtt.describe(),
         }
 
     # ---- stage layout (where each light sits for the light show) ------------------------------

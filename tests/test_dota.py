@@ -719,7 +719,7 @@ class Automatic(unittest.TestCase):
 
     def test_the_rule_is_there_right_after_league_and_only_when_connected(self):
         self.assertEqual(self.a.rules()["dota"], "game:dota")
-        self.assertEqual(list(self.a.rules())[:4], ["live", "cs2", "lol", "dota"])
+        self.assertEqual(list(self.a.rules())[1:5], ["live", "cs2", "lol", "dota"])
         self.m.games.settings["dota"] = False
         self.assertEqual(self.a.rules()["dota"], "")
 

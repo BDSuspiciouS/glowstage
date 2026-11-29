@@ -12,7 +12,7 @@ import numpy as np
 
 from . import breathe, keys, show, sun
 from .audio import quiet
-from .colors import RGB, hex_to_rgb, hsv, lerp, scale
+from .colors import RGB, hex_to_rgb, hsv, kelvin_to_rgb, lerp, scale
 from .elite import LENGTH as ED_LENGTH
 from .games import DOTA_LENGTH
 from .lol import LENGTH
@@ -1975,8 +1975,63 @@ def _rgb(arr: np.ndarray) -> list[RGB]:
     return [(int(r), int(g), int(b)) for r, g, b in a]
 
 
+class WeatherOutside(Effect):
+    """The weather where you live (weather.py), as a look. Sunny: warm bright light. A few clouds: the
+    same, with slow soft shade drifting along. Overcast: a soft grey-blue. Rain, snow and thunderstorm
+    are the Rain, Snowfall and Thunderstorm looks (so a storm's flashes keep to the three-a-second rule
+    and "Soften flashes" works on them too). Fog: a pale, still white. At night everything is dimmer and
+    bluer. The temperature tints it a little: cold a touch bluer, hot a touch warmer. With no weather
+    yet (or none for 3 hours) it is a calm soft warm white. Nothing here moves fast or flashes except
+    the thunderstorm. With Flow the drifting shade and the rain and snow run on from light to light."""
+    id, name = "weather", "Weather outside"
+    uses = ()
+    flows = True
+    UNKNOWN = np.array(kelvin_to_rgb(2700), float) * 0.55
+    SUNNY = np.array(kelvin_to_rgb(3300), float) * 0.95
+    OVERCAST = np.array((112.0, 134.0, 166.0))
+    FOG = np.array((200.0, 206.0, 216.0)) * 0.7
+    NIGHT_BLUE = np.array((70.0, 92.0, 180.0))
+    NIGHT = 0.3             # how bright night is, of the day's light
+
+    @staticmethod
+    def _tint(rgb: np.ndarray, temp) -> np.ndarray:
+        """Cold a touch bluer, hot a touch warmer (10 to 15 % at most, at -8 and 32 degrees)."""
+        if temp is None:
+            return rgb
+        k = max(-1.0, min(1.0, (temp - 12.0) / 20.0))
+        return rgb * np.array((1 + 0.1 * k, 1.0, 1 - 0.15 * k))
+
+    def render(self, t, n, st, mem, ctx):
+        if n == 0:
+            return []
+        w = ctx.get("weather")
+        if not w:
+            return _rgb(np.tile(self.UNKNOWN, (n, 1)))
+        kind, day, temp = w.get("kind"), w.get("day", True), w.get("temp")
+        if kind in ("rain", "snow", "storm"):
+            look = EFFECTS["storm" if kind == "storm" else kind]
+            out = np.array(look.render(t, n, st, mem.setdefault(kind, {}), ctx), float)
+            if not day:     # (these are night-time looks already: a little dimmer, no more)
+                out = out * 0.8
+            return _rgb(self._tint(out, temp))
+        u = np.array(_places(n, ctx))
+        drift = 0.55 * _noise_np(u * 1.4 + t * 0.02, 91) + 0.45 * _noise_np(u * 3.1 - t * 0.035, 92)
+        if kind == "sunny":
+            base = np.tile(self.SUNNY, (n, 1))
+        elif kind == "clouds":
+            base = self.SUNNY * (0.5 + 0.5 * _smooth(0.25, 0.75, drift))[:, None]      # (a cloud's shade passes slowly over the warm light)
+        elif kind == "overcast":
+            base = self.OVERCAST * (0.88 + 0.2 * drift)[:, None]
+        else:       # fog: still and pale
+            base = np.tile(self.FOG, (n, 1))
+        base = self._tint(base, temp)
+        if not day:     # dimmer and bluer
+            base = (base * 0.5 + self.NIGHT_BLUE * (base.max(axis=1, keepdims=True) / 255.0) * 0.5) * self.NIGHT
+        return _rgb(base)
+
+
 EFFECTS: dict[str, Effect] = {e.id: e for e in (
-    Rainbow(), Spectrum(), Breathing(), Breathe(), Wave(), Gradient(), Comet(), Twinkle(), Fire(), Aurora(), Candle(), Ocean(), Lava(), Storm(), Snow(), StringLights(), CandyCane(), Fireflies(), Rain(), Plasma(), Sunset(), Typing(), PcLoad(), Daylight(),
+    Rainbow(), Spectrum(), Breathing(), Breathe(), Wave(), Gradient(), Comet(), Twinkle(), Fire(), Aurora(), Candle(), Ocean(), Lava(), Storm(), Snow(), StringLights(), CandyCane(), Fireflies(), Rain(), Plasma(), Sunset(), Typing(), PcLoad(), Daylight(), WeatherOutside(),
     Screen(), ScreenSound(),
     LightShow(), Party(), BassRipple(), MusicSpectrum(), BeatPulse(), VuMeter(), Romantic(),
     ColorOrgan(), CenterBloom(), Sparkle(), Meteor(), MusicFire(), NorthernLights(), Heartbeat(), CS2(), LeagueOfLegends(), Dota2(), RocketLeague(), Racing(), EliteDangerous(), WarThunder(),

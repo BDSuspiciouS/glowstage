@@ -5,7 +5,8 @@ preset, for example one that only sets a light red like an ON AIR sign) and go b
 OBS (28 and later) has a WebSocket server built in: Tools → WebSocket Server Settings. Glowstage
 talks to it the way OBS's own remote tools do (protocol v5), only on this PC (127.0.0.1, never
 another address), only while the switch in Setup is on, and only to ask whether a stream or a
-recording is running and to hear when that changes. It never changes anything in OBS.
+recording is running and which scene is on the program, and to hear when that changes (scenes can
+get a look of their own too: Setup → Automatic, "obs_scenes"). It never changes anything in OBS.
 
 There is no websocket package in Glowstage, so the small part of the protocol that is needed is
 written out here with the standard library: the HTTP upgrade, masked text frames out, text, ping,
@@ -40,7 +41,10 @@ LISTEN_TIMEOUT = 0.5             # how often a quiet connection looks whether it
 MAX_MESSAGE = 1 << 20            # OBS's answers are tiny; anything bigger isn't OBS
 MAX_HEADERS = 16 << 10
 PASSWORD_MAX = 256
+EVENT_SCENES = 4                 # the event group with CurrentProgramSceneChanged, SceneListChanged and SceneNameChanged
 EVENT_OUTPUTS = 64               # the event group with StreamStateChanged and RecordStateChanged
+SCENES_MAX = 50                  # scenes kept in "obs_scenes" and shown (more than that isn't a stream setup, it's a mistake)
+SCENE_NAME_MAX = 200
 WRONG_PASSWORD = 4009            # the code OBS closes the connection with when the answer is wrong
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 SUBPROTOCOL = "obswebsocket.json"
@@ -262,7 +266,7 @@ def identify(ws: WebSocket, password: str | None) -> None:
     hello = json.loads(ws.recv())
     if not isinstance(hello, dict) or hello.get("op") != 0 or not isinstance(hello.get("d"), dict):
         raise ObsError("OBS didn't say hello")
-    d: dict = {"rpcVersion": 1, "eventSubscriptions": EVENT_OUTPUTS}
+    d: dict = {"rpcVersion": 1, "eventSubscriptions": EVENT_SCENES | EVENT_OUTPUTS}
     auth = hello["d"].get("authentication")
     if isinstance(auth, dict):
         if not password:
@@ -277,6 +281,35 @@ def identify(ws: WebSocket, password: str | None) -> None:
         raise
     if not isinstance(reply, dict) or reply.get("op") != 2:
         raise ObsError("OBS didn't accept Glowstage")
+
+
+def clean_scenes(value, presets) -> dict:
+    """The "obs_scenes" setting, checked: {scene name: "preset:<name>" or ""}. Names are trimmed (and
+    the empty one is dropped), only presets that exist stay (anything else becomes ""), at most
+    SCENES_MAX scenes. A scene that has no look needn't be kept at all."""
+    out: dict = {}
+    if not isinstance(value, dict):
+        return out
+    for name, look in value.items():
+        if not isinstance(name, str):
+            continue
+        name, look = name.strip()[:SCENE_NAME_MAX], look if isinstance(look, str) else ""
+        if not name or name in out:
+            continue
+        if not (look.startswith("preset:") and look[7:] in presets):
+            look = ""
+        if len(out) >= SCENES_MAX:
+            break
+        out[name] = look
+    return out
+
+
+def _scene_names(scenes) -> list[str]:
+    """The names in OBS's GetSceneList / SceneListChanged answer, in the order OBS shows them (it
+    sends the first scene last)."""
+    names = [str(sc["sceneName"]) for sc in scenes if isinstance(sc, dict) and isinstance(sc.get("sceneName"), str)] \
+        if isinstance(scenes, list) else []
+    return names[::-1][:SCENES_MAX]
 
 
 def _request(ws: WebSocket, kind: str, request_id: str) -> None:
@@ -308,6 +341,8 @@ class ObsWatcher:
         self._version = ""
         self._streaming = False
         self._recording = False
+        self._scenes: list[str] = []        # the scenes OBS has, as OBS shows them
+        self._scene = ""                    # the one on the program now
         self._opened: tuple[str, str] = ("", "")      # (the protected blob, what it opens to): opened once
         self._thread: threading.Thread | None = None
 
@@ -376,6 +411,20 @@ class ObsWatcher:
             when = self.settings.get("when", "both")
             return (when in ("both", "stream") and self._streaming) or (when in ("both", "record") and self._recording)
 
+    def scene(self) -> str:
+        """The scene on the program now, "" unless connected."""
+        with self._lock:
+            return self._scene if self._status == "connected" else ""
+
+    def scenes(self) -> list[str]:
+        with self._lock:
+            return list(self._scenes) if self._status == "connected" else []
+
+    def scene_look(self) -> str:
+        """The look chosen for the scene on the program now ("preset:<name>"), "" for none."""
+        name = self.scene()
+        return (self.config.data.get("settings", {}).get("obs_scenes") or {}).get(name, "") if name else ""
+
     def status_text(self) -> str:
         with self._lock:
             status, version = self._status, self._version
@@ -390,7 +439,7 @@ class ObsWatcher:
             out = {"status": self._status, "version": self._version, "streaming": self._streaming,
                    "recording": self._recording}
         return {"on": bool(s.get("on")), "port": s.get("port") or DEFAULT_PORT, "when": s.get("when") or "both",
-                "hasPassword": bool(s.get("password")), **out, "live": self.live(), "text": self.status_text()}
+                "hasPassword": bool(s.get("password")), **out, "scene": self.scene(), "scenes": self.scenes(), "live": self.live(), "text": self.status_text()}
 
     def summary(self) -> str:
         """One word for the problem report: never the password."""
@@ -402,10 +451,10 @@ class ObsWatcher:
 
     def _set(self, **changes) -> None:
         with self._lock:
-            before = (self._status, self._version, self._streaming, self._recording)
+            before = (self._status, self._version, self._streaming, self._recording, self._scenes, self._scene)
             for k, v in changes.items():
                 setattr(self, "_" + k, v)
-            after = (self._status, self._version, self._streaming, self._recording)
+            after = (self._status, self._version, self._streaming, self._recording, self._scenes, self._scene)
         if before != after:
             if before[0] != after[0]:
                 log.info("OBS: %s", self.summary())
@@ -426,7 +475,7 @@ class ObsWatcher:
         while not self._stop.is_set():
             self._wake.clear()
             if not self.settings.get("on"):
-                self._set(status="off", streaming=False, recording=False, version="")
+                self._set(status="off", streaming=False, recording=False, version="", scenes=[], scene="")
                 self._wake.wait()          # nothing to do until it's switched on
                 continue
             wait = self._retry
@@ -455,7 +504,8 @@ class ObsWatcher:
             ws = handshake(sock, port)
             identify(ws, self._password())
             self._set(status="connected")
-            for kind, rid in (("GetVersion", "version"), ("GetStreamStatus", "stream"), ("GetRecordStatus", "record")):
+            for kind, rid in (("GetVersion", "version"), ("GetStreamStatus", "stream"), ("GetRecordStatus", "record"),
+                              ("GetSceneList", "scenes")):
                 _request(ws, kind, rid)
             sock.settimeout(LISTEN_TIMEOUT)
             while not self._stop.is_set() and self.settings.get("on"):
@@ -469,7 +519,7 @@ class ObsWatcher:
         except Closed as e:
             log.debug("OBS closed the connection (%s)", e.code)
         finally:
-            self._set(streaming=False, recording=False, version="")
+            self._set(streaming=False, recording=False, version="", scenes=[], scene="")
             try:
                 sock.close()
             except OSError:
@@ -490,6 +540,12 @@ class ObsWatcher:
                 self._set(streaming=bool(data.get("outputActive")))
             elif d.get("eventType") == "RecordStateChanged":
                 self._set(recording=bool(data.get("outputActive")))
+            elif d.get("eventType") == "CurrentProgramSceneChanged" and isinstance(data.get("sceneName"), str):
+                self._set(scene=data["sceneName"])
+            elif d.get("eventType") == "SceneListChanged":
+                self._set(scenes=_scene_names(data.get("scenes")))
+            elif d.get("eventType") == "SceneNameChanged":
+                self._renamed(data.get("oldSceneName"), data.get("sceneName"))
         elif op == 7:                                  # the answer to one of our questions
             answer = d.get("responseData") if isinstance(d.get("responseData"), dict) else {}
             ok = isinstance(d.get("requestStatus"), dict) and d["requestStatus"].get("result")
@@ -501,3 +557,20 @@ class ObsWatcher:
                 self._set(streaming=bool(answer.get("outputActive")))
             elif d.get("requestId") == "record":
                 self._set(recording=bool(answer.get("outputActive")))
+            elif d.get("requestId") == "scenes":
+                current = answer.get("currentProgramSceneName")
+                self._set(scenes=_scene_names(answer.get("scenes")), scene=current if isinstance(current, str) else "")
+
+    def _renamed(self, old, new) -> None:
+        """A scene got another name in OBS: the list and the current scene follow, and so does the look
+        you chose for it (it would otherwise be left under a name OBS no longer has)."""
+        if not isinstance(old, str) or not isinstance(new, str) or not new:
+            return
+        with self._lock:
+            names = [new if n == old else n for n in self._scenes]
+            current = new if self._scene == old else self._scene
+        looks = self.config.data.get("settings", {}).get("obs_scenes")
+        if isinstance(looks, dict) and old in looks and new not in looks:
+            self.config.data["settings"]["obs_scenes"] = {(new if k == old else k): v for k, v in looks.items()}
+            self.config.save_soon()
+        self._set(scenes=names, scene=current)

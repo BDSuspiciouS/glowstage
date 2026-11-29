@@ -953,8 +953,8 @@ class Automatic(unittest.TestCase):
 
     def test_the_rule_comes_after_rocket_league_and_only_when_on(self):
         self.assertEqual(self.a.rules()["racing"], "game:racing")
-        self.assertEqual(list(self.a.rules())[:6], ["live", "cs2", "lol", "dota", "rl", "racing"])
-        self.assertEqual(RULES[:7], ("live", "call", "cs2", "lol", "dota", "rl", "racing"))
+        self.assertEqual(list(self.a.rules())[1:7], ["live", "cs2", "lol", "dota", "rl", "racing"])
+        self.assertEqual(RULES[1:8], ("live", "call", "cs2", "lol", "dota", "rl", "racing"))
         self.assertLess(RULES.index("racing"), RULES.index("game"))
         self.m.games.settings["racing"]["on"] = False
         self.assertEqual(self.a.rules()["racing"], "")

@@ -493,7 +493,7 @@ class Automatic(unittest.TestCase):
 
     def test_the_rule_is_there_right_after_cs2_and_only_with_the_switch_on(self):
         self.assertEqual(self.a.rules()["lol"], "game:lol")
-        self.assertEqual(list(self.a.rules())[:3], ["live", "cs2", "lol"])
+        self.assertEqual(list(self.a.rules())[1:4], ["live", "cs2", "lol"])
         self.m.games.settings["lol"] = False
         self.assertEqual(self.a.rules()["lol"], "")
 

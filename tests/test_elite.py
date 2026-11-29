@@ -865,8 +865,8 @@ class Automatic(unittest.TestCase):
 
     def test_the_rule_comes_after_the_other_games(self):
         self.assertEqual(self.a.rules()["elite"], "game:elite")
-        self.assertEqual(RULES[:7], ("live", "call", "cs2", "lol", "dota", "rl", "racing"))
-        self.assertEqual(RULES[7], "elite")
+        self.assertEqual(RULES[1:8], ("live", "call", "cs2", "lol", "dota", "rl", "racing"))
+        self.assertEqual(RULES[8], "elite")
         self.m.games.settings["elite"] = False
         self.assertEqual(self.a.rules()["elite"], "")
 

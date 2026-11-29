@@ -12,7 +12,7 @@ from pathlib import Path
 
 import webview
 
-from . import attention, automations, backups, commandline, diagnostics, genre_install, online, palette, screen, setup_check, show, wallpaper, webfix, whatsnew, winutil
+from . import attention, automations, backups, commandline, diagnostics, genre_install, online, palette, screen, setup_check, show, wallpaper, weather, webfix, whatsnew, winutil
 from .devices import openrgb_install as installer
 from .manager import friendly_error
 from .paths import APP_NAME, DONATE, REPO, VERSION
@@ -80,6 +80,7 @@ class Api:
                  "recovered": self._app.config.recovered,
                  "canUndo": self._m.can_undo(),
                  "sun": SUN.describe(),
+                 "weather": self._m.engine.weather.describe(),
                  "sleep": self._m.sleep.describe(),
                  "wake": self._m.wake.describe(),
                  "cycle": self._m.cycle.describe(),
@@ -90,6 +91,7 @@ class Api:
                  "lockKeys": self._m.locks.describe(),
                  "micMute": self._m.micmute.describe(),
                  "volumeKeys": self._m.volume.describe(),
+                 "timerKeys": self._m.timerkeys.describe(),
                  "attention": self._m.attention.describe(),
                  "wallpaper": self._m.wallpaper.describe(),
                  "askSupport": self._ask_support(),
@@ -662,7 +664,7 @@ class Api:
         if key == "autostart":
             winutil.set_autostart(bool(value))
             return
-        if key not in self._app.config["settings"] or key in ("hotkey_keys", "show_input"):   # (the keys and the microphone have calls of their own)
+        if key not in self._app.config["settings"] or key in ("hotkey_keys", "show_input", "obs_scenes", "weather_place"):   # (the keys, the microphone, the OBS scenes and the town have calls of their own)
             raise ValueError(f"Unknown setting {key}")
         if key in ("auto_game", "auto_video"):   # "", "screen", "screen_sound" or "preset:<name>"
             value = str(value or "")
@@ -688,7 +690,7 @@ class Api:
             return
         if key == "glide":
             return self._app.manager.set_glide(str(value))
-        if key in ("lock_keys", "auto_update", "mic_mute_call", "volume_keys", "attention", "attention_glow", "attention_full_screen"):
+        if key in ("lock_keys", "auto_update", "mic_mute_call", "volume_keys", "timer_keys", "attention", "attention_glow", "attention_full_screen"):
             value = bool(value)
         if key == "attention_lights":   # "" (all), "group:<name>" or "light:<id>"
             value = attention.clean_lights(value, [g["name"] for g in self._m.my_groups()], self._m.devices)
@@ -716,6 +718,8 @@ class Api:
             self._m.micmute.changed()
         if key.startswith("volume_"):
             self._m.volume.changed()
+        if key == "timer_keys":
+            self._m.timerkeys.changed()
         if key.startswith("attention"):
             self._m.attention.changed()
         if key == "hotkeys":
@@ -783,6 +787,21 @@ class Api:
         return screen.describe(setting, monitors, choice)
 
     @_safe
+    def weather_search(self, text):
+        """Weather outside: the towns that match a name, to pick from (Open-Meteo's geocoding; only the name is sent)."""
+        return weather.search(text)
+
+    @_safe
+    def set_weather_place(self, place):
+        """Weather outside: the town to follow ({name, lat, lon} from weather_search), or None for the middle of your country."""
+        clean = weather.clean_place(place)
+        if place and not clean:
+            raise ValueError("Choose a town from the list")
+        self._app.config["settings"]["weather_place"] = clean
+        self._app.config.save_soon()
+        return self._m.engine.weather.describe()
+
+    @_safe
     def install_update(self):
         """Update now: download the new version, check it, put it in place and restart."""
         if not self._app.online.update():
@@ -848,8 +867,33 @@ class Api:
         self._app.manager.obs.set_password(password)
 
     @_safe
+    def obs_set_scenes(self, scenes):
+        """Setup → Automatic → OBS: the look for each scene, {scene name: "preset:<name>" or ""}."""
+        self._app.manager.set_obs_scenes(scenes)
+
+    @_safe
     def obs_clear_password(self):
         self._app.manager.obs.clear_password()
+
+    @_safe
+    def mqtt_set(self, on, host, port, user, tls, base):
+        """Setup → Home Assistant (MQTT): show the lights in Home Assistant through its MQTT broker (or stop), where
+        the broker is, the username, TLS, and the base topic ("" = glowstage/<PC name>)."""
+        self._app.manager.mqtt.set_options(on, host, port, user, tls, base)
+
+    @_safe
+    def mqtt_set_password(self, password):
+        """The broker's password: kept protected for this Windows user, never given back to the window."""
+        self._app.manager.mqtt.set_password(password)
+
+    @_safe
+    def mqtt_clear_password(self):
+        self._app.manager.mqtt.clear_password()
+
+    @_safe
+    def mqtt_test(self):
+        """The Test button: one connection to the broker with the settings as they are. {ok, text}."""
+        return self._app.manager.mqtt.test()
 
     @_safe
     def razer_set(self, on, types):

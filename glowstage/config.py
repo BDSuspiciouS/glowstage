@@ -10,7 +10,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import backups
+from . import backups, obs
 from .paths import APP_DIR
 
 log = logging.getLogger(__name__)
@@ -100,6 +100,8 @@ DEFAULTS = {
               "wt": {"on": False, "port": 8111, "name": ""},   # War Thunder (warthunder.py): the switch, the port its own server answers on, and your in-game name (for your kills and losses)
               "racing": {"on": False, "forza_port": 5300, "f1_port": 20777, "outgauge_port": 4444, "gt7_address": ""}},   # racing games (racing.py): the switch and the three UDP ports the games send to (Forza; F1 and DiRT; BeamNG and Live for Speed) and the address of a PlayStation with Gran Turismo 7 ("" = off; a private address only). Elite Dangerous: follow its own files while it runs (nothing to set up). Rocket League's Stats API: the port its ini names, and what PacketSendRate and Port held before we switched it on (put back when disconnecting)
     "remote": {"on": False, "port": 0, "token": ""},   # the phone remote (remote.py)
+    "mqtt": {"on": False, "host": "", "port": 1883, "user": "", "password": "", "tls": False, "base": "", "known": []},   # your lights in Home Assistant through an MQTT broker (mqtt.py): the password is kept protected by Windows, never as text; "known" are the discovery topics we published (so they can be cleared)
+    "mqtt": {"on": False, "host": "", "port": 1883, "user": "", "password": "", "tls": False, "base": "", "known": []},   # your lights in Home Assistant through an MQTT broker (mqtt.py): the password is kept protected by Windows, never as text; "known" are the discovery topics we published (so they can be cleared)
     "obs": {"on": False, "port": 4455, "password": "", "when": "both"},   # OBS Studio (obs.py): "when" is stream, record or both; the password is kept protected by Windows, never as text
     "app_looks": [],      # [{"exe": "photoshop.exe", "name": "Adobe Photoshop", "action": "preset:Focus"}]: while open
     "settings": {"close_to_tray": True, "start_minimized": False, "restore_on_launch": True,
@@ -117,6 +119,7 @@ DEFAULTS = {
                  "mic_mute_color": "",   # ... in what color ("" = red)
                  "volume_keys": False,   # the number keys of a per-key keyboard show the volume for a moment when it changes (volume.py)
                  "volume_color": "",     # ... in what color ("" = white)
+                 "timer_keys": False,    # the F-keys of a per-key keyboard show how much of the focus or sleep timer is left (timerkeys.py)
                  "attention": False,     # a soft pulse in a program's color when it flashes its taskbar button (attention.py)
                  "attention_lights": "",  # ... on which lights: "" (all), "group:<name>" or "light:<id>"
                  "attention_color": "#ffb000",   # ... the color for a program that has none of its own
@@ -142,8 +145,10 @@ DEFAULTS = {
                  "screen_display": "",   # the display Screen sync follows: "" main, "auto" (where a full-screen window is) or a device name (screen.py)
                  "auto_call": "",        # the camera or microphone in use (a call): "" or "preset:<name>"
                  "auto_live": "",        # streaming or recording in OBS (obs.py): "" or "preset:<name>"
+                 "obs_scenes": {},       # a look per OBS scene: {scene name: "preset:<name>" or ""}; the scene on the program wins over auto_live
                  "away_lights": "",      # locked, screen off or asleep: "" nothing, "pc" or "all" off (away.py)
-                 "flow": False,          # animations run from light to light along the stage (effects._places)
+                 "weather_place": {},    # the town "Weather outside" asks Open-Meteo about: {"name", "lat", "lon"}, {} = the middle of your country (weather.py)
+                 "flow": False,         # animations run from light to light along the stage (effects._places)
                  "first_run": "",        # the day Glowstage first ran (YYYY-MM-DD)
                  "support_asked": "",    # "", "later:YYYY-MM-DD", "never" or "done" (the support card)
                  "seen_version": "",     # the version whose "what's new" card was seen (whatsnew.py)
@@ -189,6 +194,8 @@ class Config:
             data.setdefault("settings", {})["setup_done"] = True
         old_presets = bool(data) and data.get("settings", {}).get("presets_version", 1) < PRESETS_VERSION
         self.data = _merge(DEFAULTS, data)
+        self.data["settings"]["obs_scenes"] = obs.clean_scenes(
+            self.data["settings"].get("obs_scenes"), [p.get("name") for p in self.data.get("presets") or [] if isinstance(p, dict)])
         if old_presets:
             self.data["presets"] = upgrade_presets(self.data["presets"])
             self.data["settings"]["presets_version"] = PRESETS_VERSION

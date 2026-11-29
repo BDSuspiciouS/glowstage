@@ -89,7 +89,7 @@ def tray_title(states, ids=None) -> str:
 # What holds the lights to something right now, one short line each, under the first line of the
 # tooltip. Clock times, not "12 min left": the tooltip is only drawn again when the lights change,
 # so a countdown would go stale.
-AUTO_LINES = {"live": "You're live: your on air look", "call": "In a call: your call look",
+AUTO_LINES = {"scene": "Your OBS scene look", "live": "You're live: your on air look", "call": "In a call: your call look",
               "cs2": "CS2 look", "lol": "League of Legends look", "dota": "Dota 2 look",
               "rl": "Rocket League look", "racing": "Rev lights for your race", "elite": "Elite Dangerous look", "wt": "War Thunder look", "game": "Game look",
               "video": "Movie look", "music": "Music look"}
@@ -107,6 +107,9 @@ def tray_lines(m, ids=None) -> list[str]:
     active = m.automations.active or ""
     if active.startswith("app:"):
         out.append(f"Your look for {active[4:]}")
+    elif active == "scene":
+        name = getattr(getattr(m, "obs", None), "scene", lambda: "")()
+        out.append(f"Your look for the OBS scene {name}" if isinstance(name, str) and name else AUTO_LINES[active])
     elif active in AUTO_LINES:
         out.append(AUTO_LINES[active])
     paused = m.automations.paused_until()

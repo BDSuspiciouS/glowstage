@@ -17,6 +17,7 @@ from .keys import KeyWatcher
 from .load import LoadWatcher
 from .screen import ScreenSampler
 from .show import SLOW_FPS, ShowDirector, stage_spans
+from .weather import Weather
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +45,7 @@ class EffectEngine:
         self.audio = AudioAnalyzer()
         self.keys = KeyWatcher()
         self.load = LoadWatcher()
+        self.weather = Weather(lambda: manager.config["settings"])
         self.show = ShowDirector(DiscogsDetector(self.audio))
         self.show_active = False
         self._epoch = time.monotonic()
@@ -143,6 +145,8 @@ class EffectEngine:
             ctx["keys"] = self.keys.recent(now)
         if any(st.effect == "pc_load" for _, st in targets):
             ctx["load"] = self.load.request(now)
+        if any(st.effect == "weather" for _, st in targets):
+            ctx["weather"] = self.weather.request(now)       # (asks Open-Meteo at most every 15 minutes, on its own thread: weather.py)
         pulsing = any(pulses(st) for _, st in targets)
         if pulsing or any(st.effect in HEARING_EFFECTS for _, st in targets):
             heard = self.audio.request()  # one snapshot per frame keeps every light on the same beat

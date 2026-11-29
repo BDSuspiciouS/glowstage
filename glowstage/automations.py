@@ -16,6 +16,9 @@ itself" switch is the music one).
 - A call: any app using the camera or the microphone (calls.py): the look chosen for calls.
 - On air: OBS Studio streams or records (obs.py): the look chosen for it, e.g. a preset that only
   sets one light red. It sits right after the call.
+- A scene in OBS (obs.py, "obs_scenes"): the look chosen for the scene on the program, e.g. Chill for
+  "Starting soon" and Gaming for "Gameplay". It goes before the on air look: a scene with a look
+  wins while you stream, a scene with no look leaves the on air look (if there is one) alone.
 
 A call wins over everything (it has to last a few seconds, and be over for a while before
 the lights go back, so a quick voice message doesn't flick them). Then a CS2, League, Dota 2, Rocket League or racing game match, or Elite Dangerous running, then your apps (the first in the list), then a full-screen
@@ -58,7 +61,7 @@ from . import calls
 
 log = logging.getLogger(__name__)
 
-RULES = ("live", "call", "cs2", "lol", "dota", "rl", "racing", "elite", "wt", "game", "video", "music")   # first wins; your apps ("app:<exe>") come after the games
+RULES = ("scene", "live", "call", "cs2", "lol", "dota", "rl", "racing", "elite", "wt", "game", "video", "music")   # first wins; your apps ("app:<exe>") come after the games
 APP_LOOKS_MAX = 30
 PAUSE_CHOICES = (60, 180)    # minutes, as offered; or "tomorrow": until MORNING the next morning
 MORNING = 6                  # o'clock: when "until tomorrow" is over
@@ -80,6 +83,7 @@ RACING_ON, RACING_OFF = 1.0, 6.0   # the same for a race in a racing game (Forza
 ELITE_ON, ELITE_OFF = 1.0, 6.0   # the same for Elite Dangerous running (the game is found by its process: a crash and a restart shouldn't flick the lights)
 CALL_ON, CALL_OFF = 5.0, 10.0   # seconds the camera or microphone has to be in use / free: a quick voice
                                 # message shouldn't flick the lights, a short pause in a call shouldn't end it
+SCENE_ON, SCENE_OFF = 1.0, 3.0   # the same for the look of the scene on the program (a click through scenes doesn't flick the lights; OBS closing is not instant news)
 LIVE_ON, LIVE_OFF = 1.0, 3.0   # seconds OBS has to be streaming or recording / not: the state comes from OBS itself, so a short settle does
 CALL_POLL = 3.0      # seconds between looks at which apps use the camera or microphone
 
@@ -380,6 +384,8 @@ class Automations:
         self._wt = False                    # ... once that settled
         self._call_seen: tuple[bool, float] = (False, 0.0)   # camera or microphone in use, since
         self._call = False                  # ... once that settled
+        self._scene_seen: tuple[str, float] = ("", 0.0)   # the look of the scene on the program, since
+        self._scene = ""                    # ... once that settled
         self._live_seen: tuple[bool, float] = (False, 0.0)   # streaming or recording in OBS, since
         self._live = False                  # ... once that settled
         self._sound_since: float | None = None
@@ -388,6 +394,7 @@ class Automations:
         self._music = False
         self._app_seen: dict[str, tuple[bool, float]] = {}   # exe -> (open, since)
         self._apps: set[str] = set()        # the apps open long enough to count (SCREEN_SETTLE)
+        self._applied = ""                  # the look that's on now (a scene look changes while the rule stays)
         self._stop = threading.Event()
 
     def rules(self) -> dict[str, str]:
@@ -398,7 +405,8 @@ class Automations:
         # light, an ON AIR sign, and a streamed game is usually full screen; a preset can hold a
         # game look like Screen sync for the other lights too. A call comes after games: with voice
         # chat in a game the microphone is on all the time, and the game's lighting should stay.)
-        return {"live": s.get("auto_live") or "",
+        return {"scene": "scenes" if any((s.get("obs_scenes") or {}).values()) else "",   # (a flag: which look it is depends on the scene, see step())
+                "live": s.get("auto_live") or "",
                 "cs2": "game:cs2" if self.manager.games.settings.get("cs2") else "",
                 "lol": "game:lol" if self.manager.games.settings.get("lol") else "",
                 "dota": "game:dota" if self.manager.games.settings.get("dota") else "",
@@ -496,6 +504,7 @@ class Automations:
             else:
                 on_call = False
             live = bool(rules["live"]) and self.manager.obs.live()    # (the watcher keeps up with OBS; nothing is asked here)
+            scene = self.manager.obs.scene_look() if rules["scene"] else ""
             if rules["game"] or rules["video"]:
                 try:
                     kind = full_screen()[0]
@@ -521,7 +530,7 @@ class Automations:
                 meter.close()
                 meter = None
             try:
-                self.step(now, rules, kind, peak, cs2, apps, on_call, lol, dota, rl, live, racing=racing, elite=elite, wt=wt)
+                self.step(now, rules, kind, peak, cs2, apps, on_call, lol, dota, rl, live, racing=racing, elite=elite, wt=wt, scene=scene)
             except Exception:
                 log.exception("Automatic look failed")
         if meter:
@@ -530,17 +539,19 @@ class Automations:
     # (separate from the thread, for tests)
     def step(self, now: float, rules: dict[str, str], kind: str | None, peak: float, cs2: bool = False,
              apps: set[str] | frozenset = frozenset(), call: bool = False, lol: bool = False, dota: bool = False, rl: bool = False,
-             live: bool = False, racing: bool = False, elite: bool = False, wt: bool = False) -> None:
+             live: bool = False, racing: bool = False, elite: bool = False, wt: bool = False, scene: str = "") -> None:
         """One look at the PC: `rules` in order of priority (see rules()), `kind` what's full
         screen, `peak` the sound level, `cs2` in a CS2 match, `apps` the exes with a window open,
         `call` the camera or microphone is in use, `lol` in a League of Legends match, `dota` in a Dota 2 match,
-        `rl` in a Rocket League match, `live` OBS streams or records, `racing` in a race in a racing game, `elite` Elite Dangerous runs, `wt` War Thunder is open."""
+        `rl` in a Rocket League match, `live` OBS streams or records, `racing` in a race in a racing game, `elite` Elite Dangerous runs, `wt` War Thunder is open,
+        `scene` the look ("preset:<name>") of the OBS scene on the program, "" for none."""
         m = self.manager
         if not any(rules.values()):     # all switched off: forget, leave the lights as they are
             self.active, self._saved, self._set, self._hands_off = None, None, None, False
             self._music, self._checks, self._screen, self._cs2, self._lol, self._dota, self._rl, self._racing, self._elite, self._wt, self._call = False, 0, None, False, False, False, False, False, False, False, False
             self._call_seen = self._live_seen = (False, now)
             self._live = False
+            self._scene_seen, self._scene = ("", now), ""
             self._app_seen, self._apps = {}, set()
             return
 
@@ -588,6 +599,11 @@ class Automations:
         if now - self._live_seen[1] >= (LIVE_ON if live else LIVE_OFF):
             self._live = live
 
+        if scene != self._scene_seen[0]:
+            self._scene_seen = (scene, now)
+        if now - self._scene_seen[1] >= (SCENE_ON if scene else SCENE_OFF):
+            self._scene = scene
+
         if kind != self._screen_kind:
             self._screen_kind, self._screen_since = kind, now
         if now - self._screen_since >= SCREEN_SETTLE:
@@ -602,7 +618,7 @@ class Automations:
                     (self._apps.add if is_open else self._apps.discard)(exe)
         self._listen(now, rules, peak)
 
-        holds = {"call": self._call, "live": self._live, "cs2": self._cs2, "lol": self._lol, "dota": self._dota, "rl": self._rl, "racing": self._racing, "elite": self._elite, "wt": self._wt, "game": self._screen == "game", "video": self._screen == "video", "music": self._music,
+        holds = {"scene": bool(self._scene), "call": self._call, "live": self._live, "cs2": self._cs2, "lol": self._lol, "dota": self._dota, "rl": self._rl, "racing": self._racing, "elite": self._elite, "wt": self._wt, "game": self._screen == "game", "video": self._screen == "video", "music": self._music,
                  **{r: r[4:] in self._apps for r in rules if r.startswith("app:")}}
         want = next((r for r in rules if rules[r] and holds.get(r)), None)
         if want is not None and (self.paused_until() or m.presence.active):
@@ -614,7 +630,8 @@ class Automations:
             if want is None:
                 self._hands_off = False
             return
-        if want == self.active:
+        action = self._scene if want == "scene" else rules.get(want)
+        if want == self.active and (want != "scene" or action == self._applied):   # (another scene: another look)
             return
         if want is None:
             log.info("Automatic look (%s) is over: back to how it was", self.active)
@@ -627,9 +644,10 @@ class Automations:
             saved, saved_preset = m.looks(), m.config["settings"].get("active_preset", "")
         else:
             saved, saved_preset = self._saved, self._saved_preset
-        if not self._do(rules[want]):
+        if not self._do(action):
             return
-        log.info("Automatic look: %s for the %s", rules[want], want)
+        log.info("Automatic look: %s for the %s", action, want)
+        self._applied = action
         self.active, self._saved, self._saved_preset, self._set = want, saved, saved_preset, m.looks()
 
     def _listen(self, now: float, rules: dict[str, str], peak: float) -> None:
@@ -647,7 +665,7 @@ class Automations:
             self._music = False
         if self._music:
             return
-        busy = (self._call or self._live or self._cs2 or self._lol or self._dota or self._rl or self._racing or self._elite or self._wt or (self._screen is not None and rules.get(self._screen))   # a game or video goes first
+        busy = (self._call or self._live or bool(self._scene) or self._cs2 or self._lol or self._dota or self._rl or self._racing or self._elite or self._wt or (self._screen is not None and rules.get(self._screen))   # a game or video goes first
                 or any(rules.get(f"app:{exe}") for exe in self._apps))                # so do your apps
         if self._sound_since is None or now - self._sound_since < SOUND_FIRST or busy or self._hands_off:
             self._checks = 0

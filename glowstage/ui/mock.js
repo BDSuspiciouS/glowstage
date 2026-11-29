@@ -10,7 +10,7 @@
     ["comet", "Comet", ["speed", "color", "color2", "palette"]], ["twinkle", "Starlight", ["speed", "color", "color2", "palette"]],
     ["fire", "Fire", ["speed"]], ["aurora", "Aurora", ["speed"]], ["candle", "Candle", ["speed"]], ["ocean", "Ocean", ["speed"]],
     ["lava", "Lava lamp", ["speed"]], ["storm", "Thunderstorm", ["speed"]],
-    ["snow", "Snowfall", ["speed"]], ["string_lights", "Holiday lights", ["speed", "palette"]], ["candy_cane", "Candy cane", ["speed", "color", "color2", "palette"]], ["fireflies", "Fireflies", ["speed"]], ["rain", "Rain", ["speed"]], ["plasma", "Plasma", ["speed", "color", "color2", "palette"]], ["sunset", "Sunset", ["speed"]], ["typing", "Typing ripples", ["speed", "color", "color2"]], ["pc_load", "PC load", ["color", "color2"]], ["daylight", "Follow the sun", []], ["screen", "Screen sync", []], ["screen_sound", "Screen + sound", []],
+    ["snow", "Snowfall", ["speed"]], ["string_lights", "Holiday lights", ["speed", "palette"]], ["candy_cane", "Candy cane", ["speed", "color", "color2", "palette"]], ["fireflies", "Fireflies", ["speed"]], ["rain", "Rain", ["speed"]], ["plasma", "Plasma", ["speed", "color", "color2", "palette"]], ["sunset", "Sunset", ["speed"]], ["typing", "Typing ripples", ["speed", "color", "color2"]], ["pc_load", "PC load", ["color", "color2"]], ["daylight", "Follow the sun", []], ["weather", "Weather outside", []], ["screen", "Screen sync", []], ["screen_sound", "Screen + sound", []],
     ["music_show", "Light show", ["speed"], "music"],
     ["music_party", "Party", ["speed"], "music"], ["music_ripple", "Bass ripple", ["speed"], "music"],
     ["music_spectrum", "Spectrum", ["speed"], "music"], ["music_pulse", "Beat pulse", ["speed", "color", "color2"], "music"],
@@ -20,7 +20,7 @@
     ["music_fire", "Music fire", ["speed"], "music"], ["music_aurora", "Northern lights", ["speed"], "music"],
     ["music_heart", "Heartbeat", ["speed", "color", "color2"], "music"]]
     .map(([id, name, uses, group]) => ({ id, name, uses, group: group || "animation",
-      flows: ["rainbow", "spectrum", "breathing", "wave", "gradient", "comet", "aurora", "ocean", "lava", "storm", "snow", "string_lights", "candy_cane", "fireflies", "rain", "plasma", "sunset", "pc_load"].includes(id) }));
+      flows: ["rainbow", "spectrum", "breathing", "wave", "gradient", "comet", "aurora", "ocean", "lava", "storm", "snow", "string_lights", "candy_cane", "fireflies", "rain", "plasma", "sunset", "pc_load", "weather"].includes(id) }));
   const zones = [{ index: 0, name: "Pump", leds: 29, min: 29, max: 29, resizable: false, detected: -1 },
     ...[1, 2, 3, 4, 5, 6].map(i => ({ index: i, name: `Corsair Fan Header ${i}`, leds: i <= 3 ? 8 : 0, min: 0, max: 34,
       resizable: true, detected: i <= 3 ? 8 : null }))];
@@ -189,16 +189,21 @@
     breathe: /[?&]breathe/.test(location.search) ? { pattern: "calm", minutes: 3, color: "teal", group: "", started: Date.now() / 1000, breaths: 18 } : null,
     wallpaper: /[?&]wallpaper/.test(location.search) ? { since: Date.now() / 1000 - 120 } : null,
     wake: /[?&]wake/.test(location.search) ? { until: Date.now() / 1000 + 900, minutes: 30 } : null,
+    weather: { place: "the Netherlands", chosen: false, text: "Light rain, 7 °C", kind: "rain" },
     sun: { place: "Netherlands", sunrise: "08:18", sunset: "16:31", phase: "golden hour", kelvin: 3640, level: 0.9 },
     updateResult: (location.search.match(/[?&]result=(updated|update-failed)/) || [])[1] || "",
     recovered: /[?&]recovered\b/.test(location.search) ? "2026-11-26" : "",
+    mqtt: { on: /[?&]mqtt/.test(location.search), host: /[?&]mqtt/.test(location.search) ? "192.168.1.20" : "", port: 1883, user: "", tls: false, base: "",
+      defaultBase: "glowstage/my-pc", hasPassword: false, status: "off", text: "", lights: 0 },
     obs: { on: /[?&]obs/.test(location.search) || /[?&]auto=live/.test(location.search), port: 4455, when: "both", hasPassword: /[?&]obs/.test(location.search),
-      status: "off", version: "", streaming: /[?&]auto=live/.test(location.search), recording: false, live: false, text: "" },
+      status: "off", version: "", streaming: /[?&]auto=live/.test(location.search), recording: false, live: false, text: "", scene: "", scenes: [] },
     lockKeys: { on: /[?&]lockkeys/.test(location.search), which: ["caps", "num", "scroll"], color: "",   // (?nokeys: no keyboard it knows the keys of)
       keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard", locks: ["Caps Lock", "Scroll Lock"] }] },
     micMute: { key: /[?&]micmute/.test(location.search) ? "scroll" : "", light: "", call: false, color: "", muted: false, shown: false,   // (?nokeys: no keyboard it knows the keys of)
       keys: [{ id: "scroll", label: "Scroll Lock" }, { id: "pause", label: "Pause" }, { id: "esc", label: "Esc" }, { id: "caps", label: "Caps Lock" }, { id: "num", label: "Num Lock" }],
       keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard", keys: ["Scroll Lock", "Pause", "Esc", "Caps Lock"] }] },
+    timerKeys: { on: /[?&]timerkeys\b/.test(location.search), shown: false,
+      keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard" }] },
     volumeKeys: { on: /[?&]volume\b/.test(location.search), color: "", level: 0.42, muted: false, shown: false,   // (?nokeys: no keyboard it knows the keys of)
       keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard" }] },
     attention: { on: /[?&]attention/.test(location.search), lights: "", color: "#ffb000", glow: false, glowLight: "", fullScreen: true, failed: false, groups: [],
@@ -218,9 +223,10 @@
       racing: { on: /[?&]racing\b/.test(location.search), forzaPort: 5300, f1Port: 20777, outgaugePort: 4444, gt7Address: "", receiving: /[?&]racing\b/.test(location.search),
         inRace: /[?&]racing\b/.test(location.search), game: (location.search.match(/[?&]racing=(Forza|F1 24|BeamNG.drive|Live for Speed|DiRT \/ GRID|iRacing|Assetto Corsa|Automobilista 2|Gran Turismo 7)/) || [])[1] || "Forza", seen: "", problem: "" } },
     settings: { recent_colors: ["#ff8800", "#2d9cff", "#ffb46b", "#9b59ff", "#00e0a0"], close_to_tray: true, start_minimized: false, restore_on_launch: true, autostart: false, show_strobe: true, glide: "smooth", theme: (location.search.match(/[?&]theme=(light|system|dark)/) || [])[1] || "dark", show_colors: /[?&]mycolors/.test(location.search) ? ["#ff3ca0", "#00d9ff", "#ffd000"] : [], soft_flashes: /[?&]soft/.test(location.search), auto_show: /[?&]auto=music/.test(location.search), show_input: appAsked ? `app:${appAsked}` : micAsked === "usb" ? "mic-usb" : micAsked, auto_game: "preset:Gaming", auto_video: "", auto_call: /[?&]auto=call/.test(location.search) ? "preset:Gaming" : "", auto_live: /[?&](auto=live|obs)/.test(location.search) ? "preset:Focus" : "",
+      obs_scenes: /[?&]obs/.test(location.search) ? { "Starting soon": "preset:Chill", "Gameplay": "preset:Gaming", "Old scene": "preset:Cozy" } : {},
       lock_keys: /[?&]lockkeys/.test(location.search), lock_keys_which: ["caps", "num", "scroll"], lock_keys_color: "",
       mic_mute_key: /[?&]micmute/.test(location.search) ? "scroll" : "", mic_mute_light: "", mic_mute_call: false, mic_mute_color: "",
-      volume_keys: /[?&]volume\b/.test(location.search), volume_color: "",
+      volume_keys: /[?&]volume\b/.test(location.search), volume_color: "", timer_keys: /[?&]timerkeys\b/.test(location.search),
       attention: /[?&]attention/.test(location.search), attention_lights: "", attention_color: "#ffb000", attention_glow: false, attention_glow_light: "", attention_full_screen: true,
       lights_on_at_startup: true, pc_lights_off_at_shutdown: true, room_lights_off_at_shutdown: true, away_lights: "", flow: false,
       setup_done: !/[?&]tour\b/.test(location.search) },
@@ -235,12 +241,21 @@
     const o = data.obs, q = location.search;
     const status = !o.on ? "off" : /[?&]obswrong/.test(q) ? "password" : /[?&]obsdown/.test(q) ? "waiting" : "connected";
     const live = status === "connected" && (o.streaming || o.recording) && (o.when === "both" || (o.when === "stream" ? o.streaming : o.recording));
-    Object.assign(o, { status, version: status === "connected" ? "30.2" : "", live,
+    Object.assign(o, { scenes: status === "connected" ? ["Starting soon", "Gameplay", "Be right back", "Ending"] : [], scene: status === "connected" ? "Gameplay" : "",
+      status, version: status === "connected" ? "30.2" : "", live,
       text: status === "connected" ? (live ? "Live now" : "Connected to OBS 30.2")
         : status === "password" ? "OBS didn't accept the password"
         : status === "waiting" ? "OBS isn't running, or its WebSocket server is off" : "" });
   };
   obsFake();
+  // Home Assistant (MQTT): the status line for the switch (?mqttwrong refused, ?mqttdown not reachable).
+  const mqttFake = () => {
+    const o = data.mqtt, q = location.search;
+    const status = !o.on ? "off" : /[?&]mqttwrong/.test(q) ? "refused" : /[?&]mqttdown/.test(q) ? "unreachable" : "connected";
+    Object.assign(o, { status, text: { connected: "Connected to the broker", refused: "The broker didn't accept the username or password",
+      unreachable: "Can't reach the broker" }[status] || "" });
+  };
+  mqttFake();
   // Razer: the made-up lights come and go with the switch (?razerdown: Synapse isn't running).
   const razerFake = () => {
     const z = data.razer, q = location.search, specs = { keyboard: ["Razer keyboard", 132], mouse: ["Razer mouse", 63], headset: ["Razer headset", 5],
@@ -489,11 +504,17 @@
         { id: "auto", name: "Where the game or video is", primary: false }],
       using: cur === "\\\\.\\DISPLAY2" ? { id: cur, name: "Right display · 2560 × 1440" } : { id: "\\\\.\\DISPLAY1", name: "Main display" },
       note: "" }); },
+    weather_search: q => ok(/utrecht/i.test(q)
+      ? [{ name: "Utrecht", region: "Utrecht", country: "The Netherlands", lat: 52.09, lon: 5.12, label: "Utrecht, The Netherlands" },
+         { name: "Utrecht", region: "KwaZulu-Natal", country: "South Africa", lat: -27.66, lon: 30.32, label: "Utrecht, KwaZulu-Natal, South Africa" }] : []),
+    set_weather_place: p => { data.settings.weather_place = { name: p.name, lat: p.lat, lon: p.lon };
+      Object.assign(data.weather, { place: p.name, chosen: true }); data.revision++; return ok(data.weather); },
     set_setting: (k, v) => {
       data.settings[k] = v;
       if (k === "auto_update" && v && data.update && !data.updating.ready)   // the quiet download
         setTimeout(() => { data.updating.ready = data.update.version; data.revision++; }, 1500);
       if (k.startsWith("lock_keys")) Object.assign(data.lockKeys, { on: !!data.settings.lock_keys, which: data.settings.lock_keys_which, color: data.settings.lock_keys_color });
+      if (k === "timer_keys") data.timerKeys.on = !!v;
       if (k.startsWith("volume_")) Object.assign(data.volumeKeys, { on: !!data.settings.volume_keys, color: data.settings.volume_color });
       if (k.startsWith("mic_mute")) Object.assign(data.micMute, { key: data.settings.mic_mute_key, light: data.settings.mic_mute_light, call: !!data.settings.mic_mute_call, color: data.settings.mic_mute_color });
       if (k.startsWith("attention")) Object.assign(data.attention, { on: !!data.settings.attention, lights: data.settings.attention_lights, color: data.settings.attention_color,
@@ -606,6 +627,16 @@
       Object.assign(data.obs, { on: !!on, port, when }); obsFake(); data.revision++; return ok(); },
     obs_set_password: pw => { if (!pw) return Promise.resolve({ ok: false, error: "Type the password OBS has" });
       data.obs.hasPassword = true; obsFake(); data.revision++; return ok(); },
+    obs_set_scenes: scenes => { data.settings.obs_scenes = { ...scenes }; data.revision++; return ok(); },
+    mqtt_set: (on, host, port, user, tls, base) => { port = Number(port); host = String(host || "").trim();
+      if (on && !host) return Promise.resolve({ ok: false, error: "Type the broker's address first" });
+      if (!(port >= 1 && port <= 65535)) return Promise.resolve({ ok: false, error: "The port is a number from 1 to 65535" });
+      Object.assign(data.mqtt, { on: !!on, host, port, user, tls: !!tls, base }); mqttFake(); data.revision++; return ok(); },
+    mqtt_set_password: pw => { if (!pw) return Promise.resolve({ ok: false, error: "Type the password the broker has" });
+      data.mqtt.hasPassword = true; data.revision++; return ok(); },
+    mqtt_clear_password: () => { data.mqtt.hasPassword = false; data.revision++; return ok(); },
+    mqtt_test: () => ok(/[?&]mqttwrong/.test(location.search) ? { ok: false, text: "The broker didn't accept the username or password" }
+      : /[?&]mqttdown/.test(location.search) ? { ok: false, text: "Can't reach the broker" } : { ok: true, text: "The broker answered and accepted Glowstage" }),
     obs_clear_password: () => { data.obs.hasPassword = false; obsFake(); data.revision++; return ok(); },
     games_connect: () => { Object.assign(data.games.cs2, { connected: true }); data.revision++; return ok(); },
     games_racing: (on, forza, f1, gauge, gt7) => { gt7 = String(gt7 === undefined || gt7 === null ? data.games.racing.gt7Address : gt7).trim();

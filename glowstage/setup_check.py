@@ -322,10 +322,23 @@ def check_games(app, p: Probes) -> list[Result] | None:
     o = app.manager.obs.describe()
     if o["on"]:
         if o["status"] == "connected":
-            out.append(Result("game_obs", "OBS", OK, o["text"] or "Connected to OBS."))
+            text = o["text"] or "Connected to OBS."
+            looks = {k: v for k, v in (app.config["settings"].get("obs_scenes") or {}).items() if v}
+            if looks:      # (the scene looks, where the on air look is mentioned)
+                text += f" Scene looks: {len(looks)} of your {len(o['scenes'])} scenes have one" + (
+                    f", and {o['scene']} is on now" + (" with a look" if o["scene"] in looks else " without one") if o["scene"] else "") + "."
+            out.append(Result("game_obs", "OBS", OK, text))
         else:
             out.append(Result("game_obs", "OBS", WARN, (o["text"] or "Glowstage isn't connected to OBS") + ".",
                               tip="Start OBS and switch its WebSocket server on (Tools → WebSocket Server Settings), and make sure the password in Setup is the same."))
+    mq = getattr(app.manager, "mqtt", None)
+    q = mq.describe() if mq else None
+    if q and q["on"]:
+        if q["status"] == "connected":
+            out.append(Result("game_mqtt", "Home Assistant (MQTT)", OK, f"{q['text']}. Your lights are announced to Home Assistant."))
+        else:
+            out.append(Result("game_mqtt", "Home Assistant (MQTT)", WARN, (q["text"] or "Glowstage isn't connected to the broker") + ".",
+                              tip="Check the broker's address, port, username and password in Setup → Home Assistant (MQTT), and that the Mosquitto add-on is running."))
     return out or None
 
 

@@ -1121,8 +1121,8 @@ class Automatic(unittest.TestCase):
 
     def test_the_rule_comes_after_dota_and_only_when_connected(self):
         self.assertEqual(self.a.rules()["rl"], "game:rl")
-        self.assertEqual(list(self.a.rules())[:5], ["live", "cs2", "lol", "dota", "rl"])
-        self.assertEqual(RULES[:6], ("live", "call", "cs2", "lol", "dota", "rl"))
+        self.assertEqual(list(self.a.rules())[1:6], ["live", "cs2", "lol", "dota", "rl"])
+        self.assertEqual(RULES[1:7], ("live", "call", "cs2", "lol", "dota", "rl"))
         self.m.games.settings["rl"] = False
         self.assertEqual(self.a.rules()["rl"], "")
 
