@@ -186,7 +186,7 @@ class FocusTimer:
     def _any_on(self) -> bool:
         m = self.manager
         with m.lock:
-            return any(m.states[i].on for i in m.visible_ids() if i in m.states)
+            return any(m.states[i].on for i in m.targets() if i in m.states)
 
     def _next(self, now: float) -> None:
         """Into the next phase. An automatic look that is on wins: then only the time moves on.
@@ -219,7 +219,7 @@ class FocusTimer:
         m = self.manager
         self._captured = (m.looks(), m.config["settings"].get("active_preset", ""))
         with m.lock:
-            ids = [i for i in m.visible_ids() if i in m.states and m.states[i].on]
+            ids = [i for i in m.targets() if i in m.states and m.states[i].on]   # (a light you leave alone doesn't go green)
         # (not saved: if Glowstage stops in the break, the lights come back as they were)
         m._apply({i: {"mode": "color", "color": BREAK_COLOR} for i in ids}, preset="", save=False)
 

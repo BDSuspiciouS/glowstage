@@ -91,6 +91,7 @@ DEFAULTS = {
     "show_layout": {},  # id -> [start, end, "front"|"back"]: where a light sits on the stage
     "show_sync": {},      # sound output name -> ms the music lights wait for the sound ("" = any output)
     "show_excluded": [],  # ids of lights that keep their own look while the light show runs
+    "locked": [],         # ids of lights Glowstage leaves alone: they change only when you change them yourself (manager.py)
     "online": {},         # what online.py last heard from GitHub (latest version, support links)
     "schedules": [],      # [{"time": "23:00" | "sunrise" | "sunset", "offset": minutes (-180..180, sun times only),
                           #   "days": [0..6] (Monday = 0), "action": "off" | "on" | "show" | "preset:<name>", "enabled": true}]
@@ -106,7 +107,11 @@ DEFAULTS = {
                  "show_colors": [],      # the light show in your own colors: 2-5 as #rrggbb, [] = the colors follow the music
                  "show_input": "",       # what the light show listens to: "" = what the PC plays, "default" = Windows' default microphone, or a microphone's id (audio.py)
                  "soft_flashes": False,  # no light jumps: every look brightens and dims softly (soft.py)
+                 "lock_keys": False,     # Caps Lock, Num Lock and Scroll Lock shown on per-key keyboards (lockkeys.py)
+                 "lock_keys_which": ["caps", "num", "scroll"],   # ... which of them
+                 "lock_keys_color": "",  # ... in what color ("" = white)
                  "glide": "smooth",      # how lights change: "instant", "smooth" or "slow" (devices/base.py GLIDES)
+                 "theme": "dark",        # the look of the window: "dark", "light" or "system" (like Windows); see winutil.THEMES
                  "setup_done": False,    # the welcome tour ran (or was skipped)
                  "active_preset": "",    # the preset the lights show now ("" once changed by hand)
                  "hotkeys": False,       # Ctrl+Alt+Shift+L/S/1-9 from any program (see hotkeys.py)

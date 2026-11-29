@@ -42,6 +42,7 @@ from . import racing, rocket_league
 from .lol import ABSORB, END_LINGER, MIN_GAP, PAUSE, STALE, LolPoller
 from .racing import RacingListener
 from .rocket_league import RocketLeagueReader
+from .devices.net import QuickHTTPServer
 
 log = logging.getLogger(__name__)
 
@@ -545,7 +546,7 @@ class Games:
         server = None
         for port in (int(self.settings.get("port") or 0), 0):
             try:
-                server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+                server = QuickHTTPServer(("127.0.0.1", port), Handler)
                 break
             except OSError:
                 continue

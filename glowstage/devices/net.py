@@ -28,3 +28,16 @@ def http_json(method: str, url: str, payload=None, timeout: float = 3.0):
         return json.loads(body)
     except ValueError:
         return None
+
+
+class QuickHTTPServer(__import__("http.server").server.ThreadingHTTPServer):
+    """ThreadingHTTPServer without looking up this PC's name when it starts. HTTPServer.server_bind
+    asks the network for it (socket.getfqdn), and on a PC whose network is slow to answer that took
+    five seconds, while the window waited for the phone remote to switch on. The name is only used
+    in a header nobody here reads."""
+
+    def server_bind(self):
+        import socketserver
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name, self.server_port = str(host), port

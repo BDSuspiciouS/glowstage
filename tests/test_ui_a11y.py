@@ -27,9 +27,95 @@ def contrast(a: str, b: str) -> float:
     return (hi + 0.05) / (lo + 0.05)
 
 
+def block(selector_pattern: str) -> str:
+    return re.search(selector_pattern + r"\s*\{(.*?)\}", CSS, re.S | re.M).group(1)
+
+
+DARK_BLOCK = block(r"^:root")
+LIGHT_BLOCK = block(r'^:root\[data-theme="light"\]')
+SYSTEM_BLOCK = block(r'^  :root\[data-theme="system"\]')   # (inside the prefers-color-scheme: light query)
+
+
+def colors_in(text: str) -> dict[str, str]:
+    return dict(re.findall(r"--([a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{6})\b", text))
+
+
 def root_colors() -> dict[str, str]:
-    root = re.search(r":root\s*\{(.*?)\}", CSS, re.S).group(1)
-    return dict(re.findall(r"--([a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{6})\b", root))
+    return colors_in(DARK_BLOCK)
+
+
+def light_colors() -> dict[str, str]:
+    return colors_in(LIGHT_BLOCK)
+
+
+def declarations(text: str) -> dict[str, str]:
+    """The custom properties a block sets, by name (the comments taken out)."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return {m.group(1): " ".join(m.group(2).split()) for m in re.finditer(r"--([a-z0-9-]+)\s*:\s*([^;]+);", text)}
+
+
+# Not redefined for the light look, on purpose: type, sizes and motion are the same, the tint is set from the
+# lights' own color, and the stage stays a dark window onto the room (light glows on it, which a pale floor would hide).
+SHARED = {"f-display", "f-text", "r-lg", "side-w", "sheet-w", "ease", "tint", "stage", "stage-edge", "on-art"}
+
+
+class Looks(unittest.TestCase):
+    """Dark, Light and Like Windows are all variables: nothing is left behind in one look."""
+
+    def test_the_three_blocks_exist(self):
+        self.assertIn("data-theme", INDEX)
+        self.assertIn("color-scheme: dark", DARK_BLOCK)
+        self.assertIn("color-scheme: light", LIGHT_BLOCK)
+        self.assertRegex(CSS, r"@media \(prefers-color-scheme: light\)")
+
+    def test_every_dark_variable_is_redefined_for_light_or_deliberately_shared(self):
+        dark, light = declarations(DARK_BLOCK), declarations(LIGHT_BLOCK)
+        for name in dark:
+            with self.subTest(variable=name):
+                self.assertTrue(name in light or name in SHARED, f"--{name} is only set for the dark look")
+        for name in SHARED:
+            self.assertIn(name, dark)
+            self.assertNotIn(name, light, f"--{name} is listed as shared but the light look sets it")
+
+    def test_light_only_defines_what_dark_defines_or_what_dark_leaves_out_on_purpose(self):
+        dark, light = declarations(DARK_BLOCK), declarations(LIGHT_BLOCK)
+        for name in light:
+            with self.subTest(variable=name):
+                self.assertTrue(name in dark or name in ("fill-edge",), f"--{name} has no dark value")
+
+    def test_like_windows_is_the_same_light_look(self):
+        """Chosen Light and Like Windows (while Windows is light) are two copies of one block."""
+        self.assertEqual(declarations(LIGHT_BLOCK), declarations(SYSTEM_BLOCK))
+        self.assertIn("color-scheme: light", SYSTEM_BLOCK)
+        self.assertRegex(CSS, r':root\[data-theme="system"\]\s*\{\s*color-scheme:\s*light dark;')
+
+    def test_the_page_sets_its_look_before_the_first_paint(self):
+        script = INDEX.index("data-theme")
+        self.assertLess(script, INDEX.index('href="style.css"'))
+        self.assertLess(script, INDEX.index('src="app.js"'))
+        self.assertIn("location.search", INDEX[:script + 400])
+
+    def test_no_color_is_written_into_a_rule(self):
+        """Colors live in the variable blocks. What may stay in a rule, and why:"""
+        allowed = (
+            ".brand-lamp",       # the logo: its own colors in both looks
+            ".tile",            # --c: #888, the color of a light before it has one
+            ".group-tools .tile-power",   # the same fallback
+            ".tile-power.is-on",          # dark icon on the light's own (pale or bright) color: reads on both
+            ".phone-qr",        # a QR code is black on white, or phones can't read it
+            ".wheel-handle",    # a white ring over the color wheel: with its shadow it reads on any color
+            ".kelvin-thumb",    # the same on the color temperature bar
+            ".switch:checked::after",     # a white knob on the green of a switch that is on
+            ":root",            # the variable blocks themselves
+            ".preset-on", ".preset-x",    # white on a dark chip, over a preset's art (which is the same in both looks)
+        )
+        rules_only = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+        left = []
+        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", rules_only):
+            selector = selector.strip()
+            if re.search(r"#[0-9a-fA-F]{3,8}\b", body) and not any(selector.startswith(a) for a in allowed):
+                left.append(selector)
+        self.assertEqual(left, [], "hard-coded colors: move them onto a variable (or allow them here, with the reason)")
 
 
 class Contrast(unittest.TestCase):
@@ -55,9 +141,9 @@ class Contrast(unittest.TestCase):
     def test_dark_text_on_light_buttons(self):
         c = root_colors()
         self.assertGreaterEqual(contrast(c["primary-ink"], c["primary"]), 4.5)       # main buttons
-        self.assertGreaterEqual(contrast("#1c1406", c["warn"]), 4.5)                  # the Pair button
-        self.assertGreaterEqual(contrast("#141418", "#f3f1ed"), 4.5)                  # toasts
-        self.assertGreaterEqual(contrast("#1a0d0b", c["danger"]), 4.5)                # error toasts
+        self.assertGreaterEqual(contrast(c["on-warn"], c["warn"]), 4.5)               # the Pair button
+        self.assertGreaterEqual(contrast(c["toast-ink"], c["toast-bg"]), 4.5)         # toasts
+        self.assertGreaterEqual(contrast(c["on-danger"], c["danger"]), 4.5)           # error toasts
         self.assertGreaterEqual(contrast(c["bg"], c["text"]), 4.5)                    # a day picked in a schedule
 
     def test_focus_ring_and_switch_parts_are_visible(self):
@@ -66,20 +152,67 @@ class Contrast(unittest.TestCase):
             self.assertGreaterEqual(contrast(c["text"], c[surface]), 3.0)             # the focus ring
         self.assertGreaterEqual(contrast(c["ok"], c["card"]), 3.0)                    # a switch that is on
 
-    def test_the_quiet_colors_are_only_set_in_root(self):
-        """Fixing a color means changing its variable, not patching one element."""
-        self.assertEqual(len(re.findall(r"--faint\s*:", CSS)), 1)
-        self.assertEqual(len(re.findall(r"--muted\s*:", CSS)), 1)
+    def test_the_quiet_colors_are_only_set_in_the_variable_blocks(self):
+        """Fixing a color means changing its variable, not patching one element: once in the dark
+        block, once in each of the two light ones (a chosen Light, and Like Windows)."""
+        self.assertEqual(len(re.findall(r"--faint\s*:", CSS)), 3)
+        self.assertEqual(len(re.findall(r"--muted\s*:", CSS)), 3)
 
     def test_faded_states_stay_readable(self):
         """Offline, paused and off rows are faded: not so far that muted text drops under AA."""
-        c = root_colors()
-        for selector in (r"\.tile\.is-offline", r"\.sched-row\.is-paused", r"\.night-row\.is-off"):
-            alpha = float(re.search(selector + r"\s*\{\s*opacity:\s*([0-9.]+)", CSS).group(1))
-            mix = "#" + "".join(f"{round(int(c['muted'][i:i + 2], 16) * alpha + int(c['card'][i:i + 2], 16) * (1 - alpha)):02x}"
-                                for i in (1, 3, 5))
-            with self.subTest(selector=selector):
-                self.assertGreaterEqual(contrast(mix, c["card"]), 4.5)
+        for look, c in (("dark", root_colors()), ("light", light_colors())):
+            for selector in (r"\.tile\.is-offline", r"\.sched-row\.is-paused", r"\.night-row\.is-off"):
+                alpha = float(re.search(selector + r"\s*\{\s*opacity:\s*([0-9.]+)", CSS).group(1))
+                mix = "#" + "".join(f"{round(int(c['muted'][i:i + 2], 16) * alpha + int(c['card'][i:i + 2], 16) * (1 - alpha)):02x}"
+                                    for i in (1, 3, 5))
+                with self.subTest(look=look, selector=selector):
+                    self.assertGreaterEqual(contrast(mix, c["card"]), 4.5)
+
+
+class LightContrast(unittest.TestCase):
+    """The same promises for the light look: AA for small text (4.5:1) on every surface, 3:1 for the
+    parts of a control you have to see (a focus ring, a field's edge, a switch)."""
+    SURFACES = ("bg", "side", "card", "card-2", "hover")
+
+    def test_text_colors_on_every_surface(self):
+        c = light_colors()
+        for name in ("text", "muted", "faint", "ok", "warn", "danger", "love"):
+            for surface in self.SURFACES:
+                with self.subTest(text=name, surface=surface):
+                    self.assertGreaterEqual(contrast(c[name], c[surface]), 4.5)
+
+    def test_buttons_toasts_and_days(self):
+        c = light_colors()
+        self.assertGreaterEqual(contrast(c["primary-ink"], c["primary"]), 4.5)
+        self.assertGreaterEqual(contrast(c["primary-ink"], c["primary-hover"]), 4.5)
+        self.assertGreaterEqual(contrast(c["on-warn"], c["warn"]), 4.5)
+        self.assertGreaterEqual(contrast(c["on-danger"], c["danger"]), 4.5)
+        self.assertGreaterEqual(contrast(c["toast-ink"], c["toast-bg"]), 4.5)
+        self.assertGreaterEqual(contrast(c["bg"], c["text"]), 4.5)                    # a day picked in a schedule
+
+    def test_the_parts_of_controls(self):
+        c = light_colors()
+        for surface in self.SURFACES:
+            with self.subTest(surface=surface):
+                self.assertGreaterEqual(contrast(c["text"], c[surface]), 3.0)         # the focus ring
+                self.assertGreaterEqual(contrast(c["edge"], c[surface]), 3.0)         # the edge of a field, a select, a switch
+        self.assertGreaterEqual(contrast(c["ok"], c["card"]), 3.0)                    # a switch that is on
+        self.assertGreaterEqual(contrast("#ffffff", c["ok"]), 3.0)                    # and its knob
+        self.assertGreaterEqual(contrast(c["knob"], c["card-2"]), 3.0)                # the knob of a switch that is off
+
+    def test_the_page_around_the_cards_is_calm(self):
+        """Not pure white everywhere: the page and sidebar are off-white, cards are the lightest thing."""
+        c = light_colors()
+        self.assertNotEqual(c["bg"], "#ffffff")
+        self.assertNotEqual(c["side"], "#ffffff")
+        self.assertGreater(luminance(c["card"]), luminance(c["bg"]))
+        self.assertGreater(luminance(c["bg"]), luminance(c["side"]))
+        self.assertGreater(luminance(c["side"]), luminance(c["hover"]))
+
+    def test_the_stage_stays_dark_so_lights_glow_on_it(self):
+        self.assertLess(luminance(root_colors()["stage"]), 0.02)
+        self.assertNotIn("stage", declarations(LIGHT_BLOCK))
+        self.assertIn("var(--stage)", CSS)
 
 
 # ---------- index.html ----------

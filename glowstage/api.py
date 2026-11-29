@@ -17,6 +17,7 @@ from .devices import openrgb_install as installer
 from .manager import friendly_error
 from .paths import APP_NAME, DONATE, REPO, VERSION
 from .away import SCOPES
+from .lockkeys import clean_color, clean_which
 from .sun import SUN
 
 log = logging.getLogger(__name__)
@@ -83,6 +84,7 @@ class Api:
                  "focus": self._m.focus.describe(),
                  "night": self._m.night.describe(),
                  "presence": self._m.presence.describe(),
+                 "lockKeys": self._m.locks.describe(),
                  "wallpaper": self._m.wallpaper.describe(),
                  "askSupport": self._ask_support(),
                  "whatsNew": whatsnew.card(self._app.config["settings"]),
@@ -336,12 +338,20 @@ class Api:
         raise ValueError("That link isn't one Glowstage opens")
 
     @_safe
-    def update(self, ids, patch):
+    def update(self, ids, patch, named=False):
         # Everything (or a group) on or off, or a new effect: something to undo. (Not every step
         # of a slider, nor one light's own power button.)
         if "mode" in patch or "effect" in patch or (set(patch) <= {"on"} and (not ids or len(ids) > 1)):
             self._m.remember()
-        self._m.update(ids or None, patch)
+        # named: the window says these are the lights you picked yourself (a tile, its panel, a
+        # command that names one), so a light you leave alone changes too. Without it (all lights,
+        # a group) such a light is skipped.
+        self._m.update(ids or None, patch, by_hand=bool(named) and bool(ids))
+
+    @_safe
+    def set_locked(self, dev_id, locked):
+        """Leave a light alone (it changes only when you change it yourself), or let Glowstage change it again."""
+        self._m.set_locked(dev_id, bool(locked))
 
     @_safe
     def undo(self):
@@ -435,17 +445,17 @@ class Api:
     @_safe
     def group_power(self, name, on):
         """A group's lights on or off (Undo takes it back, even for a group of one light)."""
-        self._m.set_group_power(name, bool(on))
+        return self._m.set_group_power(name, bool(on))    # (how many lights it left alone)
 
     @_safe
     def group_brightness(self, name, value):
         """The brightness of a group's lights that are on (a slider: no Undo for each step)."""
-        self._m.set_group_brightness(name, value, undo=False)
+        return self._m.set_group_brightness(name, value, undo=False)
 
     @_safe
     def group_look(self, name, patch):
         """A color or an effect for a group's lights, as one change."""
-        self._m.set_group_look(name, patch)
+        return self._m.set_group_look(name, patch)
 
     @_safe
     def nudge_brightness(self, delta):
@@ -592,10 +602,25 @@ class Api:
                 raise ValueError("Choose a look from the list")
         if key == "away_lights" and value not in SCOPES:
             raise ValueError("Choose what happens from the list")
+        if key == "theme":   # "dark", "light" or "system": the window follows by itself, the title bar is set here
+            if value not in winutil.THEMES:
+                raise ValueError("Choose a look from the list")
+            self._app.config["settings"][key] = value
+            self._app.config.save_soon()
+            winutil.set_frame_theme(value)
+            return
         if key == "glide":
             return self._app.manager.set_glide(str(value))
+        if key == "lock_keys":
+            value = bool(value)
+        if key == "lock_keys_which":   # a list of "caps", "num" and "scroll"
+            value = clean_which(value)
+        if key == "lock_keys_color":   # "" (white) or #rrggbb
+            value = clean_color(value)
         self._app.config["settings"][key] = value
         self._app.config.save_soon()
+        if key.startswith("lock_keys"):
+            self._m.locks.changed()
         if key == "hotkeys":
             self._app.hotkeys.set_enabled(bool(value))
 

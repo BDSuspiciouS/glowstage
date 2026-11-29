@@ -162,6 +162,12 @@ class EffectEngine:
             if not dev.hardware_brightness and brightness < 100:
                 f = brightness / 100
                 colors = [scale(c, f) for c in colors]
+            paint = self.manager.locks.overlay(dev, brightness)    # (Caps Lock and the like on a per-key keyboard: lockkeys.py)
+            if paint:
+                colors = list(colors)
+                for i, lit in paint.items():
+                    if i < len(colors):
+                        colors[i] = lit
             if soft:
                 colors = self._soft.apply(dev.id, colors, now)
             self._live[dev.id] = (now, colors)

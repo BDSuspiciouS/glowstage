@@ -30,6 +30,8 @@ NOTES: dict[str, list[dict]] = {
          "text": "WiZ bulbs on your network, and Razer and SteelSeries devices through Synapse or GG when those hold them."},
         {"title": "Your phone remote as an app", "go": "setup:phone",
          "text": "Add the page to your phone's home screen: it gets the Glowstage icon and opens full screen."},
+        {"title": "A light look, and lamps left alone", "go": "setup:app",
+         "text": "The window in light or dark, or like Windows. Lock a lamp and only you change it."},
         {"title": "Quicker, and easier with a keyboard", "go": "setup:app",
          "text": "Glowstage starts faster and uses less memory, and the color wheel, the stage and every dialog work with the keys."},
     ],

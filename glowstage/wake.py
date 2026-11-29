@@ -79,7 +79,7 @@ class WakeUp:
         m.wallpaper.cancel()            # nor does following the wallpaper
         with self._lock:
             with m.lock:
-                visible = [i for i in m.visible_ids() if i in m.states]
+                visible = [i for i in m.targets() if i in m.states]    # (not a light you leave alone)
                 ids = [i for i in visible if m.devices[i].group != "pc"] or visible
                 self._lights = {i: m.touches(i) for i in ids}
                 self._before = {i: m.states[i].to_dict() for i in ids}

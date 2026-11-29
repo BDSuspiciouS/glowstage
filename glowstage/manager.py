@@ -16,6 +16,7 @@ from .config import Config
 from .devices import asrock_gpu, qmk_keyboard
 from .automations import Automations, clean_app_looks
 from .away import Away
+from .lockkeys import LockKeys
 from .cycle import PresetCycle
 from .focus import FocusTimer
 from .night import NightLimit
@@ -134,7 +135,7 @@ class DeviceWorker:
         for rgb in _rgb(colors):
             with dev.lock:
                 dev._stop_stream()
-                dev.show_color(dev.balanced(rgb), full)       # (the brightness is in the color already)
+                dev.show_plain(dev.balanced(rgb), full, level=state.brightness if dev.cap is None else min(state.brightness, dev.cap))   # (the brightness is in the color already; the keys of lockkeys.py keep theirs)
             self._shown = rgb
             with self._cv:
                 if self._pending is None:
@@ -181,6 +182,7 @@ class DeviceManager:
         self._razer_up: set[str] = set()      # Razer lights this session that answered and got their look
         self.steelseries = SteelSeriesProvider(config["steelseries"], self._on_steelseries_change, config.save_soon)   # (SteelSeries GG's GameSense, beta)
         self.discovery = Discovery(self._on_discovered)
+        self.locks = LockKeys(self)        # Caps Lock and the like on per-key keyboards (lockkeys.py)
         self.engine = EffectEngine(self)
         self.engine.audio.set_source(config["settings"].get("show_input", ""))   # (a microphone only if you chose one)
         self.games = Games(config, self._changed)
@@ -228,6 +230,7 @@ class DeviceManager:
 
     def stop(self) -> None:
         self._stop.set()
+        self.locks.stop()
         self.automations.stop()
         self.sleep.stop()
         self.wake.stop()
@@ -249,6 +252,7 @@ class DeviceManager:
 
     def _changed(self) -> None:
         self.revision += 1
+        self.locks.sync()
         for fn in list(self.listeners):
             try:
                 fn()
@@ -271,6 +275,7 @@ class DeviceManager:
             self._balance_device(dev)
             self.night.fit(dev)
             dev.glide = dev.moment = self.glide_seconds()
+            dev.overlay = self.locks.overlay
 
     def _add_entry(self, dev_id: str, entry: dict) -> Device | Hub | None:
         """Make the light (or hub) for a config entry and connect it in the background."""
@@ -340,7 +345,8 @@ class DeviceManager:
         dev.name = self.config["names"].get(dev.id) or getattr(dev, "reported_name", dev.name)
         with self.lock:
             has_saved = dev.id in self.config["states"]
-            if self.force_on and has_saved and dev.id not in self._forced and dev.id not in self.config["hidden"]:
+            if (self.force_on and has_saved and dev.id not in self._forced and dev.id not in self.config["hidden"]
+                    and dev.id not in self.locked_ids()):   # (a light you leave alone isn't switched on for you)
                 # Started with Windows: switch the light on with its last look.
                 self._forced.add(dev.id)
                 self.states[dev.id] = self.states[dev.id].patched({"on": True})
@@ -467,17 +473,74 @@ class DeviceManager:
         hidden = set(self.config["hidden"])
         return [i for i in self.devices if i not in hidden]
 
-    def update(self, ids: list[str] | None, patch: dict) -> None:
-        """Change lights by hand (the window, the tray): no preset is showing any more."""
-        targets = ids if ids is not None else self.visible_ids()
+    # ---- "leave this light alone": lights that only change when you change them yourself --------
+    #
+    # One rule for all of it: a change reaches a locked light only when it is made by hand on that
+    # light (by_hand=True: its own switch, slider or Color & effects, its row on the phone, a command
+    # that names it). Everything else (all lights, a group, a preset, an automatic look, the light
+    # show, schedules, timers, away, Undo) goes through _apply without by_hand and is cut down to the
+    # lights that aren't locked right there, so no caller has to remember it. targets() is the same
+    # cut for code that has to choose lights before it changes them (to count them, or to see whether
+    # there are any).
+
+    def locked_ids(self) -> set[str]:
+        return {str(i) for i in self.config.data.get("locked") or []}
+
+    def is_locked(self, dev_id: str) -> bool:
+        return dev_id in self.locked_ids()
+
+    def targets(self, ids: list[str] | None = None, by_hand: bool = False) -> list[str]:
+        """The lights a change reaches: `ids` (None: every visible light) without the locked ones,
+        unless the change is made by hand on the lights it names."""
+        with self.lock:
+            pool = list(self.visible_ids() if ids is None else dict.fromkeys(ids))
+            if by_hand:
+                return pool
+            locked = self.locked_ids()
+            return [i for i in pool if i not in locked]
+
+    def set_locked(self, dev_id: str, locked: bool) -> None:
+        """Leave a light alone (or let Glowstage change it again). It keeps its look as it is."""
+        with self.lock:
+            dev = self.devices.get(dev_id)
+            if dev is None:
+                raise ValueError("That light isn't there any more")
+            ids = [i for i in self.config.data.get("locked") or [] if i != dev_id]
+            if locked:
+                ids.append(dev_id)
+            self.config.data["locked"] = ids
+            # The night limit is a ceiling for the lights Glowstage drives: a light you leave alone
+            # is yours (a reading lamp at full is what you set), so it gets no ceiling.
+            dev.cap = self.night.cap_for(dev_id)
+            st = self.states.get(dev_id)
+            again = self.workers.get(dev_id) if st is not None and st.on and dev.online else None
+        if again is not None:
+            again.submit(st)            # (so the light takes or loses the ceiling now)
+        self.config.save_soon()
+        self._changed()
+
+    def update(self, ids: list[str] | None, patch: dict, by_hand: bool = False) -> None:
+        """Change lights: no preset is showing any more. by_hand: the window or the phone names
+        these lights themselves (not "all lights" or a group), so locked ones change too."""
+        targets = self.targets(ids, by_hand)
+        if not targets and self.locked_ids():
+            return              # (everything it named is left alone: nothing changed, so the preset keeps showing)
         # (switching lights off and on again doesn't change the look: the preset stays)
         keep = set(patch) <= {"on"}
         self._apply({dev_id: patch for dev_id in targets},
-                    preset=self.config["settings"].get("active_preset", "") if keep else "")
+                    preset=self.config["settings"].get("active_preset", "") if keep else "", by_hand=by_hand)
 
-    def _apply(self, patches: dict[str, dict], preset: str, save: bool = True) -> None:
+    def _apply(self, patches: dict[str, dict], preset: str, save: bool = True, by_hand: bool = False) -> None:
         """Patch many lights at once: one save and one change for all of them. (save=False:
-        for now only, the lights come back with their saved state next time.)"""
+        for now only, the lights come back with their saved state next time. by_hand: see above;
+        locked lights are left out otherwise, and when that leaves nothing the preset stays.)"""
+        if not by_hand:
+            locked = self.locked_ids()
+            if locked:
+                kept = {i: p for i, p in patches.items() if i not in locked}
+                if patches and not kept:
+                    return
+                patches = kept
         with self.lock:
             for dev_id, patch in patches.items():
                 if dev_id not in self.devices or not patch:
@@ -519,7 +582,7 @@ class DeviceManager:
         """Every light that's on a bit brighter or darker (a hotkey), each from where it is."""
         with self.lock:
             patches = {i: {"brightness": max(1, min(100, self.states[i].brightness + delta))}
-                       for i in self.visible_ids() if i in self.states and self.states[i].on}
+                       for i in self.targets() if i in self.states and self.states[i].on}
         if patches:
             self._apply(patches, preset="")
 
@@ -528,7 +591,7 @@ class DeviceManager:
         value = max(1, min(100, int(value)))
         with self.lock:
             patches = {i: {"brightness": value}
-                       for i in self.visible_ids() if i in self.states and self.states[i].on}
+                       for i in self.targets() if i in self.states and self.states[i].on}
         if patches:
             self._apply(patches, preset="")
 
@@ -536,7 +599,7 @@ class DeviceManager:
         """The different brightness values of the lights that are on, sorted (for the tray's check)."""
         with self.lock:
             return tuple(sorted({self.states[i].brightness
-                                 for i in self.visible_ids() if i in self.states and self.states[i].on}))
+                                 for i in self.targets() if i in self.states and self.states[i].on}))
 
     def groups_present(self) -> tuple[str, ...]:
         """Which of "pc" and "room" have visible lights (the PC's lights, and everything else)."""
@@ -547,14 +610,14 @@ class DeviceManager:
     def set_power_group(self, group: str, on: bool) -> None:
         """Switch the PC's lights ("pc") or the room's lights (all the others) on or off."""
         with self.lock:
-            ids = [i for i in self.visible_ids() if (self.devices[i].group == "pc") == (group == "pc")]
+            ids = [i for i in self.targets() if (self.devices[i].group == "pc") == (group == "pc")]
         if ids:
             self.update(ids, {"on": on})
 
     def group_any_on(self, group: str) -> bool:
         """Is any light of the PC ("pc") or of the room (the others) on? (What a hotkey flips.)"""
         with self.lock:
-            return any(self.states[i].on for i in self.visible_ids()
+            return any(self.states[i].on for i in self.targets()
                        if self.devices[i].online and (self.devices[i].group == "pc") == (group == "pc"))
 
     # ---- your own groups of lights ("Desk", "Bed"): a list in the settings, next to the PC and room ----
@@ -668,35 +731,45 @@ class DeviceManager:
         ("lights") and how many of those are on and answering ("on")."""
         with self.lock:
             visible = set(self.visible_ids())
+            locked = self.locked_ids()
             out = []
             for g in self.my_groups():
                 here = [i for i in g["ids"] if i in visible and i in self.states]
+                # ("on" counts every light, locked or not: it says how it is. "locked" says how many a switch leaves alone.)
                 out.append({"name": g["name"], "ids": g["ids"], "lights": len(here),
-                            "on": sum(1 for i in here if self.states[i].on and self.devices[i].online)})
+                            "on": sum(1 for i in here if self.states[i].on and self.devices[i].online),
+                            "locked": sum(1 for i in here if i in locked)})
             return out
 
     def custom_any_on(self, name: str) -> bool:
-        """Is any light of this group on (and answering)? What a toggle flips."""
+        """Is any light of this group on (and answering)? What a toggle flips. (Not the ones you
+        leave alone: a lamp that stays on must not keep the switch from turning the rest on.)"""
         with self.lock:
             return any(self.states[i].on and self.devices[i].online
-                       for i in self.group_lights(name) if i in self.states)
+                       for i in self.targets(self.group_lights(name)) if i in self.states)
 
-    def _group_targets(self, name: str) -> list[str]:
+    def _group_targets(self, name: str) -> tuple[list[str], int]:
+        """The group's lights a switch reaches, and how many it leaves alone (locked)."""
         ids = self.group_lights(name)
         if not ids:
             raise ValueError("That group has no lights right now")
-        return ids
+        free = self.targets(ids)
+        if not free:
+            raise ValueError("Every light in that group is left alone")
+        return free, len(ids) - len(free)
 
-    def set_group_power(self, name: str, on: bool) -> None:
-        """A group's lights on or off, as one change that Undo takes back."""
-        ids = self._group_targets(name)
+    def set_group_power(self, name: str, on: bool) -> int:
+        """A group's lights on or off, as one change that Undo takes back. How many of its lights
+        it left alone (locked), for the window to say."""
+        ids, left = self._group_targets(name)
         self.remember()
         self.update(ids, {"on": bool(on)})
+        return left
 
-    def set_group_brightness(self, name: str, value: int, undo: bool = True) -> None:
+    def set_group_brightness(self, name: str, value: int, undo: bool = True) -> int:
         """Every light of the group that is on gets this brightness (lights that are off stay as
         they are). A slider passes undo=False: not every step of a drag is a change to undo."""
-        ids = self._group_targets(name)
+        ids, left = self._group_targets(name)
         value = max(1, min(100, int(value)))
         with self.lock:
             ids = [i for i in ids if i in self.states and self.states[i].on]
@@ -704,33 +777,45 @@ class DeviceManager:
             if undo:
                 self.remember()
             self.update(ids, {"brightness": value})
+        return left
 
-    def set_group_look(self, name: str, patch: dict) -> None:
+    def set_group_look(self, name: str, patch: dict) -> int:
         """A color or an effect (a patch like {"mode": "color", "color": "#ff8800"}) for the
         group's lights, as one change that Undo takes back."""
-        ids = self._group_targets(name)
+        ids, left = self._group_targets(name)
         self.remember()
         self.update(ids, dict(patch))
+        return left
 
     def set_power_all(self, on: bool) -> None:
         self.update(None, {"on": on})
 
-    def any_on(self) -> bool:
+    def quick_look(self, patch: dict) -> None:
+        """A color or a look from the tray: on the lights that are on, as one change; with every
+        light off, on all of them (switched on): a click on "Warm white" should give light."""
         with self.lock:
-            return any(self.states[i].on for i in self.visible_ids() if self.devices[i].online)
+            lit = [i for i in self.visible_ids() if i in self.states and self.states[i].on and self.devices[i].online]
+        self.update(lit or None, {**patch, "on": True})
+
+    def any_on(self) -> bool:
+        """Is any light on that "all lights" would switch off? (Not the ones you leave alone.)"""
+        with self.lock:
+            return any(self.states[i].on for i in self.targets() if self.devices[i].online)
 
     # ---- the light show, from the tray, hotkeys and schedules ------------------------------
 
     def show_lights(self) -> list[str]:
-        """The lights that join the show: visible and online, not taken out of it."""
+        """The lights that join the show: visible and online, not taken out of it. A light you
+        leave alone sits it out like one taken out."""
         out = set(self.config.data.get("show_excluded") or [])
         with self.lock:
-            return [i for i in self.visible_ids() if self.devices[i].online and i not in out]
+            return [i for i in self.targets() if self.devices[i].online and i not in out]
 
     def show_running(self) -> bool:
         with self.lock:
+            locked = self.locked_ids()      # (a light you leave alone may play it by itself: that isn't the show)
             return any(st.on and st.mode == "effect" and st.effect == "music_show"
-                       for i, st in self.states.items() if i in self.devices)
+                       for i, st in self.states.items() if i in self.devices and i not in locked)
 
     def start_show(self) -> None:
         self._apply({i: {"on": True, "mode": "effect", "effect": "music_show"} for i in self.show_lights()},
@@ -739,16 +824,20 @@ class DeviceManager:
     def stop_show(self) -> None:
         with self.lock:
             running = [i for i, st in self.states.items()
-                       if i in self.devices and st.mode == "effect" and st.effect == "music_show"]
+                       if i in self.devices and st.mode == "effect" and st.effect == "music_show"
+                       and i not in self.locked_ids()]
         self._apply({i: {"mode": "color"} for i in running}, preset="")
 
     def toggle_show(self) -> None:
         self.stop_show() if self.show_running() else self.start_show()
 
     def looks(self) -> dict[str, dict]:
-        """How every light looks now, to put back later with restore_looks."""
+        """How every light looks now, to put back later with restore_looks. Lights you leave alone
+        aren't in it: nothing automatic puts them back (or takes their changes for yours), and
+        Undo doesn't touch them."""
         with self.lock:
-            return {i: st.to_dict() for i, st in self.states.items() if i in self.devices}
+            locked = self.locked_ids()
+            return {i: st.to_dict() for i, st in self.states.items() if i in self.devices and i not in locked}
 
     def restore_looks(self, looks: dict[str, dict], preset: str) -> None:
         """Put the looks from looks() back (on or off too), as one change."""
@@ -777,7 +866,8 @@ class DeviceManager:
         Returns them, each with its change count right after (to see later whether anything
         else changed it)."""
         with self.lock:
-            ids = [i for i in self.visible_ids() if i in self.states and self.states[i].on
+            # (a light you leave alone stays on: a reading lamp isn't switched off because the PC locks)
+            ids = [i for i in self.targets() if i in self.states and self.states[i].on
                    and (scope == "all" or self.devices[i].group == "pc")]
             preset = self.config["settings"].get("active_preset", "")
         if ids:
@@ -936,7 +1026,8 @@ class DeviceManager:
     def _group_off_now(self, group: str, label: str, budget: float) -> None:
         deadline = time.monotonic() + budget
         done = 0
-        targets = [d for d in list(self.devices.values()) if d.group == group and d.online]
+        left = self.locked_ids()      # (a light you leave alone stays on when Windows shuts down too)
+        targets = [d for d in list(self.devices.values()) if d.group == group and d.online and d.id not in left]
         for dev in targets:
             left = deadline - time.monotonic()
             if left <= 0:
@@ -1194,6 +1285,7 @@ class DeviceManager:
                     dev.streaming = dev.online = False
                 self.workers.pop(i, None)
                 self.config["states"].pop(i, None)
+                self.config.data["locked"] = [x for x in self.config.data.get("locked") or [] if x != i]
             self.config["devices"].pop(dev_id, None)
         self.config.save_soon()
         self._changed()
@@ -1277,7 +1369,7 @@ class DeviceManager:
             return
         per_device = preset.get("states", {})
         with self.lock:
-            groups = {dev_id: self.devices[dev_id].group for dev_id in self.visible_ids()}
+            groups = {dev_id: self.devices[dev_id].group for dev_id in self.targets()}
         patches = {dev_id: per_device.get(dev_id) or preset.get(group) or preset.get("all")
                    for dev_id, group in groups.items()}
         self._apply({i: p for i, p in patches.items() if p}, preset=name)
@@ -1288,7 +1380,7 @@ class DeviceManager:
         saved as one only if the person says so."""
         from . import palette
         with self.lock:
-            lights = [self.devices[i] for i in self.visible_ids() if self.states[i].on]
+            lights = [self.devices[i] for i in self.targets() if self.states[i].on]
             everyone = list(self.devices.values())
         spans = stage_spans(everyone, self.config.data.get("show_layout"))
         lights.sort(key=lambda d: d.name.lower())   # (lights that share a place divide it in this order)
@@ -1436,6 +1528,7 @@ class DeviceManager:
             "groups": self.groups_info(),
             "activePreset": self.config["settings"].get("active_preset", ""),
             "showExcluded": list(self.config.data.get("show_excluded") or []),
+            "locked": sorted(self.locked_ids() & set(self.devices)),
             "schedules": list(self.config.data.get("schedules") or []),
             "appLooks": list(self.config.data.get("app_looks") or []),
             "effects": [e.describe() for e in EFFECTS.values()],

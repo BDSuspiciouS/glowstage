@@ -131,5 +131,39 @@ class TrayItems(Groups):
         self.assertTrue(self.on("lamp"))
 
 
+
+class QuickLooks(Groups):
+    """Tray → Color & looks: a color or a look a click away."""
+
+    def tray(self):
+        return Tray(SimpleNamespace(manager=self.m))
+
+    def item(self, name):
+        menu = list(self.tray()._quick_items())
+        return next(i for i in menu if getattr(i, "text", "") == name)
+
+    def test_the_menu(self):
+        names = [i.text for i in self.tray()._quick_items() if i.text]
+        self.assertEqual(names[:2], ["Warm white", "Cool white"])
+        self.assertIn("Screen sync", names)
+
+    def test_a_color_on_the_lights_that_are_on(self):
+        self.m.update(["lamp"], {"on": False})
+        self.item("Red")(self.tray())
+        self.assertEqual((self.m.states["desk"].color, self.m.states["desk"].mode), ("#ff1a1a", "color"))
+        self.assertFalse(self.on("lamp"))                       # (it was off: it stays off)
+        self.assertTrue(self.m.can_undo())
+
+    def test_a_look(self):
+        self.item("Candle")(self.tray())
+        self.assertEqual((self.m.states["tower"].mode, self.m.states["tower"].effect), ("effect", "candle"))
+
+    def test_everything_off_lights_everything(self):
+        self.m.update(None, {"on": False})
+        self.item("Warm white")(self.tray())
+        self.assertTrue(all(self.on(i) for i in ("desk", "lamp", "tower")))
+        self.assertEqual(self.m.states["lamp"].color, "#ffb46b")
+
+
 if __name__ == "__main__":
     unittest.main()

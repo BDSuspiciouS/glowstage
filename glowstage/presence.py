@@ -241,7 +241,8 @@ class Presence:
                         pass
             else:
                 ids = set(m.visible_ids())
-            return sorted(i for i in ids if i in m.devices and m.devices[i].group != "pc")
+            free = set(m.targets(sorted(ids)))      # (a lamp you leave alone isn't switched on and off to look like someone's home)
+            return sorted(i for i in ids if i in free and i in m.devices and m.devices[i].group != "pc")
 
     def plan(self, day: datetime.date) -> Plan:
         s, ids = self.settings, self.lights()

@@ -195,7 +195,7 @@ class Membership(Base):
     def test_state_has_the_groups(self):
         self.m.create_group("Desk", ["desk", "lamp"])
         snap = self.m.snapshot()
-        self.assertEqual(snap["groups"], [{"name": "Desk", "ids": ["desk", "lamp"], "lights": 2, "on": 2}])
+        self.assertEqual(snap["groups"], [{"name": "Desk", "ids": ["desk", "lamp"], "lights": 2, "on": 2, "locked": 0}])
         self.m.update(["desk"], {"on": False})
         self.assertEqual(self.m.snapshot()["groups"][0]["on"], 1)
 

@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import effects
 from .paths import UI_DIR
+from .devices.net import QuickHTTPServer
 
 log = logging.getLogger(__name__)
 
@@ -231,7 +232,7 @@ class Remote:
         server = None
         for port in (int(self.settings.get("port") or 0), 0):
             try:
-                server = ThreadingHTTPServer((self.host, port), Handler)
+                server = QuickHTTPServer((self.host, port), Handler)
                 break
             except OSError:
                 continue
@@ -268,18 +269,24 @@ class Remote:
         m = self.manager
         with m.lock:
             visible = [i for i in m.visible_ids() if i in m.states]
+            locked = m.locked_ids()
             lights = [m.states[i] for i in visible if m.devices[i].online]
+            # (the lights you leave alone: "on" and "count" say how it is, but the big switch, the
+            # brightness and the group rows go by the lights their changes reach)
+            free = [m.states[i] for i in visible if m.devices[i].online and i not in locked]
             rows = [{"id": i, "name": m.devices[i].name, "group": _group_of(m.devices[i]),
                      "on": m.states[i].on, "brightness": m.states[i].brightness,
-                     "color": m.states[i].color, "online": bool(m.devices[i].online)} for i in visible]
+                     "color": m.states[i].color, "online": bool(m.devices[i].online),
+                     "locked": i in locked} for i in visible]
         on = [st for st in lights if st.on]
+        on_free = [st for st in free if st.on]
         focus = m.focus.describe() or {}
         groups = []
         for key, name in GROUPS:
             mine = [r for r in rows if r["group"] == key]
             if not mine:
                 continue                                  # (no lights in this group: no row)
-            lit = [r for r in mine if r["on"] and r["online"]]
+            lit = [r for r in mine if r["on"] and r["online"] and not r["locked"]]
             groups.append({"key": key, "name": name, "on": bool(lit),
                            "brightness": round(sum(r["brightness"] for r in lit) / len(lit)) if lit else 0})
         for g in m.my_groups():                           # your own groups, after those two ("g:<name>")
@@ -287,17 +294,17 @@ class Remote:
             mine = [r for r in rows if r["id"] in ids]
             if not mine:
                 continue                                  # (all its lights are gone for now: no row)
-            lit = [r for r in mine if r["on"] and r["online"]]
+            lit = [r for r in mine if r["on"] and r["online"] and not r["locked"]]
             groups.append({"key": MINE + g["name"], "name": g["name"], "on": bool(lit),
                            "brightness": round(sum(r["brightness"] for r in lit) / len(lit)) if lit else 0})
         return {
-            "on": len(on), "count": len(lights),
-            "brightness": round(sum(st.brightness for st in on) / len(on)) if on else 0,
+            "on": len(on), "count": len(lights), "free": len(on_free),
+            "brightness": round(sum(st.brightness for st in on_free) / len(on_free)) if on_free else 0,
             "groups": groups, "lights": rows,
             "presets": [{k: p[k] for k in ("name", "effects", "colors", "off")} for p in m.preset_previews()],
             "active": m.config["settings"].get("active_preset", ""),
             "show": m.show_running(),
-            "current": _current(on),
+            "current": _current(on_free),
             "looks": [{"id": i, "name": effects.EFFECTS[i].name, "colors": list(c)} for i, c in LOOKS],
             "focus": {"phase": focus.get("phase", ""), "label": focus.get("label", ""),
                       "text": focus.get("text", ""), "last": self._focus_line()},
@@ -392,7 +399,7 @@ class Remote:
         """The lights that are on: a color or a look goes to those only, like the photo does."""
         m = self.manager
         with m.lock:
-            return [i for i in m.visible_ids() if i in m.states and m.states[i].on]
+            return [i for i in m.targets() if i in m.states and m.states[i].on]
 
     def _set_look(self, patch: dict) -> None:
         """One color or look for every light that is on, as one change (Undo covers it)."""
@@ -581,19 +588,19 @@ class Remote:
             if what == "group":
                 m.set_power_group(group, on)
             else:
-                m.update([dev_id], {"on": on})
+                m.update([dev_id], {"on": on}, by_hand=True)     # (its own row: a light you leave alone changes here)
             return
         value = req.get("value")
         if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or abs(value) == float("inf"):
             raise ValueError("Brightness must be a number")
         value = max(1, min(100, int(value)))
         if what == "light_brightness":
-            m.update([dev_id], {"brightness": value})
+            m.update([dev_id], {"brightness": value}, by_hand=True)
             return
         if mine:
             return m.set_group_brightness(mine, value, undo=False)
         with m.lock:                          # (only the group's lights that are on)
-            ids = [i for i in m.visible_ids()
+            ids = [i for i in m.targets()
                    if i in m.states and m.states[i].on and _group_of(m.devices[i]) == group]
         if ids:
             m.update(ids, {"brightness": value})

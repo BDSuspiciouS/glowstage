@@ -27,7 +27,7 @@ S.addForm = { kind: "wled", values: {} };
 
 function settingsSignature() {
   const d = S.data;
-  return JSON.stringify([d.devices.map(x => [x.id, x.name, x.online, x.error, x.paired, x.hidden, x.zones, x.label, x.balance]),
+  return JSON.stringify([d.devices.map(x => [x.id, x.name, x.online, x.error, x.paired, x.hidden, x.zones, x.label, x.balance]), d.locked,
     d.hubs, d.openrgb, d.razer, d.steelseries, d.genreAi, d.settings, d.games, d.obs, (d.drivers || []).length, d.stage, d.schedules,
     (d.presets || []).map(p => p.name), d.hotkeysTaken, d.hotkeyKeys, d.remote, d.appLooks, d.groups]);
 }
@@ -44,6 +44,14 @@ function renderSettings(force = false) {
   for (const hd of body.querySelectorAll("h3")) hd.setAttribute("aria-level", "2");
   for (const hd of body.querySelectorAll("h4")) hd.setAttribute("aria-level", "3");
   body.scrollTop = scroll;
+}
+
+/** "Leave this light alone": for a lamp you use yourself. All lights, groups, presets and everything automatic skip it. */
+function lockButton(d) {
+  const btn = h("button", { class: "btn btn-lock", type: "button", onclick: () => toggleLock(d.id) }, icon("unlock"), h("span", { class: "lock-text" }));
+  paintLock(btn, d);
+  $(".lock-text", btn).textContent = isLocked(d.id) ? "Left alone" : "Leave alone";
+  return btn;
 }
 
 function lightsSection() {
@@ -72,6 +80,7 @@ function lightsSection() {
         "aria-label": `Balance ${d.name}: its white and its brightness at full`,
         onclick: () => openBalanceDialog(d),
       }),
+      lockButton(d),
       h("button", {
         class: "btn", type: "button", text: d.hidden ? "Show again" : "Hide",
         title: d.hidden ? "Show it on the stage and in the fader bank" : "Hide it from the stage and the fader bank",
@@ -1089,6 +1098,37 @@ function confirmLoad(title, text, ok, run) {
   });
 }
 
+/* "Show Caps Lock and Num Lock on my keyboard": off until you switch it on. Which locks, and in what
+   color, show once it's on; the hint says which of your lights it works on (lockkeys.py). */
+const LOCK_CHOICES = [["caps", "Caps Lock"], ["num", "Num Lock"], ["scroll", "Scroll Lock"]];
+const LOCK_COLORS = [["", "White"], ["#ffb400", "Amber"], ["#00ff64", "Green"], ["#2d9cff", "Blue"], ["#ff3030", "Red"]];
+
+function lockKeysRows() {
+  const s = S.data.settings, lk = S.data.lockKeys || {}, boards = lk.keyboards || [];
+  const save = async (key, value) => {
+    const r = await callRaw("set_setting", key, value);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const which = lk.which || LOCK_CHOICES.map(c => c[0]);
+  const out = [h("label", { class: "toggle-row" }, h("span", { text: "Show Caps Lock and Num Lock on my keyboard, on top of any look" }),
+    h("input", { type: "checkbox", checked: !!s.lock_keys, onchange: e => save("lock_keys", e.target.checked) }))];
+  if (!s.lock_keys) return out;
+  for (const [id, label] of LOCK_CHOICES) {
+    out.push(h("label", { class: "toggle-row" }, h("span", { text: label }),
+      h("input", { type: "checkbox", checked: which.includes(id),
+        onchange: e => save("lock_keys_which", LOCK_CHOICES.map(c => c[0]).filter(c => c === id ? e.target.checked : which.includes(c))) })));
+  }
+  out.push(h("label", { class: "toggle-row" }, h("span", { text: "Color of the key" }),
+    h("select", { onchange: e => save("lock_keys_color", e.target.value) },
+      LOCK_COLORS.map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.lock_keys_color || "") })))));
+  out.push(h("p", { class: "hint", text: boards.length
+    ? `Works on ${boards.map(b => `${b.name} (${b.locks.join(", ")})`).join("; ")}. Your other lights are left alone. A keyboard that runs its own lighting isn't drawn on.`
+    : "None of your lights is a keyboard Glowstage knows the keys of yet. It works on the MCHOSE GX87, on Razer keyboards through Synapse and on OpenRGB keyboards that name their keys." }));
+  return out;
+}
+
 function appSection() {
   const s = S.data.settings;
   const row = (key, label) => h("label", { class: "toggle-row" }, h("span", { text: label }),
@@ -1097,6 +1137,13 @@ function appSection() {
   const about = S.data.about || {};
   return h("section", { class: "set-section", id: "set-app" },
     h("h3", { text: "App" }),
+    h("label", { class: "toggle-row" }, h("span", { text: "Look of the window" }),
+      h("select", { "aria-label": "Look of the window", onchange: async e => {
+          const r = await callRaw("set_setting", "theme", e.target.value);
+          if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+          S.settingsSig = ""; refresh(true); } },
+        [["dark", "Dark"], ["light", "Light"], ["system", "Like Windows"]]
+          .map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.theme || "dark") })))),
     row("close_to_tray", "Keep running in the tray when I close the window"),
     row("autostart", "Start with Windows"),
     row("start_minimized", "Start hidden in the tray"),
@@ -1107,6 +1154,7 @@ function appSection() {
     row("show_strobe", "Strobe flashes in the light show"),
     row("soft_flashes", "Soften flashes: no look flashes, every light brightens and dims softly"),
     s.soft_flashes ? h("p", { class: "hint", text: "For people who are sensitive to flashing light. Lightning, kills in games and the beats of the light show swell softly instead, and the light show leaves out its strobes." }) : null,
+    ...lockKeysRows(),
     row("check_updates", "Check once a day for a new version (asks GitHub; sends nothing about you)"),
     row("hotkeys", "Hotkeys from any program: your lights, presets and timers from a key, also in a game"),
     h("p", { class: "hint", text: keySummary() }),

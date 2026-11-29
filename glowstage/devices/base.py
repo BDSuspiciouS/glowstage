@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 
-from ..colors import RGB, hex_to_rgb
+from ..colors import RGB, hex_to_rgb, scale
 from ..state import LightState
 
 
@@ -64,6 +64,7 @@ class Device:
     cap: int | None = None       # the night limit (night.py): no brightness above this now; None: none
     glide = 0.35                 # seconds a new color, brightness or on/off takes ("How lights change", GLIDES)
     moment = 0.35                # ... for the change being applied now: 0 for a drag or a flash (DeviceWorker sets it)
+    overlay = None               # (light, brightness %) -> {pixel: color} | None: keys to light on top of a plain color (lockkeys.py; the manager sets it)
 
     def __init__(self, dev_id: str, name: str):
         self.id = dev_id
@@ -156,7 +157,22 @@ class Device:
                 if state.mode == "native" and state.native is not None and self.native_effects():
                     self.show_native(state)
                 else:
-                    self.show_color(self.balanced(hex_to_rgb(state.color)), state)
+                    self.show_plain(self.balanced(hex_to_rgb(state.color)), state)
+
+    def show_plain(self, rgb: RGB, state: LightState, level: int | None = None) -> None:
+        """A plain color, already balanced. A light that has keys to show on top of it (the Caps Lock
+        of a per-key keyboard, lockkeys.py) gets one frame with the color and those keys instead of the
+        one color on all of it: a keyboard showing a plain color isn't streaming, so this is the way
+        in. `level`: the brightness the keys get (the brightness of `state` unless told otherwise)."""
+        paint = self.overlay(self, state.brightness if level is None else level) if self.overlay else None
+        if not paint or not self.pixel_count:
+            return self.show_color(rgb, state)
+        frame = [scale(rgb, state.brightness / 100)] * self.pixel_count
+        for i, lit in paint.items():
+            if i < len(frame):
+                frame[i] = self.balanced(lit)
+        self.begin_stream(state)
+        self.send_frame(frame)
 
     def _stop_stream(self) -> None:
         if self.streaming:

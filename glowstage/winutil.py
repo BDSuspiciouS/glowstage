@@ -374,3 +374,76 @@ def watch_windows(on_shutdown, on_away=None) -> None:
         del proc
 
     threading.Thread(target=run, name="shutdown-watcher", daemon=True).start()
+
+
+# ---- the look of the window (Setup → App → Look of the window) ---------------------------------
+
+THEMES = ("dark", "light", "system")
+PERSONALIZE_KEY = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+WINDOW_BG = {"dark": "#16171b", "light": "#f4f3ef"}     # what shows before the page has painted
+
+
+def clean_theme(value) -> str:
+    """"dark", "light" or "system"; anything else is the dark look the window always had."""
+    return value if value in THEMES else "dark"
+
+
+def apps_use_light_theme() -> bool:
+    """True when Windows' app mode is light (the setting "Choose your default app mode")."""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, PERSONALIZE_KEY) as key:
+            return bool(winreg.QueryValueEx(key, "AppsUseLightTheme")[0])
+    except OSError:
+        return False
+
+
+def theme_is_light(theme: str, windows_light: bool | None = None) -> bool:
+    """Whether the window shows its light look: chosen, or while Windows is in light mode."""
+    theme = clean_theme(theme)
+    if theme == "system":
+        return apps_use_light_theme() if windows_light is None else windows_light
+    return theme == "light"
+
+
+def frame_is_dark(theme: str, windows_light: bool | None = None) -> bool:
+    """The title bar. Dark and "Like Windows" leave it to Windows' own mode, as it always was (pywebview
+    follows that); only a chosen Light makes it light, so a light window never has a dark bar."""
+    if clean_theme(theme) == "light":
+        return False
+    return not (apps_use_light_theme() if windows_light is None else windows_light)
+
+
+def _own_window() -> int:
+    """The handle of this program's main window (titled like the app), 0 if there is none yet."""
+    user32 = ctypes.WinDLL("user32")
+    user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
+    user32.GetWindowTextW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
+    found: list[int] = []
+
+    @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+    def each(hwnd, _lparam):
+        pid = wt.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value == os.getpid():
+            title = ctypes.create_unicode_buffer(256)
+            user32.GetWindowTextW(hwnd, title, 256)
+            if title.value == APP_NAME:
+                found.append(hwnd)
+        return True
+
+    user32.EnumWindows(each, 0)
+    return found[0] if found else 0
+
+
+def set_frame_theme(theme: str) -> bool:
+    """Make the window's title bar match the look (DWM's immersive dark mode, Windows 10 20H1 and
+    later). Never raises: a frame that stays as it was is only a small thing."""
+    try:
+        hwnd = _own_window()
+        if not hwnd:
+            return False
+        value = ctypes.c_int(1 if frame_is_dark(theme) else 0)
+        return ctypes.WinDLL("dwmapi").DwmSetWindowAttribute(wt.HWND(hwnd), 20, ctypes.byref(value), 4) == 0
+    except Exception as e:
+        log.debug("Could not set the title bar's look: %s", e)
+        return False

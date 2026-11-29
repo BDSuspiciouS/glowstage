@@ -6,7 +6,8 @@ light the room up at full.
 It is a ceiling, not a change: the brightness you set stays as it is (the sliders show it), and a
 light set lower than the limit is left alone. When the night is over every light is back at its
 own brightness. A wake-up light (wake.py) is let through, so a sunrise before the limit ends still
-comes up to full. "Not tonight" lifts it until the next morning.
+comes up to full. "Not tonight" lifts it until the next morning. A light you leave alone (manager.py)
+gets no ceiling: it is yours, and what you set on it is what it shows.
 
 How: each light gets `cap` (devices/base.py), which Device.apply, the glides into a new color
 (manager.DeviceWorker) and the effects (engine.py) keep to. When the limit starts or ends the
@@ -111,9 +112,14 @@ class NightLimit:
 
     # ---- keeping the lights to it -----------------------------------------------------------------
 
+    def cap_for(self, dev_id: str) -> int | None:
+        """The ceiling for one light: the current one, except for a light you leave alone (it is
+        yours: whatever you set on it, it keeps)."""
+        return None if self.manager.is_locked(dev_id) else self.applied
+
     def fit(self, dev) -> None:
         """A light that just came: the ceiling of now."""
-        dev.cap = self.applied
+        dev.cap = self.cap_for(dev.id)
 
     def tick(self, now: float | None = None) -> bool:
         """Look at the clock: when the ceiling changed, give it to every light and send the lights
@@ -126,7 +132,7 @@ class NightLimit:
             self.applied = top
             with m.lock:
                 for dev in m.devices.values():
-                    dev.cap = top
+                    dev.cap = self.cap_for(dev.id)
                 again = [(m.workers[i], st) for i, st in m.states.items()
                          if st.on and i in m.devices and i in m.workers and m.devices[i].online]
             log.info("Night limit: %s", f"lights at most {top}%" if top is not None else "over")

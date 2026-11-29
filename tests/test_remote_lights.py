@@ -69,7 +69,7 @@ class PhoneLights(unittest.TestCase):
         self.assertEqual(self.group(state, "room")["brightness"], 60)
         self.assertEqual({x["id"] for x in state["lights"]}, {"desk", "case", "lamp", "strip"})
         desk = self.light(state, "desk")
-        self.assertEqual(set(desk), {"id", "name", "group", "on", "brightness", "color", "online"})
+        self.assertEqual(set(desk), {"id", "name", "group", "on", "brightness", "color", "online", "locked"})
         self.assertEqual((desk["name"], desk["group"], desk["on"], desk["online"]), ("Name desk", "pc", True, True))
         self.assertEqual(self.light(state, "lamp")["group"], "room")
 

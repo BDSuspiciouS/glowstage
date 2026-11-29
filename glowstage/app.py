@@ -64,11 +64,17 @@ class App:
         # Straight from the files (file://), not through pywebview's own web server: that one listens
         # on a fixed port, and WebView2 kept its pages in a cache, so after an update the window
         # could get an old index.html with the new scripts, and stay empty.
+        # The look (dark, light or like Windows): the page keeps the last one in its own storage and sets
+        # it before its first paint (index.html); the window's own color matches it from the start. (Not
+        # as ?theme= in the address: a file:// address takes the "?" as part of the file's name.)
+        theme = winutil.clean_theme(self.config["settings"].get("theme"))
         self.window = webview.create_window(
             APP_NAME, url=(UI_DIR / "index.html").as_uri(), js_api=Api(self),
-            width=1240, height=820, min_size=(980, 680), background_color="#16171b",
+            width=1240, height=820, min_size=(980, 680),
+            background_color=winutil.WINDOW_BG["light" if winutil.theme_is_light(theme) else "dark"],
             hidden=self.start_minimized,
         )
+        self.window.events.shown += lambda: winutil.set_frame_theme(self.config["settings"].get("theme"))
         self.window.events.closing += self._on_closing
         threading.Thread(target=webfix.watch, args=(self.window, self._watch_stop), name="watchdog", daemon=True).start()
         webview.start(gui="edgechromium", icon=str(icon_file(APP_DIR)), private_mode=False,
@@ -118,6 +124,7 @@ class App:
         if self.window:
             self.window.show()
             self.window.restore()
+            winutil.set_frame_theme(self.config["settings"].get("theme"))   # (a window started in the tray was never set)
             # Windows may refuse to activate a background app's window; a brief topmost
             # flip still raises it above everything else.
             self.window.on_top = True

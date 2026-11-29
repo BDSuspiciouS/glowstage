@@ -54,7 +54,7 @@ class SleepTimer:
             if self.active:             # a new time: begin again from the lights as they were
                 self._put_back()
             with m.lock:
-                ids = [i for i in m.visible_ids() if i in m.states and m.states[i].on]
+                ids = [i for i in m.targets() if i in m.states and m.states[i].on]    # (not a light you leave alone)
                 before = {i: m.states[i].brightness for i in ids}
             if not ids:
                 raise ValueError("Switch some lights on first")

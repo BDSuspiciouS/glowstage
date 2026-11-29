@@ -134,16 +134,23 @@ const byId = id => S.data && S.data.devices.find(d => d.id === id);
 const targetIds = () => (S.selected ? S.selected.filter(byId) : visible().map(d => d.id));
 const primary = () => byId(targetIds()[0]);
 
+/* Lights you leave alone: "all lights", groups, presets and everything automatic skip them; only
+   their own controls (named: true below) and their row on the phone change them. The app decides
+   it for real; the window only keeps its own picture of a change true. */
+const isLocked = id => !!(S.data && (S.data.locked || []).includes(id));
+const unlocked = ids => ids.filter(id => !isLocked(id));
+
 const senders = new Map();
-function send(ids, patch, key) {
+/** Change lights. named: these are lights you picked yourself (a tile, its panel, a command that names one), not "all lights" or a group. */
+function send(ids, patch, key, named = false) {
   const list = ids || visible().map(d => d.id);
-  for (const id of list) { const d = byId(id); if (d) Object.assign(d.state, patch); }
+  for (const id of (named ? list : unlocked(list))) { const d = byId(id); if (d) Object.assign(d.state, patch); }
   S.quietUntil = Date.now() + 900;
-  if (!senders.has(key)) senders.set(key, throttle((i, p) => call("update", i, p), 70));
-  senders.get(key)(ids, patch);
+  if (!senders.has(key)) senders.set(key, throttle((i, p, n) => call("update", i, p, n), 70));
+  senders.get(key)(ids, patch, named);
   render();
 }
-const sendTargets = (patch, key) => send(S.selected ? targetIds() : null, patch, key);
+const sendTargets = (patch, key) => send(S.selected ? targetIds() : null, patch, key, !!S.selected);
 
 /* One state request at a time: the next waits for the last (a forced one right after it). The app
    sends everything only when something changed since the revision we have, otherwise just the
@@ -200,8 +207,22 @@ function go(page) {
   render();
 }
 
+/* ---- the look of the window: Setup > App > "Look of the window" (dark, light or like Windows) ----
+   style.css holds the colors as variables and the light ones sit under [data-theme="light"] (and under
+   "system" while Windows is light, with prefers-color-scheme). The page already has its look from the
+   first paint (the little script in index.html reads ?theme= from the address Glowstage opened it
+   with); this only follows a change, and keeps that address current so a reload of the page keeps it. */
+function applyTheme(setting) {
+  const t = setting === "light" || setting === "system" ? setting : "dark";
+  const root = document.documentElement;
+  if (root.getAttribute("data-theme") !== t) root.setAttribute("data-theme", t);
+  try { localStorage.setItem("glowstage.theme", t); }   // (read back before the first paint next time: index.html)
+  catch (e) { /* no storage: the next start shows the dark look for a moment, then this one */ }
+}
+
 function render() {
   if (!S.data) return;
+  applyTheme(S.data.settings && S.data.settings.theme);
   const p = primary();
   document.documentElement.style.setProperty("--tint", p && hexToRgb(p.state.color) ? p.state.color : "#8a6bff");
   renderChrome();
@@ -780,21 +801,25 @@ function bindSlider(el, key, onValue, min = 0) {
 function renderHome() {
   const devs = visible();
   const on = devs.filter(d => d.online && d.state.on);
-  const anyOn = on.length > 0;
+  // (the count says how it is; the switch and the slider go by the lights they reach, not the ones you leave alone)
+  const free = devs.filter(d => !isLocked(d.id));
+  const freeOn = free.filter(d => d.online && d.state.on);
+  const anyOn = freeOn.length > 0;
+  const left = devs.length - free.length;
   $("#home-sub").textContent = devs.length
-    ? `${on.length} of ${devs.length} lights on${S.data.show ? " · light show running" : ""}` : "";
+    ? `${on.length} of ${devs.length} lights on${left ? ` · ${left} left alone` : ""}${S.data.show ? " · light show running" : ""}` : "";
   $("#home-empty").hidden = devs.length > 0;
   renderHomeNotes();
   $("#master").hidden = !devs.length;
   const power = $("#all-power");
   power.querySelector("span").textContent = anyOn ? "All off" : "All on";
   power.classList.toggle("btn-primary", !anyOn);
-  const avg = devs.length ? Math.round(devs.reduce((a, d) => a + d.state.brightness, 0) / devs.length) : 100;
+  const avg = free.length ? Math.round(free.reduce((a, d) => a + d.state.brightness, 0) / free.length) : 100;
   if (S.dragging !== "__all") {
-    const colors = on.slice(0, 8).map(glowColor);
-    setSlider($("#master-slider"), avg, colors.length > 1 ? `linear-gradient(90deg, ${colors.join(", ")})` : colors[0] || "#f3f1ed", !anyOn);
+    const colors = freeOn.slice(0, 8).map(glowColor);
+    setSlider($("#master-slider"), avg, colors.length > 1 ? `linear-gradient(90deg, ${colors.join(", ")})` : colors[0] || "var(--text)", !anyOn);
   }
-  $("#master-value").textContent = anyOn ? `${avg}% brightness` : "Off";
+  $("#master-value").textContent = !free.length ? "Every light is left alone" : anyOn ? `${avg}% brightness` : "Off";
   renderQuickPresets();
   renderTiles();
 }
@@ -806,20 +831,52 @@ function makeTile(id) {
   const pair = h("button", { class: "tile-pair", type: "button", text: "Pair" });
   const slider = h("div", { class: "slider", role: "slider", tabindex: "0", "aria-valuemin": "0", "aria-valuemax": "100" },
     h("div", { class: "slider-fill" }));
+  // (leave this light alone: a small padlock button, and a badge by the name while it is on)
+  const lock = h("button", { class: "tile-lock", type: "button" }, icon("unlock"));
   tile.append(
     h("div", { class: "tile-top" },
       h("span", { class: "tile-icon" }),
-      h("button", { class: "tile-text tile-open", type: "button" }, h("span", { class: "tile-name" }), h("span", { class: "tile-meta" })),
-      pair, power),
+      h("button", { class: "tile-text tile-open", type: "button" },
+        h("span", { class: "tile-line" }, h("span", { class: "tile-name" }), h("span", { class: "tile-badge", hidden: true }, icon("lock"))),
+        h("span", { class: "tile-meta" })),
+      pair, lock, power),
     slider);
   tile.addEventListener("click", e => {
-    if (e.target.closest(".tile-power, .tile-pair")) return;
+    if (e.target.closest(".tile-power, .tile-pair, .tile-lock")) return;
     selectStrip(id, e.ctrlKey || e.shiftKey || e.metaKey);
   });
   power.addEventListener("click", () => toggleStrip(id));
+  lock.addEventListener("click", () => toggleLock(id));
   pair.addEventListener("click", () => openPairDialog(byId(id)));
-  bindSlider(slider, id, v => send([id], { brightness: v }, "bri:" + id));
+  bindSlider(slider, id, v => send([id], { brightness: v }, "bri:" + id, true));
   return tile;
+}
+
+/** Leave a light alone (or let Glowstage change it again). */
+async function toggleLock(id) {
+  const d = byId(id);
+  if (!d) return;
+  const want = !isLocked(id), now = S.data.locked || [];
+  S.data.locked = want ? [...now, id] : now.filter(x => x !== id);
+  S.quietUntil = Date.now() + 900;
+  render();
+  const r = await callRaw("set_locked", id, want);
+  S.quietUntil = 0;
+  refresh(true);
+  if (!r || r.ok === false) { toast((r && r.error) || "Something went wrong", true); return; }
+  toast(want ? `${d.name} is left alone` : `Glowstage can change ${d.name} again`);
+}
+
+/** What a lock button says and how it looks, on Home and in Setup → Lights. */
+function paintLock(btn, d) {
+  const on = isLocked(d.id);
+  const text = on ? "Let Glowstage change this light again" : "Leave this light alone";
+  btn.setAttribute("aria-pressed", String(on));
+  btn.setAttribute("aria-label", `${text}, ${d.name}`);
+  btn.title = text;
+  btn.classList.toggle("is-on", on);
+  const use = btn.querySelector("use");
+  if (use) use.setAttribute("href", on ? "#i-lock" : "#i-unlock");
 }
 
 function updateTile(node, d) {
@@ -834,7 +891,7 @@ function updateTile(node, d) {
   $(".tile-name", node).textContent = d.name;
   node.setAttribute("aria-label", d.name);
   const open = $(".tile-open", node);
-  open.setAttribute("aria-label", `${d.name}, open color and effects`);
+  open.setAttribute("aria-label", `${d.name}${isLocked(d.id) ? ", left alone" : ""}, open color and effects`);
   open.setAttribute("aria-pressed", String(!!S.selected && S.selected.includes(d.id)));
   const meta = stripMeta(d), metaEl = $(".tile-meta", node);
   metaEl.textContent = meta.text;
@@ -842,6 +899,10 @@ function updateTile(node, d) {
   metaEl.classList.toggle("is-warn", !!meta.warn);
   const needsPair = d.paired === false;
   $(".tile-pair", node).hidden = !needsPair;
+  const lockBtn = $(".tile-lock", node);
+  paintLock(lockBtn, d);
+  $(".tile-badge", node).hidden = !isLocked(d.id);
+  node.classList.toggle("is-locked", isLocked(d.id));
   const power = $(".tile-power", node);
   power.hidden = needsPair;
   power.classList.toggle("is-on", !!st.on);
@@ -869,7 +930,11 @@ function renderTiles() {
       S.groups[key] = { sec, grid, count, slider, power, where };
       bindSlider(slider, "__" + key, v => send(groupIds(key), { brightness: v }, "bri:__" + key));
       power.addEventListener("click", () => toggleGroup(key));
-      look.addEventListener("click", () => { S.selected = groupIds(key); openSheet(); });
+      look.addEventListener("click", () => {
+        const ids = unlocked(groupIds(key));       // (a group's look skips the lights you leave alone: pick one of those to change it)
+        if (!ids.length) return toast("Every light here is left alone. Pick one to change it.");
+        S.selected = ids; openSheet();
+      });
       host.append(sec);
     }
   }
@@ -879,12 +944,14 @@ function renderTiles() {
     g.sec.hidden = !members.length;
     g.count.textContent = members.length;
     // The group's own controls: average brightness of the lights that are on, and one power button.
-    const lit = members.filter(d => d.online && d.state.on);
-    const base = lit.length ? lit : members;
+    // (the switch and the slider go by the lights they reach: not the ones you leave alone)
+    const reach = members.filter(d => !isLocked(d.id));
+    const lit = reach.filter(d => d.online && d.state.on);
+    const base = lit.length ? lit : reach;
     const avg = base.length ? Math.round(base.reduce((a, d) => a + d.state.brightness, 0) / base.length) : 100;
     if (S.dragging !== "__" + key) {
       const colors = lit.slice(0, 8).map(glowColor);
-      setSlider(g.slider, avg, colors.length > 1 ? `linear-gradient(90deg, ${colors.join(", ")})` : colors[0] || "#f3f1ed", !lit.length);
+      setSlider(g.slider, avg, colors.length > 1 ? `linear-gradient(90deg, ${colors.join(", ")})` : colors[0] || "var(--text)", !lit.length);
     }
     g.power.classList.toggle("is-on", lit.length > 0);
     g.power.style.setProperty("--c", lit.length ? glowColor(lit[0]) : "#888");
@@ -927,15 +994,18 @@ function selectStrip(id, additive) {
 
 function toggleStrip(id) {
   if (id === "__all") {
-    const anyOn = visible().some(d => d.state.on && d.online);
+    const reach = visible().filter(d => !isLocked(d.id));
+    if (!reach.length) return toast("Every light is left alone");
+    const anyOn = reach.some(d => d.state.on && d.online);
     send(null, { on: !anyOn }, "on:all");
-    if (anyOn) undoable("All lights are off");
+    const left = visible().length - reach.length;
+    if (anyOn) undoable(`All lights are off${left ? ` · ${left} left alone` : ""}`);
     return;
   }
   const d = byId(id);
   if (!d) return;
   if (d.paired === false) return openPairDialog(d);
-  send([id], { on: !d.state.on }, "on:" + id);
+  send([id], { on: !d.state.on }, "on:" + id, true);
 }
 
 /* ---- your own groups on Home: a compact card each, above the PC and room sections ---- */
@@ -958,7 +1028,11 @@ function makeGroupCard(name) {
   const ids = () => { const g = myGroup(name); return g ? myGroupIds(g) : []; };
   bindSlider(slider, "__g:" + name, v => send(ids(), { brightness: v }, "bri:__g:" + name));
   power.addEventListener("click", () => toggleMyGroup(name));
-  look.addEventListener("click", () => { S.selected = ids(); S.targetName = name; openSheet(); });
+  look.addEventListener("click", () => {
+    const free = unlocked(ids());
+    if (!free.length) return toast("Every light in this group is left alone. Pick one to change it.");
+    S.selected = free; S.targetName = name; openSheet();
+  });
   return { card, power, slider, look };
 }
 
@@ -979,21 +1053,25 @@ function renderMyGroups(host) {
   if ([...mine.grid.children].map(n => n.dataset.name).join("\n") !== order.join("\n")) fill(mine.grid, order.map(n => mine.cards.get(n).card));
   for (const g of list) {
     const c = mine.cards.get(g.name), members = myGroupIds(g).map(byId);
-    const lit = members.filter(d => d.online && d.state.on);
-    const base = lit.length ? lit : members;
+    // ("N of M on" says how it is, locked lights included; the switch and the slider go by the lights they reach)
+    const shown = members.filter(d => d.online && d.state.on);
+    const reach = members.filter(d => !isLocked(d.id));
+    const lit = reach.filter(d => d.online && d.state.on);
+    const base = lit.length ? lit : reach;
     const avg = base.length ? Math.round(base.reduce((a, d) => a + d.state.brightness, 0) / base.length) : 100;
-    c.card.classList.toggle("is-off", !lit.length);
+    const left = members.length - reach.length;
+    c.card.classList.toggle("is-off", !shown.length);
     c.card.classList.toggle("is-offline", !members.length);
-    c.card.style.setProperty("--c", lit.length ? glowColor(lit[0]) : "#888");
-    c.card.style.setProperty("--lit", lit.length ? (0.35 + 0.65 * avg / 100).toFixed(2) : 0);
-    $(".tile-meta", c.card).textContent = !members.length ? "No lights right now" : `${lit.length} of ${members.length} on`;
+    c.card.style.setProperty("--c", lit.length ? glowColor(lit[0]) : shown.length ? glowColor(shown[0]) : "#888");
+    c.card.style.setProperty("--lit", shown.length ? (0.35 + 0.65 * avg / 100).toFixed(2) : 0);
+    $(".tile-meta", c.card).textContent = !members.length ? "No lights right now" : `${shown.length} of ${members.length} on${left ? ` · ${left} left alone` : ""}`;
     c.power.hidden = c.slider.hidden = c.look.hidden = !members.length;
     c.power.classList.toggle("is-on", lit.length > 0);
     c.power.setAttribute("aria-label", `Turn ${g.name} ${lit.length ? "off" : "on"}`);
     c.power.title = lit.length ? "Turn off" : "Turn on";
     if (S.dragging !== "__g:" + g.name) {
       const colors = lit.slice(0, 8).map(glowColor);
-      setSlider(c.slider, avg, colors.length > 1 ? `linear-gradient(90deg, ${colors.join(", ")})` : colors[0] || "#f3f1ed", !lit.length);
+      setSlider(c.slider, avg, colors.length > 1 ? `linear-gradient(90deg, ${colors.join(", ")})` : colors[0] || "var(--text)", !lit.length);
     }
   }
 }
@@ -1002,8 +1080,10 @@ function renderMyGroups(host) {
    first (even for a group of one light), so Undo works after it. */
 async function toggleMyGroup(name) {
   const g = myGroup(name);
-  const ids = g ? myGroupIds(g) : [];
-  if (!ids.length) return;
+  const all = g ? myGroupIds(g) : [];
+  if (!all.length) return;
+  const ids = unlocked(all);          // (a light you leave alone stays as it is, and doesn't decide which way the switch goes)
+  if (!ids.length) return toast("Every light in this group is left alone");
   const anyOn = ids.some(id => { const d = byId(id); return d.online && d.state.on; });
   for (const id of ids) byId(id).state.on = !anyOn;
   S.quietUntil = Date.now() + 900;
@@ -1012,7 +1092,9 @@ async function toggleMyGroup(name) {
   S.quietUntil = 0;
   refresh(true);
   if (!r || r.ok === false) { toast((r && r.error) || "Something went wrong", true); return; }
-  if (anyOn) undoable(`${name} is off`);
+  const left = all.length - ids.length;
+  if (anyOn) undoable(`${name} is off${left ? ` · ${left} left alone` : ""}`);
+  else if (left) toast(`${name} is on · ${left} left alone`);
 }
 
 /* The lights of one group on Home ("pc" or "room"), as their ids. */
@@ -1021,10 +1103,12 @@ const groupIds = key => visible().filter(d => (d.group === "pc" ? "pc" : "room")
 /* A group's power button: off if any of its lights is on, else on. Off offers Undo, like All off
    (the app remembers the lights before a group switches). */
 function toggleGroup(key) {
-  const ids = groupIds(key);
+  const all = groupIds(key), ids = unlocked(all);
+  if (!ids.length) return toast("Every light here is left alone");
   const anyOn = ids.some(id => { const d = byId(id); return d.online && d.state.on; });
-  send(ids, { on: !anyOn }, "on:__" + key);
-  if (anyOn) undoable(key === "pc" ? "The lights in your PC are off" : "The lights in your room are off");
+  send(all, { on: !anyOn }, "on:__" + key);      // (all of them: the app leaves the locked ones out, and remembers for Undo as before)
+  const left = all.length - ids.length;
+  if (anyOn) undoable((key === "pc" ? "The lights in your PC are off" : "The lights in your room are off") + (left ? ` · ${left} left alone` : ""));
 }
 
 /* ============================== presets ============================== */
@@ -1397,7 +1481,7 @@ function renderTarget() {
     : named ? `${devs.length} lights` : devs.map(d => d.name).join(", ");
   const box = $("#target-icon"), ic = one ? typeIcon(one) : "presets";
   if (box.dataset.icon !== ic) { box.dataset.icon = ic; fill(box, icon(ic)); }
-  $(".sheet-target").style.setProperty("--c", one ? glowColor(one) : "#f3f1ed");
+  $(".sheet-target").style.setProperty("--c", one ? glowColor(one) : "var(--text)");
   const anyOn = devs.some(d => d.state.on && d.online);
   const power = $("#sheet-power");
   power.classList.toggle("is-on", anyOn);
@@ -1405,7 +1489,7 @@ function renderTarget() {
   if (S.dragging !== "__sheet") {
     const avg = devs.length ? Math.round(devs.reduce((a, d) => a + d.state.brightness, 0) / devs.length) : 100;
     const cols = devs.filter(d => d.state.on && d.online).slice(0, 8).map(glowColor);
-    setSlider($("#sheet-slider"), avg, cols.length > 1 ? `linear-gradient(90deg, ${cols.join(", ")})` : cols[0] || "#f3f1ed", !anyOn);
+    setSlider($("#sheet-slider"), avg, cols.length > 1 ? `linear-gradient(90deg, ${cols.join(", ")})` : cols[0] || "var(--text)", !anyOn);
   }
 }
 
@@ -2367,7 +2451,7 @@ async function renderNative() {
     const items = opts.effects.filter(e => !query || e.name.toLowerCase().includes(query));
     fill(list, ...items.map(e => h("button", {
       class: "native-item", type: "button", "data-id": e.id, title: e.name, text: e.name,
-      onclick: () => send([d.id], { mode: "native", native: e.id, on: true }, "native:" + d.id),
+      onclick: () => send([d.id], { mode: "native", native: e.id, on: true }, "native:" + d.id, true),
     })));
     if (!items.length) list.append(h("p", { class: "hint", text: `No effects match “${query}”.` }));
     const pal = $("#native-palette");
@@ -2549,10 +2633,10 @@ function bindStatic() {
   });
   $("#fx-c1").addEventListener("input", e => sendTargets({ color: e.target.value }, "c1"));
   $("#fx-c2").addEventListener("input", e => sendTargets({ color2: e.target.value }, "c2"));
-  $("#native-speed").addEventListener("input", e => { const d = nativeDevice(); if (d) send([d.id], { speed: Number(e.target.value) }, "nspeed"); });
+  $("#native-speed").addEventListener("input", e => { const d = nativeDevice(); if (d) send([d.id], { speed: Number(e.target.value) }, "nspeed", true); });
   $("#native-palette").addEventListener("change", e => {
     const d = nativeDevice();
-    if (d) send([d.id], { palette: e.target.value === "" ? null : Number(e.target.value) }, "npal");
+    if (d) send([d.id], { palette: e.target.value === "" ? null : Number(e.target.value) }, "npal", true);
   });
 
   $("#save-preset").addEventListener("click", openSavePreset);
@@ -2711,21 +2795,24 @@ function commandItems(query) {
     ({ kind: 5, name: c.label, id: "qs-cmd-" + i, run: () => runCommand(c.action, c.label) }));
 }
 
-/** The lights a command names, as they are now. With no light named: the ones that are on (all of them, when asked and none is). */
+/** The lights a command names, as they are now. With no light named: the ones that are on (all of them, when asked and none is).
+    Only a command that names one light reaches a light you leave alone; a group, "every light" or a place skips it. */
 function commandIds(target, orAll) {
-  if (target.kind === "group") { const g = myGroup(target.name); return g ? myGroupIds(g) : []; }
   if (target.kind === "light") { const d = byId(target.id); return d && !d.hidden ? [d.id] : []; }
-  if (target.kind === "scope") return groupIds(target.scope);
-  const on = visible().filter(d => d.online && d.state.on).map(d => d.id);
-  return on.length || !orAll ? on : visible().map(d => d.id);
+  if (target.kind === "group") { const g = myGroup(target.name); return g ? unlocked(myGroupIds(g)) : []; }
+  if (target.kind === "scope") return unlocked(groupIds(target.scope));
+  const free = unlocked(visible().map(d => d.id));
+  const on = free.filter(id => { const d = byId(id); return d.online && d.state.on; });
+  return on.length || !orAll ? on : free;
 }
 
-/** Change lights now and wait for the app (the commands go one after the other, not through the slider's throttle). */
-async function applyNow(ids, patch) {
-  for (const id of ids) { const d = byId(id); if (d) Object.assign(d.state, patch); }
+/** Change lights now and wait for the app (the commands go one after the other, not through the slider's throttle).
+    named: the command names one light itself, so it changes even when you leave that light alone. */
+async function applyNow(ids, patch, named = false) {
+  for (const id of ids) { const d = byId(id); if (d && (named || !isLocked(id))) Object.assign(d.state, patch); }
   S.quietUntil = Date.now() + 900;
   render();
-  const r = await callRaw("update", ids, patch);
+  const r = await callRaw("update", ids, patch, named);
   S.quietUntil = 0;
   refresh(true);
   if (!r || r.ok === false) { toast((r && r.error) || "Something went wrong", true); return false; }
@@ -2741,19 +2828,19 @@ async function runCommand(a, label) {
       const ids = commandIds(a.target, true);
       if (!ids.length) return none();
       const hex = a.hex || rgbToHex(kelvinToRgb(a.kelvin));
-      if (await applyNow(ids, { mode: "color", on: true, color: hex })) undoable(label);
+      if (await applyNow(ids, { mode: "color", on: true, color: hex }, a.target.kind === "light")) undoable(label);
       return;
     }
     case "effect": {
       const ids = commandIds(a.target, true);
       if (!ids.length) return none();
-      if (await applyNow(ids, { mode: "effect", on: true, effect: a.effect })) undoable(label);
+      if (await applyNow(ids, { mode: "effect", on: true, effect: a.effect }, a.target.kind === "light")) undoable(label);
       return;
     }
     case "brightness": {
       const ids = commandIds(a.target, false);
       if (!ids.length) return a.target.kind === "every" ? toast("Your lights are off") : none();
-      if (await applyNow(ids, a.target.kind === "every" ? { brightness: a.value } : { brightness: a.value, on: true })) toast(label);
+      if (await applyNow(ids, a.target.kind === "every" ? { brightness: a.value } : { brightness: a.value, on: true }, a.target.kind === "light")) toast(label);
       return;
     }
     case "relative": {
@@ -2764,21 +2851,22 @@ async function runCommand(a, label) {
         refresh(true);
         return toast(label);
       }
-      await Promise.all(ids.map(id => applyNow([id], { brightness: clamp(byId(id).state.brightness + a.delta, 1, 100) })));
+      await Promise.all(ids.map(id => applyNow([id], { brightness: clamp(byId(id).state.brightness + a.delta, 1, 100) }, a.target.kind === "light")));
       return toast(label);
     }
     case "power": {
       const t = a.target;
       if (t.kind === "group") return switchMyGroup(t.name, a.on);
       if (t.kind === "every") {
-        const all = visible().map(d => d.id);
+        const all = unlocked(visible().map(d => d.id));      // (every light, but the ones you leave alone)
+        if (!all.length) return toast("Every light is left alone");
         if (!a.on && !commandIds(t, false).length) return toast("Your lights are already off");
         if (!await applyNow(all, { on: a.on })) return;
         return a.on || all.length < 2 ? toast(label) : undoable("All lights are off");
       }
       const all = commandIds(t, true);
       if (!all.length) return none();
-      if (!await applyNow(all, { on: a.on })) return;
+      if (!await applyNow(all, { on: a.on }, t.kind === "light")) return;
       return !a.on && all.length > 1 ? undoable(label) : toast(label);
     }
     case "show": {

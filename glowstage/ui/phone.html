@@ -61,6 +61,7 @@
   .dot { flex: none; width: 18px; height: 18px; border-radius: 50%; background: #3a3b44; border: 1px solid var(--line-2); }
   .name { flex: 1; min-width: 0; font-weight: 600; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .note { color: var(--danger); font-size: 13.5px; font-weight: 500; }
+  .keep { color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
   .switch {
     flex: none; position: relative; width: 56px; height: 44px; border: 0; padding: 0; background: none; cursor: pointer;
   }
@@ -245,10 +246,15 @@ function makeRow(kind, item, label, dot) {
   note.className = "note";
   note.textContent = "Not answering";
   note.hidden = true;
+  // (a light you leave alone: all lights and groups skip it, this row still changes it)
+  const keep = document.createElement("span");
+  keep.className = "keep";
+  keep.textContent = "Left alone";
+  keep.hidden = true;
   const sw = document.createElement("button");
   sw.type = "button"; sw.className = "switch"; sw.setAttribute("role", "switch");
   sw.setAttribute("aria-label", label);
-  top.append(...parts, name, note, sw);
+  top.append(...parts, name, keep, note, sw);
   const line = document.createElement("div");
   line.className = "row";
   const range = document.createElement("input");
@@ -258,7 +264,7 @@ function makeRow(kind, item, label, dot) {
   val.className = "num";
   line.append(range, val);
   el.append(top, line);
-  const r = { id, el, dotEl, note, sw, range, val, kind, key: item.id };
+  const r = { id, el, dotEl, note, keep, sw, range, val, kind, key: item.id };
   sw.onclick = () => {
     const on = sw.getAttribute("aria-checked") !== "true";
     act(kind === "group" ? { do: "group", group: item.id, on } : { do: "light", id: item.id, on });
@@ -282,6 +288,7 @@ function updateRow(r, item) {
   r.sw.disabled = !online;
   r.range.disabled = !online || !item.on;
   r.note.hidden = online;
+  if (r.keep) r.keep.hidden = !item.locked;
   if (r.dotEl) r.dotEl.style.background = online && item.on ? item.color : "";
   if (document.activeElement !== r.range && !dragging) r.range.value = item.brightness || 1;
   r.val.textContent = !online ? "" : item.on ? `${Math.round(item.brightness)}%` : "off";
@@ -325,8 +332,10 @@ function render(s) {
   $("lights-box").hidden = !s.lights.length;
   syncRows($("groups"), "group", groups, g => `${g.name} lights`, false);
   syncRows($("lights"), "light", s.lights, l => l.name, true);
-  $("power").classList.toggle("is-on", s.on > 0);
-  $("power").setAttribute("aria-pressed", String(s.on > 0));
+  // (the big switch goes by the lights it reaches: one you leave alone stays as it is)
+  const reach = s.free === undefined ? s.on : s.free;
+  $("power").classList.toggle("is-on", reach > 0);
+  $("power").setAttribute("aria-pressed", String(reach > 0));
   if (document.activeElement !== $("bright")) $("bright").value = s.brightness || 1;
   $("bright-val").textContent = s.on ? `${s.brightness}%` : "off";
   // The looks come from Glowstage with the colors of their tile; presets that use one are drawn in them too.
@@ -469,7 +478,7 @@ $("photo-undo").onclick = async () => {
   await act({ do: "undo" });
   if (!$("banner").classList.contains("show")) { $("photo-done").hidden = true; }
 };
-$("power").onclick = () => state && act({ do: "power", on: !(state.on > 0) });
+$("power").onclick = () => state && act({ do: "power", on: !((state.free === undefined ? state.on : state.free) > 0) });
 $("show").onclick = () => act({ do: "show" });
 $("focus-start").onclick = () => act({ do: "focus", action: "start" });
 $("focus-skip").onclick = () => act({ do: "focus", action: "skip" });

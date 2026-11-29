@@ -34,6 +34,7 @@
   const data = {
     revision: 1,
     showExcluded: [],
+    locked: /[?&]locked\b/.test(location.search) ? ["wiz:a8bb50123456"] : [],   // ?locked: the bedside lamp is left alone
     appLooks: [{ exe: "photoshop.exe", name: "Adobe Photoshop 2025", action: "preset:Focus" }],
     schedules: [{ time: "23:00", days: [0, 1, 2, 3, 4, 5, 6], action: "preset:Late night", enabled: true },
       { time: "sunset", offset: -30, days: [0, 1, 2, 3, 4, 5, 6], action: "preset:Focus", enabled: true },
@@ -153,8 +154,8 @@
       { title: "Someone's home, while you're away", go: "setup:schedule", text: "On holiday, your room's lights come on in the evening and go off at night, a little different every day." },
       { title: "WiZ, Razer and SteelSeries", go: "setup:lights", text: "WiZ bulbs on your network, and Razer and SteelSeries devices through Synapse or GG when those hold them." },
       { title: "Your phone remote as an app", go: "setup:phone", text: "Add the page to your phone's home screen: it gets the Glowstage icon and opens full screen." },
-      { title: "Quicker, and easier with a keyboard", go: "setup:app", text: "Glowstage starts faster and uses less memory, and the color wheel, the stage and every dialog work with the keys." },
-      { title: "Snowfall, Holiday lights, Candy cane", go: "effect:snow", text: "Three looks for December, and Fireflies, Rain, Plasma and Sunset for any evening." }] } : null,
+      { title: "A light look, and lamps left alone", go: "setup:app", text: "The window in light or dark, or like Windows. Lock a lamp and only you change it." },
+      { title: "Quicker, and easier with a keyboard", go: "setup:app", text: "Glowstage starts faster and uses less memory, and the color wheel, the stage and every dialog work with the keys." }] } : null,
     remote: /[?&]phone/.test(location.search) ? { on: true, url: "http://192.168.178.23:52341/?k=q7Jd0aXv3K_bS9mPwE2yTg", error: "",
       api: "http://192.168.178.23:52341/do", key: "q7Jd0aXv3K_bS9mPwE2yTg" } : { on: false, url: "", error: "", api: "", key: "" },
     sleep: /[?&]sleep/.test(location.search) ? { started: Date.now() / 1000 - 300, until: Date.now() / 1000 + 1500, lights: 7 } : null,
@@ -168,6 +169,8 @@
     recovered: /[?&]recovered\b/.test(location.search) ? "2026-11-26" : "",
     obs: { on: /[?&]obs/.test(location.search) || /[?&]auto=live/.test(location.search), port: 4455, when: "both", hasPassword: /[?&]obs/.test(location.search),
       status: "off", version: "", streaming: /[?&]auto=live/.test(location.search), recording: false, live: false, text: "" },
+    lockKeys: { on: /[?&]lockkeys/.test(location.search), which: ["caps", "num", "scroll"], color: "",   // (?nokeys: no keyboard it knows the keys of)
+      keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard", locks: ["Caps Lock", "Scroll Lock"] }] },
     games: { cs2: { found: true, connected: /[?&]cs2\b/.test(location.search), fileThere: true, receiving: /[?&]cs2\b/.test(location.search),
       inMatch: /[?&]cs2\b/.test(location.search), team: "CT", health: 87 },
       lol: { on: /[?&]lol\b/.test(location.search), receiving: /[?&]lol\b/.test(location.search),
@@ -178,7 +181,8 @@
         inMatch: /[?&]rl\b/.test(location.search), team: "orange", boost: 64 },
       racing: { on: /[?&]racing\b/.test(location.search), forzaPort: 5300, f1Port: 20777, receiving: /[?&]racing\b/.test(location.search),
         inRace: /[?&]racing\b/.test(location.search), game: (location.search.match(/[?&]racing=(Forza|F1 24|iRacing|Assetto Corsa)/) || [])[1] || "Forza", seen: "", problem: "" } },
-    settings: { recent_colors: ["#ff8800", "#2d9cff", "#ffb46b", "#9b59ff", "#00e0a0"], close_to_tray: true, start_minimized: false, restore_on_launch: true, autostart: false, show_strobe: true, glide: "smooth", show_colors: /[?&]mycolors/.test(location.search) ? ["#ff3ca0", "#00d9ff", "#ffd000"] : [], soft_flashes: /[?&]soft/.test(location.search), auto_show: /[?&]auto=music/.test(location.search), show_input: micAsked === "usb" ? "mic-usb" : micAsked, auto_game: "preset:Gaming", auto_video: "", auto_call: /[?&]auto=call/.test(location.search) ? "preset:Gaming" : "", auto_live: /[?&](auto=live|obs)/.test(location.search) ? "preset:Focus" : "",
+    settings: { recent_colors: ["#ff8800", "#2d9cff", "#ffb46b", "#9b59ff", "#00e0a0"], close_to_tray: true, start_minimized: false, restore_on_launch: true, autostart: false, show_strobe: true, glide: "smooth", theme: (location.search.match(/[?&]theme=(light|system|dark)/) || [])[1] || "dark", show_colors: /[?&]mycolors/.test(location.search) ? ["#ff3ca0", "#00d9ff", "#ffd000"] : [], soft_flashes: /[?&]soft/.test(location.search), auto_show: /[?&]auto=music/.test(location.search), show_input: micAsked === "usb" ? "mic-usb" : micAsked, auto_game: "preset:Gaming", auto_video: "", auto_call: /[?&]auto=call/.test(location.search) ? "preset:Gaming" : "", auto_live: /[?&](auto=live|obs)/.test(location.search) ? "preset:Focus" : "",
+      lock_keys: /[?&]lockkeys/.test(location.search), lock_keys_which: ["caps", "num", "scroll"], lock_keys_color: "",
       lights_on_at_startup: true, pc_lights_off_at_shutdown: true, room_lights_off_at_shutdown: true, away_lights: "", flow: false,
       setup_done: !/[?&]tour\b/.test(location.search) },
   };
@@ -330,7 +334,8 @@
       state.groups = groupDefs.map(g => {   // (what manager.groups_info() says: the lights that are here, and how many are on)
         const here = g.ids.filter(i => data.devices.some(d => d.id === i && !d.hidden));
         return { name: g.name, ids: [...g.ids], lights: here.length,
-          on: here.filter(i => { const d = data.devices.find(x => x.id === i); return d.online && d.state.on; }).length };
+          on: here.filter(i => { const d = data.devices.find(x => x.id === i); return d.online && d.state.on; }).length,
+          locked: here.filter(i => data.locked.includes(i)).length };
       });
       if (f) {   // (what focus.py's describe() says: the minutes left count down here too)
         const left = Math.max(1, Math.ceil((f.at - Date.now() / 1000) / 60));
@@ -351,15 +356,22 @@
     delete_group: name => grp(() => { groupDefs.splice(groupDefs.indexOf(findGroup(name)), 1); data.revision++; }),
     move_group: (name, step) => grp(() => { const at = groupDefs.indexOf(findGroup(name)), [g] = groupDefs.splice(at, 1);
       groupDefs.splice(Math.max(0, Math.min(groupDefs.length, at + step)), 0, g); data.revision++; }),
+    // (the lights you leave alone: a group, "all lights" and the rest skip them, as the app does; the answer is how many a group left alone)
     group_power: (name, on) => grp(() => { const g = findGroup(name), here = groupDevices(g);
       if (!here.length) throw new Error("That group has no lights right now");
-      for (const d of here) d.state.on = !!on; data.revision++; }),
-    group_brightness: (name, value) => grp(() => { for (const d of groupDevices(findGroup(name))) if (d.state.on) d.state.brightness = Math.max(1, Math.min(100, value)); }),
-    group_look: (name, patch) => grp(() => { for (const d of groupDevices(findGroup(name))) Object.assign(d.state, patch); data.revision++; }),
-    update: (ids, patch) => {
-      for (const d of data.devices) if (!ids || ids.includes(d.id)) Object.assign(d.state, patch);
+      const free = here.filter(d => !data.locked.includes(d.id));
+      if (!free.length) throw new Error("Every light in that group is left alone");
+      for (const d of free) d.state.on = !!on; data.revision++; return here.length - free.length; }),
+    group_brightness: (name, value) => grp(() => { const here = groupDevices(findGroup(name)), free = here.filter(d => !data.locked.includes(d.id));
+      for (const d of free) if (d.state.on) d.state.brightness = Math.max(1, Math.min(100, value)); return here.length - free.length; }),
+    group_look: (name, patch) => grp(() => { const here = groupDevices(findGroup(name)), free = here.filter(d => !data.locked.includes(d.id));
+      for (const d of free) Object.assign(d.state, patch); data.revision++; return here.length - free.length; }),
+    update: (ids, patch, named) => {
+      for (const d of data.devices) if ((!ids || ids.includes(d.id)) && (named || !data.locked.includes(d.id))) Object.assign(d.state, patch);
       return ok();
     },
+    set_locked: (id, locked) => grp(() => { if (!data.devices.some(d => d.id === id)) throw new Error("That light isn't there any more");
+      data.locked = data.locked.filter(x => x !== id); if (locked) data.locked.push(id); data.revision++; }),
     native_options: () => ok({ effects: wledFx, palettes: [{ id: 0, name: "Default" }, { id: 6, name: "Party" }, { id: 11, name: "Rainbow" }] }),
     apply_preset: name => { data.activePreset = name; data.revision++; return ok(); }, save_preset: (name, ids) => ok(), delete_preset: () => ok(),
     pair_nanoleaf: () => Promise.resolve({ ok: false, error: "The panels aren't in pairing mode." }),
@@ -393,7 +405,11 @@
         { id: "auto", name: "Where the game or video is", primary: false }],
       using: cur === "\\\\.\\DISPLAY2" ? { id: cur, name: "Right display · 2560 × 1440" } : { id: "\\\\.\\DISPLAY1", name: "Main display" },
       note: "" }); },
-    set_setting: (k, v) => { data.settings[k] = v; data.revision++; return ok(); },
+    set_setting: (k, v) => {
+      data.settings[k] = v;
+      if (k.startsWith("lock_keys")) Object.assign(data.lockKeys, { on: !!data.settings.lock_keys, which: data.settings.lock_keys_which, color: data.settings.lock_keys_color });
+      data.revision++; return ok();
+    },
     stop_automation: () => { data.auto = null; data.revision++; return ok(); },
     pause_automatic: minutes => { const now = Date.now() / 1000, d = new Date();
       if (minutes === "tomorrow") { d.setDate(d.getDate() + (d.getHours() >= 6 ? 1 : 0)); d.setHours(6, 0, 0, 0); }
@@ -431,7 +447,7 @@
     duplicate_preset: name => { const i = data.presets.findIndex(x => x.name === name); let n = `${name} copy`, k = 2;
       while (data.presets.some(x => x.name === n)) n = `${name} copy ${k++}`;
       data.presets.splice(i + 1, 0, { ...data.presets[i], name: n }); data.revision++; return ok(n); },
-    nudge_brightness: delta => { for (const d of data.devices) if (d.state.on) d.state.brightness = Math.max(1, Math.min(100, d.state.brightness + delta));
+    nudge_brightness: delta => { for (const d of data.devices) if (d.state.on && !data.locked.includes(d.id)) d.state.brightness = Math.max(1, Math.min(100, d.state.brightness + delta));
       data.revision++; return ok(); },
     diagnostics: () => ok("Glowstage 0.9.9 (app) on Windows 11 (build 26300)\nLights: 8 (7 answering)\n- Commander Core (openrgb, pc, 32 LEDs): answering\n- Graphics card (asrock_gpu, pc, 80 LEDs): answering\n- Shapes (nanoleaf, room, 9 LEDs): not answering: Not responding\nOpenRGB: running\nAutomatic: games preset:Gaming, videos off, music off, away off, apps 1, CS2 off\nAlso: phone remote off, hotkeys off (16 keys set), schedules 2, sound Headphones (WH-1000XM4)\nLast warnings in the log:\n2026-11-27 14:18:53,884 WARNING glowstage.manager: Shapes: Not responding"),
     report_problem: () => ok(),

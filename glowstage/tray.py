@@ -20,6 +20,11 @@ log = logging.getLogger(__name__)
 WARM_WHITE = (255, 236, 205)
 ICON_STEP = 16           # colors closer than this look the same in the tray
 ICON_INTERVAL = 1.0      # the icon changes at most once a second
+# "Color & looks" in the menu: a few colors and looks a click away, for the lights that are on
+QUICK_COLORS = (("Warm white", "#ffb46b"), ("Cool white", "#f2f5ff"), ("Red", "#ff1a1a"), ("Orange", "#ff7a00"),
+                ("Green", "#00e05a"), ("Cyan", "#00d9ff"), ("Blue", "#1f4bff"), ("Purple", "#8a3cff"), ("Pink", "#ff3ca0"))
+QUICK_LOOKS = (("Rainbow", "rainbow"), ("Candle", "candle"), ("Ocean", "ocean"), ("Aurora", "aurora"),
+               ("Screen sync", "screen"))
 
 
 def _quantize(rgb) -> tuple:
@@ -157,6 +162,7 @@ class Tray:
             yield MenuItem("Presets", Menu(*(MenuItem(name, self._preset_action(name), radio=True,
                                                       checked=lambda item, n=name: n == active)
                                              for name in presets)))
+        yield MenuItem("Color & looks", Menu(*self._quick_items()))
         yield MenuItem("Sleep timer", Menu(*self._sleep_items()))
         if m.cycle.active:
             yield MenuItem("Stop presets in turn", lambda: m.cycle.cancel())
@@ -239,6 +245,17 @@ class Tray:
             m.focus.start_last()
         except ValueError:
             pass   # no lights on: nothing to show a break with
+
+    def _quick_items(self):
+        for name, color in QUICK_COLORS:
+            yield MenuItem(name, self._quick_action({"mode": "color", "color": color}))
+        yield Menu.SEPARATOR
+        for name, effect in QUICK_LOOKS:
+            yield MenuItem(name, self._quick_action({"mode": "effect", "effect": effect}))
+
+    def _quick_action(self, patch: dict):
+        m = self.app.manager
+        return lambda: (m.remember(), m.quick_look(patch))
 
     def _preset_action(self, name: str):
         m = self.app.manager
