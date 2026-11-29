@@ -10,6 +10,7 @@ from unittest import mock
 
 from glowstage import api as api_module
 from glowstage import diagnostics, wallpaper
+from glowstage import night as night_module
 from glowstage.config import Config
 from glowstage.devices.base import Device
 from glowstage.focus import BREAK_COLOR
@@ -466,7 +467,9 @@ class Startup(Base):
 
 class NightLimit(Base):
     def test_it_keeps_no_ceiling_and_the_others_do(self):
-        self.m.night.configure(True, "23:00", "07:00", 30)
+        noon = datetime.datetime(2026, 11, 28, 12, 0).timestamp()     # (configure looks at the clock: not tonight's)
+        with mock.patch.object(night_module, "time", SimpleNamespace(time=lambda: noon)):
+            self.m.night.configure(True, "23:00", "07:00", 30)
         self.assertTrue(self.m.night.tick(datetime.datetime(2026, 11, 28, 23, 30).timestamp()))
         self.assertEqual(self.m.devices["lamp"].cap, 30)
         self.assertIsNone(self.m.devices["bedside"].cap)

@@ -143,11 +143,14 @@ DEFAULTS = {
                  "auto_game": "",        # a game in full screen: "", "screen" or "preset:<name>"
                  "auto_video": "",       # a video in full screen: the same
                  "screen_display": "",   # the display Screen sync follows: "" main, "auto" (where a full-screen window is) or a device name (screen.py)
+                 "screen_bars": True,    # Screen sync skips the black bars of a film and takes the picture only (screen.py)
                  "auto_call": "",        # the camera or microphone in use (a call): "" or "preset:<name>"
                  "auto_live": "",        # streaming or recording in OBS (obs.py): "" or "preset:<name>"
                  "obs_scenes": {},       # a look per OBS scene: {scene name: "preset:<name>" or ""}; the scene on the program wins over auto_live
                  "away_lights": "",      # locked, screen off or asleep: "" nothing, "pc" or "all" off (away.py)
                  "weather_place": {},    # the town "Weather outside" asks Open-Meteo about: {"name", "lat", "lon"}, {} = the middle of your country (weather.py)
+                 "app_color_other": "icon",   # "The app you're in": what a program that isn't in the table gets: "icon" (its icon's color) or "color" (the one below) (appcolor.py)
+                 "app_color_pick": "#3a6bff",   # ... the one color you pick
                  "flow": False,         # animations run from light to light along the stage (effects._places)
                  "first_run": "",        # the day Glowstage first ran (YYYY-MM-DD)
                  "support_asked": "",    # "", "later:YYYY-MM-DD", "never" or "done" (the support card)

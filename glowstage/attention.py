@@ -649,7 +649,7 @@ class Attention:
                 continue
             if now - pulse.sent >= pulse.step:
                 pulse.sent = now
-                self._send(dev_id, pulse.color, level(t % duration(pulse.soft), pulse.own, pulse.soft))
+                self._send(dev_id, pulse.color, level(t % duration(pulse.soft), pulse.own, pulse.soft), expected=pulse.st)
             wait = min(wait, pulse.step)
         glow = self._glow
         if glow is not None:
@@ -676,7 +676,7 @@ class Attention:
 
     def _paint_glow(self, glow: Glow) -> None:
         glow.painted = True
-        self._send(glow.dev_id, glow.color, glow_level(glow.st.brightness))
+        self._send(glow.dev_id, glow.color, glow_level(glow.st.brightness), expected=glow.st)
 
     def _end_glow(self, give_back: bool = True) -> None:
         glow, self._glow = self._glow, None
@@ -695,22 +695,25 @@ class Attention:
             for dev_id in ids:
                 self._send(dev_id, None)
 
-    def _send(self, dev_id: str, color: str | None, brightness: int = 100) -> bool:
-        """A plain color on the light, or with None its real state again (nothing is saved)."""
+    def _send(self, dev_id: str, color: str | None, brightness: int = 100, expected=None) -> bool:
+        """A plain color on the light, or with None its real state again (nothing is saved). With
+        `expected`, the color only goes when the light's state is still that one. Checked and handed to
+        the worker under the manager's lock, which a change of yours holds while it swaps the state and
+        sends it: so your change can't slip in between and then be painted over by the pulse."""
         m = self.m
         with m.lock:
             worker, st = m.workers.get(dev_id), m.states.get(dev_id)
-        if worker is None or st is None:
-            return False
-        try:
-            if color is None:
-                worker.submit(st, instant=True)
-            else:
-                worker.submit(st.patched({"on": True, "mode": "color", "color": color, "pulse": 0,
-                                          "brightness": brightness}), instant=True)
-        except Exception:
-            log.debug("attention: a light wouldn't take it", exc_info=True)
-            return False
+            if worker is None or st is None or (color is not None and expected is not None and st is not expected):
+                return False
+            try:
+                if color is None:
+                    worker.submit(st, instant=True)
+                else:
+                    worker.submit(st.patched({"on": True, "mode": "color", "color": color, "pulse": 0,
+                                              "brightness": brightness}), instant=True)
+            except Exception:
+                log.debug("attention: a light wouldn't take it", exc_info=True)
+                return False
         return True
 
     # ---- for the window and the report ----------------------------------------------------

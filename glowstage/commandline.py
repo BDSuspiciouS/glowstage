@@ -15,6 +15,7 @@ fires. A file is written under a temporary name and renamed, so it is never read
 
 from __future__ import annotations
 
+import functools
 import itertools
 import json
 import logging
@@ -58,9 +59,16 @@ def command_text(*args: str) -> str:
     return subprocess.list2cmdline(launch_command(*args))
 
 
+@functools.cache
+def _help() -> tuple[str, tuple]:
+    return command_text(), tuple((args, text) for args, text in HELP)
+
+
 def help_for_window() -> dict:
-    """What Setup → App shows: the start of every command line, and each option with its explanation."""
-    return {"prefix": command_text(), "rows": [{"args": args, "text": text} for args, text in HELP]}
+    """What Setup → App shows: the start of every command line, and each option with its explanation.
+    Worked out once: the window asks for it with every full state, and it never changes while we run."""
+    prefix, rows = _help()
+    return {"prefix": prefix, "rows": [{"args": args, "text": text} for args, text in rows]}
 
 
 @dataclass(frozen=True)

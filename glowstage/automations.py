@@ -110,6 +110,11 @@ NOT_GAMES = {
 # ---- what runs in full screen -----------------------------------------------------------------
 
 def _process_name(hwnd) -> str:
+    return os.path.basename(_process_path(hwnd)).lower()
+
+
+def _process_path(hwnd) -> str:
+    """The full path of the program a window belongs to ("" when Windows won't say)."""
     u32, k32 = ctypes.windll.user32, ctypes.windll.kernel32
     pid = w.DWORD()
     u32.GetWindowThreadProcessId(w.HWND(hwnd), ctypes.byref(pid))
@@ -122,7 +127,7 @@ def _process_name(hwnd) -> str:
         size = w.DWORD(len(buf))
         if not k32.QueryFullProcessImageNameW(w.HANDLE(handle), 0, buf, ctypes.byref(size)):
             return ""
-        return os.path.basename(buf.value).lower()
+        return buf.value
     finally:
         k32.CloseHandle(w.HANDLE(handle))
 

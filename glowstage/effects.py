@@ -10,7 +10,7 @@ import random
 
 import numpy as np
 
-from . import breathe, keys, show, sun
+from . import appcolor, breathe, keys, show, sun
 from .audio import quiet
 from .colors import RGB, hex_to_rgb, hsv, kelvin_to_rgb, lerp, scale
 from .elite import LENGTH as ED_LENGTH
@@ -2030,8 +2030,21 @@ class WeatherOutside(Effect):
         return _rgb(base)
 
 
+class AppYoureIn(Effect):
+    """The color of the program in front (appcolor.py): Discord's blurple while you chat, Spotify's green,
+    VS Code's blue; any other program shows the main color of its icon (or the one color you picked). When
+    you switch programs the color glides over to the new one, so it is calm: still, and nothing flashes.
+    Before any program is known it is a soft warm white."""
+    id, name = "app_color", "The app you're in"
+    uses = ()
+
+    def render(self, t, n, st, mem, ctx):
+        got = ctx.get("appcolor") or {}
+        return [tuple(got.get("rgb") or hex_to_rgb(appcolor.START))] * n
+
+
 EFFECTS: dict[str, Effect] = {e.id: e for e in (
-    Rainbow(), Spectrum(), Breathing(), Breathe(), Wave(), Gradient(), Comet(), Twinkle(), Fire(), Aurora(), Candle(), Ocean(), Lava(), Storm(), Snow(), StringLights(), CandyCane(), Fireflies(), Rain(), Plasma(), Sunset(), Typing(), PcLoad(), Daylight(), WeatherOutside(),
+    Rainbow(), Spectrum(), Breathing(), Breathe(), Wave(), Gradient(), Comet(), Twinkle(), Fire(), Aurora(), Candle(), Ocean(), Lava(), Storm(), Snow(), StringLights(), CandyCane(), Fireflies(), Rain(), Plasma(), Sunset(), Typing(), PcLoad(), Daylight(), WeatherOutside(), AppYoureIn(),
     Screen(), ScreenSound(),
     LightShow(), Party(), BassRipple(), MusicSpectrum(), BeatPulse(), VuMeter(), Romantic(),
     ColorOrgan(), CenterBloom(), Sparkle(), Meteor(), MusicFire(), NorthernLights(), Heartbeat(), CS2(), LeagueOfLegends(), Dota2(), RocketLeague(), Racing(), EliteDangerous(), WarThunder(),

@@ -391,6 +391,17 @@ class Rules(Setup):
         self.assertEqual(len(self.rec["a"].sent), before)  # (not one more: its new state isn't overwritten)
         self.assertNotIn("a", self.att.painted)
 
+    def test_a_change_that_lands_between_the_check_and_the_send_is_not_painted_over(self):
+        """The step found the light as it was; your change came in just before the color went out.
+        The color only goes when the state is still the one the pulse was made for."""
+        self.flash(101, 100.0)
+        found = self.m.states["a"]
+        self.m.states["a"] = LightState.from_dict({"on": True, "mode": "color", "color": "#ff0000"})
+        before = len(self.rec["a"].sent)
+        self.assertFalse(self.att._send("a", "#5865f2", 60, expected=found))
+        self.assertEqual(len(self.rec["a"].sent), before)
+        self.assertTrue(self.att._send("a", None))           # (giving back is always allowed)
+
     def test_a_light_that_gets_locked_meanwhile_gets_its_own_state_back(self):
         self.flash(101, 100.0)
         self.att.tick(100.0)

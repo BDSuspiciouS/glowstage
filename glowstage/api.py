@@ -81,6 +81,7 @@ class Api:
                  "canUndo": self._m.can_undo(),
                  "sun": SUN.describe(),
                  "weather": self._m.engine.weather.describe(),
+                 "appColor": self._m.engine.appcolor.describe(),
                  "sleep": self._m.sleep.describe(),
                  "wake": self._m.wake.describe(),
                  "cycle": self._m.cycle.describe(),
@@ -690,6 +691,13 @@ class Api:
             return
         if key == "glide":
             return self._app.manager.set_glide(str(value))
+        if key == "app_color_other":   # "icon" or "color"
+            if value not in ("icon", "color"):
+                raise ValueError("Choose from the list")
+        if key == "app_color_pick":   # #rrggbb
+            value = str(value or "").strip().lower()
+            if not re.fullmatch(r"#[0-9a-f]{6}", value):
+                raise ValueError("Choose a color from the list")
         if key in ("lock_keys", "auto_update", "mic_mute_call", "volume_keys", "timer_keys", "attention", "attention_glow", "attention_full_screen"):
             value = bool(value)
         if key == "attention_lights":   # "" (all), "group:<name>" or "light:<id>"

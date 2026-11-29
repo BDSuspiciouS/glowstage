@@ -7,6 +7,7 @@ import logging
 import threading
 import time
 
+from .appcolor import AppColor
 from .audio import AudioAnalyzer
 from .colors import scale
 from . import pulse
@@ -41,10 +42,12 @@ class EffectEngine:
     def __init__(self, manager, fps: int = 30):
         self.manager = manager
         self.fps = fps
-        self.screen = ScreenSampler(display=lambda: manager.config["settings"].get("screen_display") or "")
+        self.screen = ScreenSampler(display=lambda: manager.config["settings"].get("screen_display") or "",
+                                    skip_bars=lambda: manager.config["settings"].get("screen_bars", True))
         self.audio = AudioAnalyzer()
         self.keys = KeyWatcher()
         self.load = LoadWatcher()
+        self.appcolor = AppColor(lambda: manager.config["settings"])
         self.weather = Weather(lambda: manager.config["settings"])
         self.show = ShowDirector(DiscogsDetector(self.audio))
         self.show_active = False
@@ -145,6 +148,8 @@ class EffectEngine:
             ctx["keys"] = self.keys.recent(now)
         if any(st.effect == "pc_load" for _, st in targets):
             ctx["load"] = self.load.request(now)
+        if any(st.effect == "app_color" for _, st in targets):
+            ctx["appcolor"] = self.appcolor.request(now)     # (looks at the window in front four times a second, only while a light shows the look: appcolor.py)
         if any(st.effect == "weather" for _, st in targets):
             ctx["weather"] = self.weather.request(now)       # (asks Open-Meteo at most every 15 minutes, on its own thread: weather.py)
         pulsing = any(pulses(st) for _, st in targets)

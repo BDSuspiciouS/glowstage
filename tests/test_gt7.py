@@ -223,6 +223,22 @@ class TheHeartbeat(unittest.TestCase):
         self.assertTrue(all(s == (b"A", (CONSOLE, 33739)) for s in self.sock.sent))
         self.assertLess(HEARTBEAT_EVERY, 10)            # (the console wants one about every 16 seconds)
 
+    def test_a_refused_heartbeat_keeps_the_socket_and_the_asking(self):
+        """GT7 not running yet: Windows answers the heartbeat's "port unreachable" with a ConnectionResetError
+        on the next read. That is no reason to drop the socket: the telemetry comes as soon as GT7 starts."""
+        resets = [1]
+
+        def reset():
+            if resets:
+                resets.pop()
+                raise ConnectionResetError(10054, "refused")
+        self.sock.on_idle = reset
+        self.c.step(self.sock, CONSOLE)                 # (no exception: the round just ends)
+        self.sock.packets = [(encrypt(plain_packet()), (CONSOLE, 33739))]
+        self.c.step(self.sock, CONSOLE)
+        self.assertEqual(len(self.fed), 1)
+        self.assertFalse(self.sock.closed)
+
     def test_packets_from_the_console_are_fed_and_anyone_else_is_ignored(self):
         data = encrypt(plain_packet())
         self.sock.packets = [(data, ("192.168.1.99", 33739)), (data, (CONSOLE, 33739)), (b"junk", (CONSOLE, 33739))]

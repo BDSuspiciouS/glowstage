@@ -761,6 +761,7 @@ const FX_LOOK = {
   screen_sound: "linear-gradient(90deg, #fff0dc, #3a6bff 30%, #2bd3c4 70%, #ff8a3a)",
   daylight: "linear-gradient(90deg, #ff9a45, #ffe0c7, #ffb06a)",
   weather: "linear-gradient(90deg, #ffd68c, #ffe6b4 30%, #8a9fc0 55%, #6f86b0 70%, #c8ced8)",
+  app_color: "linear-gradient(90deg, #5865f2, #1db954 35%, #2f80ed 65%, #ff7139)",
   candle: "linear-gradient(90deg, #6b2200, #ff7a10, #ffc13a, #ff8a14, #7a2800)",
   ocean: "linear-gradient(90deg, #00125a, #0046a0, #0096a5, #d2f6fa 52%, #0096a5, #00125a)",
   lava: "linear-gradient(90deg, #1a0406, #aa0818, #ff6908 35%, #e11478 62%, #aa0818 80%, #1a0406)",
@@ -1203,6 +1204,7 @@ const PRESET_PALETTES = {
   music_meteor: ["#ff5f3b", "#ffd23b", "#3b6bff"], screen: ["#3a6bff", "#ff8a3a", "#2bd3c4"],
   daylight: ["#ffe6cc", "#ff8a3a", "#ffc27a", "#c2541a"],
   weather: ["#ffd68c", "#8a9fc0", "#6f86b0", "#c8ced8"],
+  app_color: ["#5865f2", "#1db954", "#2f80ed", "#ff7139"],
   fire: ["#ffd25a", "#ff5a00", "#8a1500"], music_fire: ["#ffd25a", "#ff5a00", "#8a1500"],
   aurora: ["#2bff9a", "#2bd3ff", "#8a4bff"], music_aurora: ["#2bff9a", "#2bd3ff", "#8a4bff"],
   music_organ: ["#ff2a2a", "#2aff5a", "#2a6bff"], music_show: ["#00e5ff", "#ff00c8", "#2a4bff", "#ff0040"],
@@ -2203,6 +2205,11 @@ const PREVIEW = {
       : kind === "overcast" ? scaleRgb([112, 134, 166], 0.88 + 0.2 * noise(u(i) * 1.4 + t * 0.02, 91))
       : [140, 144, 151]);
   },
+  app_color: (t, n) => {   /* the program in front: its color when known, else a slow round of well-known ones */
+    const now = S.data && S.data.appColor && S.data.appColor.color, own = ["#5865f2", "#1db954", "#2f80ed", "#ff7139"];
+    const k = (t / 3) % own.length, i = Math.floor(k);
+    return Array(n).fill(now ? hexToRgb(now) : lerp(hexToRgb(own[i]), hexToRgb(own[(i + 1) % own.length]), clamp(k - i - 0.7, 0, 0.3) / 0.3));
+  },
   daylight: (t, n) => {
     const k = (t * 1.0) % SUN_DAY.length, i = Math.floor(k);
     return Array(n).fill(lerp(SUN_DAY[i], SUN_DAY[(i + 1) % SUN_DAY.length], k - i));
@@ -2477,6 +2484,7 @@ function renderEffects() {
     : fx.id === "screen_sound" ? `Follows your screen, and every shot or explosion in the game flashes the lights on the side it came from. Listening to ${audio.device || "your PC's sound output"}.`
     : fx.id === "daylight" ? sunNote(S.data.sun)
     : fx.id === "weather" ? "Your room shows the weather outside: warm light when it's sunny, soft shade drifting when it's partly cloudy, grey-blue when overcast, rain, snow or a thunderstorm when it comes, and pale white in fog. Dimmer and bluer at night, a touch bluer in the cold and warmer in the heat."
+    : fx.id === "app_color" ? "Your lights take the color of the program you're in: Discord's blurple while you chat, Spotify's green, VS Code's blue. Other programs show the main color of their own icon. When you switch programs the color glides over, and nothing flashes. Glowstage looks at which program is in front a few times a second while this runs, and keeps and sends nothing."
     : fx.id === "gradient" ? "A still blend from the first color to the second along each light, through the colors between them. With Flow on, one blend runs across your whole setup and every light takes the part where it stands."
     : fx.id === "typing" ? "Every key you press lights up and sends a ripple across your keyboard; your other lights glow where the key sits, left to right. Speed sets how quickly it fades. Glowstage only looks at which key is down while this runs, keeps that for three seconds, and saves and sends nothing."
     : fx.id === "candle" ? "A candle flame on every light, each one flickering on its own, with a gust now and then that makes it dip and recover. Speed sets how lively the flame is."
@@ -2497,6 +2505,20 @@ function renderEffects() {
   if (mineOn && FX_MINE_NOTE[fx.id]) $("#fx-note").textContent = FX_MINE_NOTE[fx.id] + " Dark and grey picks are brightened for LEDs.";
   renderScreenPick(fx);
   renderWeatherPick(fx);
+  renderAppColorPick(fx);
+}
+
+/* The app you're in: the program in front and its color, and what other programs get. */
+function renderAppColorPick(fx) {
+  const box = $("#fx-appcolor"), wanted = !!fx && fx.id === "app_color";
+  box.hidden = !wanted;
+  if (!wanted) return;
+  const a = (S.data && S.data.appColor) || {}, other = $("#fx-appcolor-other"), pick = $("#fx-appcolor-pick");
+  $("#fx-appcolor-name").textContent = a.name || "nothing yet";
+  $("#fx-appcolor-dot").style.background = a.color || "transparent";
+  if (document.activeElement !== other) other.value = a.other || "icon";
+  pick.hidden = a.other !== "color";
+  if (document.activeElement !== pick && a.pick) pick.value = a.pick;
 }
 
 /* Weather outside: what it asks and where, the weather now, and a town to look up. The matches live only
@@ -2546,7 +2568,10 @@ function renderScreenPick(fx) {
   const wanted = !!fx && (fx.id === "screen" || fx.id === "screen_sound");
   if (wanted && Date.now() - (S.displaysAt || 0) > 5000) loadDisplays();
   const d = wanted && S.displays && S.displays.count > 1 ? S.displays : null;
-  box.hidden = !d;
+  box.hidden = !wanted;
+  $("#fx-screen-row").hidden = !d;
+  if (wanted) $("#fx-screen-bars").checked = ((S.data && S.data.settings) || {}).screen_bars !== false;
+  note.hidden = true;
   if (!d) return;
   const sig = JSON.stringify([d.options, d.current]);
   if (pick.dataset.sig !== sig && document.activeElement !== pick) {
@@ -3091,7 +3116,12 @@ function bindStatic() {
     S.displaysAt = 0;
     refresh(true);
   });
+  $("#fx-screen-bars").addEventListener("change", async e => {   // saved right away
+    await call("set_setting", "screen_bars", e.target.checked);
+  });
   $("#fx-weather-form").addEventListener("submit", weatherSearch);
+  $("#fx-appcolor-other").addEventListener("change", async e => { await call("set_setting", "app_color_other", e.target.value); refresh(true); });
+  $("#fx-appcolor-pick").addEventListener("change", async e => { await call("set_setting", "app_color_pick", e.target.value); refresh(true); });
   $("#fx-c1").addEventListener("input", e => sendTargets({ color: e.target.value }, "c1"));
   $("#fx-c2").addEventListener("input", e => sendTargets({ color2: e.target.value }, "c2"));
   $("#fx-mine-own").addEventListener("click", () => { if (fxMineList(currentFxState()).length) setFxMine([]); });

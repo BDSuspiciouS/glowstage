@@ -3,7 +3,10 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
+from glowstage import night
 from glowstage.config import Config
 from glowstage.devices.base import Device
 from glowstage.manager import DeviceManager, solid
@@ -55,6 +58,11 @@ class Limit(unittest.TestCase):
         self.n = self.m.night
         self.night = at(23, 30).timestamp()
         self.day = at(12).timestamp()
+        # configure() looks at the clock at once: noon, whatever the real time, so a test run at
+        # night doesn't find the limit already on before it asks for it.
+        clock = mock.patch.object(night, "time", SimpleNamespace(time=lambda: self.day))
+        clock.start()
+        self.addCleanup(clock.stop)
 
     def tearDown(self):
         self.m._stop.set()

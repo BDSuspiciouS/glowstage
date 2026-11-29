@@ -243,7 +243,9 @@ class Gt7Client:
                 log.debug("GT7 heartbeat failed: %s", e)
         try:
             data, addr = sock.recvfrom(RECV)
-        except TimeoutError:
+        except (TimeoutError, ConnectionResetError):
+            # (ConnectionResetError: Windows' answer to a heartbeat the console refused, GT7 not running
+            # yet. The socket is fine: keep it and keep asking, so the telemetry comes as soon as GT7 starts.)
             return
         if not addr or addr[0] != address:      # only the console we asked speaks to us
             self.ignored += 1
