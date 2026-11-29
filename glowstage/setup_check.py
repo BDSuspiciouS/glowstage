@@ -263,6 +263,25 @@ def check_sound(app, p: Probes) -> Result:
                   tip="Play some music and check again to see that the sound comes through, and that it isn't muted.")
 
 
+def check_sound_alerts(app, p: Probes) -> Result | None:
+    alerts = getattr(app.manager, "soundalerts", None)
+    if alerts is None or not alerts.enabled():
+        return None
+    title = "Sound alerts"
+    on = len(alerts.enabled_kinds())
+    if alerts.error:
+        return Result("sound_alerts", title, BAD, f"Sound alerts can't listen: {alerts.error}.",
+                      tip="Switch sound alerts off and on again in Setup → Automatic. If this stays, restart Glowstage.")
+    if alerts.missing:
+        return Result("sound_alerts", title, BAD, "The microphone for sound alerts isn't there, so nothing is heard.",
+                      tip="Plug it in, or choose another one under Setup → Automatic → Sound alerts.")
+    if not on:
+        return Result("sound_alerts", title, WARN, "Sound alerts are on, but no kind of sound is switched on.",
+                      tip="Switch on the sounds you want to see under Setup → Automatic → Sound alerts.")
+    return Result("sound_alerts", title, OK, f"Listening for {count(on, 'kind')} of sound with {alerts.device or 'the microphone you chose'}."
+                  if alerts.listening else f"Sound alerts are on for {count(on, 'kind')} of sound; the microphone opens in a moment.")
+
+
 def check_screen(app, p: Probes) -> Result:
     title = "Screen sync"
     monitors = p.monitors()
@@ -394,6 +413,7 @@ CHECKS: tuple[tuple[str, str, Callable], ...] = (
     ("network", "Network lights", check_network),
     ("remote", "Phone remote", check_remote),
     ("sound", "Sound for the light show", check_sound),
+    ("sound_alerts", "Sound alerts", check_sound_alerts),
     ("screen", "Screen sync", check_screen),
     ("games", "Games", check_games),
     ("updates", "Updates", check_updates),

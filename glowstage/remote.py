@@ -27,7 +27,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 from . import effects
 from .breathe import PATTERNS, pattern_id
 from .paths import UI_DIR
-from .devices.net import QuickHTTPServer
+from .devices.net import QuickHTTPServer, body_size
 
 log = logging.getLogger(__name__)
 
@@ -159,6 +159,8 @@ class Remote:
         remote = self
 
         class Handler(BaseHTTPRequestHandler):
+            timeout = 10        # (a connection that sends half a request is closed, not kept forever)
+
             def _key_ok(self) -> bool:
                 key = (parse_qs(urlparse(self.path).query).get("k") or [""])[0]
                 token = remote.settings.get("token") or ""
@@ -197,8 +199,8 @@ class Remote:
             def do_POST(self):
                 from .palette import PHOTO_BYTES
                 path = urlparse(self.path).path
-                size = int(self.headers.get("Content-Length") or 0)
-                if size > (PHOTO_BYTES if path == PHOTO_PATH else MAX_BODY):
+                size = body_size(self.headers, PHOTO_BYTES if path == PHOTO_PATH else MAX_BODY)
+                if size is None:
                     self.close_connection = True
                     return self._json({"ok": False, "error": "Too much"}, 413)
                 body = self.rfile.read(size) if size else b""   # (read first: an answer before that resets the connection)

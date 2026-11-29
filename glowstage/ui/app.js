@@ -3225,23 +3225,23 @@ async function applyPreset(p) {
 }
 
 const QS = { open: false, items: [], shown: [], active: 0, from: null, root: null, input: null, list: null, empty: null };
-const QS_KINDS = ["Action", "Preset", "Light", "Effect", "Go to", "Command"];   // (also the order ties keep)
+const QS_KINDS = ["Action", "Preset", "Light", "Effect", "Go to", "Command", "Setting"];   // (also the order ties keep)
 
 /** Everything the box can run right now, in group order: actions, presets, lights, effects, places. */
 function searchItems() {
   const d = S.data;
   if (!d) return [];
   const items = [];
-  const add = (kind, name, run) => { const it = { kind, name, run, id: "qs-opt-" + items.length }; items.push(it); return it; };
+  const add = (kind, name, run, words) => { const it = { kind, name, run, words, id: "qs-opt-" + items.length }; items.push(it); return it; };
   const anyOn = visible().some(x => x.state.on && x.online);
   add(0, "All lights on", () => send(null, { on: true }, "on:all"));
   add(0, "All lights off", () => { if (anyOn) toggleStrip("__all"); else toast("Your lights are already off"); });
-  add(0, "Sleep timer", openSleepTimer);
+  add(0, "Sleep timer", openSleepTimer, "bedtime night fall asleep timer switch off lights fade");
   add(0, "Presets in turn", openCycle);
   if (d.cycle) add(0, "Stop presets in turn", stopCycle);
-  add(0, "Start a focus timer", openFocus);
+  add(0, "Start a focus timer", openFocus, "pomodoro work study break concentrate timer");
   if (d.focus) add(0, "Stop the focus timer", stopFocus);
-  add(0, "Breathe with your lights", openBreathe);
+  add(0, "Breathe with your lights", openBreathe, "breathe breathing calm relax box 4-7-8 478 meditation exercise anxiety");
   if (d.breathe && d.breathe.phase !== "done") add(0, "Stop the breathing exercise", stopBreathe);
   if (d.autoPaused) add(0, "Resume automatic looks", resumeAutomatic);
   else {
@@ -3261,7 +3261,7 @@ function searchItems() {
     add(0, `${g.name} off`, () => switchMyGroup(g.name, false)).quiet = true;
   }
   add(0, "Report a problem", openReport);
-  add(0, "Keyboard shortcuts", openKeys);
+  add(0, "Keyboard shortcuts", openKeys, "keys hotkeys help list ?");
   for (const p of d.presets || []) add(1, p.name, () => applyPreset(p));
   for (const l of visible()) add(2, l.name, () => selectStrip(l.id, false));
   for (const e of (d.effects || []).filter(e => e.group !== "timer")) add(3, e.name, () => {   // (the breathing look only runs from its exercise)
@@ -3278,6 +3278,8 @@ function searchItems() {
     ["Setup: App", "set-app"]]) {
     add(4, name, () => id.startsWith("set-") ? showNew("setup:" + id.slice(4)) : goToSection(id));
   }
+  // (settings: each is found by its name or the words people type for it, and the window jumps to its row)
+  for (const s of Commands.SETTINGS) add(6, s.name, () => findSetting(s.go), s.words).tag = s.where;
   return items;
 }
 
@@ -3436,6 +3438,83 @@ function goToSection(id) {
   setTimeout(() => { const s = document.getElementById(id); if (s) s.scrollIntoView({ block: "start", behavior: smoothScroll() }); }, 60);
 }
 
+/* ---- settings: a jump to the row, with a short highlight ---- */
+
+/** What a jump landed on shows for a moment (style.css: .is-found). */
+function foundFlash(el) {
+  el.classList.remove("is-found");
+  void el.offsetWidth;                                    // (so a second jump to the same row starts the highlight again)
+  el.classList.add("is-found");
+  setTimeout(() => el.classList.remove("is-found"), 1900);
+}
+
+/** Scroll to it, put the keyboard focus on its control (or on it) and highlight it. */
+function landOn(el, control) {
+  if (!el) return false;
+  el.scrollIntoView({ block: "center", behavior: smoothScroll() });
+  const focus = control || (el.matches("input, select, button, textarea, [tabindex]") ? el
+    : el.querySelector("input:not([type=hidden]):not(:disabled), select:not(:disabled), button:not(:disabled), textarea:not(:disabled)"));
+  if (focus) focus.focus({ preventScroll: true });
+  foundFlash(el);
+  return true;
+}
+
+/** The look's own setting when its look is the one chosen (the town, the black bars), else the look's card to pick it. */
+const FX_SETTING = { weather: "#fx-weather-town", screen: "#fx-screen-bars", app_color: "#fx-appcolor-other" };
+function jumpToEffect(id) {
+  $("#all-color").click();
+  switchTab("effects");
+  setTimeout(() => {
+    const own = FX_SETTING[id] && $(FX_SETTING[id]);
+    if (own && !own.closest("[hidden]")) landOn(own.closest(".field-row") || own, own);
+    else landOn(document.querySelector(`#fx-grid [data-fx="${id}"]`));
+  }, 140);
+}
+
+/** Where a setting found by Ctrl+K lives (the "go" of commands.js's SETTINGS). */
+function findSetting(where) {
+  S.findKey = null;
+  if (where === "pulse") {                                 // (Color & effects for all lights, at the "Pulse with the music" switch)
+    $("#all-color").click();
+    switchTab("effects");
+    return setTimeout(() => { const sw = document.querySelector("#tab-effects .pulse-on"); if (sw) landOn(sw.closest("label") || sw, sw); }, 140);
+  }
+  if (where.startsWith("fx:")) return jumpToEffect(where.slice(3));
+  if (S.sheetOpen) closeSheet();                           // (a page opens under the panel: the panel goes first)
+  if (where === "shortcut") {                              // (the button is in a preset's menu: open the first preset's)
+    go("presets");
+    const first = (S.data.presets || [])[0];
+    if (first) setTimeout(() => openPresetMenu(first), 100);
+    return;
+  }
+  if (where.startsWith("show:")) {
+    go("show");
+    setTimeout(() => {
+      const list = [...document.querySelectorAll(where.slice(5))].filter(el => !el.closest("[hidden]") && !el.hidden);
+      if (list[0]) landOn(list[0].closest(".control") || list[0], list[0]);
+    }, 120);
+    return;
+  }
+  S.findKey = where;                                       // (the page may be drawn again while it shows: setup.js puts the highlight and focus back)
+  setTimeout(() => { if (S.findKey === where) S.findKey = null; }, 2200);
+  go("setup");
+  setTimeout(() => {
+    const row = document.querySelector(`#settings-body [data-find="${where}"]`);
+    if (!landOn(row)) toast("That setting isn't shown on this PC");
+  }, 80);
+}
+
+/** Setup was drawn again just after a jump: the row it jumped to is new, so it gets its highlight and the focus again (no scrolling). */
+function refindSetting(body) {
+  if (!S.findKey) return;
+  const row = body.querySelector(`[data-find="${S.findKey}"]`);
+  if (!row) return;
+  const control = row.matches("input, select, button, textarea, [tabindex]") ? row
+    : row.querySelector("input:not([type=hidden]):not(:disabled), select:not(:disabled), button:not(:disabled), textarea:not(:disabled)");
+  if (control && !body.contains(document.activeElement)) control.focus({ preventScroll: true });
+  foundFlash(row);
+}
+
 /** Names that start with the letters first, then names with a word that does, then names that contain them. */
 function searchMatches(items, query) {
   const q = query.trim().toLowerCase();
@@ -3446,8 +3525,11 @@ function searchMatches(items, query) {
     if (n.split(/[^a-z0-9]+/).some(w => w.startsWith(q))) return 1;
     return n.includes(q) ? 2 : -1;
   };
-  return items.map((it, i) => ({ it, i, r: rank(it.name) })).filter(x => x.r >= 0)
-    .sort((a, b) => a.r - b.r || a.it.kind - b.it.kind || a.i - b.i).map(x => x.it);
+  // (a name that doesn't say it, but its extra words do: after the name matches, and no more than a few)
+  const ranked = items.map((it, i) => { const r = rank(it.name); return { it, i, r: r >= 0 || !it.words ? r : Commands.wordsRank(q, it.name, it.words) }; })
+    .filter(x => x.r >= 0).sort((a, b) => a.r - b.r || a.it.kind - b.it.kind || a.i - b.i);
+  let wordsOnly = 0;
+  return ranked.filter(x => x.r < 3 || ++wordsOnly <= 8).map(x => x.it);
 }
 
 function buildSearch() {
@@ -3498,7 +3580,7 @@ function renderSearch() {
   QS.shown = [...exact, ...commands, ...matches.filter(it => !exact.includes(it))];
   QS.active = Math.min(QS.active, Math.max(0, QS.shown.length - 1));
   fill(QS.list, QS.shown.map(it => h("li", { class: "qs-row", id: it.id, role: "option", "aria-selected": "false" },
-    h("span", { class: "qs-name", text: it.name }), h("span", { class: "qs-kind", text: QS_KINDS[it.kind] }))));
+    h("span", { class: "qs-name", text: it.name }), h("span", { class: "qs-kind", text: it.tag || QS_KINDS[it.kind] }))));
   QS.empty.hidden = QS.shown.length > 0;
   QS.input.setAttribute("aria-expanded", String(QS.shown.length > 0));
   markSearch(true);

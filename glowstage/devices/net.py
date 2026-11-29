@@ -41,3 +41,36 @@ class QuickHTTPServer(__import__("http.server").server.ThreadingHTTPServer):
         socketserver.TCPServer.server_bind(self)
         host, port = self.server_address[:2]
         self.server_name, self.server_port = str(host), port
+
+    # A thread per request, but not without end: a phone or a game asks one thing at a time, so a
+    # flood of connections (someone on the same Wi-Fi) is closed at once instead of piling up threads.
+    MAX_AT_ONCE = 64
+
+    def process_request(self, request, client_address):
+        import threading
+        if not hasattr(self, "_slots"):
+            self._slots = threading.BoundedSemaphore(self.MAX_AT_ONCE)
+        if not self._slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
+
+
+def body_size(headers, limit: int) -> int | None:
+    """The Content-Length of a request when it is a number from 0 to `limit`; None when it isn't
+    (missing counts as 0). A negative one would make read() wait until the sender gives up."""
+    text = str(headers.get("Content-Length") or "0").strip()
+    if not text.isascii() or not text.isdigit():
+        return None
+    size = int(text)
+    return size if size <= limit else None

@@ -221,10 +221,10 @@ class Broker:
         finally:
             c.close()
 
-    def inject(self, topic, payload):
+    def inject(self, topic, payload, retain=False):
         if isinstance(payload, dict):
             payload = json.dumps(payload)
-        data = publish_packet(topic, payload.encode() if isinstance(payload, str) else payload, 0)
+        data = publish_packet(topic, payload.encode() if isinstance(payload, str) else payload, 0, retain)
         with self.lock:
             conns = list(self.conns)
         for c in conns:
@@ -428,13 +428,13 @@ class Bridge(unittest.TestCase):
 
     def test_switching_off_clears_the_configs(self):
         self.up()
-        self.assertTrue(self.broker.retained)
+        self.assertTrue(wait_for(lambda: any(t.endswith("/config") for t in self.broker.retained)))   # (under load it takes a moment)
         self.on(on=False)
         self.assertTrue(wait_for(lambda: not any(t.endswith("/config") for t in self.broker.retained)))
         self.assertTrue(wait_for(lambda: not any(t.startswith(BASE + "/light/") for t in self.broker.retained)))
         self.assertTrue(wait_for(lambda: self.broker.retained.get(BASE + "/status") == b"offline"))
-        self.assertEqual(self.ha.describe()["status"], "off")
-        self.assertEqual(self.ha.settings["known"], [])
+        self.assertTrue(wait_for(lambda: self.ha.describe()["status"] == "off"))
+        self.assertTrue(wait_for(lambda: self.ha.settings["known"] == []))
 
     def test_home_assistant_starting_gets_everything_again(self):
         self.up()
@@ -501,6 +501,23 @@ class Bridge(unittest.TestCase):
 
     def command(self, seg, data):
         self.broker.inject(f"{BASE}/light/{seg}/set", data)
+
+    def test_a_kept_command_is_not_a_command(self):
+        """A "set" the broker kept (retained) comes again after every reconnect: it was made once, long
+        ago, and must not switch the light now. A command made now does."""
+        self.up()
+        self.broker.inject(f"{BASE}/light/desk/set", {"state": "ON", "color": {"r": 0, "g": 0, "b": 255}}, retain=True)
+        self.command("desk", {"state": "ON", "color": {"r": 255, "g": 0, "b": 0}})       # (sent after it: arrives after it)
+        self.assertTrue(wait_for(lambda: self.m.states["desk"].color == "#ff0000"))
+        seen = []
+        real = self.m.update
+        self.m.update = lambda *a, **k: (seen.append(a), real(*a, **k))[1]
+        self.broker.inject(f"{BASE}/light/desk/set", {"state": "OFF"}, retain=True)
+        self.command("desk", {"state": "ON", "brightness": 255})
+        self.assertTrue(wait_for(lambda: self.m.states["desk"].brightness == 100))
+        offs = [a for a in seen if len(a) > 1 and isinstance(a[1], dict) and a[1].get("on") is False]
+        self.assertEqual(offs, [])                              # (the kept OFF never came through)
+        self.assertEqual(self.m.states["desk"].color, "#ff0000")
 
     def test_commands_change_the_light(self):
         self.up()

@@ -210,6 +210,10 @@
     attention: { on: /[?&]attention/.test(location.search), lights: "", color: "#ffb000", glow: false, glowLight: "", fullScreen: true, failed: false, groups: [],
       programs: [["Discord", "#5865f2"], ["Teams", "#6264a7"], ["WhatsApp", "#25d366"], ["Slack", "#e01e5a"], ["Telegram", "#2aabee"], ["Signal", "#3a76f0"],
         ["Outlook", "#0078d4"], ["Thunderbird", "#0a84ff"], ["Steam", "#66c0f4"], ["Zoom", "#2d8cff"]].map(([name, color]) => ({ name, color })) },
+    soundAlerts: { on: /[?&]soundalerts/.test(location.search), mic: "default", lights: "", listening: /[?&]soundalerts/.test(location.search), missing: false, device: "Microphone (USB)", error: "", last: null, groups: [],
+      kinds: [["alarm", "Smoke or fire alarm", true, "#ff2a2a", 5], ["baby", "Baby crying", true, "#ff8fc0", 3], ["phone", "Phone ringing", true, "#25d366", 3],
+        ["doorbell", "Doorbell", true, "#ffb000", 3], ["knock", "Knocking", true, "#ff8c00", 2], ["dog", "Dog barking", false, "#2d9cff", 2],
+        ["beep", "Beep or timer", false, "#ffffff", 2]].map(([key, label, on, color, rounds]) => ({ key, label, on, color, rounds })) },
     games: { cs2: { found: true, connected: /[?&]cs2\b/.test(location.search), fileThere: true, receiving: /[?&]cs2\b/.test(location.search),
       inMatch: /[?&]cs2\b/.test(location.search), team: "CT", health: 87 },
       lol: { on: /[?&]lol\b/.test(location.search), receiving: /[?&]lol\b/.test(location.search),
@@ -684,6 +688,17 @@
       return ok();
     },
     set_show_sync: ms => { data.audio.sync = ms === null ? { ms: data.audio.source && !data.audio.app ? 0 : 200, auto: true } : { ms, auto: false }; return ok(); },
+    // Sound alerts (add ?soundalerts to start with them on).
+    sound_alert_inputs: () => ok({ inputs: fakeMics.map(m => ({ ...m })) }),
+    set_sound_alerts: patch => {
+      const sa = data.soundAlerts;
+      if ("on" in patch) { sa.on = !!patch.on; sa.listening = sa.on; }
+      if ("mic" in patch) sa.mic = patch.mic;
+      if ("lights" in patch) sa.lights = patch.lights;
+      for (const [key, one] of Object.entries(patch.kinds || {})) Object.assign(sa.kinds.find(k => k.key === key) || {}, one);
+      data.revision++; return ok();
+    },
+    test_sound_alert: () => ok(1),
     // A couple of fake microphones (add ?mic to start on the default one, ?mic&missing for one that isn't there).
     show_inputs: () => ok({ inputs: fakeMics.map(m => ({ ...m })), input: data.audio.source, appsOk,
       apps: appsOk ? fakeApps.filter(a => a.playing || data.audio.source === `app:${a.exe}`).map(a => ({ ...a })) : [] }),

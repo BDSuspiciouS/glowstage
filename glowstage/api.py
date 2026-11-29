@@ -94,6 +94,7 @@ class Api:
                  "volumeKeys": self._m.volume.describe(),
                  "timerKeys": self._m.timerkeys.describe(),
                  "attention": self._m.attention.describe(),
+                 "soundAlerts": self._m.soundalerts.describe(),
                  "wallpaper": self._m.wallpaper.describe(),
                  "askSupport": self._ask_support(),
                  "whatsNew": whatsnew.card(self._app.config["settings"]),
@@ -167,6 +168,22 @@ class Api:
     def set_night_limit(self, on, start, end, top):
         """The night limit: from `start` to `end` no light above `top` percent (night.py)."""
         self._m.night.configure(on, start, end, top)
+
+    @_safe
+    def sound_alert_inputs(self):
+        """The PC's microphones for Setup → Automatic → Sound alerts (listing opens none)."""
+        found = self._m.engine.audio.microphones()
+        return {"inputs": [{"id": m["id"], "name": m["name"], "default": m["id"] == found["default"]} for m in found["inputs"]]}
+
+    @_safe
+    def set_sound_alerts(self, patch):
+        """Sound alerts (sound_alerts.py): any of {"on", "mic", "lights", "kinds": {key: {"on", "color"}}}."""
+        self._m.soundalerts.configure(patch)
+
+    @_safe
+    def test_sound_alert(self, kind):
+        """Show one kind's pulse now, as an alert would. How many lights pulse."""
+        return self._m.soundalerts.test(str(kind))
 
     @_safe
     def set_presence(self, on, lights, groups, when, at, off):
@@ -316,7 +333,7 @@ class Api:
             save_filename=f"Glowstage settings {datetime.date.today().isoformat()}.json"))
         if not path:
             return ""
-        Path(path).write_text(self._app.config.text(), encoding="utf-8")
+        Path(path).write_text(self._app.config.export_text(), encoding="utf-8")   # (without keys and passwords)
         return Path(path).name
 
     @_safe
@@ -338,7 +355,7 @@ class Api:
         data = backups.read(self._picked_file) if self._picked_file else None
         if not data:
             raise ValueError("Choose the file again")
-        self._load(data)
+        self._load(backups.from_elsewhere(data, self._app.config.data))     # (this PC's OpenRGB, remote, connections stay)
 
     def _load(self, data):
         self._app.config.replace(data)
@@ -665,7 +682,7 @@ class Api:
         if key == "autostart":
             winutil.set_autostart(bool(value))
             return
-        if key not in self._app.config["settings"] or key in ("hotkey_keys", "show_input", "obs_scenes", "weather_place"):   # (the keys, the microphone, the OBS scenes and the town have calls of their own)
+        if key not in self._app.config["settings"] or key in ("hotkey_keys", "show_input", "obs_scenes", "weather_place", "sound_alerts"):   # (the keys, the microphone, the OBS scenes, the town and the sound alerts have calls of their own)
             raise ValueError(f"Unknown setting {key}")
         if key in ("auto_game", "auto_video"):   # "", "screen", "screen_sound" or "preset:<name>"
             value = str(value or "")

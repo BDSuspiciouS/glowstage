@@ -21,6 +21,7 @@ from .micmute import MicMute
 from .volume import VolumeKeys
 from .timerkeys import TimerKeys
 from .attention import Attention
+from .sound_alerts import SoundAlerts
 from .cycle import PresetCycle
 from .breathe import BreatheTimer
 from .focus import FocusTimer
@@ -194,6 +195,7 @@ class DeviceManager:
         self.volume = VolumeKeys(self)     # the volume on the number keys when it changes (volume.py)
         self.timerkeys = TimerKeys(self)   # the focus and sleep timers on the F-keys (timerkeys.py)
         self.attention = Attention(self)   # a soft pulse when a program flashes its taskbar button (attention.py)
+        self.soundalerts = SoundAlerts(self)   # the doorbell, a smoke alarm, a crying baby as a pulse of light (sound_alerts.py)
         self.engine = EffectEngine(self)
         self.engine.audio.set_source(config["settings"].get("show_input", ""))   # (a microphone only if you chose one)
         self.games = Games(config, self._changed)
@@ -227,6 +229,7 @@ class DeviceManager:
         self.night.start()
         self.presence.start()
         self.attention.start()
+        self.soundalerts.start()
         threading.Thread(target=self._monitor, name="monitor", daemon=True).start()
         threading.Thread(target=self._scheduler, name="schedule", daemon=True).start()
         threading.Thread(target=self._discover_direct, name="direct-discovery", daemon=True).start()
@@ -250,6 +253,7 @@ class DeviceManager:
         self.volume.stop()
         self.timerkeys.stop()
         self.attention.stop()
+        self.soundalerts.stop()
         self.automations.stop()
         self.sleep.stop()
         self.wake.stop()

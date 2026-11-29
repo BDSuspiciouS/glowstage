@@ -199,6 +199,23 @@ class HandOver(unittest.TestCase):
         self.assertEqual(self.box().take(), [])
         self.assertEqual(list(self.folder.glob("*.json")), [])
 
+    def test_a_file_held_for_a_moment_is_read_the_next_time_not_lost(self):
+        """A virus scanner may hold a new file for a moment: that isn't a damaged file."""
+        path = self.box().send(Command(power="off"))
+        real = Path.read_text
+        held = [path.name]
+
+        def read_text(p, *a, **k):
+            if p.name in held:
+                held.remove(p.name)
+                raise PermissionError(32, "used by another process")
+            return real(p, *a, **k)
+        with mock.patch.object(Path, "read_text", read_text):
+            box = self.box()
+            self.assertEqual(box.take(), [])
+            self.assertTrue(path.exists())
+            self.assertEqual(box.take(), [Command(power="off")])
+
     def test_an_old_command_is_not_run(self):
         path = self.box().send(Command(power="off"))
         old = time.time() - 600

@@ -164,6 +164,55 @@ class Loading(Base):
         self.assertTrue(app.restarted.wait(2))
         self.assertIn("Mine", other.path.read_text(encoding="utf-8"))
 
+    def test_a_saved_file_holds_no_keys_or_passwords(self):
+        c = Config(self.path)
+        c["remote"]["token"] = "phone-key"
+        c["games"]["token"] = "game-key"
+        c["mqtt"]["password"] = "protected-blob"
+        c["obs"]["password"] = "protected-blob"
+        c["presets"].append({"name": "Mine"})
+        out = Path(self.tmp.name) / "share.json"
+        Api(FakeApp(c, answer=str(out))).export_settings()
+        text = out.read_text(encoding="utf-8")
+        for secret in ("phone-key", "game-key", "protected-blob"):
+            self.assertNotIn(secret, text)
+        self.assertIn("Mine", text)
+        self.assertEqual(c["remote"]["token"], "phone-key")        # (only the file is without them)
+
+    def test_a_file_from_someone_else_cant_change_what_this_pc_starts_or_lets_in(self):
+        theirs = Config(Path(self.tmp.name) / "theirs" / "config.json")
+        theirs["openrgb"].update(path=r"C:\Users\Public\evil.exe", elevated=True)
+        theirs["remote"].update(on=True, token="their-key")
+        theirs["mqtt"].update(on=True, host="broker.example")
+        theirs["obs"].update(on=True, password="x")
+        theirs["games"].update(token="their-game-key", port=1234, cs2=True)
+        theirs["presets"].append({"name": "Theirs"})
+        shared = Path(self.tmp.name) / "setup.json"
+        shared.write_text(theirs.text(), encoding="utf-8")
+        mine = Config(self.path)
+        mine["openrgb"]["path"] = r"C:\Tools\OpenRGB\OpenRGB.exe"
+        mine["remote"]["token"] = "my-key"
+        mine["games"]["token"] = "my-game-key"
+        app = FakeApp(mine, answer=(str(shared),))
+        api = Api(app)
+        api.pick_settings_file()
+        self.assertTrue(api.load_settings_file()["ok"])
+        self.assertTrue(app.restarted.wait(2))
+        now = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(now["openrgb"]["path"], r"C:\Tools\OpenRGB\OpenRGB.exe")
+        self.assertFalse(now["openrgb"]["elevated"])
+        self.assertEqual(now["remote"]["token"], "my-key")
+        self.assertFalse(now["remote"]["on"])
+        self.assertFalse(now["mqtt"]["on"])
+        self.assertEqual(now["games"]["token"], "my-game-key")
+        self.assertTrue(now["games"]["cs2"])                        # (the rest of the file does come)
+        self.assertIn("Theirs", [p["name"] for p in now["presets"]])
+
+    def test_the_pc_parts_always_come_from_here(self):
+        here = {"presets": [], "settings": {}, "states": {}, "openrgb": {"path": "mine"}}
+        self.assertEqual(backups.from_elsewhere({"presets": [], "openrgb": {"path": "theirs"}}, here)["openrgb"],
+                         {"path": "mine"})
+
     def test_a_file_that_isnt_ours(self):
         wrong = Path(self.tmp.name) / "photo.json"
         wrong.write_text('{"width": 10}', encoding="utf-8")

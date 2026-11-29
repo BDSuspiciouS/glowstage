@@ -9,6 +9,7 @@ can't be read is replaced by the newest copy that can, instead of starting with 
 
 from __future__ import annotations
 
+import copy
 import datetime
 import json
 import logging
@@ -78,6 +79,46 @@ def valid(data, loose: bool = False) -> bool:
     return loose or (isinstance(data.get("presets"), list)
                      and all(isinstance(p, dict) and isinstance(p.get("name"), str) for p in data["presets"])
                      and isinstance(data.get("settings", {}), dict) and isinstance(data.get("states", {}), dict))
+
+
+# What a settings file from elsewhere never brings with it: what starts programs on this PC or lets
+# others in. Someone's "my Glowstage setup" on Discord could otherwise point OpenRGB's path at any
+# program, which Glowstage would start (as administrator, after a prompt that looks like OpenRGB's).
+LOCAL = ("openrgb", "remote", "mqtt", "obs")
+LOCAL_GAMES = ("port", "token")
+# ... and what a saved file never holds: keys and passwords (a file gets shared to ask for help).
+SECRETS = (("remote", "token"), ("games", "token"), ("mqtt", "password"), ("obs", "password"))
+
+
+def from_elsewhere(data: dict, here: dict) -> dict:
+    """A settings file you picked, with this PC's own OpenRGB (its path and how it starts), phone
+    remote (its key), Home Assistant and OBS connections, and the game link's port and key: those
+    belong to the PC, not to the file. (Your own daily copies are restored whole.)"""
+    out = dict(data)
+    for key in LOCAL:
+        if isinstance(here.get(key), dict):
+            out[key] = copy.deepcopy(here[key])
+        else:
+            out.pop(key, None)
+    games = dict(out["games"]) if isinstance(out.get("games"), dict) else {}
+    mine = here.get("games") if isinstance(here.get("games"), dict) else {}
+    for key in LOCAL_GAMES:
+        if key in mine:
+            games[key] = mine[key]
+        else:
+            games.pop(key, None)
+    out["games"] = games
+    return out
+
+
+def for_export(data: dict) -> dict:
+    """A copy to save to a file: without the keys and passwords (they're of no use on another PC,
+    and the file may be shared). The phone remote makes a new key when it's switched on there."""
+    out = copy.deepcopy(data)
+    for section, key in SECRETS:
+        if isinstance(out.get(section), dict) and key in out[section]:
+            out[section][key] = ""
+    return out
 
 
 def read(path: Path) -> dict | None:

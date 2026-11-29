@@ -5,6 +5,13 @@
 const driverOf = kind => (S.data.drivers || []).find(x => x.kind === kind);
 const hubOf = d => (S.data.hubs || []).find(hb => d.id.startsWith(hb.id + ":"));
 
+/** Marks a row (or a heading) so Ctrl+K can jump to it: its key is the "go" of that setting in commands.js. */
+function mark(el, key) {
+  if (el) el.setAttribute("data-find", key);
+  if (el && /^H[1-6]$/.test(el.tagName)) el.tabIndex = -1;         // (a heading takes the focus when the jump lands on it)
+  return el;
+}
+
 function kindTitle(d) {
   if (d.kind === "openrgb") return "PC · OpenRGB";
   if (d.kind === "steelseries") return "PC · SteelSeries GG (beta)";
@@ -29,7 +36,7 @@ function settingsSignature() {
   const d = S.data;
   return JSON.stringify([d.devices.map(x => [x.id, x.name, x.online, x.error, x.paired, x.hidden, x.zones, x.label, x.balance]), d.locked,
     d.hubs, d.openrgb, d.razer, d.steelseries, d.genreAi, d.settings, d.games, d.obs, d.mqtt, (d.drivers || []).length, d.stage, d.schedules,
-    (d.presets || []).map(p => p.name), d.hotkeysTaken, d.hotkeyKeys, d.remote, d.appLooks, d.groups]);
+    (d.presets || []).map(p => p.name), d.hotkeysTaken, d.hotkeyKeys, d.remote, d.appLooks, d.groups, d.soundAlerts]);
 }
 
 function renderSettings(force = false) {
@@ -44,6 +51,73 @@ function renderSettings(force = false) {
   for (const hd of body.querySelectorAll("h3")) hd.setAttribute("aria-level", "2");
   for (const hd of body.querySelectorAll("h4")) hd.setAttribute("aria-level", "3");
   body.scrollTop = scroll;
+  buildIndex(body);
+  refindSetting(body);
+}
+
+/* ---- the index at the top of Setup: one link to each section shown, in order; the one you are in is marked ---- */
+
+let indexWatch = null;                                   // (the observer of the sections: made again each time the page is drawn)
+let indexNow = "";                                       // (the id of the section you are in, kept while the page redraws)
+
+/** A section's title: the words of its heading, without the buttons that may sit in it. */
+const sectionTitle = h3 => ([...h3.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join("").trim() || h3.textContent.trim());
+
+function markIndex(id) {
+  indexNow = id;
+  for (const a of document.querySelectorAll("#set-index a")) {
+    if (a.dataset.to === id) a.setAttribute("aria-current", "location"); else a.removeAttribute("aria-current");
+  }
+}
+
+function buildIndex(body) {
+  if (indexWatch) { indexWatch.disconnect(); indexWatch = null; }
+  const sections = [...body.children].filter(el => el.tagName === "SECTION" && el.querySelector(":scope > h3"));
+  sections.forEach((sec, i) => { if (!sec.id) sec.id = "set-part-" + i; });
+  if (sections.length < 2) return;
+  const links = sections.map(sec => {
+    const title = sectionTitle(sec.querySelector(":scope > h3"));
+    return h("li", {}, h("a", { href: "#" + sec.id, "data-to": sec.id, text: title, onclick: e => {
+      e.preventDefault();
+      sec.scrollIntoView({ block: "start", behavior: smoothScroll() });
+      const head = sec.querySelector(":scope > h3");
+      head.tabIndex = -1;
+      head.focus({ preventScroll: true });
+      markIndex(sec.id);
+    } }));
+  });
+  const nav = h("nav", { class: "set-index", id: "set-index", "aria-label": "Setup sections" }, h("ul", {}, links));
+  body.prepend(nav);
+  const room = () => document.documentElement.style.setProperty("--index-h", (nav.offsetHeight + 6) + "px");
+  room();
+  if (!sections.some(sec => sec.id === indexNow)) indexNow = sections[0].id;
+  markIndex(indexNow);
+  if (typeof IntersectionObserver === "undefined") return;
+  // the section you are in is the one that crosses a thin line just under the index: only one section can
+  // (the gaps between them hold none, and then the last one stays marked)
+  const watch = () => {
+    if (indexWatch) indexWatch.disconnect();
+    const root = document.querySelector(".main");
+    const line = (getComputedStyle(nav).position === "sticky" ? nav.offsetHeight : 0) + 24;
+    const below = Math.max(0, root.clientHeight - line - 1);
+    room();
+    indexWatch = new IntersectionObserver(entries => {
+      let here = entries.filter(en => en.isIntersecting).map(en => en.target)[0];
+      if (!here) {                                       // (the line is between two sections, or above the first: the last one that began above it)
+        const top = root.getBoundingClientRect().top + line;
+        here = sections.filter(sec => sec.getBoundingClientRect().top <= top).pop() || sections[0];
+      }
+      markIndex(here.id);
+    }, { root, rootMargin: `-${line}px 0px -${below}px 0px`, threshold: 0 });
+    for (const sec of sections) indexWatch.observe(sec);
+  };
+  watch();
+  if (!buildIndex.sized) {                               // (a window of another height or width draws the line elsewhere)
+    buildIndex.sized = true;
+    let later = 0;
+    window.addEventListener("resize", () => { clearTimeout(later); later = setTimeout(() => buildIndex.again && buildIndex.again(), 150); });
+  }
+  buildIndex.again = watch;
 }
 
 /** "Leave this light alone": for a lamp you use yourself. All lights, groups, presets and everything automatic skip it. */
@@ -381,7 +455,7 @@ function hubsSection() {
         h("button", { class: "btn btn-quiet", type: "button", text: "Forget",
           onclick: async () => { await call("forget", hb.id); refresh(true); } })));
   });
-  return h("section", { class: "set-section" },
+  return h("section", { class: "set-section", id: "set-hubs" },
     h("h3", { text: "Bridges and hubs" }),
     h("p", { class: "hint", text: "One bridge can run many lights: a Hue bridge, Home Assistant, a DMX universe." }),
     rows);
@@ -593,7 +667,7 @@ function leagueCard() {
   const status = !l.on ? "Off"
     : l.inMatch ? `In a match now · ${l.team === "ORDER" ? "blue side" : l.team === "CHAOS" ? "red side" : "playing along"}${l.team ? ` · ${l.health}% health` : ""}`
     : "On · starts when a match begins";
-  return h("div", { class: "league-card", style: "margin-top:22px" },
+  return h("div", { class: "league-card", style: "margin-top:22px", "data-find": "game-lol" },
     h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (l.on ? " is-on" : "") }), h("strong", { text: "League of Legends" }), h("span", { class: "muted", text: " · " + status })),
     h("p", { class: "hint", style: "margin-bottom:10px", text: "While you play, your room plays along: your side's color, your health across the lights, grey while you wait to respawn, a flash for your kills, your team's dragons, the baron and the herald, and gold when you win." }),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: "Uses Riot's own Live Client Data API: while you play, the game tells Glowstage on this PC your health and what happens in the match. Nothing reads or changes the game." }),
@@ -614,7 +688,7 @@ function dotaCard() {
     : d.inMatch ? `Playing along · ${d.team === "radiant" ? "Radiant" : d.team === "dire" ? "Dire" : "in a match"}${d.team ? ` · ${d.health}% health` : ""}`
     : d.receiving ? "Connected · waiting for a match"
     : "Connected · starts when you open Dota 2";
-  return h("div", { class: "league-card", style: "margin-top:22px" },
+  return h("div", { class: "league-card", style: "margin-top:22px", "data-find": "game-dota" },
     h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (d.connected ? " is-on" : "") }), h("strong", { text: "Dota 2" }), h("span", { class: "muted", text: " · " + status })),
     h("p", { class: "hint", style: "margin-bottom:10px", text: "While you play, your room plays along: your side's color, the day and night of the map, your health across the lights, grey while you wait to respawn, a flash for your kills and for Roshan, and gold when you win." }),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: "Uses Valve's own game state integration, like for CS2: the game sends what happens, nothing reads or changes the game. Connecting puts one small file in Dota 2's cfg folder." }),
@@ -634,7 +708,7 @@ function rocketLeagueCard() {
     : r.inMatch ? `Playing along · ${r.team === "blue" ? "blue team" : r.team === "orange" ? "orange team" : "in a match"}${r.team ? ` · ${r.boost}% boost` : ""}`
     : r.receiving ? "Connected · waiting for the match"
     : "Connected · starts when a match begins";
-  return h("div", { class: "league-card", style: "margin-top:22px" },
+  return h("div", { class: "league-card", style: "margin-top:22px", "data-find": "game-rl" },
     h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (r.connected ? " is-on" : "") }), h("strong", { text: "Rocket League" }), h("span", { class: "muted", text: " · " + status })),
     h("p", { class: "hint", style: "margin-bottom:10px", text: "While you play, your room plays along: your team's color, your boost as a bar across the lights, a ripple while you're supersonic, a sweep when your team scores, a flash for your saves and demolitions, grey while your car is demolished, a slow pulse in overtime, and your color when you win." }),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: r.connected
@@ -653,7 +727,7 @@ function eliteCard() {
   const status = !e.on ? "Off"
     : e.running ? `Playing along${e.where ? " · " + e.where : ""}`
     : "Starts when you open the game";
-  return h("div", { class: "league-card", style: "margin-top:22px" },
+  return h("div", { class: "league-card", style: "margin-top:22px", "data-find": "game-elite" },
     h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (e.on && e.running ? " is-on" : "") }), h("strong", { text: "Elite Dangerous" }), h("span", { class: "muted", text: " · " + status })),
     h("p", { class: "hint", style: "margin-bottom:10px", text: "While you fly, your room plays along: the dim orange of your cockpit, redder with your hardpoints out, deep blue in supercruise and warm white when you're docked. A blue swell as the drive charges and streaks of light across the room for a hyperspace jump. A red flash when your shields go down, a gold one for a kill, and slow pulses for overheating, low fuel and danger. Everything goes dark when your ship is destroyed." }),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: "Elite Dangerous needs nothing set up. Glowstage only reads the files the game writes itself, in Saved Games, and only while the game runs. It never changes the game or its files." }),
@@ -685,7 +759,7 @@ function racingCard() {
     style: "width:90px", "aria-label": "OutGauge port", onchange: () => apply(!!r.on, forza.value, f1.value, gauge.value, gt7.value) });
   const gt7 = h("input", { class: "text-input mono", type: "text", inputmode: "decimal", maxlength: 15, value: r.gt7Address || "", placeholder: "192.168.1.20",
     style: "width:130px", "aria-label": "Your PlayStation's address", onchange: () => apply(!!r.on, forza.value, f1.value, gauge.value, gt7.value) });
-  return h("div", { class: "league-card", style: "margin-top:22px" },
+  return h("div", { class: "league-card", style: "margin-top:22px", "data-find": "game-racing" },
     h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (r.on && !r.problem ? " is-on" : "") }), h("strong", { text: "Racing games" }), h("span", { class: "muted", text: " · " + status })),
     h("p", { class: "hint", style: "margin-bottom:10px", text: "While you race, your lights are the rev lights of a real wheel: the revs fill the stage from left to right in green, yellow and red, and pulse blue at the limiter. In the F1 games the start lights come on, a yellow flag or the safety car shows as an amber band, DRS as a green edge, your fastest lap as a purple sweep and the chequered flag as a slow black and white checker." }),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: "Works with Forza, the F1 games, BeamNG.drive, Live for Speed, DiRT Rally, DiRT 4, GRID, iRacing, Assetto Corsa, Assetto Corsa Competizione, Automobilista 2, Project CARS 2 and 3, and Gran Turismo 7. Uses the telemetry these games share on purpose: the game tells this PC how the car is doing. Nothing reads or changes the game, and Glowstage only listens while this is on." }),
@@ -695,7 +769,7 @@ function racingCard() {
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Forza port" }), forza),
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "F1 and DiRT port" }), f1),
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "OutGauge port" }), gauge),
-    h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Your PlayStation's address" }), gt7),
+    h("div", { class: "toggle-row", style: "cursor:default", "data-find": "game-gt7" }, h("span", { text: "Your PlayStation's address" }), gt7),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "Forza: in Settings, open HUD and Gameplay (Gameplay and HUD in Motorsport 7), scroll down to Data out and set it to On, the IP address to 127.0.0.1 and the port to the number above. Forza Motorsport 7, Motorsport and Horizon 4 and 5 work." }),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "F1 23 and F1 24: in Settings, open Telemetry settings and set UDP telemetry to On, the IP address to 127.0.0.1, the port to the number above (the game's own is 20777) and the UDP format to 2023 or 2024. F1 25 works too, with its format set to 2025." }),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "BeamNG.drive: in Options, open Other, scroll to OutGauge and turn on Enable OutGauge, set the IP address to 127.0.0.1 and the port to the OutGauge number above (the game's own is 4444). The lights flash at the limiter when the car's shift light does, and the top of the bar is learned from the highest revs you reach in each car." }),
@@ -726,7 +800,7 @@ function warThunderCard() {
     style: "width:170px", "aria-label": "Your War Thunder name", onchange: () => apply(!!w.on, port.value, name.value) });
   const port = h("input", { class: "text-input mono", type: "number", min: 1024, max: 65535, value: w.port || 8111,
     style: "width:90px", "aria-label": "War Thunder port", onchange: () => apply(!!w.on, port.value, name.value) });
-  return h("div", { class: "league-card", style: "margin-top:22px" },
+  return h("div", { class: "league-card", style: "margin-top:22px", "data-find": "game-wt" },
     h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (w.on ? " is-on" : "") }), h("strong", { text: "War Thunder" }), h("span", { class: "muted", text: " · " + status })),
     h("p", { class: "hint", style: "margin-bottom:10px", text: "While you play, your lights show your throttle in an aircraft or your engine's revs in a tank as a bar across the room, olive when it's low, warmer as it rises, with a red edge at the top and a white-hot top in afterburner. Low fuel blinks amber, your kills flash gold, and being shot down flashes red." }),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: "Nothing to set up. While you play, the game shares its state on this PC, the same way its own browser map works. Glowstage only asks, and only while War Thunder is open. Nothing reads or changes the game." }),
@@ -751,7 +825,7 @@ function automaticSection() {
     S.settingsSig = "";
     refresh(true);
   };
-  const pick = (key, label, options, value) => h("label", { class: "toggle-row" }, h("span", { text: label }),
+  const pick = (key, label, options, value) => h("label", { class: "toggle-row", "data-find": key }, h("span", { text: label }),
     h("select", { class: "auto-look", onchange: e => save(key, key === "auto_show" ? e.target.value === "show" : e.target.value) },
       options.map(([v, t]) => h("option", { value: v, text: t, selected: v === value }))));
   return h("section", { class: "set-section", id: "set-automatic" },
@@ -771,6 +845,7 @@ function automaticSection() {
     h("p", { class: "hint", text: "Glowstage only looks whether they're in use, never at what they pick up. A game in full screen goes first, so voice chat while you play keeps your game's lighting." }),
     obsLooks(pick),
     ...attentionRows(),
+    ...soundAlertRows(),
     pick("auto_show", "When music plays", [["", "Nothing"], ["show", "Start the light show"]], s.auto_show ? "show" : ""),
     pick("away_lights", "When you step away: the PC is locked, its screen goes off or it sleeps",
       [["", "Nothing"], ["pc", "Switch the PC's lights off"], ["all", "Switch all lights off"]], s.away_lights || ""),
@@ -795,7 +870,7 @@ function attentionRows() {
     h("select", { class: "auto-look", onchange: e => save(key, e.target.value) },
       options.map(([v, t]) => h("option", { value: v, text: t, selected: v === current }))));
   const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
-  const out = [check("Pulse when a program wants your attention", "attention", s.attention)];
+  const out = [mark(check("Pulse when a program wants your attention", "attention", s.attention), "attention")];
   if (!s.attention) return out;
   const current = (s.attention_color || "#ffb000").toLowerCase();
   const colors = ATTENTION_COLORS.some(([v]) => v === current) ? ATTENTION_COLORS : [...ATTENTION_COLORS, [current, "Your color"]];
@@ -811,6 +886,74 @@ function attentionRows() {
   out.push(check("Not while a game runs full screen", "attention_full_screen", s.attention_full_screen !== false));
   out.push(h("p", { class: "hint", text: `Two soft swells when a program flashes its taskbar button, once per program every 20 seconds. ${(at.programs || []).map(p => p.name).join(", ")} have their own colors. Lights that are off, lights you leave alone and the light show are passed by. Soften flashes makes it slower and softer.` }));
   if (at.failed) out.push(h("p", { class: "hint", text: "Windows wouldn't let Glowstage listen for flashing windows, so this does nothing for now. Turn it off and on to try again." }));
+  return out;
+}
+
+/* "Sound alerts in light": a microphone listens for a doorbell, a knock, a smoke alarm, a phone, a baby, a dog or a beep and the
+   lights pulse in that kind's color (sound_alerts.py). Off until switched on; the rest of the rows show once it is. */
+const SOUND_COLORS = [["#ffb000", "Amber"], ["#ff8c00", "Orange"], ["#ff2a2a", "Red"], ["#25d366", "Green"], ["#ff8fc0", "Pink"],
+  ["#2d9cff", "Blue"], ["#9b59ff", "Purple"], ["#ffffff", "White"]];
+const SOUND_NOTE = "The sound is analyzed on this PC as it comes in and thrown away: nothing is recorded, saved or sent. "
+  + "Windows shows its microphone icon in the taskbar while this is on.";
+let alertMicsLoading = false;
+
+async function loadAlertMics() {
+  if (alertMicsLoading) return;
+  alertMicsLoading = true;
+  const r = await callRaw("sound_alert_inputs");
+  alertMicsLoading = false;
+  S.alertMics = r && r.ok !== false && r.result ? r.result.inputs : (S.alertMics || []);
+  if (!r || r.ok === false) toast((r && r.error) || "Couldn't list the microphones", true);
+  S.settingsSig = "";
+  refresh(true);
+}
+
+function soundAlertRows() {
+  const sa = S.data.soundAlerts || {};
+  const save = async patch => {
+    const r = await callRaw("set_sound_alerts", patch);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const out = [mark(h("label", { class: "toggle-row" }, h("span", { text: "Show sounds as light (doorbell, smoke alarm, baby…)" }),
+    h("input", { type: "checkbox", checked: !!sa.on, onchange: e => save({ on: e.target.checked }) })), "sound-alerts")];
+  if (!sa.on) return out;
+  if (!S.alertMics && !alertMicsLoading) loadAlertMics();
+  const mics = S.alertMics || [];
+  const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
+  const pick = (label, options, current, onpick) => h("label", { class: "toggle-row" }, h("span", { text: label }),
+    h("select", { class: "auto-look", onchange: e => onpick(e.target.value) },
+      options.map(([v, t]) => h("option", { value: v, text: t, selected: v === current }))));
+  const def = mics.find(m => m.default);
+  const micOptions = [["default", def ? `The default microphone (${def.name})` : "The default microphone"], ...mics.map(m => [m.id, m.name])];
+  if (sa.mic !== "default" && !mics.some(m => m.id === sa.mic)) micOptions.push([sa.mic, "Your microphone (not connected)"]);
+  out.push(
+    pick("Microphone", micOptions, sa.mic || "default", v => save({ mic: v })),
+    pick("Show it on", [["", "All lights"], ...(sa.groups || []).map(g => ["group:" + g, "Group: " + g]), ...lights.map(([id, name]) => ["light:" + id, name])],
+      sa.lights || "", v => save({ lights: v })));
+  for (const k of sa.kinds || []) {
+    const current = (k.color || "").toLowerCase();
+    const colors = SOUND_COLORS.some(([v]) => v === current) ? SOUND_COLORS : [...SOUND_COLORS, [current, "Your color"]];
+    out.push(h("div", { class: "toggle-row", style: "cursor:default" },
+      h("label", { style: "display:flex;align-items:center;gap:8px;flex:1" },
+        h("input", { type: "checkbox", checked: !!k.on, onchange: e => save({ kinds: { [k.key]: { on: e.target.checked } } }) }),
+        h("span", { text: k.label })),
+      h("select", { class: "auto-look", "aria-label": `Color for ${k.label.toLowerCase()}`, style: `border-left:6px solid ${current}`,
+        onchange: e => save({ kinds: { [k.key]: { color: e.target.value } } }) },
+        colors.map(([v, t]) => h("option", { value: v, text: t, selected: v === current }))),
+      h("button", { class: "btn", type: "button", text: "Test", "aria-label": `Test the light for ${k.label.toLowerCase()}`, onclick: async () => {
+        const r = await callRaw("test_sound_alert", k.key);
+        if (!r || r.ok === false) toast((r && r.error) || "Couldn't show that", true);
+      } })));
+  }
+  const status = sa.error ? sa.error + ". Switch it off and on again to try again."
+    : sa.missing ? "The microphone isn't there. Sound alerts wait for it and listen again when it's back."
+    : sa.listening ? `Listening with ${sa.device}.` : "Starting to listen…";
+  out.push(h("p", { class: "hint", style: "font-size:12px", text: status + (sa.last ? ` Last alert: ${sa.last.label}, ${sa.last.at}.` : " Nothing heard yet.") }));
+  out.push(h("p", { class: "hint", text: SOUND_NOTE + " An alert is a soft pulse in that sound's color, once per sound and at most once every 20 seconds per kind. "
+    + "A smoke alarm pulses five times, the others two or three. Lights that are off, lights you leave alone and the light show are passed by." }));
+  out.push(h("p", { class: "hint", text: "This guesses what a sound is, so it can miss one or see one that isn't there. It doesn't replace a real smoke alarm." }));
   return out;
 }
 
@@ -862,7 +1005,7 @@ function obsLooks(pick) {
       presetOptions.map(([v, t]) => h("option", { value: v, text: t, selected: v === (saved[name] || "") }))));
   const lines = ["Connected", "Live now"].some(t => (o.text || "").startsWith(t));
   return h("div", { class: "obs-looks" },
-    h("h4", { text: "When you stream or record in OBS" }),
+    mark(h("h4", { text: "When you stream or record in OBS" }), "obs"),
     h("label", { class: "toggle-row" }, h("span", { text: "Connect to OBS Studio on this PC" }),
       h("input", { type: "checkbox", checked: !!o.on, "aria-label": "Connect to OBS Studio",
         onchange: e => apply(e.target.checked, o.port || 4455, o.when || "both") })),
@@ -881,7 +1024,7 @@ function obsLooks(pick) {
         [["both", "Stream or record"], ["stream", "Stream"], ["record", "Record"]].map(([v, t]) => h("option", { value: v, text: t, selected: v === (o.when || "both") })))),
     pick("auto_live", "Your lights while you're on air",
       [["", "Nothing"], ...(S.data.presets || []).map(p => ["preset:" + p.name, p.name])], s.auto_live || ""),
-    h("h4", { text: "A look for each OBS scene" }),
+    mark(h("h4", { text: "A look for each OBS scene" }), "obs-scenes"),
     o.status === "connected"
       ? (inObs.length || gone.length ? h("div", {}, ...inObs.map(n => sceneRow(n, false)), ...gone.map(n => sceneRow(n, true)))
           : h("p", { class: "hint", text: "OBS has no scenes yet." }))
@@ -927,7 +1070,7 @@ function appLooks() {
       looks.map(([v, t]) => h("option", { value: v, text: t, selected: v === a.action }))),
     h("button", { class: "icon-btn", type: "button", "aria-label": `Remove ${a.name}`, title: "Remove",
       onclick: () => { items.splice(i, 1); save(); } }, icon("x")));
-  return h("div", { class: "app-looks" },
+  return h("div", { class: "app-looks", "data-find": "app-looks" },
     h("p", { class: "hint", text: "Apps: a look while an app is open, back to your own when you close it. The first app in the list goes first." }),
     items.length ? h("div", { class: "sched-list" }, items.map(row)) : null,
     h("div", { class: "form-actions" },
@@ -1160,10 +1303,10 @@ function mqttSection() {
   return h("section", { class: "set-section", id: "set-mqtt" },
     h("h3", { text: "Home Assistant (MQTT)" }),
     h("p", { class: "hint", text: "Show your lights in Home Assistant as lights of their own, with on and off, brightness, color and your looks as effects, so the RGB in your PC works in its automations, dashboards and voice assistants. It needs an MQTT broker, such as the Mosquitto add-on." }),
-    h("label", { class: "toggle-row" }, h("span", { text: "Show my lights in Home Assistant" }),
+    h("label", { class: "toggle-row", "data-find": "mqtt" }, h("span", { text: "Show my lights in Home Assistant" }),
       h("input", { type: "checkbox", checked: !!q.on, "aria-label": "Show my lights in Home Assistant", onchange: e => apply(e.target.checked) })),
     q.on ? h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (q.status === "connected" ? " is-on" : "") }), h("span", { class: "muted", text: q.text || "" })) : null,
-    h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Broker address" }), host),
+    h("div", { class: "toggle-row", style: "cursor:default", "data-find": "mqtt-broker" }, h("span", { text: "Broker address" }), host),
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Port" }), port),
     h("label", { class: "toggle-row" }, h("span", { text: "Use TLS" }), tls),
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Username" }), user),
@@ -1183,7 +1326,7 @@ function mqttSection() {
 /* "Use from other apps": plain links (remote.py's /do/...) for Stream Deck, AutoHotkey, Home Assistant. */
 let linkPick = "on";                                   // (kept while the page redraws)
 function linksPart(r) {
-  const part = h("div", { class: "phone-links" }, h("h4", { text: "Use from other apps" }));
+  const part = h("div", { class: "phone-links", "data-find": "phone-links" }, h("h4", { text: "Use from other apps" }));
   if (!r.on || !r.api) {
     part.append(h("p", { class: "hint", text: "Switch the phone remote on to use these links." }));
     return part;
@@ -1301,7 +1444,7 @@ function lockKeysRows() {
     refresh(true);
   };
   const which = lk.which || LOCK_CHOICES.map(c => c[0]);
-  const out = [h("label", { class: "toggle-row" }, h("span", { text: "Show Caps Lock and Num Lock on my keyboard, on top of any look" }),
+  const out = [h("label", { class: "toggle-row", "data-find": "lock-keys" }, h("span", { text: "Show Caps Lock and Num Lock on my keyboard, on top of any look" }),
     h("input", { type: "checkbox", checked: !!s.lock_keys, onchange: e => save("lock_keys", e.target.checked) }))];
   if (!s.lock_keys) return out;
   for (const [id, label] of LOCK_CHOICES) {
@@ -1330,7 +1473,7 @@ function micMuteRows() {
     S.settingsSig = "";
     refresh(true);
   };
-  const pick = (label, key, options, current) => h("label", { class: "toggle-row" }, h("span", { text: label }),
+  const pick = (label, key, options, current) => h("label", { class: "toggle-row", "data-find": key === "mic_mute_key" ? "mic-mute" : null }, h("span", { text: label }),
     h("select", { onchange: e => save(key, e.target.value) },
       options.map(([v, t]) => h("option", { value: v, text: t, selected: v === current }))));
   const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
@@ -1365,7 +1508,7 @@ function volumeRows() {
     S.settingsSig = "";
     refresh(true);
   };
-  const out = [h("label", { class: "toggle-row" }, h("span", { text: "Show the volume on my keyboard's number keys when it changes" }),
+  const out = [h("label", { class: "toggle-row", "data-find": "volume-keys" }, h("span", { text: "Show the volume on my keyboard's number keys when it changes" }),
     h("input", { type: "checkbox", checked: !!s.volume_keys, onchange: e => save("volume_keys", e.target.checked) }))];
   if (!s.volume_keys) return out;
   out.push(h("label", { class: "toggle-row" }, h("span", { text: "Color of the keys" }),
@@ -1380,7 +1523,7 @@ function volumeRows() {
 /* "Show my timers on F1 to F12": the F-keys empty as the focus or sleep timer runs (timerkeys.py). */
 function timerKeysRows() {
   const s = S.data.settings, tk = S.data.timerKeys || {}, boards = tk.keyboards || [];
-  const out = [h("label", { class: "toggle-row" }, h("span", { text: "Show my focus and sleep timers on F1 to F12" }),
+  const out = [h("label", { class: "toggle-row", "data-find": "timer-keys" }, h("span", { text: "Show my focus and sleep timers on F1 to F12" }),
     h("input", { type: "checkbox", checked: !!s.timer_keys, onchange: async e => {
       const r = await callRaw("set_setting", "timer_keys", e.target.checked);
       if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
@@ -1397,7 +1540,7 @@ function timerKeysRows() {
 function autoUpdateRows(s) {
   const can = !!(S.data.updating || {}).canInstall;
   return [
-    h("label", { class: "toggle-row" }, h("span", { text: "Install updates by themselves" }),
+    h("label", { class: "toggle-row", "data-find": "auto-update" }, h("span", { text: "Install updates by themselves" }),
       h("input", { type: "checkbox", checked: !!s.auto_update && can, disabled: !can,
         onchange: async e => {
           await call("set_setting", "auto_update", e.target.checked);
@@ -1417,7 +1560,7 @@ function commandLineRows(info) {
   if (!info || !(info.rows || []).length) return [];
   const copy = async text => toast((await copyText(text)) ? "Copied" : "Couldn't reach the clipboard", false);
   return [
-    h("h4", { class: "set-sub", text: "Command line" }),
+    mark(h("h4", { class: "set-sub", text: "Command line" }), "command-line"),
     h("p", { class: "hint", text: "Run these from a Stream Deck button, AutoHotkey, Task Scheduler or a shortcut. Glowstage does it and no window opens. Options can be combined, like --group room --color \"#ffb46b\" --brightness 40." }),
     h("div", { class: "cmd-list" }, info.rows.map(r => h("div", { class: "cmd-row" },
       h("code", { text: r.args }),
@@ -1429,13 +1572,13 @@ function commandLineRows(info) {
 
 function appSection() {
   const s = S.data.settings;
-  const row = (key, label) => h("label", { class: "toggle-row" }, h("span", { text: label }),
+  const row = (key, label) => h("label", { class: "toggle-row", "data-find": key }, h("span", { text: label }),
     h("input", { type: "checkbox", checked: !!s[key],
       onchange: async e => { await call("set_setting", key, e.target.checked); refresh(true); } }));
   const about = S.data.about || {};
   return h("section", { class: "set-section", id: "set-app" },
     h("h3", { text: "App" }),
-    h("label", { class: "toggle-row" }, h("span", { text: "Look of the window" }),
+    h("label", { class: "toggle-row", "data-find": "theme" }, h("span", { text: "Look of the window" }),
       h("select", { "aria-label": "Look of the window", onchange: async e => {
           const r = await callRaw("set_setting", "theme", e.target.value);
           if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
@@ -1462,7 +1605,7 @@ function appSection() {
     h("p", { class: "hint", text: keySummary() }),
     s.hotkeys && (S.data.hotkeysTaken || []).length
       ? h("p", { class: "hint", text: `Another program already uses ${S.data.hotkeysTaken.map(t => `${t.key} (${t.label})`).join(", ")}: that doesn't work here. Choose another key under Change keys.` }) : null,
-    h("div", { class: "form-actions" },
+    h("div", { class: "form-actions", "data-find": "change-keys" },
       h("button", { class: "btn", type: "button", text: "Change keys", onclick: openHotkeys })),
     ...commandLineRows(about.commandLine),
     h("div", { class: "form-actions", style: "margin-top:14px" },

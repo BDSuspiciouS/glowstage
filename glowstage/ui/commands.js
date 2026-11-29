@@ -383,7 +383,158 @@ const Commands = (() => {
     return look(t, ctx).map(d => describe(d, { kind: "every" }, null, "")).filter(Boolean);
   }
 
-  return { parse, tokenize, words, minutesText };
+  /* ---------- settings: found by a few words ---------- */
+
+  /* What Ctrl+K lists as a setting. name: what the row says; where: the place, shown beside it; words: what else
+     people type for it (synonyms, brands, the words of a command); go: what the window jumps to:
+       "key"            the row (or heading) marked data-find="key" in Setup (setup.js)
+       "fx:id"          that look's card in Color & effects, or its own setting when that look is chosen
+       "show:#selector" a control on the Light show page (the first of the list that is shown)
+       "pulse", "shortcut"  the two that have their own jump (app.js, findSetting) */
+  const SETTINGS = [
+    // Setup -> App
+    { name: "Show the volume on my keyboard's number keys", where: "Setup · App", go: "volume-keys",
+      words: "volume sound loudness level mute muted bar keyboard keys 1 to 0 number row" },
+    { name: "Show my focus and sleep timers on F1 to F12", where: "Setup · App", go: "timer-keys",
+      words: "timer timers countdown function keys f-keys f1 f12 keyboard focus sleep pomodoro" },
+    { name: "Show when my microphone is muted", where: "Setup · App", go: "mic-mute",
+      words: "mic mute muted microphone key keyboard light red call meeting teams zoom discord indicator" },
+    { name: "Mute the microphone with a key", where: "Setup · App", go: "change-keys",
+      words: "mic mute microphone hotkey shortcut key keyboard push to talk toggle" },
+    { name: "Show Caps Lock and Num Lock on my keyboard", where: "Setup · App", go: "lock-keys",
+      words: "caps lock num lock scroll lock keyboard key indicator led" },
+    { name: "Change keys", where: "Setup · App", go: "change-keys",
+      words: "hotkey hotkeys shortcut shortcuts keys rebind keybinding binding preset timer brightness global" },
+    { name: "Hotkeys from any program", where: "Setup · App", go: "hotkeys",
+      words: "hotkey shortcut keys global keyboard game ctrl alt" },
+    { name: "Look of the window", where: "Setup · App", go: "theme",
+      words: "theme dark light mode night day appearance colors like windows system" },
+    { name: "Keep running in the tray when I close the window", where: "Setup · App", go: "close_to_tray",
+      words: "tray close minimize background exit quit notification area system tray" },
+    { name: "Start with Windows", where: "Setup · App", go: "autostart",
+      words: "startup start up boot login launch automatically autostart run at startup" },
+    { name: "Start hidden in the tray", where: "Setup · App", go: "start_minimized",
+      words: "minimized hidden startup boot silent background tray" },
+    { name: "Restore my lights when the app starts", where: "Setup · App", go: "restore_on_launch",
+      words: "restore remember last look launch startup" },
+    { name: "Switch all lights on when Windows starts", where: "Setup · App", go: "lights_on_at_startup",
+      words: "startup boot lights on welcome turn on login" },
+    { name: "Switch the PC's lights off when Windows shuts down", where: "Setup · App", go: "pc_lights_off_at_shutdown",
+      words: "shutdown shut down turn off pc lights power off" },
+    { name: "Switch the room lights off when Windows shuts down", where: "Setup · App", go: "room_lights_off_at_shutdown",
+      words: "shutdown shut down turn off room lights power off" },
+    { name: "Strobe flashes in the light show", where: "Setup · App", go: "show_strobe",
+      words: "strobe flash flashing flicker epilepsy seizure music" },
+    { name: "Soften flashes", where: "Setup · App", go: "soft_flashes",
+      words: "soft softer gentle calm flash flashing flicker sensitive epilepsy photosensitive seizure lightning" },
+    { name: "Check once a day for a new version", where: "Setup · App", go: "check_updates",
+      words: "update updates new version upgrade release github check" },
+    { name: "Install updates by themselves", where: "Setup · App", go: "auto-update",
+      words: "auto update automatic updates install upgrade background version self update" },
+    { name: "Command line options", where: "Setup · App", go: "command-line",
+      words: "command line cli terminal powershell cmd --on --off --toggle --preset --color --effect --group --brightness --flash stream deck autohotkey task scheduler script batch" },
+    { name: "Flash a color from the command line (--flash)", where: "Setup · App", go: "command-line",
+      words: "--flash flash pulse doorbell download finished notification times blink" },
+    // Setup -> Automatic
+    { name: "When a game is full screen", where: "Setup · Automatic", go: "auto_game",
+      words: "game games fullscreen full screen look automatic play gaming" },
+    { name: "When a video is full screen", where: "Setup · Automatic", go: "auto_video",
+      words: "video film movie netflix youtube browser player fullscreen full screen look automatic cinema" },
+    { name: "When your camera or microphone is on", where: "Setup · Automatic", go: "auto_call",
+      words: "call meeting zoom teams webcam camera mic microphone video call look" },
+    { name: "Pulse when a program wants your attention", where: "Setup · Automatic", go: "attention",
+      words: "attention notification notifications notify taskbar flash flashing message call discord whatsapp teams alert ping soft glow" },
+    { name: "Show sounds as light: doorbell, smoke alarm, baby", where: "Setup · Automatic", go: "sound-alerts",
+      words: "sound alerts doorbell door bell knock knocking smoke alarm fire alarm phone ringing baby crying dog barking beep deaf hard of hearing hearing headphones microphone" },
+    { name: "Connect to OBS Studio", where: "Setup · Automatic", go: "obs",
+      words: "obs studio stream streaming record recording twitch youtube on air live websocket password port" },
+    { name: "A look for each OBS scene", where: "Setup · Automatic", go: "obs-scenes",
+      words: "obs scene scenes stream streaming record recording twitch live look per scene on air" },
+    { name: "Your lights while you're on air", where: "Setup · Automatic", go: "auto_live",
+      words: "on air obs stream streaming record recording live sign preset" },
+    { name: "When music plays", where: "Setup · Automatic", go: "auto_show",
+      words: "music start light show automatically beat by itself" },
+    { name: "When you step away", where: "Setup · Automatic", go: "away_lights",
+      words: "away lock locked screen off sleep idle pc lights off leave" },
+    { name: "A look while an app is open", where: "Setup · Automatic", go: "app-looks",
+      words: "app apps program programs photoshop focus per app exe window open look" },
+    // Setup -> Games
+    { name: "Play along with Elite Dangerous", where: "Setup · Games", go: "game-elite",
+      words: "elite dangerous ed space ship cockpit supercruise hyperspace frontier game games" },
+    { name: "Play along with War Thunder", where: "Setup · Games", go: "game-wt",
+      words: "war thunder aircraft plane tank throttle afterburner game games port 8111 name" },
+    { name: "Gran Turismo 7: your PlayStation's address", where: "Setup · Games", go: "game-gt7",
+      words: "gran turismo gt7 playstation ps5 ps4 sony console address ip telemetry racing rev lights" },
+    { name: "Automobilista 2", where: "Setup · Games", go: "game-racing",
+      words: "automobilista ams2 project cars pcars shared memory racing rev lights simulator sim" },
+    { name: "Play along with racing games", where: "Setup · Games", go: "game-racing",
+      words: "racing race car cars forza f1 dirt grid beamng live for speed lfs iracing assetto corsa automobilista project cars gran turismo rev lights shift lights telemetry wheel sim port udp" },
+    { name: "Play along with League of Legends", where: "Setup · Games", go: "game-lol",
+      words: "league of legends lol riot game games moba" },
+    { name: "Play along with Dota 2", where: "Setup · Games", go: "game-dota",
+      words: "dota valve game games moba radiant dire" },
+    { name: "Play along with Rocket League", where: "Setup · Games", go: "game-rl",
+      words: "rocket league psyonix game games car football boost" },
+    // Setup -> Home Assistant, phone remote
+    { name: "Show my lights in Home Assistant (MQTT)", where: "Setup · Home Assistant (MQTT)", go: "mqtt",
+      words: "home assistant hass mqtt mosquitto broker smart home automation domotica voice assistant alexa google" },
+    { name: "Broker address, port and password for MQTT", where: "Setup · Home Assistant (MQTT)", go: "mqtt-broker",
+      words: "mqtt broker host ip port tls username password topic base home assistant mosquitto" },
+    { name: "Links for Stream Deck and other apps", where: "Setup · Phone remote", go: "phone-links",
+      words: "stream deck streamdeck autohotkey home assistant link url api web request remote doorbell flash" },
+    // other pages
+    { name: "Listen to one program only (the light show)", where: "Light show", go: "show:#show-listen-app,#show-listen-pc",
+      words: "sound audio spotify youtube browser one program app only music listen source discord game sounds what the show listens to microphone pc" },
+    { name: "Pulse with the music", where: "Color & effects", go: "pulse",
+      words: "music beat pulse reactive sound strength light show" },
+    { name: "Skip black bars in films", where: "Color & effects", go: "fx:screen",
+      words: "film films movie movies letterbox letter box black bars cinema widescreen screen sync video crop bars" },
+    { name: "The weather outside: your town", where: "Color & effects", go: "fx:weather",
+      words: "weather town city place location rain sun sunny storm snow forecast temperature outside look" },
+    { name: "The color of the app you're in", where: "Color & effects", go: "fx:app_color",
+      words: "app color colour program window discord spotify blurple icon foreground active look the app you're in" },
+    { name: "Desktop shortcut for a preset", where: "Presets", go: "shortcut",
+      words: "desktop shortcut icon preset launcher link command" },
+  ];
+
+  /** Do the words typed all begin some word of the name or its extra words? ("mute mic" finds the microphone muted). */
+  function wordsMatch(query, name, extra) {
+    const typed = matchWords(query);
+    if (!typed.length || typed.join("").length < 2) return false;
+    return wordHits(typed, name + " " + (extra || "")) === typed.length;
+  }
+
+  /** For the search box: -1 when the words don't all begin a word of the name or its extra words, else 3 plus how many
+      of them the name itself doesn't hold (so a name that says it ranks before one that only has it among its words). */
+  function wordsRank(query, name, extra) {
+    if (!wordsMatch(query, name, extra)) return -1;
+    const typed = matchWords(query);
+    return 3 + typed.length - wordHits(typed, name);
+  }
+
+  /** The words of a text for matching: lower case, no accents or apostrophes; "--flash" stays one word and is also "flash". */
+  function matchWords(text) {
+    const s = String(text == null ? "" : text).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/['’]/g, "");
+    const out = [];
+    for (const w of s.match(/--[a-z]+|[a-z0-9]+/g) || []) { out.push(w); if (w.startsWith("--")) out.push(w.slice(2)); }
+    return out;
+  }
+
+  /** How many of the words typed begin a word of the text (all of them: it is a match). */
+  function wordHits(typed, text) {
+    const have = matchWords(text);
+    return typed.filter(t => have.some(w => w.startsWith(t))).length;
+  }
+
+  /** The settings the words find, best first: the most words in the name itself, then a name that begins with them, then the order above. */
+  function findSettings(query) {
+    const typed = matchWords(query), q = String(query == null ? "" : query).trim().toLowerCase();
+    return SETTINGS.filter(s => wordsMatch(q, s.name, s.words))
+      .map((s, i) => ({ s, i, n: wordHits(typed, s.name), r: s.name.toLowerCase().startsWith(q) ? 0 : 1 }))
+      .sort((a, b) => b.n - a.n || a.r - b.r || a.i - b.i).map(x => x.s);
+  }
+
+  return { parse, tokenize, words, minutesText, SETTINGS, wordsMatch, wordsRank, findSettings };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = Commands;

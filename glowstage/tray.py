@@ -123,6 +123,9 @@ def tray_lines(m, ids=None) -> list[str]:
         out.append(f"Breathing until {_clock(breathe.describe()['at'])}")
     if m.sleep.active:
         out.append(f"Sleep timer: lights off at {_clock(m.sleep.until)}")
+    alerts = getattr(m, "soundalerts", None)
+    if alerts is not None and alerts.enabled():
+        out.append(alerts.tip())
     if m.night.applied is not None:
         out.append(f"Night limit: at most {m.night.applied}%")
     gone = [i for i in (m.visible_ids() if ids is None else ids) if i in m.devices and not m.devices[i].online]

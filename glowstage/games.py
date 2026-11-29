@@ -50,7 +50,7 @@ from .lol import ABSORB, END_LINGER, MIN_GAP, PAUSE, STALE, LolPoller
 from .racing import RacingListener
 from .rocket_league import RocketLeagueReader
 from .warthunder import PORT as WT_PORT, WtPoller
-from .devices.net import QuickHTTPServer
+from .devices.net import QuickHTTPServer, body_size
 
 log = logging.getLogger(__name__)
 
@@ -550,9 +550,15 @@ class Games:
         games = self
 
         class Handler(BaseHTTPRequestHandler):
+            timeout = 10
+
             def do_POST(self):
-                size = int(self.headers.get("Content-Length") or 0)
-                body = self.rfile.read(min(size, 256_000))
+                size = body_size(self.headers, 256_000)
+                if size is None:
+                    self.send_response(413)
+                    self.end_headers()
+                    return
+                body = self.rfile.read(size)
                 try:
                     data = json.loads(body)
                 except ValueError:

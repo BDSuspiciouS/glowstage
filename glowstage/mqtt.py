@@ -238,10 +238,12 @@ class MqttClient:
     broker's certificate isn't trusted)."""
 
     def __init__(self, params: dict, on_connect=None, on_message=None, on_status=None, connect=None,
-                 retry: float = RETRY, retry_max: float = RETRY_MAX, refused_retry: float = REFUSED_RETRY):
+                 retry: float = RETRY, retry_max: float = RETRY_MAX, refused_retry: float = REFUSED_RETRY,
+                 retained=None):
         self.params = params            # host, port, tls, client_id, user, password, will, keepalive
         self.on_connect = on_connect or (lambda: None)
         self.on_message = on_message or (lambda topic, payload: None)
+        self.retained = retained or (lambda topic: True)    # which topics a retained message may come in on
         self.on_status = on_status or (lambda status: None)
         self._connect = connect or _connect
         self._retry, self._retry_max, self._refused_retry = retry, retry_max, refused_retry
@@ -386,9 +388,11 @@ class MqttClient:
 
     def _handle(self, kind: int, flags: int, body: bytes) -> None:
         if kind == PUBLISH:
-            topic, payload, qos, _retain, pid = parse_publish(flags, body)
+            topic, payload, qos, retain, pid = parse_publish(flags, body)
             if qos:
                 self._send(puback_packet(pid))
+            if retain and not self.retained(topic):
+                return              # (an old message the broker kept: not a command made now)
             try:
                 self.on_message(topic, payload)
             except Exception:
@@ -681,7 +685,8 @@ class HomeAssistant:
             if self._client is not None:
                 return
             self._client = MqttClient(self._params(), self._connected, self._message, self._on_client_status,
-                                      self._connect, retry=self._retry)
+                                      self._connect, retry=self._retry,
+                                      retained=lambda topic: topic == BIRTH)   # (a kept "set" is no command: after a reconnect it would switch lights again)
             client = self._client
         self._set_status("connecting")
         client.start()

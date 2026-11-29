@@ -126,6 +126,7 @@ DEFAULTS = {
                  "attention_glow": False,  # ... and one light keeps a dim glow until you look
                  "attention_glow_light": "",   # ... which light (its id)
                  "attention_full_screen": True,   # ... but not while a game runs full screen
+                 "sound_alerts": {"on": False, "mic": "default", "lights": "", "kinds": {}},   # the doorbell, a knock, a smoke alarm, a phone, a baby, a dog, a beep as a pulse of light, heard by a microphone (sound_alerts.py): the switch, the microphone ("default" or its id), which lights ("" = all, "group:<name>", "light:<id>") and per kind {"on", "color"} (a kind that isn't there has its own defaults)
                  "glide": "smooth",      # how lights change: "instant", "smooth" or "slow" (devices/base.py GLIDES)
                  "theme": "dark",        # the look of the window: "dark", "light" or "system" (like Windows); see winutil.THEMES
                  "setup_done": False,    # the welcome tour ran (or was skipped)
@@ -242,6 +243,17 @@ class Config:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, self.path)
+
+    def export_text(self) -> str:
+        """Everything, without the keys and passwords: for a file you save (backups.for_export)."""
+        with self.lock:
+            for attempt in range(5):
+                try:    # (another thread may change a setting right now: then just try again)
+                    return json.dumps(backups.for_export(self.data), indent=2)
+                except RuntimeError:
+                    if attempt == 4:
+                        raise
+        return "{}"
 
     def replace(self, data: dict) -> None:
         """Another copy takes this one's place (Setup → Backups): what's here now is kept as a

@@ -236,8 +236,15 @@ class CommandBox:
             data = None
             try:
                 old = time.time() - path.stat().st_mtime > self.max_age
+            except OSError:
+                continue                    # (gone meanwhile)
+            try:
                 data = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
+            except OSError:
+                if not old:
+                    continue                # (held for a moment, by a virus scanner say: the next round reads it)
+                log.warning("Dropped a command file that couldn't be read: %s", path.name)
+            except ValueError:
                 log.warning("Dropped a command file that couldn't be read: %s", path.name)
                 old = True
             try:
