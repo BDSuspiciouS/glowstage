@@ -1018,7 +1018,7 @@ class Connecting(unittest.TestCase):
 
     def test_the_describe_follows_the_match(self):
         d = self.g.describe()
-        self.assertEqual(set(d), {"cs2", "lol", "dota", "rl", "racing"})
+        self.assertEqual(set(d), {"cs2", "lol", "dota", "rl", "racing", "elite", "wt"})
         self.assertEqual(set(d["rl"]), {"found", "connected", "fileThere", "receiving", "inMatch", "team", "boost"})
         self.g.connect_rl()
         self.g.rl.state.feed("UpdateState", update(boost=40, target=RIVAL), time.monotonic())

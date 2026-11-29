@@ -617,7 +617,7 @@ class Connecting(unittest.TestCase):
 
     def test_the_describe_has_all_the_games(self):
         d = self.g.describe()
-        self.assertEqual(set(d), {"cs2", "lol", "dota", "rl", "racing"})
+        self.assertEqual(set(d), {"cs2", "lol", "dota", "rl", "racing", "elite", "wt"})
         self.assertEqual(set(d["dota"]), {"found", "connected", "fileThere", "receiving", "inMatch", "team", "health"})
 
     def test_describe_follows_the_match(self):

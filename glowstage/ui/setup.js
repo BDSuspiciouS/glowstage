@@ -584,7 +584,7 @@ function gamesSection() {
         onclick: async () => { if (await call("games_connect") !== undefined) toast("Connected: start CS2 and play"); refresh(true); } }) : null,
       c.connected ? h("button", { class: "btn btn-quiet", type: "button", text: "Disconnect",
         onclick: async () => { await call("games_disconnect"); toast("CS2 is disconnected"); refresh(true); } }) : null),
-    leagueCard(), dotaCard(), rocketLeagueCard(), racingCard());
+    leagueCard(), dotaCard(), rocketLeagueCard(), racingCard(), eliteCard(), warThunderCard());
 }
 
 /* Setup → Games: League of Legends. Nothing to install: the game answers Riot's own live data API on this PC (lol.py). */
@@ -647,6 +647,21 @@ function rocketLeagueCard() {
         onclick: async () => { await call("games_rl_disconnect"); toast("Rocket League is disconnected: restart it if it's open"); refresh(true); } }) : null));
 }
 
+/* Setup → Games: Elite Dangerous. Nothing to set up: the game writes Status.json and its journal into Saved Games on its own, and Glowstage only reads them while the game runs (elite.py). */
+function eliteCard() {
+  const e = ((S.data.games || {}).elite) || {};
+  const status = !e.on ? "Off"
+    : e.running ? `Playing along${e.where ? " · " + e.where : ""}`
+    : "Starts when you open the game";
+  return h("div", { class: "league-card", style: "margin-top:22px" },
+    h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (e.on && e.running ? " is-on" : "") }), h("strong", { text: "Elite Dangerous" }), h("span", { class: "muted", text: " · " + status })),
+    h("p", { class: "hint", style: "margin-bottom:10px", text: "While you fly, your room plays along: the dim orange of your cockpit, redder with your hardpoints out, deep blue in supercruise and warm white when you're docked. A blue swell as the drive charges and streaks of light across the room for a hyperspace jump. A red flash when your shields go down, a gold one for a kill, and slow pulses for overheating, low fuel and danger. Everything goes dark when your ship is destroyed." }),
+    h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: "Elite Dangerous needs nothing set up. Glowstage only reads the files the game writes itself, in Saved Games, and only while the game runs. It never changes the game or its files." }),
+    h("label", { class: "toggle-row" }, h("span", { text: "Play along with Elite Dangerous" }),
+      h("input", { type: "checkbox", checked: !!e.on, "aria-label": "Play along with Elite Dangerous",
+        onchange: async ev => { await call("games_elite", ev.target.checked); S.settingsSig = ""; refresh(true); } })));
+}
+
 /* Setup → Games: racing games (racing.py, simracing.py). Forza, the F1 and DiRT games, BeamNG.drive and Live for Speed send their telemetry as UDP to an address typed into the game's own settings; this listens on this PC only. iRacing and Assetto Corsa publish theirs in shared memory, read-only, with nothing to set up. Both only while the switch is on. */
 function racingCard() {
   const r = ((S.data.games || {}).racing) || {};
@@ -688,6 +703,39 @@ function racingCard() {
     h("p", { class: "hint", style: "font-size:12px", text: "These games send only while you drive. If the status says a port is busy, another program is using it: pick another number here and in the game." }));
 }
 
+/* Setup → Games: War Thunder. Nothing to set up: while you play, the game serves its state on this PC (port 8111, the one its own browser map uses) and Glowstage asks it (warthunder.py). */
+function warThunderCard() {
+  const w = ((S.data.games || {}).wt) || {};
+  const status = !w.on ? "Off"
+    : w.inVehicle ? `Playing along · ${w.kind === "tank" ? "in a tank" : "in an aircraft"}`
+    : w.inGame ? "War Thunder is open · waiting for a vehicle"
+    : "On · starts when you open War Thunder";
+  const apply = async (on, port, name) => {
+    const r2 = await callRaw("games_wt", on, port, name);
+    if (!r2 || r2.ok === false) toast((r2 && r2.error) || "Couldn't save that", true);
+    else if (on !== !!w.on) toast(on ? "On: start War Thunder and play" : "War Thunder is off");
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const name = h("input", { class: "text-input", type: "text", maxlength: 40, value: w.name || "", placeholder: "Your name in the game",
+    style: "width:170px", "aria-label": "Your War Thunder name", onchange: () => apply(!!w.on, port.value, name.value) });
+  const port = h("input", { class: "text-input mono", type: "number", min: 1024, max: 65535, value: w.port || 8111,
+    style: "width:90px", "aria-label": "War Thunder port", onchange: () => apply(!!w.on, port.value, name.value) });
+  return h("div", { class: "league-card", style: "margin-top:22px" },
+    h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (w.on ? " is-on" : "") }), h("strong", { text: "War Thunder" }), h("span", { class: "muted", text: " · " + status })),
+    h("p", { class: "hint", style: "margin-bottom:10px", text: "While you play, your lights show your throttle in an aircraft or your engine's revs in a tank as a bar across the room, olive when it's low, warmer as it rises, with a red edge at the top and a white-hot top in afterburner. Low fuel blinks amber, your kills flash gold, and being shot down flashes red." }),
+    h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: "Nothing to set up. While you play, the game shares its state on this PC, the same way its own browser map works. Glowstage only asks, and only while War Thunder is open. Nothing reads or changes the game." }),
+    h("label", { class: "toggle-row" }, h("span", { text: "Play along with War Thunder" }),
+      h("input", { type: "checkbox", checked: !!w.on, "aria-label": "Play along with War Thunder",
+        onchange: e => apply(e.target.checked, port.value, name.value) })),
+    h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Your name in the game" }), name),
+    h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: w.name
+      ? "Lines in the battle log that start with this name count as your kills, and lines that end with it as your losses. A squadron tag in front doesn't matter."
+      : "Optional. Without your name there's no gold flash for your kills and no red flash when you're shot down." }),
+    h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Port" }), port),
+    h("p", { class: "hint", style: "font-size:12px", text: "The game's own is 8111. Change it only if you changed it in the game." }));
+}
+
 function automaticSection() {
   const s = S.data.settings;
   const looks = [["", "Nothing"], ["screen", "Follow the screen"], ["screen_sound", "Follow the screen, flash with the sound"],
@@ -717,10 +765,48 @@ function automaticSection() {
       [["", "Nothing"], ...(S.data.presets || []).map(p => ["preset:" + p.name, p.name])], s.auto_call || ""),
     h("p", { class: "hint", text: "Glowstage only looks whether they're in use, never at what they pick up. A game in full screen goes first, so voice chat while you play keeps your game's lighting." }),
     obsLooks(pick),
+    ...attentionRows(),
     pick("auto_show", "When music plays", [["", "Nothing"], ["show", "Start the light show"]], s.auto_show ? "show" : ""),
     pick("away_lights", "When you step away: the PC is locked, its screen goes off or it sleeps",
       [["", "Nothing"], ["pc", "Switch the PC's lights off"], ["all", "Switch all lights off"]], s.away_lights || ""),
     appLooks());
+}
+
+/* "Pulse when a program wants your attention": the lights give a soft pulse in the program's color when its
+   taskbar button flashes (a message, a call). Off until switched on; the rest of the rows show once it is (attention.py). */
+const ATTENTION_COLORS = [["#ffb000", "Amber"], ["#ff3b30", "Red"], ["#25d366", "Green"], ["#2d9cff", "Blue"], ["#9b59ff", "Purple"], ["#ffffff", "White"]];
+
+function attentionRows() {
+  const s = S.data.settings, at = S.data.attention || {};
+  const save = async (key, value) => {
+    const r = await callRaw("set_setting", key, value);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const check = (label, key, on) => h("label", { class: "toggle-row" }, h("span", { text: label }),
+    h("input", { type: "checkbox", checked: !!on, onchange: e => save(key, e.target.checked) }));
+  const pick = (label, key, options, current) => h("label", { class: "toggle-row" }, h("span", { text: label }),
+    h("select", { class: "auto-look", onchange: e => save(key, e.target.value) },
+      options.map(([v, t]) => h("option", { value: v, text: t, selected: v === current }))));
+  const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
+  const out = [check("Pulse when a program wants your attention", "attention", s.attention)];
+  if (!s.attention) return out;
+  const current = (s.attention_color || "#ffb000").toLowerCase();
+  const colors = ATTENTION_COLORS.some(([v]) => v === current) ? ATTENTION_COLORS : [...ATTENTION_COLORS, [current, "Your color"]];
+  out.push(
+    pick("Pulse these lights", "attention_lights",
+      [["", "All lights"], ...(at.groups || []).map(g => ["group:" + g, "Group: " + g]), ...lights.map(([id, name]) => ["light:" + id, name])],
+      at.lights || ""),
+    pick("Color for other programs", "attention_color", colors, current),
+    check("Keep a soft glow until you look", "attention_glow", s.attention_glow));
+  if (s.attention_glow) {
+    out.push(pick("Glow on this light", "attention_glow_light", [["", "No light"], ...lights], at.glowLight || ""));
+  }
+  out.push(check("Not while a game runs full screen", "attention_full_screen", s.attention_full_screen !== false));
+  out.push(h("p", { class: "hint", text: `Two soft swells when a program flashes its taskbar button, once per program every 20 seconds. ${(at.programs || []).map(p => p.name).join(", ")} have their own colors. Lights that are off, lights you leave alone and the light show are passed by. Soften flashes makes it slower and softer.` }));
+  if (at.failed) out.push(h("p", { class: "hint", text: "Windows wouldn't let Glowstage listen for flashing windows, so this does nothing for now. Turn it off and on to try again." }));
+  return out;
 }
 
 /* On air with OBS Studio: a look while you stream or record (obs.py). The password goes to Glowstage and never comes back: only "Saved" shows. */
@@ -1171,6 +1257,30 @@ function micMuteRows() {
   return out;
 }
 
+/* "Show the volume on my keyboard": the number keys 1 to 0 fill up like a bar for a moment when the
+   PC's volume changes, and turn red while the sound is muted (volume.py). Glowstage only reads it. */
+const VOLUME_COLORS = [["", "White"], ["#ffb400", "Amber"], ["#00ff64", "Green"], ["#2d9cff", "Blue"], ["#b45aff", "Purple"]];
+
+function volumeRows() {
+  const s = S.data.settings, vk = S.data.volumeKeys || {}, boards = vk.keyboards || [];
+  const save = async (key, value) => {
+    const r = await callRaw("set_setting", key, value);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const out = [h("label", { class: "toggle-row" }, h("span", { text: "Show the volume on my keyboard's number keys when it changes" }),
+    h("input", { type: "checkbox", checked: !!s.volume_keys, onchange: e => save("volume_keys", e.target.checked) }))];
+  if (!s.volume_keys) return out;
+  out.push(h("label", { class: "toggle-row" }, h("span", { text: "Color of the keys" }),
+    h("select", { onchange: e => save("volume_color", e.target.value) },
+      VOLUME_COLORS.map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.volume_color || "") })))));
+  out.push(h("p", { class: "hint", text: boards.length
+    ? `Works on ${boards.map(b => b.name).join(", ")}. Change the volume and 1 to 0 fill up like a bar for a moment, on top of any look; muted, they turn red. Glowstage only reads the volume, it never changes it.`
+    : "None of your lights is a keyboard Glowstage knows the number keys of yet. It works on the MCHOSE GX87, on Razer keyboards through Synapse and on OpenRGB keyboards that name their keys." }));
+  return out;
+}
+
 function autoUpdateRows(s) {
   const can = !!(S.data.updating || {}).canInstall;
   return [
@@ -1231,6 +1341,7 @@ function appSection() {
     s.soft_flashes ? h("p", { class: "hint", text: "For people who are sensitive to flashing light. Lightning, kills in games and the beats of the light show swell softly instead, and the light show leaves out its strobes." }) : null,
     ...lockKeysRows(),
     ...micMuteRows(),
+    ...volumeRows(),
     row("check_updates", "Check once a day for a new version (asks GitHub; sends nothing about you)"),
     ...autoUpdateRows(s),
     row("hotkeys", "Hotkeys from any program: your lights, presets and timers from a key, also in a game"),

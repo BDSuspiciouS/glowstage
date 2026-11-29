@@ -90,7 +90,7 @@ def tray_title(states, ids=None) -> str:
 # so a countdown would go stale.
 AUTO_LINES = {"live": "You're live: your on air look", "call": "In a call: your call look",
               "cs2": "CS2 look", "lol": "League of Legends look", "dota": "Dota 2 look",
-              "rl": "Rocket League look", "racing": "Rev lights for your race", "game": "Game look",
+              "rl": "Rocket League look", "racing": "Rev lights for your race", "elite": "Elite Dangerous look", "wt": "War Thunder look", "game": "Game look",
               "video": "Movie look", "music": "Music look"}
 TIP_MAX = 127            # Windows cuts a tray tooltip at 127 characters (and pystray refuses longer)
 

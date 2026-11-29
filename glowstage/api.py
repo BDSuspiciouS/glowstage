@@ -12,7 +12,7 @@ from pathlib import Path
 
 import webview
 
-from . import automations, backups, commandline, diagnostics, genre_install, online, palette, screen, setup_check, show, wallpaper, webfix, whatsnew, winutil
+from . import attention, automations, backups, commandline, diagnostics, genre_install, online, palette, screen, setup_check, show, wallpaper, webfix, whatsnew, winutil
 from .devices import openrgb_install as installer
 from .manager import friendly_error
 from .paths import APP_NAME, DONATE, REPO, VERSION
@@ -88,6 +88,8 @@ class Api:
                  "presence": self._m.presence.describe(),
                  "lockKeys": self._m.locks.describe(),
                  "micMute": self._m.micmute.describe(),
+                 "volumeKeys": self._m.volume.describe(),
+                 "attention": self._m.attention.describe(),
                  "wallpaper": self._m.wallpaper.describe(),
                  "askSupport": self._ask_support(),
                  "whatsNew": whatsnew.card(self._app.config["settings"]),
@@ -675,8 +677,14 @@ class Api:
             return
         if key == "glide":
             return self._app.manager.set_glide(str(value))
-        if key in ("lock_keys", "auto_update", "mic_mute_call"):
+        if key in ("lock_keys", "auto_update", "mic_mute_call", "volume_keys", "attention", "attention_glow", "attention_full_screen"):
             value = bool(value)
+        if key == "attention_lights":   # "" (all), "group:<name>" or "light:<id>"
+            value = attention.clean_lights(value, [g["name"] for g in self._m.my_groups()], self._m.devices)
+        if key == "attention_glow_light":   # "" or the id of a light
+            value = attention.clean_light(value, self._m.devices)
+        if key == "attention_color":   # #rrggbb ("" is amber)
+            value = attention.clean_color_setting(value)
         if key == "mic_mute_key":   # "" or a key of micmute.KEYS
             value = clean_mic_key(value)
         if key == "mic_mute_light":   # "" or the id of a light
@@ -687,7 +695,7 @@ class Api:
             value = clean_color(value)
         if key == "lock_keys_which":   # a list of "caps", "num" and "scroll"
             value = clean_which(value)
-        if key == "lock_keys_color":   # "" (white) or #rrggbb
+        if key in ("lock_keys_color", "volume_color"):   # "" (white) or #rrggbb
             value = clean_color(value)
         self._app.config["settings"][key] = value
         self._app.config.save_soon()
@@ -695,6 +703,10 @@ class Api:
             self._m.locks.changed()
         if key.startswith("mic_mute"):
             self._m.micmute.changed()
+        if key.startswith("volume_"):
+            self._m.volume.changed()
+        if key.startswith("attention"):
+            self._m.attention.changed()
         if key == "hotkeys":
             self._app.hotkeys.set_enabled(bool(value))
 
@@ -794,6 +806,11 @@ class Api:
         self._app.manager.games.disconnect_rl()
 
     @_safe
+    def games_elite(self, on):
+        """Elite Dangerous: follow what the game writes into Saved Games while it runs (or not)."""
+        self._app.manager.games.set_elite(on)
+
+    @_safe
     def games_racing(self, on, forza_port, f1_port, outgauge_port=None):
         """Racing games: listen for what Forza, the F1 and DiRT games, BeamNG.drive and Live for Speed send to this PC (or not), and on which ports."""
         self._app.manager.games.set_racing(on, forza_port, f1_port, outgauge_port)
@@ -802,6 +819,11 @@ class Api:
     def games_lol(self, on):
         """League of Legends: switch asking the game's own live data on or off (nothing is installed)."""
         self._app.manager.games.set_lol(bool(on))
+
+    @_safe
+    def games_wt(self, on, port=None, name=None):
+        """War Thunder: ask the game's own server on this PC (or not), the port it answers on, and your in-game name."""
+        self._app.manager.games.set_wt(bool(on), port, name)
 
     @_safe
     def obs_set(self, on, port, when):

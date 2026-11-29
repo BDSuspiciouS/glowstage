@@ -291,6 +291,12 @@ def check_games(app, p: Probes) -> list[Result] | None:
     if s.get("lol"):
         out.append(Result("game_lol", "League of Legends", OK,
                           "In a match right now." if d["lol"]["inMatch"] else "It's on. Your lights follow a match once you're in one."))
+    if (s.get("wt") or {}).get("on"):
+        w = d["wt"]
+        out.append(Result("game_wt", "War Thunder", OK,
+                          ("In a vehicle right now." if w["inVehicle"] else "War Thunder is open. Your lights follow you once you're in a vehicle.") if w["inGame"]
+                          else "It's on. Your lights follow the game once you open War Thunder.",
+                          tip="" if w["name"] else "Type your in-game name in Setup → Games to get a flash for your kills and when you're lost."))
     if g.racing_on():
         r = d["racing"]
         if r["problem"]:
@@ -299,6 +305,11 @@ def check_games(app, p: Probes) -> list[Result] | None:
         else:
             out.append(Result("game_racing", "Racing games", OK,
                               f"Listening on ports {r['forzaPort']} (Forza), {r['f1Port']} (F1 and DiRT) and {r['outgaugePort']} (BeamNG and Live for Speed); " + (f"{r['seen']} is sending." if r["seen"] else "no racing game is sending yet.")))
+    e = d.get("elite")
+    if e and e["on"] and (e["found"] or e["running"]):      # (a PC without Elite gets no row: there is nothing to check)
+        out.append(Result("game_elite", "Elite Dangerous", OK,
+                          f"Glowstage reads the files the game writes in Saved Games. The game is running{(' (' + e['where'] + ')') if e['where'] else ''}."
+                          if e["running"] else "Glowstage reads the files the game writes in Saved Games. Your lights follow the game once it starts."))
     o = app.manager.obs.describe()
     if o["on"]:
         if o["status"] == "connected":

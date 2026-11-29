@@ -95,9 +95,10 @@ DEFAULTS = {
     "online": {},         # what online.py last heard from GitHub (latest version, support links)
     "schedules": [],      # [{"time": "23:00" | "sunrise" | "sunset", "offset": minutes (-180..180, sun times only),
                           #   "days": [0..6] (Monday = 0), "action": "off" | "on" | "show" | "preset:<name>", "enabled": true}]
-    "games": {"cs2": False, "lol": False, "dota": False, "rl": False, "port": 0, "token": "",   # game lighting (games.py): CS2, Dota 2 and Rocket League connected, League switched on, where CS2 and Dota send to
+    "games": {"cs2": False, "lol": False, "dota": False, "rl": False, "elite": False, "port": 0, "token": "",   # game lighting (games.py): CS2, Dota 2 and Rocket League connected, League switched on, where CS2 and Dota send to
               "rl_port": 49123, "rl_original": None,
-              "racing": {"on": False, "forza_port": 5300, "f1_port": 20777, "outgauge_port": 4444}},   # racing games (racing.py): the switch and the three UDP ports the games send to (Forza; F1 and DiRT; BeamNG and Live for Speed). Rocket League's Stats API: the port its ini names, and what PacketSendRate and Port held before we switched it on (put back when disconnecting)
+              "wt": {"on": False, "port": 8111, "name": ""},   # War Thunder (warthunder.py): the switch, the port its own server answers on, and your in-game name (for your kills and losses)
+              "racing": {"on": False, "forza_port": 5300, "f1_port": 20777, "outgauge_port": 4444}},   # racing games (racing.py): the switch and the three UDP ports the games send to (Forza; F1 and DiRT; BeamNG and Live for Speed). Elite Dangerous: follow its own files while it runs (nothing to set up). Rocket League's Stats API: the port its ini names, and what PacketSendRate and Port held before we switched it on (put back when disconnecting)
     "remote": {"on": False, "port": 0, "token": ""},   # the phone remote (remote.py)
     "obs": {"on": False, "port": 4455, "password": "", "when": "both"},   # OBS Studio (obs.py): "when" is stream, record or both; the password is kept protected by Windows, never as text
     "app_looks": [],      # [{"exe": "photoshop.exe", "name": "Adobe Photoshop", "action": "preset:Focus"}]: while open
@@ -114,6 +115,14 @@ DEFAULTS = {
                  "mic_mute_light": "",   # ... and/or a light (its id) that shows it
                  "mic_mute_call": False,  # ... only while a program uses the microphone
                  "mic_mute_color": "",   # ... in what color ("" = red)
+                 "volume_keys": False,   # the number keys of a per-key keyboard show the volume for a moment when it changes (volume.py)
+                 "volume_color": "",     # ... in what color ("" = white)
+                 "attention": False,     # a soft pulse in a program's color when it flashes its taskbar button (attention.py)
+                 "attention_lights": "",  # ... on which lights: "" (all), "group:<name>" or "light:<id>"
+                 "attention_color": "#ffb000",   # ... the color for a program that has none of its own
+                 "attention_glow": False,  # ... and one light keeps a dim glow until you look
+                 "attention_glow_light": "",   # ... which light (its id)
+                 "attention_full_screen": True,   # ... but not while a game runs full screen
                  "glide": "smooth",      # how lights change: "instant", "smooth" or "slow" (devices/base.py GLIDES)
                  "theme": "dark",        # the look of the window: "dark", "light" or "system" (like Windows); see winutil.THEMES
                  "setup_done": False,    # the welcome tour ran (or was skipped)

@@ -13,8 +13,10 @@ import numpy as np
 from . import keys, show, sun
 from .audio import quiet
 from .colors import RGB, hex_to_rgb, hsv, lerp, scale
+from .elite import LENGTH as ED_LENGTH
 from .games import DOTA_LENGTH
 from .lol import LENGTH
+from .warthunder import LENGTH as WT_LENGTH
 from .racing import LENGTH as RACING_LENGTH
 from .rocket_league import BLUE as _RL_BLUE_RGB, LENGTH as RL_LENGTH, ORANGE as _RL_ORANGE_RGB
 from .state import LightState
@@ -1767,6 +1769,191 @@ class Racing(Effect):
         return _rgb(out)
 
 
+_ED_HUD = np.array([255.0, 113.0, 0.0])               # Elite Dangerous: the orange of the cockpit HUD (#FF7100)
+_ED_ARMED = np.array([255.0, 48.0, 8.0])              # hardpoints out: brighter and redder
+_ED_CRUISE = np.array([15.0, 45.0, 235.0])            # supercruise: a deep blue
+_ED_DOCK = np.array([255.0, 190.0, 130.0])            # docked or landed: a soft warm white
+_ED_BLUE = np.array([40.0, 110.0, 255.0])             # the frame shift drive
+_ED_STREAK = np.array([170.0, 205.0, 255.0])          # the streaks of a hyperspace jump
+_ED_AMBER = np.array([255.0, 150.0, 0.0])             # low fuel
+_ED_HOT = np.array([255.0, 60.0, 0.0])                # overheating
+_ED_NIGHT = np.array([30.0, 255.0, 70.0])             # night vision
+_ED_ALERT = np.array([255.0, 15.0, 10.0])             # shields down, hull damage, danger
+
+
+class EliteDangerous(Effect):
+    """Elite Dangerous, as its own files tell it (elite.EliteState): the room in the dim orange of the
+    cockpit HUD, brighter and redder with the hardpoints out, a deep blue drift in supercruise, a
+    soft warm white while docked or landed, everything dimmer in silent running and tinted green in
+    night vision. The frame shift drive charges as a blue swell that rises; a hyperspace jump is one
+    white flash and then blue streaks running along the stage until you arrive. Shields down: a red
+    flash and the base turns redder until they are back. Hull damage: a short red pop. Overheating:
+    an orange-red pulse. Low fuel: a slow amber blink. In danger or interdicted: a slow red pulse.
+    A kill (bounty, combat bond, player kill): a gold flash. Destroyed: fade to dark, and the base
+    comes back slowly when you are back in a ship.
+
+    Safety: elite.py only starts a flash when the one before is over (and never closer than 0.34 s),
+    so there are never more than three flashes in any second, like League, Dota and Rocket League.
+    The pulses and the blink are 0.4 to 0.9 Hz sines, the streaks two wide soft bands moving slowly
+    (about a pass a second at any one place): none of it flashes. Slow lights (ctx["fps"] <= SLOW_FPS)
+    get each flash held, not decayed, for at least 0.35 s, and no streaks, a calm blue instead.
+    "Soften flashes" works on top of all this, like on every look (soft.py)."""
+    id, name = "game_elite", "Elite Dangerous"
+    group = "game"
+    uses = ()
+    HOLD = 0.35
+    CHARGE = 4.0                          # seconds the charging swell takes to rise
+    FADE_OUT, FADE_IN = 1.5, 8.0          # destroyed: seconds to dark; and back, once you are in a ship again
+    FLASHES = (("shields", _ED_ALERT, 0.85), ("hull", _ED_ALERT, 0.7), ("kill", _KILL, 0.85), ("jump", _WHITE, 0.9))
+    STREAKS = ((0.7, 0.0, 0.16), (0.5, 0.55, 0.2))      # (stage widths a second, where it starts, how wide)
+
+    def render(self, t, n, st, mem, ctx):
+        g = ctx.get("elite") or {}
+        start, end, _ = ctx.get("span", (0.0, 1.0, "front"))
+        x = start + (end - start) * (np.arange(n) + 0.5) / n      # where each pixel sits: 0 left .. 1 right
+        ago = g.get("ago") or {}
+        slow = (ctx.get("fps") or 100) <= show.SLOW_FPS
+        silent = 0.45 if g.get("silent") else 1.0
+        dead = bool(g.get("dead"))
+        if g.get("docked"):
+            base = np.tile(_ED_DOCK * (0.26 + 0.02 * math.sin(t * 0.6)), (n, 1))
+        elif g.get("supercruise"):        # a deep blue drifting slowly along the stage
+            u = (0.5 + 0.5 * np.sin(2 * np.pi * (x * 0.6 - t * 0.04)))[:, None]
+            base = _ED_CRUISE[None, :] * (0.26 + 0.12 * u)
+        elif g.get("hardpoints"):
+            base = np.tile(_ED_ARMED * (0.38 + 0.03 * math.sin(t * 1.1)), (n, 1))
+        else:
+            base = np.tile(_ED_HUD * (0.22 + 0.02 * math.sin(t * 0.7)), (n, 1))
+        if g.get("shieldsDown"):          # the shields are gone: the base turns redder until they are back
+            base = _mix(base, _ED_ALERT * 0.5, 0.55)
+        if g.get("night"):                # night vision: the same light, in green
+            base = _mix(base, _ED_NIGHT * (base.mean(axis=1, keepdims=True) / 128), 0.6)
+        out = base * silent
+        if not dead:
+            jump = g.get("jump") or ""
+            if g.get("charging"):         # the drive charges: a blue swell that rises and holds
+                p = max(0.0, min(1.0, (ago.get("charge") or 0.0) / self.CHARGE))
+                out = _mix(out, _ED_BLUE * 0.8, (0.12 + 0.5 * p * p * (3 - 2 * p)) * silent)
+            elif jump == "supercruise":   # the jump into supercruise: the swell stays up until you are there
+                out = _mix(out, _ED_BLUE * 0.8, 0.62 * silent)
+            elif jump == "hyperspace":    # after the white flash: blue, with streaks running along the stage
+                a = ago.get("jump", 99)
+                ramp = max(0.0, min(1.0, (a - 0.4) / 0.6))
+                out = _mix(out, _ED_BLUE * 0.7, 0.75 * silent)
+                if n == 1 or slow:
+                    out = _mix(out, _ED_STREAK * 0.8, ramp * (0.2 + 0.08 * math.sin(2 * math.pi * t * 0.6)) * silent)
+                else:
+                    band = np.zeros(n)
+                    for speed, first, width in self.STREAKS:
+                        pos = (t * speed + first) % 1.4 - 0.2
+                        band = np.maximum(band, np.exp(-((x - pos) / width) ** 2))
+                    out = _mix(out, _ED_STREAK, 0.65 * ramp * band * silent)
+            elif ago.get("arrive", 99) < 1.5:       # you are there: the streaks ease out
+                out = _mix(out, _ED_STREAK * 0.7, 0.35 * (1 - ago["arrive"] / 1.5) * silent)
+            if g.get("hot"):
+                out = _mix(out, _ED_HOT, 0.5 * (0.5 + 0.5 * math.sin(2 * math.pi * t * 0.9)) * silent)
+            if g.get("lowFuel"):          # a slow amber blink
+                out = _mix(out, _ED_AMBER, 0.45 * (0.5 + 0.5 * math.sin(2 * math.pi * t / 2.5)) * silent)
+            if g.get("danger"):
+                out = _mix(out, _ED_ALERT, (0.7 if g.get("interdicted") else 0.5) * (0.5 + 0.5 * math.sin(2 * math.pi * t * 0.5)) * silent)
+            for kind, color, power in self.FLASHES:
+                a, length = ago.get("flash_" + kind, 99), ED_LENGTH[kind]
+                if a < length:
+                    level = power if slow and a < max(length, self.HOLD) else power * (1 - a / length)
+                    out = _mix(out, color, level * (0.7 if g.get("silent") else 1.0))
+        if dead:                          # destroyed: fade to dark and stay there
+            out = out * max(0.0, 1 - ago.get("died", 99) / self.FADE_OUT)
+        else:
+            a = ago.get("resurrect", 99)
+            if a < self.FADE_IN:          # back in a ship: the base comes back slowly
+                p = max(0.0, a / self.FADE_IN)
+                out = out * (p * p * (3 - 2 * p))
+        return _rgb(out)
+
+
+def _rgb(arr: np.ndarray) -> list[RGB]:
+    a = np.clip(arr, 0, 255).astype(int)
+    return [(int(r), int(g), int(b)) for r, g, b in a]
+
+
+_WT_OLIVE = np.array([95.0, 120.0, 30.0])      # War Thunder: the calm base, olive
+_WT_KHAKI = np.array([195.0, 172.0, 70.0])     # ... warming up to khaki
+_WT_ORANGE = np.array([255.0, 120.0, 20.0])    # ... orange
+_WT_RED = np.array([255.0, 30.0, 15.0])        # ... and a red edge at the top
+_WT_HOT = np.array([255.0, 238.0, 205.0])      # WEP, the afterburner: white-hot
+_WT_AMBER = np.array([255.0, 160.0, 0.0])      # low fuel
+_WT_LOST = np.array([255.0, 15.0, 10.0])       # you were lost: red
+
+
+def _wt_colors(x: np.ndarray) -> np.ndarray:
+    """The color of the bar at each place on the stage (0 left .. 1 right): olive, khaki, orange, red near the top."""
+    x = np.asarray(x, dtype=float)
+    to_khaki = np.clip(x / 0.45, 0.0, 1.0)[:, None]
+    to_orange = np.clip((x - 0.45) / 0.3, 0.0, 1.0)[:, None]
+    to_red = np.clip((x - 0.8) / 0.15, 0.0, 1.0)[:, None]
+    out = _WT_OLIVE * (1 - to_khaki) + _WT_KHAKI * to_khaki
+    out = out * (1 - to_orange) + _WT_ORANGE * to_orange
+    return out * (1 - to_red) + _WT_RED * to_red
+
+
+class WarThunder(Effect):
+    """War Thunder, as the game tells it (warthunder.WtState): your throttle (aircraft) or engine
+    revs (tank) as a bar across the stage, olive while it is low, warmer as it rises, a red edge near
+    the top; over 100% throttle (WEP, the afterburner) the top turns white-hot. Low fuel (under 15%):
+    a slow amber blink. Your kill: a gold flash. You were shot down, destroyed or crashed: a red
+    flash fading to dark, which stays until you are in your next vehicle. In the hangar, a menu, or
+    while the game doesn't answer: a slow calm olive glow. Kills and losses only show once you've
+    typed your in-game name in Setup → Games.
+
+    Safety: warthunder.py only starts a flash when the one before is over (and never closer than
+    0.34 s), so there are never more than three flashes in any second, like League and Storm. The
+    low fuel blink breathes at about 0.5 Hz. Slow lights (ctx["fps"] <= SLOW_FPS) get each flash
+    held, not decayed, for at least 0.3 s, and the bar as one calm color."""
+    id, name = "game_wt", "War Thunder"
+    group = "game"
+    uses = ()
+    HOLD = 0.3
+    BLINK = 0.5               # Hz of the low fuel blink
+
+    def render(self, t, n, st, mem, ctx):
+        g = ctx.get("wt") or {}
+        start, end, _ = ctx.get("span", (0.0, 1.0, "front"))
+        x = start + (end - start) * (np.arange(n) + 0.5) / n      # where each pixel sits: 0 left .. 1 right
+        ago = g.get("ago") or {}
+        slow = (ctx.get("fps") or 100) <= show.SLOW_FPS
+        lost = ago.get("death", 99) < WT_LENGTH["death"]
+        if g.get("dead") and not lost:    # lost, and not in a new vehicle yet: dark
+            return _rgb(np.tile(_WT_OLIVE * 0.04, (n, 1)))
+        if not g.get("inVehicle") and not lost:   # the hangar, a menu, no answer: a slow calm glow
+            return _rgb(np.tile(_WT_OLIVE * (0.32 + 0.08 * math.sin(t * 0.7)), (n, 1))
+                        * (0.85 + 0.15 * np.sin(2 * np.pi * (x * 0.6 - t * 0.04)))[:, None])
+        f = max(0.0, min(1.0, g.get("level") or 0.0))
+        wep = bool(g.get("wep"))
+        if n == 1 or slow:                # one light, or one too slow for a bar: the level as one calm color
+            last = mem.get("t")
+            k = 1.0 if last is None else 1 - math.exp(-max(0.0, min(1.0, t - last)) / 0.5)
+            mem["f"] = f if "f" not in mem else mem["f"] + (f - mem["f"]) * k
+            mem["t"] = t
+            out = np.tile(_wt_colors(np.array([mem["f"]]))[0] * (0.3 + 0.6 * mem["f"]), (n, 1))
+            if wep:
+                out = _mix(out, _WT_HOT, 0.6)
+        else:
+            lit = np.clip((f - x) / 0.03 + 0.5, 0.0, 1.0)
+            out = _wt_colors(x) * (0.06 + 0.94 * lit)[:, None]
+            if wep:                       # WEP: the top of the bar white-hot
+                out = _mix(out, _WT_HOT, np.clip((x - 0.7) / 0.2, 0.0, 1.0) * lit * 0.9)
+        if g.get("lowFuel"):              # under 15% fuel: amber, slowly breathing
+            out = _mix(out, _WT_AMBER, 0.15 + 0.5 * (0.5 + 0.5 * math.sin(2 * math.pi * t * self.BLINK)))
+        a, length = ago.get("my_kill", 99), WT_LENGTH["my_kill"]
+        if a < length:                    # your kill: gold
+            out = _mix(out, _KILL, 0.8 if slow else 0.8 * (1 - a / length))
+        a, length = ago.get("death", 99), WT_LENGTH["death"]
+        if a < length:                    # lost: red, fading to dark
+            level = 0.95 if slow and a < max(length, self.HOLD) else 0.95 * (1 - a / length)
+            out = _mix(out * (1 - a / length), _WT_LOST, level)
+        return _rgb(out)
+
+
 def _rgb(arr: np.ndarray) -> list[RGB]:
     a = np.clip(arr, 0, 255).astype(int)
     return [(int(r), int(g), int(b)) for r, g, b in a]
@@ -1776,7 +1963,7 @@ EFFECTS: dict[str, Effect] = {e.id: e for e in (
     Rainbow(), Spectrum(), Breathing(), Wave(), Gradient(), Comet(), Twinkle(), Fire(), Aurora(), Candle(), Ocean(), Lava(), Storm(), Snow(), StringLights(), CandyCane(), Fireflies(), Rain(), Plasma(), Sunset(), Typing(), PcLoad(), Daylight(),
     Screen(), ScreenSound(),
     LightShow(), Party(), BassRipple(), MusicSpectrum(), BeatPulse(), VuMeter(), Romantic(),
-    ColorOrgan(), CenterBloom(), Sparkle(), Meteor(), MusicFire(), NorthernLights(), Heartbeat(), CS2(), LeagueOfLegends(), Dota2(), RocketLeague(), Racing(),
+    ColorOrgan(), CenterBloom(), Sparkle(), Meteor(), MusicFire(), NorthernLights(), Heartbeat(), CS2(), LeagueOfLegends(), Dota2(), RocketLeague(), Racing(), EliteDangerous(), WarThunder(),
 )}
 MUSIC_EFFECTS = {e.id for e in EFFECTS.values() if e.group == "music"}
 HEARING_EFFECTS = MUSIC_EFFECTS | {"screen_sound"}        # ask the audio analysis for its picture

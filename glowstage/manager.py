@@ -18,6 +18,8 @@ from .automations import Automations, clean_app_looks
 from .away import Away
 from .lockkeys import LockKeys
 from .micmute import MicMute
+from .volume import VolumeKeys
+from .attention import Attention
 from .cycle import PresetCycle
 from .focus import FocusTimer
 from .night import NightLimit
@@ -185,6 +187,8 @@ class DeviceManager:
         self.discovery = Discovery(self._on_discovered)
         self.locks = LockKeys(self)        # Caps Lock and the like on per-key keyboards (lockkeys.py)
         self.micmute = MicMute(self)       # the muted microphone in a key or a light (micmute.py)
+        self.volume = VolumeKeys(self)     # the volume on the number keys when it changes (volume.py)
+        self.attention = Attention(self)   # a soft pulse when a program flashes its taskbar button (attention.py)
         self.engine = EffectEngine(self)
         self.engine.audio.set_source(config["settings"].get("show_input", ""))   # (a microphone only if you chose one)
         self.games = Games(config, self._changed)
@@ -214,6 +218,7 @@ class DeviceManager:
         self.automations.start()
         self.night.start()
         self.presence.start()
+        self.attention.start()
         threading.Thread(target=self._monitor, name="monitor", daemon=True).start()
         threading.Thread(target=self._scheduler, name="schedule", daemon=True).start()
         threading.Thread(target=self._discover_direct, name="direct-discovery", daemon=True).start()
@@ -234,6 +239,8 @@ class DeviceManager:
         self._stop.set()
         self.locks.stop()
         self.micmute.stop()
+        self.volume.stop()
+        self.attention.stop()
         self.automations.stop()
         self.sleep.stop()
         self.wake.stop()
@@ -257,6 +264,7 @@ class DeviceManager:
         self.revision += 1
         self.locks.sync()
         self.micmute.sync()
+        self.volume.sync()
         for fn in list(self.listeners):
             try:
                 fn()
@@ -282,12 +290,14 @@ class DeviceManager:
             dev.overlay = self.overlay
 
     def overlay(self, dev: Device, level: int) -> dict[int, RGB] | None:
-        """The pixels to light on top of a look: the locks (lockkeys.py), and over them the muted
-        microphone (micmute.py). None when there is nothing (nearly always)."""
-        locks, mute = self.locks.overlay(dev, level), self.micmute.overlay(dev, level)
-        if locks and mute:
-            return {**locks, **mute}
-        return locks or mute
+        """The pixels to light on top of a look: the locks (lockkeys.py), the volume while it changes
+        (volume.py), and over them the muted microphone (micmute.py). None when there is nothing
+        (nearly always)."""
+        parts = [p for p in (self.locks.overlay(dev, level), self.volume.overlay(dev, level),
+                             self.micmute.overlay(dev, level)) if p]
+        if len(parts) > 1:
+            return {k: v for p in parts for k, v in p.items()}
+        return parts[0] if parts else None
 
     def _add_entry(self, dev_id: str, entry: dict) -> Device | Hub | None:
         """Make the light (or hub) for a config entry and connect it in the background."""
@@ -478,8 +488,8 @@ class DeviceManager:
         out = []
         for dev_id, dev in list(self.devices.items()):
             st = self.states.get(dev_id)
-            if dev_id in self._identifying or dev_id == self.micmute.painted:
-                continue   # (flashing, or red for the muted microphone: the effect must not draw over it)
+            if dev_id in self._identifying or dev_id == self.micmute.painted or dev_id in self.attention.painted:
+                continue   # (flashing, red for the muted microphone, or pulsing for a program that wants you: the effect must not draw over it)
             if st and dev.streaming and dev.online and st.on and (st.mode == "effect" or st.pulses_plain) and dev.pixel_count:
                 out.append((dev, st))
         return out

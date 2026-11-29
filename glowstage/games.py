@@ -19,9 +19,15 @@ the launch option -gamestateintegration in Steam (Glowstage never changes Steam'
 League of Legends needs no file: Riot's own Live Client Data API answers on this PC while a match
 runs, and lol.py asks it once a switch in Setup → Games is on.
 
+War Thunder needs no file either: while you play, the game serves its state on this PC (port 8111, the
+one its own browser map uses), and warthunder.py asks it a few times a second while the game runs.
+
 Rocket League has its own Stats API (rocket_league.py): connecting switches it on in one line of the
 game's DefaultStatsAPI.ini (disconnecting puts the line back), and the game then sends its state to
 whoever connects to it on this PC, which is what the reader there does while a match runs.
+
+Elite Dangerous needs nothing at all (elite.py): the game writes Status.json and its journal into
+Saved Games on its own, and Glowstage reads those two files while EliteDangerous64.exe runs.
 
 Forza and the F1 games send their telemetry as UDP packets to an address typed into the game's own
 settings; racing.py opens one port per family (Forza, F1 and DiRT, OutGauge) on 127.0.0.1 while a switch in Setup → Games is on."""
@@ -39,9 +45,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import racing, rocket_league
+from .elite import EliteReader
 from .lol import ABSORB, END_LINGER, MIN_GAP, PAUSE, STALE, LolPoller
 from .racing import RacingListener
 from .rocket_league import RocketLeagueReader
+from .warthunder import PORT as WT_PORT, WtPoller
 from .devices.net import QuickHTTPServer
 
 log = logging.getLogger(__name__)
@@ -437,6 +445,10 @@ class Games:
         self._rl_file_there = False        # the game's ini asks for the Stats API now
         self._looking_rl = threading.Lock()
         self.racing = RacingListener(on_change=self._racing_noticed)
+        self.wt = WtPoller(on_change=self._wt_noticed)
+        self.elite = EliteReader(on_change=self._elite_noticed)
+        self._found_elite: tuple[float, bool] = (-1e9, False)    # Elite's folder in Saved Games is there
+        self._looking_elite = threading.Lock()
 
     def folder(self, fresh: bool = False) -> Path | None:
         """CS2's cfg folder. Fresh: looked up now (you're connecting). Otherwise the last answer,
@@ -482,6 +494,16 @@ class Games:
             self._rl_file_there = bool(folder and rocket_league.is_on(rocket_league.ini_path(folder)))
             self._found_rl = (time.monotonic(), folder)
 
+    def elite_found(self) -> bool:
+        """Whether Elite Dangerous has ever written its folder on this PC, the same way: never makes the window wait."""
+        if time.monotonic() - self._found_elite[0] > 60 and not self._looking_elite.locked():
+            threading.Thread(target=self._look_elite, name="find-elite", daemon=True).start()
+        return self._found_elite[1]
+
+    def _look_elite(self) -> None:
+        with self._looking_elite:
+            self._found_elite = (time.monotonic(), self.elite.folder_there())
+
     @property
     def settings(self) -> dict:
         return self.config.data.setdefault("games", {})
@@ -500,9 +522,15 @@ class Games:
             self._start_rl()
         if self.racing_on():
             self.racing.start(*self.racing_ports())
+        if self.elite_on():
+            self.elite.start()
+        if self.wt_on():
+            self._start_wt()
 
     def stop(self) -> None:
         self.lol.stop()
+        self.elite.stop()
+        self.wt.stop()
         self.rl.stop()
         self.racing.stop()
         self._unlisten()
@@ -764,6 +792,78 @@ class Games:
         """You're in a race in a racing game and it is sending."""
         return self.racing_on() and self.racing.in_race(now)
 
+    # -- Elite Dangerous --
+
+    def elite_on(self) -> bool:
+        return bool(self.settings.get("elite", False))
+
+    def set_elite(self, on) -> None:
+        """The switch in Setup → Games: follow the game's own files while it runs (off until you switch it on, like the other games)."""
+        on = bool(on)
+        self.settings["elite"] = on
+        self.config.save_soon()
+        if on:
+            self.elite.start()
+        else:
+            self.elite.stop()
+        self.on_change()
+
+    def _elite_noticed(self) -> None:
+        """The game starts or closes: tell the window (the rest it reads every second)."""
+        self.on_change()
+
+    def elite_active(self, now: float) -> bool:
+        """Elite Dangerous is running and its switch is on."""
+        return self.elite_on() and self.elite.running
+
+    # -- War Thunder --
+
+    def wt_settings(self) -> dict:
+        s = self.settings.get("wt")
+        return s if isinstance(s, dict) else {}
+
+    def wt_on(self) -> bool:
+        return bool(self.wt_settings().get("on"))
+
+    def wt_port(self) -> int:
+        return _port(self.wt_settings().get("port")) or WT_PORT
+
+    def wt_name(self) -> str:
+        return str(self.wt_settings().get("name") or "").strip()
+
+    def _start_wt(self) -> None:
+        self.wt.port = self.wt_port()
+        self.wt.set_name(self.wt_name())
+        self.wt.start()
+
+    def set_wt(self, on, port=None, name=None) -> None:
+        """The switch in Setup → Games: ask the game's own server (this PC, the port it answers on)
+        only while it's on, and know you by your in-game name. Nothing given for the port or the name: it stays."""
+        s = self.settings.setdefault("wt", {})
+        number = self.wt_port() if port in (None, "") else _port(port)
+        if number is None:
+            raise ValueError("A port is a number from 1024 to 65535")
+        words = (self.wt_name() if name is None else str(name)).strip()
+        if len(words) > 40:
+            raise ValueError("A War Thunder name is at most 40 characters")
+        s.update(on=bool(on), port=number, name=words)
+        self.config.save_soon()
+        self.wt.port = number
+        self.wt.set_name(words)
+        if on:
+            self.wt.start()
+        else:
+            self.wt.stop()
+        self.on_change()
+
+    def _wt_noticed(self) -> None:
+        """War Thunder opens or closes: tell the window (the rest it reads every second)."""
+        self.on_change()
+
+    def wt_active(self, now: float) -> bool:
+        """War Thunder is open (and the switch is on)."""
+        return self.wt_on() and self.wt.in_game(now)
+
     def _lol_noticed(self) -> None:
         """A match starts or ends: tell the window (the rest it reads every second)."""
         self.on_change()
@@ -787,7 +887,16 @@ class Games:
         rl = self.rl.snapshot(now)
         racing_on = self.racing_on()
         forza_port, f1_port, outgauge_port = self.racing_ports()
-        return {"racing": {
+        wt_on = self.wt_on()
+        wt = self.wt.snapshot(now)
+        elite_on = self.elite_on()
+        elite_where = self.elite.snapshot(now)["where"] if elite_on and self.elite.running else ""
+        return {"wt": {
+            "on": wt_on, "port": self.wt_port(), "name": self.wt_name(), "receiving": wt_on and wt["receiving"],
+            "inGame": wt_on and wt["inGame"], "inVehicle": wt_on and wt["inVehicle"], "kind": wt["kind"] if wt_on else "",
+        }, "elite": {
+            "on": elite_on, "found": elite_on and self.elite_found(), "running": elite_on and self.elite.running, "where": elite_where,
+        }, "racing": {
             "on": racing_on, "forzaPort": forza_port, "f1Port": f1_port, "outgaugePort": outgauge_port,
             "receiving": racing_on and self.racing.receiving(now), "inRace": racing_on and self.racing.in_race(now),
             "game": self.racing.label() if racing_on and self.racing.in_race(now) else "",

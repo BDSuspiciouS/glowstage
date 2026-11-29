@@ -157,7 +157,7 @@
     // ?home: Someone's home mode is on (presence.py): the plan is what describe() says, made up here
     presence: { on: /[?&]home/.test(location.search), lights: "room", groups: [], when: "sunset", at: "17:30", off: "23:30",
       plan: { on: "17:20", off: "23:40", day: "tonight", changes: 2 }, going: false, lit: 0 },
-    auto: (location.search.match(/[?&]auto=(cs2|lol|dota|rl|racing|call|live|game|video|music|app:[a-z0-9.]+)/) || [])[1] || null,
+    auto: (location.search.match(/[?&]auto=(cs2|lol|dota|rl|racing|elite|wt|call|live|game|video|music|app:[a-z0-9.]+)/) || [])[1] || null,
     // ?update=ready: downloaded and checked, waiting for a good moment; ?cantinstall: a folder it can't write to
     updating: { state: "idle", progress: 0, message: "", canInstall: !/[?&]cantinstall/.test(location.search),
       ready: /[?&]update=ready/.test(location.search) ? "0.9.11" : "" },
@@ -187,6 +187,11 @@
     micMute: { key: /[?&]micmute/.test(location.search) ? "scroll" : "", light: "", call: false, color: "", muted: false, shown: false,   // (?nokeys: no keyboard it knows the keys of)
       keys: [{ id: "scroll", label: "Scroll Lock" }, { id: "pause", label: "Pause" }, { id: "esc", label: "Esc" }, { id: "caps", label: "Caps Lock" }, { id: "num", label: "Num Lock" }],
       keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard", keys: ["Scroll Lock", "Pause", "Esc", "Caps Lock"] }] },
+    volumeKeys: { on: /[?&]volume\b/.test(location.search), color: "", level: 0.42, muted: false, shown: false,   // (?nokeys: no keyboard it knows the keys of)
+      keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard" }] },
+    attention: { on: /[?&]attention/.test(location.search), lights: "", color: "#ffb000", glow: false, glowLight: "", fullScreen: true, failed: false, groups: [],
+      programs: [["Discord", "#5865f2"], ["Teams", "#6264a7"], ["WhatsApp", "#25d366"], ["Slack", "#e01e5a"], ["Telegram", "#2aabee"], ["Signal", "#3a76f0"],
+        ["Outlook", "#0078d4"], ["Thunderbird", "#0a84ff"], ["Steam", "#66c0f4"], ["Zoom", "#2d8cff"]].map(([name, color]) => ({ name, color })) },
     games: { cs2: { found: true, connected: /[?&]cs2\b/.test(location.search), fileThere: true, receiving: /[?&]cs2\b/.test(location.search),
       inMatch: /[?&]cs2\b/.test(location.search), team: "CT", health: 87 },
       lol: { on: /[?&]lol\b/.test(location.search), receiving: /[?&]lol\b/.test(location.search),
@@ -195,11 +200,16 @@
         inMatch: /[?&]dota\b/.test(location.search), team: "radiant", health: 64 },
       rl: { found: true, connected: /[?&]rl\b/.test(location.search), fileThere: true, receiving: /[?&]rl\b/.test(location.search),
         inMatch: /[?&]rl\b/.test(location.search), team: "orange", boost: 64 },
+      elite: { on: /[?&]elite\b/.test(location.search), found: true, running: /[?&]elite\b/.test(location.search), where: /[?&]elite\b/.test(location.search) ? "in supercruise" : "" },
+      wt: { on: /[?&]wt\b/.test(location.search), port: 8111, name: "", receiving: /[?&]wt\b/.test(location.search),
+        inGame: /[?&]wt\b/.test(location.search), inVehicle: /[?&]wt\b/.test(location.search), kind: "air" },
       racing: { on: /[?&]racing\b/.test(location.search), forzaPort: 5300, f1Port: 20777, outgaugePort: 4444, receiving: /[?&]racing\b/.test(location.search),
         inRace: /[?&]racing\b/.test(location.search), game: (location.search.match(/[?&]racing=(Forza|F1 24|BeamNG.drive|Live for Speed|DiRT \/ GRID|iRacing|Assetto Corsa)/) || [])[1] || "Forza", seen: "", problem: "" } },
     settings: { recent_colors: ["#ff8800", "#2d9cff", "#ffb46b", "#9b59ff", "#00e0a0"], close_to_tray: true, start_minimized: false, restore_on_launch: true, autostart: false, show_strobe: true, glide: "smooth", theme: (location.search.match(/[?&]theme=(light|system|dark)/) || [])[1] || "dark", show_colors: /[?&]mycolors/.test(location.search) ? ["#ff3ca0", "#00d9ff", "#ffd000"] : [], soft_flashes: /[?&]soft/.test(location.search), auto_show: /[?&]auto=music/.test(location.search), show_input: micAsked === "usb" ? "mic-usb" : micAsked, auto_game: "preset:Gaming", auto_video: "", auto_call: /[?&]auto=call/.test(location.search) ? "preset:Gaming" : "", auto_live: /[?&](auto=live|obs)/.test(location.search) ? "preset:Focus" : "",
       lock_keys: /[?&]lockkeys/.test(location.search), lock_keys_which: ["caps", "num", "scroll"], lock_keys_color: "",
       mic_mute_key: /[?&]micmute/.test(location.search) ? "scroll" : "", mic_mute_light: "", mic_mute_call: false, mic_mute_color: "",
+      volume_keys: /[?&]volume\b/.test(location.search), volume_color: "",
+      attention: /[?&]attention/.test(location.search), attention_lights: "", attention_color: "#ffb000", attention_glow: false, attention_glow_light: "", attention_full_screen: true,
       lights_on_at_startup: true, pc_lights_off_at_shutdown: true, room_lights_off_at_shutdown: true, away_lights: "", flow: false,
       setup_done: !/[?&]tour\b/.test(location.search) },
   };
@@ -459,7 +469,10 @@
       if (k === "auto_update" && v && data.update && !data.updating.ready)   // the quiet download
         setTimeout(() => { data.updating.ready = data.update.version; data.revision++; }, 1500);
       if (k.startsWith("lock_keys")) Object.assign(data.lockKeys, { on: !!data.settings.lock_keys, which: data.settings.lock_keys_which, color: data.settings.lock_keys_color });
+      if (k.startsWith("volume_")) Object.assign(data.volumeKeys, { on: !!data.settings.volume_keys, color: data.settings.volume_color });
       if (k.startsWith("mic_mute")) Object.assign(data.micMute, { key: data.settings.mic_mute_key, light: data.settings.mic_mute_light, call: !!data.settings.mic_mute_call, color: data.settings.mic_mute_color });
+      if (k.startsWith("attention")) Object.assign(data.attention, { on: !!data.settings.attention, lights: data.settings.attention_lights, color: data.settings.attention_color,
+        glow: !!data.settings.attention_glow, glowLight: data.settings.attention_glow_light, fullScreen: data.settings.attention_full_screen !== false });
       data.revision++; return ok();
     },
     stop_automation: () => { data.auto = null; data.revision++; return ok(); },
@@ -572,7 +585,14 @@
       const here = /[?&]racing\b/.test(location.search);
       Object.assign(data.games.racing, { on: !!on, forzaPort: forza, f1Port: f1, outgaugePort: gauge, receiving: !!on && here, inRace: !!on && here });
       data.revision++; return ok(); },
+    games_elite: on => { Object.assign(data.games.elite, { on: !!on, running: !!on && /[?&]elite\b/.test(location.search), where: !!on && /[?&]elite\b/.test(location.search) ? "in supercruise" : "" }); data.revision++; return ok(); },
     games_lol: on => { Object.assign(data.games.lol, { on: !!on, receiving: !!on && /[?&]lol\b/.test(location.search), inMatch: !!on && /[?&]lol\b/.test(location.search) }); data.revision++; return ok(); },
+    games_wt: (on, port, name) => {
+      port = Number(port) || 8111;
+      if (port < 1024 || port > 65535) return Promise.resolve({ ok: false, error: "A port is a number from 1024 to 65535" });
+      const here = /[?&]wt\b/.test(location.search);
+      Object.assign(data.games.wt, { on: !!on, port, name: String(name || "").trim(), receiving: !!on && here, inGame: !!on && here, inVehicle: !!on && here });
+      data.revision++; return ok(); },
     games_dota_connect: () => { Object.assign(data.games.dota, { connected: true }); data.revision++; return ok(); },
     games_dota_disconnect: () => { Object.assign(data.games.dota, { connected: false, receiving: false, inMatch: false }); data.revision++; return ok(); },
     games_rl_connect: () => { Object.assign(data.games.rl, { connected: true, fileThere: true }); data.revision++; return ok(); },

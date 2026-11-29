@@ -39,7 +39,7 @@ POLL = 0.4              # seconds between two looks at the mute
 CALL_POLL = 2.0         # ... and at which programs use the microphone (that one reads the registry)
 RED: RGB = (255, 0, 0)
 CONSOLE, COMMUNICATIONS = 0, 2          # eConsole, eCommunications
-CAPTURE = 1                             # eCapture
+RENDER, CAPTURE = 0, 1                  # eRender (what the PC plays: volume.py), eCapture
 
 # key -> (name in the window, virtual key, OpenRGB names, Razer grid spot (row, column))
 KEYS = {
@@ -139,7 +139,10 @@ def _interface(ptr: int):
 
 class Endpoints:
     """The default recording device of a role, as Windows has it. Each call makes its own COM
-    objects and lets them go again, on whatever thread asks; it raises OSError when anything fails."""
+    objects and lets them go again, on whatever thread asks; it raises OSError when anything fails.
+    (volume.py asks the playback device the same way: FLOW = RENDER.)"""
+
+    FLOW = CAPTURE
 
     CLSID_ENUMERATOR = "{BCDE0395-E52F-467C-8E3D-C4579291692E}"
     IID_ENUMERATOR = "{A95664D2-9614-4F35-A746-DE8DB63617E6}"
@@ -155,7 +158,7 @@ class Endpoints:
             with _interface(enum.value):
                 dev = ctypes.c_void_p()
                 _method(enum.value, 4, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))(
-                    CAPTURE, role, ctypes.byref(dev))
+                    self.FLOW, role, ctypes.byref(dev))
                 with _interface(dev.value):
                     yield dev.value
 
