@@ -274,6 +274,19 @@
         <input id="hex" class="text-input hex-input num" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Color code, like #ff8800">
         <button id="eyedropper" class="btn pipette-btn" type="button" title="Pick a color from anywhere on your screen" hidden><svg aria-hidden="true" focusable="false"><use href="#i-pipette"/></svg>Pick from screen</button>
       </div>
+      <div class="pulse" data-pulse>
+        <label class="field-row fx-flow">
+          <span class="field-label">Music</span>
+          <span class="fx-flow-text">Pulse with the music</span>
+          <input type="checkbox" class="switch pulse-on" role="switch" aria-label="Pulse with the music">
+        </label>
+        <div class="field-row pulse-strength" hidden>
+          <span class="field-label">Strength</span>
+          <input type="range" class="pulse-range" min="1" max="100" aria-label="Pulse strength">
+          <span class="num muted fx-speed-val pulse-val"></span>
+        </div>
+        <p class="hint pulse-note" hidden></p>
+      </div>
     </section>
 
     <section id="tab-effects" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-effects" hidden>
@@ -310,6 +323,19 @@
         <span class="fx-flow-text">From light to light, along the stage</span>
         <input type="checkbox" id="fx-flow-on" class="switch" role="switch" aria-label="Flow from light to light">
       </label>
+      <div class="pulse" data-pulse>
+        <label class="field-row fx-flow">
+          <span class="field-label">Music</span>
+          <span class="fx-flow-text">Pulse with the music</span>
+          <input type="checkbox" class="switch pulse-on" role="switch" aria-label="Pulse with the music">
+        </label>
+        <div class="field-row pulse-strength" hidden>
+          <span class="field-label">Strength</span>
+          <input type="range" class="pulse-range" min="1" max="100" aria-label="Pulse strength">
+          <span class="num muted fx-speed-val pulse-val"></span>
+        </div>
+        <p class="hint pulse-note" hidden></p>
+      </div>
       <p id="fx-note" class="hint fx-note"></p>
       <div id="fx-screen" hidden>
         <label class="field-row fx-screen">

@@ -15,7 +15,7 @@ import time
 import winreg
 from ctypes import wintypes as wt
 from pathlib import Path
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, unescape
 
 from .paths import APP_DIR, APP_ID, APP_NAME, FROZEN, INSTALL_DIR, LEGACY_APP_DIR, RES_DIR, launch_command
 
@@ -177,25 +177,47 @@ def openrgb_task() -> str:
     return _TASK_NAMES[0]
 
 
-def openrgb_task_command() -> str | None:
-    """The command the registered task runs, or None if there is no task."""
+def _element(xml: str, tag: str) -> str:
+    start, end = xml.find(f"<{tag}>"), xml.find(f"</{tag}>")
+    return unescape(xml[start + len(tag) + 2:end]) if start >= 0 and end > start else ""
+
+
+def openrgb_task_action() -> tuple[str, str] | None:
+    """The command the registered task runs and its arguments, or None if there is no task."""
     xml = _task_xml(openrgb_task())
     if xml is None:
         return None
-    start = xml.find("<Command>")
-    end = xml.find("</Command>")
-    return xml[start + 9:end] if start >= 0 and end > start else ""
+    return _element(xml, "Command"), _element(xml, "Arguments")
+
+
+def openrgb_task_command() -> str | None:
+    """The command the registered task runs, or None if there is no task."""
+    action = openrgb_task_action()
+    return None if action is None else action[0]
+
+
+# In the task's arguments this stands for the port, filled in each time it is started (see
+# run_openrgb_task): Windows may keep OpenRGB's port for itself after a restart, and with the port
+# written into the task, a new one would mean a new Windows prompt every time.
+PORT_ARG = "$(Arg0)"
+
+
+def task_arguments(args: list[str]) -> str:
+    return " ".join(f'"{a}"' if " " in a else a for a in args)
 
 
 def create_openrgb_task(exe: Path, args: list[str], timeout: float = 90.0) -> bool:
-    """Register the task (Windows asks for approval once). True when it exists afterwards."""
+    """Register the task (Windows asks for approval once). True when it runs what was asked
+    afterwards: a task from before may exist already, so "it exists" isn't enough, the
+    registration that was just approved may not have replaced it yet."""
     params = f'/Create /TN "{openrgb_task()}" /XML "{write_openrgb_task_xml(exe, args)}" /F'
     rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", "schtasks.exe", params, None, 0)
     if rc <= 32:
         return False  # approval was declined
+    want = (str(exe), task_arguments(args))
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if openrgb_task_command() is not None:
+        if openrgb_task_action() == want:
             return True
         time.sleep(0.5)
     return False
@@ -203,7 +225,7 @@ def create_openrgb_task(exe: Path, args: list[str], timeout: float = 90.0) -> bo
 
 def write_openrgb_task_xml(exe: Path, args: list[str]) -> Path:
     user = f"{os.environ.get('USERDOMAIN', '')}\\{os.environ.get('USERNAME', '')}".lstrip("\\")
-    arguments = " ".join(f'"{a}"' if " " in a else a for a in args)
+    arguments = task_arguments(args)
     xml = f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
@@ -238,8 +260,22 @@ def write_openrgb_task_xml(exe: Path, args: list[str]) -> Path:
     return path
 
 
-def run_openrgb_task() -> bool:
-    r = subprocess.run(["schtasks", "/Run", "/TN", openrgb_task()], capture_output=True, creationflags=NO_WINDOW)
+def run_openrgb_task(port: int | None = None) -> bool:
+    """Start the task; with a port, for a task that has PORT_ARG in its arguments. schtasks can't
+    pass a value to a task, Task Scheduler's own interface can (IRegisteredTask.Run): PowerShell
+    reaches it without anything to install."""
+    name = openrgb_task()
+    if port is None:
+        r = subprocess.run(["schtasks", "/Run", "/TN", name], capture_output=True, creationflags=NO_WINDOW)
+        return r.returncode == 0
+    folder, _, leaf = name.rpartition("\\")
+    script = ("$ErrorActionPreference='Stop';$s=New-Object -ComObject Schedule.Service;$s.Connect();"
+              f"[void]$s.GetFolder('\\{folder}').GetTask('{leaf}').Run('{int(port)}')")
+    try:
+        r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                           capture_output=True, timeout=30, creationflags=NO_WINDOW)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
     return r.returncode == 0
 
 

@@ -22,6 +22,9 @@ class LightState:
     # Your own colors for the everyday looks (effects.py): 2 to 5 as #rrggbb, or none = the look's
     # own colors. (Not "palette": that name is the WLED palette above, already saved in configs.)
     my_colors: list = field(default_factory=list)
+    # "Pulse with the music" (pulse.py): 0 = off, 1..100 = how far the light dips between beats.
+    # Old states have none and load as off.
+    pulse: int = 0
 
     @classmethod
     def from_dict(cls, data: dict | None) -> "LightState":
@@ -44,7 +47,16 @@ class LightState:
         if self.mode not in MODES:
             self.mode = "color"
         self.my_colors = clean_my_colors(self.my_colors)
+        try:
+            self.pulse = int(max(0, min(100, int(self.pulse))))
+        except (TypeError, ValueError):     # (a damaged setting means off, it never stops a light from loading)
+            self.pulse = 0
         return self
+
+    @property
+    def pulses_plain(self) -> bool:
+        """A plain color that pulses with the music: it is streamed like an effect (engine.py)."""
+        return self.on and self.mode == "color" and self.pulse > 0
 
 
 MY_COLORS_MIN, MY_COLORS_MAX = 2, 5

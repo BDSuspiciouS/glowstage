@@ -446,6 +446,7 @@ function openrgbSection() {
     h("h3", { text: "PC lighting (OpenRGB)" }),
     h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (ok ? " is-on" : " is-warn") }),
       ok ? `Connected · ${pcCount} PC device${pcCount === 1 ? "" : "s"}` : (o.message || o.status)),
+    o.portNote ? h("p", { class: "hint", text: o.portNote }) : null,
     installBlock(o),
     o.path ? h("p", { class: "hint", style: "margin-bottom:12px",
       text: o.pawnio
@@ -1129,6 +1130,24 @@ function lockKeysRows() {
   return out;
 }
 
+function autoUpdateRows(s) {
+  const can = !!(S.data.updating || {}).canInstall;
+  return [
+    h("label", { class: "toggle-row" }, h("span", { text: "Install updates by themselves" }),
+      h("input", { type: "checkbox", checked: !!s.auto_update && can, disabled: !can,
+        onchange: async e => {
+          await call("set_setting", "auto_update", e.target.checked);
+          if (e.target.checked && !s.check_updates) {     // (it only hears of a new version through that check)
+            await call("set_setting", "check_updates", true);
+            toast("Checking once a day for a new version is on too");
+          }
+          refresh(true);
+        } })),
+    !can ? h("p", { class: "hint", text: "This copy of Glowstage can't update itself (it isn't the installed app, or its folder can't be written to), so this setting does nothing." })
+      : s.auto_update ? h("p", { class: "hint", text: "New versions are downloaded and checked in the background. They go in when you quit Glowstage, or when this PC has had no keyboard or mouse use for 20 minutes and no light show, game or app look, call or focus timer is running. Never while you are using the window." }) : null,
+  ];
+}
+
 function appSection() {
   const s = S.data.settings;
   const row = (key, label) => h("label", { class: "toggle-row" }, h("span", { text: label }),
@@ -1156,6 +1175,7 @@ function appSection() {
     s.soft_flashes ? h("p", { class: "hint", text: "For people who are sensitive to flashing light. Lightning, kills in games and the beats of the light show swell softly instead, and the light show leaves out its strobes." }) : null,
     ...lockKeysRows(),
     row("check_updates", "Check once a day for a new version (asks GitHub; sends nothing about you)"),
+    ...autoUpdateRows(s),
     row("hotkeys", "Hotkeys from any program: your lights, presets and timers from a key, also in a game"),
     h("p", { class: "hint", text: keySummary() }),
     s.hotkeys && (S.data.hotkeysTaken || []).length

@@ -11,6 +11,9 @@ puts it in place of itself.
 
 Settings, lights and presets live in %APPDATA%\\Glowstage and stay as they are. Only the built
 app (Glowstage.exe) can update itself; from a source checkout the update note links to GitHub.
+
+With "Install updates by themselves" on (AutoUpdate below) steps 1 and 2 run quietly in the
+background as soon as a new version is known, and step 3 waits for a moment that bothers nobody.
 """
 
 from __future__ import annotations
@@ -36,6 +39,10 @@ LATEST_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
 DOWNLOADS = f"https://github.com/{REPO}/releases/download/"
 UPDATE_DIR = DATA_DIR / "update"
 EXE = "Glowstage.exe"
+READY_FILE = "ready.json"       # in UPDATE_DIR: written once a download is checked and unpacked
+IDLE_AFTER = 20 * 60            # seconds without a key or mouse move before it may restart by itself
+TICK = 60                       # how often the automatic update looks at the situation
+RETRY_AFTER = 24 * 3600         # a download that failed is tried again a day later
 
 
 def _version(text: str) -> tuple[int, ...]:
@@ -56,6 +63,38 @@ def can_install(folder: Path = INSTALL_DIR) -> bool:
         return False
 
 
+def idle_seconds() -> float | None:
+    """Seconds since the last key or mouse move on this PC (GetLastInputInfo); None when Windows won't say."""
+    try:
+        import ctypes
+        from ctypes import wintypes as wt
+
+        class LASTINPUTINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wt.UINT), ("dwTime", wt.DWORD)]
+
+        info = LASTINPUTINFO(ctypes.sizeof(LASTINPUTINFO), 0)
+        user32, kernel32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+        kernel32.GetTickCount.restype = wt.DWORD
+        if not user32.GetLastInputInfo(ctypes.byref(info)):
+            return None
+        return ((kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000.0   # (the tick count wraps after 49 days)
+    except Exception:
+        return None
+
+
+def ready_update() -> dict | None:
+    """A download that was checked and unpacked and is newer than this app: {"version", "exe"}, else None.
+    The files are looked at again here, so a folder somebody cleaned out is never offered."""
+    try:
+        info = json.loads((UPDATE_DIR / READY_FILE).read_text(encoding="utf-8"))
+        version, exe = str(info["version"]), Path(info["exe"])
+        if _version(version) > _version(VERSION) and exe.is_file() and exe.resolve().is_relative_to(UPDATE_DIR.resolve()):
+            return {"version": version, "exe": exe}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
 class Updater:
     def __init__(self, on_change, quit_app):
         self.on_change = on_change
@@ -64,17 +103,56 @@ class Updater:
         self.progress = 0.0
         self.message = ""
         self._thread: threading.Thread | None = None
+        self._quiet = False                       # the running download is the background one
+        self._then_install: bool | None = None   # "Update now" came in during that one: show the window after?
 
     def describe(self) -> dict:
+        ready = ready_update()
         return {"state": self.state, "progress": round(self.progress, 3), "message": self.message,
-                "canInstall": can_install()}
+                "canInstall": can_install(), "ready": ready["version"] if ready else ""}
 
     def start(self, show_window: bool, latest_url: str = LATEST_URL) -> None:
+        """Update now: with the files already here it goes straight to the swap, else it downloads first."""
         if self._thread and self._thread.is_alive():
+            if self._quiet:      # the quiet download is under way: let it carry on, then install
+                self._then_install = show_window
+                self._set("downloading", 0.0, "Getting the new version…")
             return
         self._set("downloading", 0.0, "Getting the new version…")
         self._thread = threading.Thread(target=self._run, args=(show_window, latest_url), name="update", daemon=True)
         self._thread.start()
+
+    def start_quiet(self, latest_url: str = LATEST_URL) -> None:
+        """Download and check the new version without a word in the window (the automatic update)."""
+        if self._thread and self._thread.is_alive():
+            return
+        self._quiet, self._then_install = True, None
+        self._thread = threading.Thread(target=self._run_quiet, args=(latest_url,), name="update-quiet", daemon=True)
+        self._thread.start()
+
+    def _run_quiet(self, latest_url: str) -> None:
+        try:
+            self.prepare(latest_url, quiet=True)
+        except Exception as e:      # nothing to show: the next try is tomorrow, and a failed check never installs
+            log.info("Automatic update: the download didn't work (%s)", e)
+            asked = self._then_install is not None
+            self._quiet = False
+            if asked:     # (somebody pressed "Update now" meanwhile: they hear about it)
+                self._set("failed", 0.0, f"The update didn't work: {e}. Your Glowstage is unchanged.")
+            return
+        log.info("Automatic update: the new version is downloaded and checked")
+        asked, self._quiet = self._then_install, False
+        if asked is not None:
+            self._run(asked, latest_url)
+        else:
+            self.on_change()
+
+    def launch_install(self, exe: Path, show_window: bool, stay_closed: bool = False) -> None:
+        """Start the new copy so it swaps itself in once this one has closed."""
+        extra = ["--stay-closed"] if stay_closed else [] if show_window else ["--minimized"]
+        subprocess.Popen([str(exe), "--install-update", str(INSTALL_DIR), "--after", str(os.getpid()), *extra],
+                         cwd=str(exe.parent),
+                         creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
 
     def _set(self, state: str, progress: float | None = None, message: str | None = None) -> None:
         self.state = state
@@ -86,21 +164,21 @@ class Updater:
 
     def _run(self, show_window: bool, latest_url: str) -> None:
         try:
-            exe = self.prepare(latest_url)
+            ready = ready_update()      # (already downloaded and checked, maybe by the automatic update)
+            exe = ready["exe"] if ready else self.prepare(latest_url)
             self._set("installing", 1.0, "Installing: Glowstage restarts in a moment…")
             log.info("Update: starting %s to install it", exe)
-            subprocess.Popen([str(exe), "--install-update", str(INSTALL_DIR), "--after", str(os.getpid()),
-                              *([] if show_window else ["--minimized"])],
-                             cwd=str(exe.parent),
-                             creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+            self.launch_install(exe, show_window)
             time.sleep(0.5)
             self.quit_app()
         except Exception as e:
             log.warning("Update failed: %s", e)
             self._set("failed", 0.0, f"The update didn't work: {e}. Your Glowstage is unchanged.")
 
-    def prepare(self, latest_url: str = LATEST_URL) -> Path:
-        """Download, check and unpack the latest release. Returns the new Glowstage.exe."""
+    def prepare(self, latest_url: str = LATEST_URL, quiet: bool = False) -> Path:
+        """Download, check and unpack the latest release. Returns the new Glowstage.exe. Quiet: the
+        window hears nothing until it is done."""
+        (UPDATE_DIR / READY_FILE).unlink(missing_ok=True)     # (not "ready" while this runs, nor if it fails)
         req = urllib.request.Request(latest_url, headers={"User-Agent": f"Glowstage/{VERSION}",
                                                           "Accept": "application/vnd.github+json"})
         with urllib.request.urlopen(req, timeout=15) as r:
@@ -127,10 +205,11 @@ class Updater:
                 f.write(chunk)
                 sha.update(chunk)
                 got += len(chunk)
-                if size:
+                if size and not quiet:
                     self.progress = min(0.99, got / size)
                     self.message = f"Getting the new version… {got / 1e6:.0f} of {size / 1e6:.0f} MB"
-        self._set("checking", 1.0, "Checking the download…")
+        if not quiet:
+            self._set("checking", 1.0, "Checking the download…")
         problem = ("the download is incomplete" if size and got != size
                    else "the download doesn't match what GitHub lists for it"
                    if digest.startswith("sha256:") and sha.hexdigest() != digest[7:].lower() else "")
@@ -150,6 +229,7 @@ class Updater:
         exe = target / "Glowstage" / EXE
         if not exe.is_file():
             raise ValueError("the download has no Glowstage.exe")
+        (UPDATE_DIR / READY_FILE).write_text(json.dumps({"version": version, "exe": str(exe)}), encoding="utf-8")
         return exe
 
 
@@ -209,6 +289,8 @@ def run_install(argv: list[str]) -> None:
     source = Path(sys.executable).resolve().parent
     ok = install(source, target)
     log.info("Update %s: %s", "installed" if ok else "failed, the old version is back", target)
+    if "--stay-closed" in argv:     # swapped in while Glowstage was being quit: it stays quit, the next start is the new one
+        return
     args = [str(target / EXE), *(["--minimized"] if "--minimized" in argv else []), "--updated" if ok else "--update-failed"]
     subprocess.Popen(args, cwd=str(target), creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
 
@@ -218,7 +300,111 @@ def clean_up() -> None:
     try:
         here = Path(sys.executable).resolve()
         if UPDATE_DIR.is_dir() and UPDATE_DIR.resolve() not in here.parents:
-            shutil.rmtree(UPDATE_DIR, ignore_errors=True)
+            ready = ready_update()      # a download waiting for its moment stays; everything else goes
+            if ready is None:
+                shutil.rmtree(UPDATE_DIR, ignore_errors=True)
+            else:
+                keep = {ready["exe"].resolve().parents[1], (UPDATE_DIR / READY_FILE).resolve()}
+                for item in UPDATE_DIR.iterdir():
+                    if item.resolve() not in keep:
+                        shutil.rmtree(item, ignore_errors=True) if item.is_dir() else item.unlink(missing_ok=True)
         shutil.rmtree(INSTALL_DIR / "_old", ignore_errors=True)
     except OSError:
         pass
+
+
+# ---- installing by itself ---------------------------------------------------------------------
+
+class AutoUpdate:
+    """"Install updates by themselves" (Setup > App, off unless chosen). Once a new version is known
+    it is downloaded and checked quietly, and put in place at a moment that bothers nobody:
+
+    - when Glowstage is quit from the tray (the new copy swaps in after this one has closed, and
+      stays closed: you quit it, so it doesn't start up again),
+    - at the next start, when Windows shut down while it was waiting (a shutdown gives a couple of
+      seconds: too little to move a whole app, and a swap cut short would break it),
+    - or after 20 minutes without a key or mouse move, when no light show, game or app look, call
+      or focus timer runs, nobody is away, and the lights come back by themselves after a restart.
+    Never while the window is in use: that is what the 20 minutes without input rule means.
+    """
+
+    def __init__(self, config, online, updater: Updater, busy, away=lambda: False, idle=idle_seconds,
+                 now=time.time):
+        self.config, self.online, self.updater = config, online, updater
+        self.busy = busy              # () -> bool: a light show, game look, call, focus timer... is running
+        self.away = away              # () -> bool: nobody is watching (the PC is locked, the screen off)
+        self.idle, self.now = idle, now
+        self._stop = threading.Event()
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.config["settings"].get("auto_update", False)) and can_install()
+
+    def start(self) -> None:
+        threading.Thread(target=self._run, name="auto-update", daemon=True).start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _run(self) -> None:
+        if self._stop.wait(60):          # let the app start first
+            return
+        while True:
+            try:
+                self.tick()
+            except Exception:
+                log.exception("Automatic update failed")
+            if self._stop.wait(TICK):
+                return
+
+    def tick(self) -> str:
+        """Look at the situation once. Returns what it started: "download", "install" or "" (nothing)."""
+        if not self.enabled:
+            return ""
+        latest = self.online.update()
+        up = self.updater
+        if not latest or up.state in ("downloading", "checking", "installing"):
+            return ""
+        ready = ready_update()
+        if ready is None or _version(ready["version"]) < _version(latest["version"]):
+            tried = self.online.cache.get("auto_tried") or {}
+            if tried.get("version") == latest["version"] and self.now() - float(tried.get("at", 0)) < RETRY_AFTER:
+                return ""            # it didn't work lately: tomorrow
+            self.online.cache["auto_tried"] = {"version": latest["version"], "at": self.now()}
+            self.config.save_soon()
+            up.start_quiet()
+            return "download"
+        if not self.may_restart():
+            return ""
+        up.start(show_window=False)
+        return "install"
+
+    def may_restart(self) -> bool:
+        """The moment is right for a restart right now, with nobody looking."""
+        idle = self.idle()
+        return (idle is not None and idle >= IDLE_AFTER and not self.busy() and not self.away()
+                and bool(self.config["settings"].get("restore_on_launch", True)))
+
+    def install_on_quit(self, windows_shutdown: bool = False) -> bool:
+        """Glowstage is being quit: when a checked download is waiting, let it swap in once we have
+        closed. Not in a Windows shutdown: that one waits for the next start."""
+        ready = ready_update()
+        if not self.enabled or windows_shutdown or ready is None or self.updater.state == "installing":
+            return False
+        log.info("Automatic update: installing %s while Glowstage quits", ready["version"])
+        self.updater.launch_install(ready["exe"], show_window=False, stay_closed=True)
+        return True
+
+    def install_at_start(self, show_window: bool, after_update: bool = False) -> bool:
+        """Glowstage has just started and a checked download is waiting (Windows shut down before it
+        could swap): put it in now, before the window. One try per version, so it never loops."""
+        ready = ready_update()
+        if not self.enabled or ready is None or after_update:
+            return False
+        if self.online.cache.get("auto_start_tried") == ready["version"]:
+            return False
+        self.online.cache["auto_start_tried"] = ready["version"]
+        self.config.save_now()
+        log.info("Automatic update: installing %s at the start", ready["version"])
+        self.updater.launch_install(ready["exe"], show_window=show_window)
+        return True

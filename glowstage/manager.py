@@ -150,7 +150,7 @@ def solid(state: LightState, cap: int | None = None) -> RGB | None:
     `cap`: the night limit's ceiling (night.py), which Device.apply keeps to as well."""
     if not state.on:
         return (0, 0, 0)
-    if state.mode != "color":
+    if state.mode != "color" or state.pulse:     # (a pulsing color is streamed, not solid)
         return None
     brightness = state.brightness if cap is None else min(state.brightness, cap)
     return scale(hex_to_rgb(state.color), brightness / 100)
@@ -177,7 +177,7 @@ class DeviceManager:
         self.force_on = False                # set when started with Windows: lights come on
         self._forced: set[str] = set()
         self._stop = threading.Event()
-        self.openrgb = OpenRGBProvider(config["openrgb"], self._on_openrgb_change)
+        self.openrgb = OpenRGBProvider(config["openrgb"], self._on_openrgb_change, config.save_soon)
         self.razer = RazerChroma(config["razer"], self._on_razer_change, config.save_soon)   # (Razer Synapse: devices/razer_chroma.py)
         self._razer_up: set[str] = set()      # Razer lights this session that answered and got their look
         self.steelseries = SteelSeriesProvider(config["steelseries"], self._on_steelseries_change, config.save_soon)   # (SteelSeries GG's GameSense, beta)
@@ -463,7 +463,7 @@ class DeviceManager:
             st = self.states.get(dev_id)
             if dev_id in self._identifying:
                 continue   # (flashing: the effect must not draw over it)
-            if st and dev.streaming and dev.online and st.on and st.mode == "effect" and dev.pixel_count:
+            if st and dev.streaming and dev.online and st.on and (st.mode == "effect" or st.pulses_plain) and dev.pixel_count:
                 out.append((dev, st))
         return out
 

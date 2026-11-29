@@ -341,6 +341,7 @@ function renderHomeNotes() {
   const up = S.data.update;
   const upd = S.data.updating || {};
   const busy = ["downloading", "checking", "installing"].includes(upd.state);
+  const waiting = !!upd.ready && upd.canInstall && upd.state !== "failed";   // downloaded and checked, waiting for a good moment
   const showUpdate = up && up.version && (busy || upd.state === "failed" || dismissedUpdate() !== up.version);
   if (S.data.updateResult && !S.updateToldOnce) {
     S.updateToldOnce = true;
@@ -366,7 +367,7 @@ function renderHomeNotes() {
   const night = S.data.night && S.data.night.active ? S.data.night : null;
   const home = S.data.presence && S.data.presence.on ? S.data.presence : null;
   const news = !S.newsClosed && S.data.whatsNew;
-  const sig = JSON.stringify([home && [home.plan, home.going], showUpdate && up, showSupport, S.data.auto, upd.state, Math.round((upd.progress || 0) * 50), upd.message,
+  const sig = JSON.stringify([home && [home.plan, home.going], showUpdate && up, showSupport, S.data.auto, upd.state, upd.ready, Math.round((upd.progress || 0) * 50), upd.message,
     sleep && sleep.until, wake && wake.until, cycle && [cycle.now, cycle.next, cycle.at], focus && [focus.phase, focus.label, focus.text], !!S.data.wallpaper, paused, night && [night.max, night.until], news && news.version, showOff && gone.map(d => [d.id, d.name, d.error]), S.offChecking]);
   if (host.dataset.sig === sig) return;
   host.dataset.sig = sig;
@@ -454,12 +455,14 @@ function renderHomeNotes() {
         h("div", { class: "progress", style: "margin:8px 0 0" }, h("span", { style: `width:${Math.round((upd.progress || 0) * 100)}%` })))) : null,
     showUpdate && !busy ? h("div", { class: "note card", role: "status" },
       h("span", { class: "note-icon" }, icon("spark")),
-      h("div", { class: "note-text" }, h("strong", { text: upd.state === "failed" ? "The update didn't work" : `Glowstage ${up.version} is out` }),
+      h("div", { class: "note-text" }, h("strong", { text: upd.state === "failed" ? "The update didn't work"
+          : waiting ? `Glowstage ${upd.ready} is ready` : `Glowstage ${up.version} is out` }),
         h("span", { class: "muted", text: upd.state === "failed" ? upd.message
+          : waiting ? "It installs when you quit, or now. Your lights, presets and settings stay as they are."
           : upd.canInstall ? "Update with one click: Glowstage gets it from GitHub, checks it and restarts. Your lights, presets and settings stay as they are."
           : "Download it from GitHub: your lights, presets and settings stay as they are." })),
       h("div", { class: "note-actions" },
-        upd.canInstall ? h("button", { class: "btn btn-primary", type: "button", text: upd.state === "failed" ? "Try again" : "Update now",
+        upd.canInstall ? h("button", { class: "btn btn-primary", type: "button", text: upd.state === "failed" ? "Try again" : waiting ? "Install now" : "Update now",
           onclick: async () => { await call("install_update"); refresh(true); } }) : null,
         h("button", { class: upd.canInstall ? "btn" : "btn btn-primary", type: "button", text: upd.canInstall ? "What's new" : "Download",
           onclick: () => call("open_link", up.url) }),
@@ -497,6 +500,15 @@ function showNew(where) {
     return;
   }
   if (where === "search") return openSearch();
+  if (where === "pulse") {                // Color & effects for all lights, at the "Pulse with the music" switch
+    $("#all-color").click();
+    switchTab("effects");
+    setTimeout(() => {
+      const sw = document.querySelector("#tab-effects .pulse-on");
+      if (sw) { sw.scrollIntoView({ block: "center", behavior: smoothScroll() }); sw.focus({ preventScroll: true }); }
+    }, 120);
+    return;
+  }
   if (where.startsWith("setup:")) {
     go("setup");
     setTimeout(() => { const s = $("#set-" + where.slice(6)); if (s) s.scrollIntoView({ block: "start", behavior: smoothScroll() }); }, 60);
@@ -748,6 +760,14 @@ function typeIcon(d) {
   return "strip";
 }
 
+/* "Pulse with the music" (glowstage/pulse.py) works on the everyday looks and on a plain color; the music looks and the
+   light show already move to the sound, and a light's built-in effect runs on the light itself. */
+function pulsesWithMusic(st) {
+  if (!st || !(st.pulse > 0) || !st.on || st.mode === "native") return false;
+  const fx = st.mode === "effect" && S.data && S.data.effects.find(e => e.id === st.effect);
+  return !(fx && (fx.group === "music" || fx.id === "screen_sound"));
+}
+
 function stripMeta(d) {
   if (d.paired === false) return { text: "Not paired", warn: true };
   if (!d.online) return { text: d.error || "Offline", warn: true };
@@ -761,7 +781,7 @@ function stripMeta(d) {
     const fx = list && list.find(e => String(e.id) === String(d.state.native));
     what = fx ? fx.name : "Built-in effect";
   }
-  return { text: `${what} · ${d.state.brightness}%` };
+  return { text: `${what} · ${d.state.brightness}%${pulsesWithMusic(d.state) ? " · pulses with the music" : ""}` };
 }
 
 /* ============================== sliders ============================== */
@@ -1709,7 +1729,29 @@ function showKelvin() {
   $("#kelvin-val").textContent = S.kelvin ? text : "";
 }
 
+/** The "Pulse with the music" switch and its strength, in both Color and Effects. */
+const PULSE_DEFAULT = 40;
+function renderPulse() {
+  const st = currentFxState(), fx = st.mode === "effect" && S.data.effects.find(e => e.id === st.effect);
+  const moving = !!fx && (fx.group === "music" || fx.id === "screen_sound"), native = st.mode === "native";
+  const on = (st.pulse || 0) > 0;
+  for (const box of document.querySelectorAll("[data-pulse]")) {
+    $(".pulse-on", box).checked = on;
+    const row = $(".pulse-strength", box), range = $(".pulse-range", box);
+    row.hidden = !on;
+    if (document.activeElement !== range) range.value = st.pulse || PULSE_DEFAULT;
+    $(".pulse-val", box).textContent = st.pulse || PULSE_DEFAULT;
+    const note = $(".pulse-note", box);
+    note.textContent = moving ? "This look already moves to the music, so the pulse isn't used."
+      : native && on ? "A built-in effect runs on the light itself, so it can't pulse. Pick a color or an effect from Glowstage."
+      : on ? "The light swells a little on each beat and eases back. In silence it keeps its own brightness. Slow lights (like Hue) get a gentler version."
+      : "";
+    note.hidden = !note.textContent;
+  }
+}
+
 function renderColor() {
+  renderPulse();
   const p = primary();
   const color = p && hexToRgb(p.state.color) ? p.state.color : "#ffffff";
   const [hh, s] = rgbToHsv(hexToRgb(color));
@@ -2318,6 +2360,7 @@ function startFxMine() {
 
 function renderEffects() {
   buildEffects();
+  renderPulse();
   const st = currentFxState();
   for (const card of document.querySelectorAll("#fx-grid .fx-card")) {
     card.setAttribute("aria-pressed", String(st.mode === "effect" && st.effect === card.dataset.fx));
@@ -2858,6 +2901,10 @@ function bindStatic() {
   }
 
   $("#fx-speed").addEventListener("input", e => sendTargets({ speed: Number(e.target.value) }, "speed"));
+  for (const box of document.querySelectorAll("[data-pulse]")) {      // (the same switch in Color and in Effects)
+    $(".pulse-on", box).addEventListener("change", e => sendTargets({ pulse: e.target.checked ? PULSE_DEFAULT : 0 }, "pulse"));
+    $(".pulse-range", box).addEventListener("input", e => sendTargets({ pulse: Number(e.target.value) }, "pulse"));
+  }
   $("#fx-flow-on").addEventListener("change", async e => {
     await call("set_setting", "flow", e.target.checked);
     toast(e.target.checked ? "Your animations now run from light to light. Light show → Arrange sets where each light is"

@@ -158,7 +158,8 @@ class AsrockGpuDevice(Device):
 
     def apply(self, state: LightState) -> None:
         if not (state.on and state.mode == "effect"):
-            return super().apply(state)
+            # (each write blinks its chip: a plain color doesn't pulse here, it just shows)
+            return super().apply(state.patched({"pulse": 0}) if state.pulse else state)
         # Each write blinks the chip, so show the effect as a still frame instead of streaming it.
         with self.lock:
             self.streaming = False

@@ -1,6 +1,16 @@
-Glowstage 0.9.9: rev lights for racing games, Razer, SteelSeries and WiZ lights, your own colors for the looks, presets to share as a code, a lock for lamps you use yourself, a light look for the window, Ctrl+K that understands "desk red", and a check for your whole setup.
+Glowstage 0.9.10: looks and colors that pulse with your music, updates that install themselves if you like, and your PC's lights back after a Windows restart that took OpenRGB's port.
 
-**Install:** download `Glowstage-0.9.9-windows.zip`, unzip it anywhere and run `Glowstage.exe`. It adds itself to the Start menu. Windows may say the publisher is unknown: choose *More info → Run anyway*. **Updating?** From 0.9.4, click *Update now* on Home. From an older version, quit Glowstage from its tray icon and unzip over the old folder: your lights and settings stay.
+**Install:** download `Glowstage-0.9.10-windows.zip`, unzip it anywhere and run `Glowstage.exe`. It adds itself to the Start menu. Windows may say the publisher is unknown: choose *More info → Run anyway*. **Updating?** From 0.9.4, click *Update now* on Home. From an older version, quit Glowstage from its tray icon and unzip over the old folder: your lights and settings stay.
+
+**New**
+- Pulse with the music (Color & effects, on the Color and the Effects tab): any look, or a plain color, swells gently with the beat of what your PC plays. Between beats the light dips a little (to about two thirds at the strength it starts with), on the beat it comes back to full, and the bass adds a little. It never goes dark and never flashes, *Soften flashes* makes it gentler still, and in silence your light simply shows its own brightness. Lights like Hue that can't follow each beat get a slower, shallower swell. A strength slider sets how deep it goes, and the light's tile says it pulses. The music looks and the light show already move to the sound, so it leaves those alone. It listens to the same sound as the light show (the microphone you chose for it, and the delay for Bluetooth headphones), and only while a light uses it.
+- Updates that install themselves (Setup → App, off until you switch it on): once a new version is out it is downloaded and checked in the background, and it goes in when you quit Glowstage, or when your PC has had no keyboard or mouse use for 20 minutes and no light show, game or app look, call, focus or sleep timer runs. Never while you use the window: your lights come back as they were. A download that doesn't check out is never installed. Home says when a new version is waiting, with *Install now*.
+- The tray icon says more when you point at it: the look that's on ("Rainbow wave · 6 of 9 lights on"), an automatic look, a focus or sleep timer and until when, the night limit, and lights that don't answer.
+
+**Fixed**
+- Your PC's lights gone after a Windows restart: Windows (Hyper-V, WSL or Docker) sometimes keeps a block of ports for itself after a restart, and when OpenRGB's port 6742 fell in it, OpenRGB stopped at once and every PC light was missing. Glowstage now checks the port before it starts OpenRGB and moves it to a free one when it has to, back to 6742 when Windows lets go of it, and Setup → PC lighting says so. If OpenRGB runs as administrator, Windows asks once more to update its task; after that a new port never needs a prompt.
+
+**New in 0.9.9**
 
 **Games**
 - Rev lights for racing games (Setup → Games → *Racing games*): Forza (Motorsport and Horizon) and EA Sports F1 23 and F1 24 can send their telemetry to your PC, an option in the game's own settings. Your lights then fill up like a rev counter from left to right, green, yellow and red, and pulse blue at the limiter (never more than three times a second). In F1 the five red start lights come on across your setup and go out together at lights out, a yellow flag or the safety car shows as a slow amber band, your fastest lap as a purple sweep, and the chequered flag as a slow black and white scroll. Slow lights like Hue show a calm green to red instead. Nothing reads the game: it sends, Glowstage listens on this PC only, and only while the switch is on.
@@ -29,7 +39,7 @@ Glowstage 0.9.9: rev lights for racing games, Razer, SteelSeries and WiZ lights,
 - A faster start: Glowstage loads about a sixth faster and holds less memory while it waits in the tray, and the genre AI lets go of its memory a minute after the light show stops.
 - Easier with a keyboard and a screen reader: the color wheel, the stage editor (pick a light with the arrow keys and move it), the welcome tour and every dialog work with the keys, focus is always visible, switches and tabs say what they are, and faint text is easier to read. Bigger targets for small buttons, smooth scrolling stops when Windows is set to show less animation, the Light show page has headings a screen reader can jump between, and a countdown on Home (the focus timer) no longer takes the keyboard's place away.
 
-**Fixed**
+**Fixed in 0.9.9**
 - Switching on the phone remote could hold the window up for a few seconds: it asked the network for your PC's name first, which some networks answer slowly. It doesn't any more, and neither do the game connections.
 
 **New in 0.9.8**

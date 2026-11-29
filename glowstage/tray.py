@@ -10,6 +10,7 @@ import time
 import pystray
 from pystray import Menu, MenuItem
 
+from . import effects
 from .colors import hex_to_rgb
 from .icon import icon_image
 from .paths import APP_NAME
@@ -76,7 +77,61 @@ def tray_title(states, ids=None) -> str:
     if sum(1 for st in lit if st.mode == "effect" and st.effect == "music_show") * 2 > len(lit):
         return f"{APP_NAME} \u2014 light show"
     total = len(states) if ids is None else len([i for i in states if i in ids])
-    return f"{APP_NAME} \u2014 {len(lit)} of {total} lights on"
+    looks = {st.effect for st in lit if st.mode == "effect"}
+    look = ""
+    if len(looks) == 1 and all(st.mode == "effect" for st in lit):     # (one look on all of them: say which)
+        found = effects.EFFECTS.get(next(iter(looks)))
+        look = f"{found.name} \u00b7 " if found else ""
+    return f"{APP_NAME} \u2014 {look}{len(lit)} of {total} lights on"
+
+
+# What holds the lights to something right now, one short line each, under the first line of the
+# tooltip. Clock times, not "12 min left": the tooltip is only drawn again when the lights change,
+# so a countdown would go stale.
+AUTO_LINES = {"live": "You're live: your on air look", "call": "In a call: your call look",
+              "cs2": "CS2 look", "lol": "League of Legends look", "dota": "Dota 2 look",
+              "rl": "Rocket League look", "racing": "Rev lights for your race", "game": "Game look",
+              "video": "Movie look", "music": "Music look"}
+TIP_MAX = 127            # Windows cuts a tray tooltip at 127 characters (and pystray refuses longer)
+
+
+def _clock(at: float) -> str:
+    return time.strftime("%H:%M", time.localtime(at))
+
+
+def tray_lines(m, ids=None) -> list[str]:
+    """The lines under the first: an automatic look that's on (or paused), a focus or sleep timer,
+    the night limit, and lights that don't answer. `m` is the manager."""
+    out = []
+    active = m.automations.active or ""
+    if active.startswith("app:"):
+        out.append(f"Your look for {active[4:]}")
+    elif active in AUTO_LINES:
+        out.append(AUTO_LINES[active])
+    paused = m.automations.paused_until()
+    if paused:
+        out.append(f"Automatic looks paused until {_clock(paused)}")
+    focus = m.focus.describe() if m.focus.active else None
+    if focus:
+        out.append(("Focus" if focus["phase"] == "work" else "Break") + f" until {_clock(focus['at'])}")
+    if m.sleep.active:
+        out.append(f"Sleep timer: lights off at {_clock(m.sleep.until)}")
+    if m.night.applied is not None:
+        out.append(f"Night limit: at most {m.night.applied}%")
+    gone = [i for i in (m.visible_ids() if ids is None else ids) if i in m.devices and not m.devices[i].online]
+    if gone:
+        out.append(f"{len(gone)} light{'s' if len(gone) > 1 else ''} not answering")
+    return out
+
+
+def tooltip(title: str, lines) -> str:
+    """The first line and as many of the others as fit in what Windows shows."""
+    out = title[:TIP_MAX]
+    for line in lines:
+        if len(out) + 1 + len(line) > TIP_MAX:
+            break
+        out += "\n" + line
+    return out
 
 
 class LookUpdater:
@@ -277,7 +332,13 @@ class Tray:
         with m.lock:
             ids = {i for i in m.visible_ids() if m.devices[i].online}
             states = {i: m.states[i] for i in ids if i in m.states}
-            return tray_look(states), tray_title(states)
+            look, title = tray_look(states), tray_title(states)
+        try:
+            lines = tray_lines(m)
+        except Exception:                 # (a line less is better than no icon)
+            log.exception("tray icon: could not read what's on")
+            lines = []
+        return look, tooltip(title, lines)
 
     def _set_look(self, look, title) -> None:
         if look == "off":

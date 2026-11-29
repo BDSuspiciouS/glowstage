@@ -135,8 +135,13 @@ class TrayItems(Groups):
 class QuickLooks(Groups):
     """Tray → Color & looks: a color or a look a click away."""
 
+    KEEP: list = []      # every tray made here lives on: pystray names its window class after id(icon), and a
+                         # new icon at the address of a collected one finds that class still registered
+
     def tray(self):
-        return Tray(SimpleNamespace(manager=self.m))
+        tray = Tray(SimpleNamespace(manager=self.m))
+        self.KEEP.append(tray)
+        return tray
 
     def item(self, name):
         menu = list(self.tray()._quick_items())

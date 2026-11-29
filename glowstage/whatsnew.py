@@ -15,10 +15,18 @@ from .paths import VERSION
 # "effect:<id>" (the effects panel, at that look), "sleep" (the sleep timer), "focus" (the focus
 # timer), "search" (the quick search), "presets:<button>" (the Presets page, at that button:
 # picture, turns), "show:colors" (the Light show page, at its colors).
-GOES = ("sleep", "focus", "search", "show:colors", "setup:automatic", "setup:phone", "setup:schedule", "setup:backups",
+GOES = ("sleep", "focus", "search", "pulse", "setup:pc", "show:colors", "setup:automatic", "setup:phone", "setup:schedule", "setup:backups",
         "setup:games", "setup:lights", "setup:app", "presets:picture", "presets:turns")
 
 NOTES: dict[str, list[dict]] = {
+    "0.9.10": [
+        {"title": "Pulse with the music", "go": "pulse",
+         "text": "Any look, or a plain color, can swell gently with the beat of what your PC plays, without becoming a light show."},
+        {"title": "Updates that install themselves", "go": "setup:app",
+         "text": "Switch it on and a new version downloads quietly and goes in when you quit, or while your PC sits unused."},
+        {"title": "Your PC's lights after a restart", "go": "setup:pc",
+         "text": "When Windows keeps OpenRGB's port for itself, OpenRGB now moves to a free one, so your PC's lights stay."},
+    ],
     "0.9.9": [
         {"title": "Rev lights for racing games", "go": "setup:games",
          "text": "Forza, F1, iRacing and Assetto Corsa fill your room like a rev counter, and F1's start lights come on above your desk."},

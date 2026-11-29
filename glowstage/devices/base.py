@@ -149,7 +149,7 @@ class Device:
             if not state.on:
                 self._stop_stream()
                 self.power_off()
-            elif state.mode == "effect":
+            elif state.mode == "effect" or (state.pulses_plain and self.pixel_count):   # (a pulsing plain color is streamed: engine.py)
                 self.begin_stream(state)
                 self.streaming = True
             else:

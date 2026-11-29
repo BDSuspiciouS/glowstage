@@ -1002,6 +1002,19 @@ class MusicEffect(Effect):
     group = "music"
 
 
+class PlainColor(Effect):
+    """A plain color that pulses with the music (pulse.py) is streamed like a look: this is the
+    look it draws, the color on every LED. It is not in EFFECTS, so it is never offered as a look."""
+    id, name = "plain_color", "Plain color"
+    uses = ("color",)
+
+    def render(self, t, n, st, mem, ctx):
+        return [hex_to_rgb(st.color)] * n
+
+
+PLAIN = PlainColor()
+
+
 class BeatPulse(MusicEffect):
     id, name = "music_pulse", "Beat pulse"
     uses = ("speed", "color", "color2")

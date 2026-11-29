@@ -38,6 +38,7 @@
 - **And racing games.** In Forza, F1, iRacing and Assetto Corsa (Competizione) your lights fill up like a rev counter, green to red with a blue pulse at the limiter, and F1's five red start lights come on across your setup. The games send it themselves, an option in their settings (iRacing and Assetto Corsa need nothing set up).
 - **And Rocket League.** Your team's color, your boost across the lights, a sweep for every goal. Through Psyonix's own Stats API (Steam or Epic).
 - **And Dota 2.** Your side's color, your health across the lights, and the map's day and night in your room: brighter and warmer by day, dimmer and bluer at night. Kills flash gold, Roshan purple and gold. Through Valve's game state integration, like CS2.
+- **Any look can breathe with the music.** Switch on *Pulse with the music* and a rainbow, a candle or a plain warm white swells gently on each beat of what your PC plays, without becoming a light show. It never goes dark or flashes, and in silence your light simply shows its own brightness.
 - **Your PC's pulse.** With *PC load* your lights fill up like a bar as your PC gets busy, from calm to hard at work, and the graphics card shows its own load.
 - **Your keyboard ripples as you type.** With *Typing ripples* every key you press lights up and sends a ripple across the keyboard, and your other lights glow where the key sits. It only looks at which key is down while the look runs, and keeps and sends nothing.
 - **Snow and holiday lights.** For December, *Snowfall*, *Holiday lights* (the classic string of colored bulbs, each twinkling on its own) and *Candy cane*.
@@ -91,7 +92,7 @@ Lights marked *beta* are new and haven't been tested on every model. If yours mi
 2. Unzip it anywhere (your Documents is fine) and run `Glowstage.exe`. It adds itself to the Start menu.
 3. The welcome tour finds your lights. Open **Light show**, press **Start the show** and play some music.
 
-Windows 10 or 11, 64-bit. Windows may say the app is from an unknown publisher, because it isn't code-signed (that costs money every year): choose *More info → Run anyway*. When a new version is out, Glowstage tells you and updates itself with one click: it gets the new version from this page, checks it against the checksum GitHub lists, and restarts.
+Windows 10 or 11, 64-bit. Windows may say the app is from an unknown publisher, because it isn't code-signed (that costs money every year): choose *More info → Run anyway*. When a new version is out, Glowstage tells you and updates itself with one click: it gets the new version from this page, checks it against the checksum GitHub lists, and restarts. Or let it install updates by themselves (Setup → App): a new version is then downloaded and checked in the background, and goes in when you quit Glowstage or while your PC sits unused.
 
 ## Support Glowstage
 

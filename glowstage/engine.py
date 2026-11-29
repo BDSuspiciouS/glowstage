@@ -9,7 +9,8 @@ import time
 
 from .audio import AudioAnalyzer
 from .colors import scale
-from .effects import EFFECTS, GAME_EFFECTS, HEARING_EFFECTS, SCREEN_EFFECTS
+from . import pulse
+from .effects import EFFECTS, GAME_EFFECTS, HEARING_EFFECTS, PLAIN, SCREEN_EFFECTS
 from .soft import Softener
 from .genre import DiscogsDetector
 from .keys import KeyWatcher
@@ -27,6 +28,12 @@ def is_gpu(dev) -> bool:
     if dev.kind == "asrock_gpu":
         return True
     return getattr(getattr(getattr(dev, "_dev", None), "type", None), "name", "") == "GPU"
+
+
+def pulses(st) -> bool:
+    """Whether "Pulse with the music" applies: it is on, and the look doesn't already move to the sound
+    (the music looks and the light show do; Screen + sound listens to the game's sound)."""
+    return st.pulse > 0 and st.effect not in HEARING_EFFECTS
 
 
 class EffectEngine:
@@ -100,7 +107,8 @@ class EffectEngine:
             time.sleep(max(0.0, next_at - now))
 
     def _frame(self, now: float) -> None:
-        targets = self.manager.stream_targets()
+        targets = [(dev, st if st.mode == "effect" else st.patched({"mode": "effect", "effect": PLAIN.id}))
+                   for dev, st in self.manager.stream_targets()]    # (a pulsing plain color is drawn as a look of its own)
         show = [st for _, st in targets if st.effect == "music_show"]
         self.show_active = bool(show)
         if not targets:
@@ -129,7 +137,8 @@ class EffectEngine:
             ctx["keys"] = self.keys.recent(now)
         if any(st.effect == "pc_load" for _, st in targets):
             ctx["load"] = self.load.request(now)
-        if any(st.effect in HEARING_EFFECTS for _, st in targets):
+        pulsing = any(pulses(st) for _, st in targets)
+        if pulsing or any(st.effect in HEARING_EFFECTS for _, st in targets):
             heard = self.audio.request()  # one snapshot per frame keeps every light on the same beat
             sync = self.manager.show_sync()["ms"] / 1000
             ctx["audio"] = self._delayed(now, heard, sync)
@@ -156,8 +165,14 @@ class EffectEngine:
             ctx["gpu"] = is_gpu(dev)
             ctx["slow"] = slow
             ctx["fps"] = dev.max_fps    # for looks that hold a flash longer on slow lights (Thunderstorm)
-            effect = EFFECTS.get(st.effect) or EFFECTS["rainbow"]
+            effect = PLAIN if st.effect == PLAIN.id else EFFECTS.get(st.effect) or EFFECTS["rainbow"]
             colors = effect.render(t, dev.pixel_count, st, self._mem.setdefault((dev.id, effect.id), {}), ctx)
+            if pulses(st):
+                # Gently with the beat: a light that updates about ten times a second (Hue and the like)
+                # can't follow each beat, so it gets a shallower, slower swell (pulse.py).
+                f = pulse.level(self._mem.setdefault((dev.id, "pulse"), {}), now, ctx.get("audio") or {},
+                                st.pulse, soft, dev.max_fps <= SLOW_FPS)
+                colors = [scale(c, f) for c in colors]
             brightness = st.brightness if dev.cap is None else min(st.brightness, dev.cap)   # (the night limit)
             if not dev.hardware_brightness and brightness < 100:
                 f = brightness / 100

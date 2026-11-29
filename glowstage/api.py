@@ -658,7 +658,7 @@ class Api:
             return
         if key == "glide":
             return self._app.manager.set_glide(str(value))
-        if key == "lock_keys":
+        if key in ("lock_keys", "auto_update"):
             value = bool(value)
         if key == "lock_keys_which":   # a list of "caps", "num" and "scroll"
             value = clean_which(value)

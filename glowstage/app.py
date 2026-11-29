@@ -19,7 +19,7 @@ from .config import Config
 from .hotkeys import Hotkeys
 from .online import Online
 from .remote import Remote
-from .updater import Updater
+from .updater import AutoUpdate, Updater
 from .icon import icon_file
 from .manager import DeviceManager
 from .paths import APP_DIR, APP_NAME, INSTALL_DIR, UI_DIR, VERSION, launch_command
@@ -37,6 +37,8 @@ class App:
         self.hotkeys = Hotkeys(self.manager)
         self.online = Online(self.config, self.manager._changed)
         self.updater = Updater(self.manager._changed, self.quit)
+        self.autoupdate = AutoUpdate(self.config, self.online, self.updater, self._busy_for_update,
+                                     away=lambda: bool(self.manager.away.active))
         self.remote = Remote(self.manager, self.config, self.manager._changed)
         # ("--updated" / "--update-failed": the update that just ran, for a word in the window)
         self.update_result = next((a[2:] for a in sys.argv if a in ("--updated", "--update-failed")), "")
@@ -49,17 +51,30 @@ class App:
         self.window: webview.Window | None = None
         self.start_minimized = start_minimized or bool(self.config["settings"].get("start_minimized"))
         self._quitting = False
+        self._restarting = False
+        self._windows_shutdown = False
         self._preset_names: tuple = ()
         self._watch_stop = threading.Event()
         self.manager.listeners.append(self._on_change)
 
+    def _busy_for_update(self) -> bool:
+        """Something the lights are doing that a restart would cut short: the light show, a game, app or
+        call look (or any other automatic look), a focus timer or a sleep timer."""
+        m = self.manager
+        return bool(m.show_running() or m.automations.active or m.focus.active or m.sleep.until)
+
     def run(self) -> None:
+        # A new version that was waiting when Windows shut down goes in before anything else starts.
+        if self.autoupdate.install_at_start(show_window=not self.start_minimized,
+                                            after_update=bool(self.update_result)):
+            return
         winutil.set_app_id()
         winutil.watch_windows(self._on_windows_shutdown, self.manager.away.set)
         self.manager.start()
         self.tray.start()
         self.hotkeys.set_enabled(bool(self.config["settings"].get("hotkeys")))
         self.online.start()
+        self.autoupdate.start()
         self.remote.start()
         # Straight from the files (file://), not through pywebview's own web server: that one listens
         # on a fixed port, and WebView2 kept its pages in a cache, so after an update the window
@@ -82,9 +97,12 @@ class App:
         self._watch_stop.set()
         self.hotkeys.set_enabled(False)
         self.online.stop()
+        self.autoupdate.stop()
         self.remote.stop()
         self.tray.stop()
         self.manager.stop()
+        if not self._restarting:    # (the settings are saved by now; the new copy swaps itself in as we close)
+            self.autoupdate.install_on_quit(windows_shutdown=self._windows_shutdown)
 
     def _on_change(self) -> None:
         self.hotkeys.sync(wait=False)   # (a preset renamed or deleted moves or drops its key)
@@ -99,6 +117,7 @@ class App:
 
     def _on_windows_shutdown(self) -> None:
         self._quitting = True  # let the window close instead of hiding to the tray
+        self._windows_shutdown = True
         # If this ever takes too long, write down where every thread is so it can be fixed.
         trace = open(APP_DIR / "shutdown-trace.txt", "w", encoding="utf-8")
         faulthandler.dump_traceback_later(6, exit=False, file=trace)
@@ -142,6 +161,7 @@ class App:
     def restart(self, show: bool = False) -> None:
         """Start a fresh copy that waits for this one to close, then close this one."""
         log.info("Restarting")
+        self._restarting = True
         args = launch_command("--after", str(os.getpid()), *([] if show else ["--minimized"]))
         subprocess.Popen(args, cwd=str(INSTALL_DIR),
                          creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)

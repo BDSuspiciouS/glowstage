@@ -3,7 +3,7 @@
 (() => {
   const OFFLINE = /[?&]offline\b/.test(location.search);   // ?offline: two lights stop answering
   const st = (o = {}) => ({ on: true, brightness: 100, mode: "color", color: "#7c4dff", color2: "#00e5ff",
-    effect: "rainbow", speed: 50, native: null, palette: null, my_colors: [], ...o });
+    effect: "rainbow", speed: 50, native: null, palette: null, my_colors: [], pulse: 0, ...o });
   const effects = [["rainbow", "Rainbow wave", ["speed", "palette"]], ["spectrum", "Spectrum cycle", ["speed", "palette"]],
     ["breathing", "Breathing", ["speed", "color", "color2", "palette"]], ["wave", "Color wave", ["speed", "color", "color2", "palette"]],
     ["gradient", "Gradient", ["color", "color2", "palette"]],
@@ -41,7 +41,7 @@
       { time: "01:00", days: [0, 1, 2, 3, 6], action: "off", enabled: true }],
     hotkeysTaken: [],
     update: /[?&]update\b/.test(location.search)
-      ? { version: "0.9.10", url: "https://github.com/BDSuspiciouS/glowstage/releases/tag/v0.9.10" } : null,
+      ? { version: "0.9.11", url: "https://github.com/BDSuspiciouS/glowstage/releases/tag/v0.9.11" } : null,
     askSupport: /[?&]support\b/.test(location.search),
     offlineAge: OFFLINE ? 120 : 0,   // with ?offline the lights count as already gone for two minutes
     activePreset: "",
@@ -93,10 +93,12 @@
       "openrgb:QCK": { start: 0.91, end: 1, layer: "front", custom: false },
       "nanoleaf:1": { start: 0, end: 1, layer: "back", custom: false }, "hue:001788:3": { start: 0, end: 1, layer: "back", custom: false },
     },
-    about: { name: "Glowstage", version: "0.9.9", repo: "https://github.com/example/glowstage",
+    about: { name: "Glowstage", version: "0.9.10", repo: "https://github.com/example/glowstage",
       donate: [{ name: "GitHub Sponsors", url: "https://github.com/sponsors/example" }, { name: "Card or iDEAL", url: "https://buy.stripe.com/example" }, { name: "PayPal", url: "https://paypal.me/example" }] },
     openrgb: { status: "connected", message: "Connected · 2 devices", path: "C:\\Program Files\\Glowstage\\tools\\OpenRGB\\OpenRGB.exe",
-      bundled: true, elevated: false, pawnio: true, autoLaunch: true, install: { state: "idle", progress: 0, message: "", version: "1.1" } },
+      bundled: true, elevated: false, pawnio: true, autoLaunch: true, install: { state: "idle", progress: 0, message: "", version: "1.1" },
+      port: /[?&]port/.test(location.search) ? 6743 : 6742,
+      portNote: /[?&]port/.test(location.search) ? "Windows keeps port 6742 for itself since it started, so OpenRGB uses port 6743 for now." : "" },
     razer: { on: /[?&]razer/.test(location.search), types: ["keyboard", "mouse", "mousepad"], status: "off", text: "", lights: 0,
       kinds: [{ id: "keyboard", name: "Razer keyboard" }, { id: "mouse", name: "Razer mouse" }, { id: "headset", name: "Razer headset" },
         { id: "mousepad", name: "Razer mouse mat" }, { id: "keypad", name: "Razer keypad" }, { id: "chromalink", name: "Razer Chroma Link" }] },
@@ -147,15 +149,17 @@
     presence: { on: /[?&]home/.test(location.search), lights: "room", groups: [], when: "sunset", at: "17:30", off: "23:30",
       plan: { on: "17:20", off: "23:40", day: "tonight", changes: 2 }, going: false, lit: 0 },
     auto: (location.search.match(/[?&]auto=(cs2|lol|dota|rl|racing|call|live|game|video|music|app:[a-z0-9.]+)/) || [])[1] || null,
-    updating: { state: "idle", progress: 0, message: "", canInstall: true },
-    whatsNew: /[?&]new/.test(location.search) ? { version: "0.9.9", since: "0.9.7", items: [
+    // ?update=ready: downloaded and checked, waiting for a good moment; ?cantinstall: a folder it can't write to
+    updating: { state: "idle", progress: 0, message: "", canInstall: !/[?&]cantinstall/.test(location.search),
+      ready: /[?&]update=ready/.test(location.search) ? "0.9.11" : "" },
+    whatsNew: /[?&]new/.test(location.search) ? { version: "0.9.10", since: "0.9.8", items: [
+      { title: "Pulse with the music", go: "pulse", text: "Any look, or a plain color, can swell gently with the beat of what your PC plays, without becoming a light show." },
+      { title: "Updates that install themselves", go: "setup:app", text: "Switch it on and a new version downloads quietly and goes in when you quit, or while your PC sits unused." },
+      { title: "Your PC's lights after a restart", go: "setup:pc", text: "When Windows keeps OpenRGB's port for itself, OpenRGB now moves to a free one, so your PC's lights stay." },
       { title: "Rev lights for racing games", go: "setup:games", text: "Forza, F1, iRacing and Assetto Corsa fill your room like a rev counter, and F1's start lights come on above your desk." },
       { title: "Ctrl+K understands you", go: "search", text: "Type \"desk red\", \"30%\", \"storm\", \"sleep 45\" or \"pause 1h\" and press Enter." },
       { title: "Someone's home, while you're away", go: "setup:schedule", text: "On holiday, your room's lights come on in the evening and go off at night, a little different every day." },
-      { title: "WiZ, Razer and SteelSeries", go: "setup:lights", text: "WiZ bulbs on your network, and Razer and SteelSeries devices through Synapse or GG when those hold them." },
-      { title: "Your colors, and presets to share", go: "effect:wave", text: "Most looks take 2 to 5 colors of your own, and a preset copies as a short code to share." },
-      { title: "A light look, and lamps left alone", go: "setup:app", text: "The window in light or dark, or like Windows. Lock a lamp and only you change it." },
-      { title: "Quicker, and easier with a keyboard", go: "setup:app", text: "Glowstage starts faster and uses less memory, and the color wheel, the stage and every dialog work with the keys." }] } : null,
+      { title: "WiZ, Razer and SteelSeries", go: "setup:lights", text: "WiZ bulbs on your network, and Razer and SteelSeries devices through Synapse or GG when those hold them." }] } : null,
     remote: /[?&]phone/.test(location.search) ? { on: true, url: "http://192.168.178.23:52341/?k=q7Jd0aXv3K_bS9mPwE2yTg", error: "",
       api: "http://192.168.178.23:52341/do", key: "q7Jd0aXv3K_bS9mPwE2yTg" } : { on: false, url: "", error: "", api: "", key: "" },
     sleep: /[?&]sleep/.test(location.search) ? { started: Date.now() / 1000 - 300, until: Date.now() / 1000 + 1500, lights: 7 } : null,
@@ -396,6 +400,8 @@
         if (list.length > 5) return Promise.resolve({ ok: false, error: "Pick up to 5 colors" });
         patch = { ...patch, my_colors: list.map(c => c.toLowerCase()) };
       }
+      // (and "Pulse with the music": off, or a strength from 1 to 100)
+      if ("pulse" in patch) patch = { ...patch, pulse: Math.max(0, Math.min(100, Math.round(Number(patch.pulse) || 0))) };
       for (const d of data.devices) if ((!ids || ids.includes(d.id)) && (named || !data.locked.includes(d.id))) Object.assign(d.state, patch);
       return ok();
     },
@@ -436,6 +442,8 @@
       note: "" }); },
     set_setting: (k, v) => {
       data.settings[k] = v;
+      if (k === "auto_update" && v && data.update && !data.updating.ready)   // the quiet download
+        setTimeout(() => { data.updating.ready = data.update.version; data.revision++; }, 1500);
       if (k.startsWith("lock_keys")) Object.assign(data.lockKeys, { on: !!data.settings.lock_keys, which: data.settings.lock_keys_which, color: data.settings.lock_keys_color });
       data.revision++; return ok();
     },
@@ -485,7 +493,7 @@
       data.presets.splice(i + 1, 0, { ...data.presets[i], name: n }); data.revision++; return ok(n); },
     nudge_brightness: delta => { for (const d of data.devices) if (d.state.on && !data.locked.includes(d.id)) d.state.brightness = Math.max(1, Math.min(100, d.state.brightness + delta));
       data.revision++; return ok(); },
-    diagnostics: () => ok("Glowstage 0.9.9 (app) on Windows 11 (build 26300)\nLights: 8 (7 answering)\n- Commander Core (openrgb, pc, 32 LEDs): answering\n- Graphics card (asrock_gpu, pc, 80 LEDs): answering\n- Shapes (nanoleaf, room, 9 LEDs): not answering: Not responding\nOpenRGB: running\nAutomatic: games preset:Gaming, videos off, music off, away off, apps 1, CS2 off\nAlso: phone remote off, hotkeys off (16 keys set), schedules 2, sound Headphones (WH-1000XM4)\nLast warnings in the log:\n2026-11-27 14:18:53,884 WARNING glowstage.manager: Shapes: Not responding"),
+    diagnostics: () => ok("Glowstage 0.9.10 (app) on Windows 11 (build 26300)\nLights: 8 (7 answering)\n- Commander Core (openrgb, pc, 32 LEDs): answering\n- Graphics card (asrock_gpu, pc, 80 LEDs): answering\n- Shapes (nanoleaf, room, 9 LEDs): not answering: Not responding\nOpenRGB: running\nAutomatic: games preset:Gaming, videos off, music off, away off, apps 1, CS2 off\nAlso: phone remote off, hotkeys off (16 keys set), schedules 2, sound Headphones (WH-1000XM4)\nLast warnings in the log:\n2026-11-27 14:18:53,884 WARNING glowstage.manager: Shapes: Not responding"),
     report_problem: () => ok(),
     setup_check_start: () => { check.t0 = Date.now(); return ok(); },
     setup_check_state: () => {
@@ -527,6 +535,7 @@
     remote_new_link: () => { data.remote = { ...data.remote, url: data.remote.url.replace(/k=.*/, "k=" + Math.random().toString(36).slice(2, 24)) }; data.revision++; return ok(); },
     remote_qr: () => ok(window.SAMPLE_QR || ""),
     install_update: () => {
+      if (data.updating.ready) { Object.assign(data.updating, { state: "installing", progress: 1, message: "Installing: Glowstage restarts in a moment…" }); return ok(); }
       let p = 0;
       const tick = () => { p += 0.12; Object.assign(data.updating, p < 1
         ? { state: "downloading", progress: p, message: `Getting the new version… ${Math.round(p * 56)} of 56 MB` }

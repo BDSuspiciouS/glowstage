@@ -8,9 +8,11 @@ OpenRGB restarts. All devices share the provider's lock because they share the s
 from __future__ import annotations
 
 import ctypes
+import errno
 import logging
 import os
 import re
+import socket
 import subprocess
 import threading
 import time
@@ -51,6 +53,41 @@ PROTOCOL_VERSION = 3
 CLIENT_NAME = APP_NAME
 NON_EFFECT_MODES = {"direct", "custom", "off"}
 COMMANDER_CORE = "Corsair Commander Core"     # OpenRGB's name for it (the XT is a different device)
+
+
+DEFAULT_PORT = 6742
+WSAEACCES, WSAEADDRINUSE = 10013, 10048
+# Where to look when Windows keeps OpenRGB's port for itself: right next to it first, then far away
+# (Windows keeps ports in blocks of about a hundred, so a neighbour may be gone as well).
+SPARE_PORTS = tuple(range(1, 31)) + tuple(range(1000, 30001, 1000))
+
+
+def port_state(port: int) -> str:
+    """"free" (nothing has it: OpenRGB can open it), "taken" (another program listens on it) or
+    "blocked" (Windows keeps it for itself: after a restart Hyper-V, WSL or Docker may reserve
+    blocks of ports, see `netsh int ipv4 show excludedportrange protocol=tcp`, and then no program
+    can open one). Opened for a moment and closed: only asked while OpenRGB isn't running."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.setsockopt(socket.SOL_SOCKET, getattr(socket, "SO_EXCLUSIVEADDRUSE", socket.SO_REUSEADDR), 1)
+        s.bind(("127.0.0.1", int(port)))
+        return "free"
+    except OSError as e:
+        return "taken" if getattr(e, "winerror", None) == WSAEADDRINUSE or e.errno == errno.EADDRINUSE else "blocked"
+    finally:
+        s.close()
+
+
+def pick_port(home: int, state=port_state) -> int:
+    """`home` when OpenRGB can open it, otherwise the first spare port that is free; `home` again
+    when none is (then OpenRGB says why itself)."""
+    if state(home) == "free":
+        return home
+    for step in SPARE_PORTS:
+        port = home + step
+        if port < 65536 and state(port) == "free":
+            return port
+    return home
 
 
 def openrgb_running() -> bool:
@@ -250,9 +287,10 @@ def split_plan(dev) -> list[tuple[str, str, list[str]]]:
 
 
 class OpenRGBProvider:
-    def __init__(self, settings: dict, on_change):
+    def __init__(self, settings: dict, on_change, save=None):
         self.settings = settings            # live reference to config["openrgb"]
         self.on_change = on_change          # called with no args when the device list changes
+        self.save = save or (lambda: None)  # writes the settings to disk soon (a port it moved to)
         self.lock = threading.RLock()
         self.client: OpenRGBClient | None = None
         self.devices: dict[str, OpenRGBDevice] = {}
@@ -260,6 +298,7 @@ class OpenRGBProvider:
         self.message = ""
         self.launched = False
         self.launched_elevated = False
+        self.port_note = ""                 # why OpenRGB uses another port than its own, when it does
         self._found: tuple[float, tuple, Path | None, bool] = (-1e9, (), None, False)   # (when, what it depended on, exe, bundled)
         self._finding = threading.Lock()
         self._stop = threading.Event()
@@ -307,17 +346,24 @@ class OpenRGBProvider:
             exe = self.exe_path()
             self._found = (time.monotonic(), key, exe, exe is not None and exe == bundled_exe())
 
+    @staticmethod
+    def _args(exe: Path, port) -> list[str]:
+        args = ["--server", "--server-port", str(port)]
+        if exe == bundled_exe():
+            args.append("--localconfig")
+        return args
+
     def launch(self, elevated: bool = False) -> None:
         exe = self.exe_path()
         if not exe:
             raise FileNotFoundError("OpenRGB.exe not found. Set its path in Settings.")
-        args = ["--server", "--server-port", str(self.port)]
-        if exe == bundled_exe():
-            args.append("--localconfig")
         if not openrgb_running():
+            self._choose_port()      # (an OpenRGB that runs already keeps the port it has)
             self._detect_fan_leds()  # only safe while OpenRGB isn't talking to the controller
+        port = self.port
+        args = self._args(exe, port)
         if elevated:
-            self._launch_elevated(exe, args)
+            self._launch_elevated(exe, args, port)
         else:
             subprocess.Popen(
                 [str(exe), *args], cwd=str(exe.parent),
@@ -327,14 +373,47 @@ class OpenRGBProvider:
         self.status, self.message = "launching", "Starting OpenRGB and detecting devices..."
         self._wake.set()
 
-    def _launch_elevated(self, exe: Path, args: list[str]) -> None:
-        """Start OpenRGB as administrator through the scheduled task, registering it first if
-        needed (the only time Windows asks). Falls back to a plain UAC prompt."""
-        if winutil.openrgb_task_command() != str(exe):
-            winutil.create_openrgb_task(exe, args)
-        if winutil.openrgb_task_command() == str(exe) and winutil.run_openrgb_task():
+    def _choose_port(self) -> None:
+        """Right before OpenRGB starts: can it open its port? After a restart Windows may keep a
+        block of ports for itself (Hyper-V, WSL, Docker), and when OpenRGB's port is in it, OpenRGB
+        stops at once and every PC light is gone. Then it gets a free port next to it instead, and
+        back to its own when Windows lets go of that again (each start looks anew)."""
+        home, was = self.home_port, self.port
+        port = pick_port(home)
+        self.port_note = ""
+        if port == home:
+            if self.settings.pop("moved_port", None) is not None:
+                log.info("OpenRGB: back on its own port %d", home)
+                self.save()
             return
-        params = " ".join(f'"{a}"' if " " in a else a for a in args)
+        if port != was:
+            log.info("OpenRGB: port %d can't be opened (Windows keeps it, or another program has it); using %d", home, port)
+        self.settings["moved_port"] = {"from": home, "to": port}
+        self.save()
+        self.port_note = (f"Windows keeps port {home} for itself since it started, so OpenRGB uses port {port} for now."
+                          if port_state(home) == "blocked" else
+                          f"Another program uses port {home}, so OpenRGB uses port {port} for now.")
+
+    def _launch_elevated(self, exe: Path, args: list[str], port: int) -> None:
+        """Start OpenRGB as administrator through the scheduled task, registering it first if
+        needed (the only time Windows asks). Falls back to a plain UAC prompt.
+
+        A task registered now gets the port as PORT_ARG, filled in at each start. One from before
+        has the port written into it: it is used as it is while that port fits, and registered
+        again (one prompt) only when OpenRGB has to move to another port."""
+        action = winutil.openrgb_task_action()
+        mine = action is not None and action[0] == str(exe)
+        if mine and winutil.PORT_ARG in action[1]:
+            if winutil.run_openrgb_task(port):
+                return
+        elif mine and action[1] == winutil.task_arguments(args):
+            if winutil.run_openrgb_task():
+                return
+        elif winutil.create_openrgb_task(exe, self._args(exe, winutil.PORT_ARG)):
+            action = winutil.openrgb_task_action()
+            if action and action[0] == str(exe) and winutil.run_openrgb_task(port):
+                return
+        params = winutil.task_arguments(args)
         rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", str(exe), params, str(exe.parent), 0)
         if rc <= 32:
             raise PermissionError("Administrator start was cancelled.")
@@ -394,8 +473,21 @@ class OpenRGBProvider:
         return {f"Corsair Fan Header {i + 1}": n for i, n in enumerate(counts.get("ports", []))}
 
     @property
+    def home_port(self) -> int:
+        """The port OpenRGB is meant to use (yours to set in the settings file)."""
+        try:
+            return int(self.settings.get("port") or DEFAULT_PORT)
+        except (TypeError, ValueError):
+            return DEFAULT_PORT
+
+    @property
     def port(self) -> int:
-        return int(self.settings.get("port", 6742))
+        """The port OpenRGB uses now: its own, or the one it moved to (_choose_port). Kept in the
+        settings, so after Glowstage restarts it finds an OpenRGB that still runs on it."""
+        moved = self.settings.get("moved_port")
+        if isinstance(moved, dict) and moved.get("from") == self.home_port and isinstance(moved.get("to"), int):
+            return moved["to"]
+        return self.home_port
 
     # ---- connection loop -----------------------------------------------------------
 
@@ -424,12 +516,18 @@ class OpenRGBProvider:
             self._wake.clear()
 
     def _try_connect(self) -> bool:
-        try:
-            client = OpenRGBClient("127.0.0.1", self.port, CLIENT_NAME, protocol_version=PROTOCOL_VERSION)
-        except (OSError, OpenRGBDisconnected):
-            return False
-        except Exception as e:  # parsing errors from unexpected server data
-            self.status, self.message = "error", f"OpenRGB error: {e}"
+        # The port it moved to first, then its own: an OpenRGB you started yourself listens there.
+        client = None
+        for port in dict.fromkeys((self.port, self.home_port)):
+            try:
+                client = OpenRGBClient("127.0.0.1", port, CLIENT_NAME, protocol_version=PROTOCOL_VERSION)
+                break
+            except (OSError, OpenRGBDisconnected):
+                continue
+            except Exception as e:  # parsing errors from unexpected server data
+                self.status, self.message = "error", f"OpenRGB error: {e}"
+                return False
+        if client is None:
             return False
         with self.lock:
             self.client = client
@@ -524,4 +622,7 @@ class OpenRGBProvider:
             "elevated": self.launched_elevated or bool(self.settings.get("elevated")),
             "pawnio": pawnio_installed(),
             "autoLaunch": bool(self.settings.get("auto_launch", True)),
+            "port": self.port,
+            "portNote": "" if self.port == self.home_port else (
+                self.port_note or f"OpenRGB uses port {self.port}: its own port, {self.home_port}, couldn't be opened when it started."),
         }

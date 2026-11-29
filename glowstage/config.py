@@ -117,6 +117,7 @@ DEFAULTS = {
                  "hotkeys": False,       # Ctrl+Alt+Shift+L/S/1-9 from any program (see hotkeys.py)
                  "hotkey_keys": {},      # the keys changed from those defaults: {action: "Ctrl+Alt+L", "" = none}
                  "check_updates": True,  # ask GitHub once a day for a new version and the support links
+                 "auto_update": False,   # download new versions quietly and install them when nobody's using the PC (updater.AutoUpdate)
                  "auto_show": False,     # start the light show by itself when music plays (automations.py)
                  "auto_paused_until": 0,  # time.time() until which no automatic look runs (0: none)
                  "night_limit": {"on": False, "from": "23:00", "to": "07:00", "max": 30},   # night.py
