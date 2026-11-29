@@ -72,7 +72,7 @@ class GradientLook(unittest.TestCase):
 
     def test_it_takes_two_colors_and_can_flow(self):
         d = self.fx.describe()
-        self.assertEqual(d["uses"], ["color", "color2"])
+        self.assertEqual(d["uses"], ["color", "color2", "palette"])   # (palette: "My colors" too)
         self.assertTrue(d["flows"])
 
 

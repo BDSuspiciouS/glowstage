@@ -45,7 +45,7 @@ class Basics(unittest.TestCase):
             self.assertEqual(EFFECTS[fx].group, "animation", fx)
             self.assertIn("speed", EFFECTS[fx].uses, fx)
         self.assertEqual([EFFECTS[fx].name for fx in LOOKS], ["Fireflies", "Rain", "Plasma", "Sunset"])
-        self.assertEqual(EFFECTS["plasma"].uses, ("speed", "color", "color2"))
+        self.assertEqual(EFFECTS["plasma"].uses, ("speed", "color", "color2", "palette"))   # (palette: "My colors" too)
         for fx in ("fireflies", "rain", "sunset"):
             self.assertEqual(EFFECTS[fx].uses, ("speed",), fx)
 

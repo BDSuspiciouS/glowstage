@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, fields
+import re
+from dataclasses import asdict, dataclass, field, fields
 
 MODES = ("color", "effect", "native")
 
@@ -18,6 +19,9 @@ class LightState:
     speed: int = 50                # 1..100
     native: str | None = None      # device effect id (WLED fx index, Nanoleaf effect name, OpenRGB mode name)
     palette: int | None = None     # WLED palette index for native effects
+    # Your own colors for the everyday looks (effects.py): 2 to 5 as #rrggbb, or none = the look's
+    # own colors. (Not "palette": that name is the WLED palette above, already saved in configs.)
+    my_colors: list = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, data: dict | None) -> "LightState":
@@ -39,4 +43,22 @@ class LightState:
         self.speed = int(max(1, min(100, int(self.speed))))
         if self.mode not in MODES:
             self.mode = "color"
+        self.my_colors = clean_my_colors(self.my_colors)
         return self
+
+
+MY_COLORS_MIN, MY_COLORS_MAX = 2, 5
+
+
+def clean_my_colors(colors) -> list[str]:
+    """Whatever a saved state holds, made safe: up to 5 different #rrggbb colors in lower case, or
+    none when fewer than 2 are left (one color is the plain color, not a palette). A damaged
+    setting never stops a light from loading, it just means "the look's own colors"."""
+    if not isinstance(colors, (list, tuple)):
+        return []
+    out: list[str] = []
+    for c in colors:
+        c = str(c).strip().lower()
+        if re.fullmatch(r"#[0-9a-f]{6}", c) and c not in out:
+            out.append(c)
+    return out[:MY_COLORS_MAX] if len(out) >= MY_COLORS_MIN else []

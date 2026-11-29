@@ -1166,6 +1166,7 @@ function appSection() {
       h("button", { class: "btn", type: "button", text: "Show the welcome tour", onclick: () => { closeSettings(); openWizard(); } }),
       h("button", { class: "btn", type: "button", text: "Restart Glowstage",
         onclick: async () => { toast("Restarting Glowstage…"); await call("restart_app"); } }),
+      h("button", { class: "btn", type: "button", text: "Check my setup", onclick: openCheck }),
       h("button", { class: "btn", type: "button", text: "Report a problem", onclick: openReport }),
       h("button", { class: "btn", type: "button", text: "Keyboard shortcuts", onclick: openKeys })),
     h("p", { class: "hint", style: "margin-top:16px", text: `${about.name || "Glowstage"} ${about.version || ""} · free and open source (GPL-3.0)` }),
@@ -1341,6 +1342,98 @@ async function openReport() {
     ok: "Open a GitHub issue",
     onOk: async () => { await call("report_problem"); toast("Your browser opens GitHub with the report filled in"); return true; },
   });
+}
+
+/* Check my setup: quick looks at what most often is why "it doesn't work" (setup_check.py), each with a
+   mark, one sentence and what to do. The rows arrive as the checks finish; a button does what Setup can. */
+const CHECK_MARKS = { ok: "\u2713", warn: "!", bad: "\u2715", unknown: "?", pending: "\u2026" };
+const CHECK_SETTLE = { start_openrgb: 4000, admin_openrgb: 6000, search: 3500, game_cs2: 1200, game_dota: 1200, game_rl: 1200 };   // (how long before looking again)
+
+function checkRow(r, onAction) {
+  return h("li", { class: "check-row is-" + r.level },
+    h("span", { class: "check-mark", "aria-hidden": "true", text: CHECK_MARKS[r.level] || "?" }),
+    h("div", { class: "check-body" },
+      h("div", { class: "check-title" }, h("span", { class: "sr-only", text: r.word + ": " }), r.title),
+      h("p", { class: "check-text", text: r.text }),
+      r.details && r.details.length ? h("ul", { class: "check-details", role: "list" }, r.details.map(t => h("li", { text: t }))) : null,
+      r.tip ? h("p", { class: "check-tip" }, h("strong", { text: "What to do: " }), r.tip) : null),
+    r.action ? h("button", { class: "btn", type: "button", text: r.action.label, onclick: e => onAction(r, e.currentTarget) }) : null);
+}
+
+function checkSummary(st) {
+  if (st.running) return "Checking\u2026";
+  const c = st.counts || {}, look = (c.warn || 0) + (c.bad || 0), unsure = c.unknown || 0;
+  if (!look && !unsure) return "Everything looks fine.";
+  return [look ? `${look} ${look === 1 ? "thing needs" : "things need"} a look.` : "",
+    unsure ? `${unsure} couldn't be checked.` : ""].filter(Boolean).join(" ");
+}
+
+function openCheck() {
+  let timer = null, closed = false, sig = "", text = "";
+  const summary = h("p", { class: "hint check-summary", role: "status" });
+  const list = h("ul", { class: "check-list", role: "list", "aria-label": "What was checked" });
+  const spare = h("div", {});
+  const again = h("button", { class: "btn", type: "button", text: "Check again", disabled: true, onclick: () => run() });
+  const copy = h("button", { class: "btn", type: "button", text: "Copy as text", disabled: true, onclick: async () => {
+    try { await navigator.clipboard.writeText(text); toast("Copied: paste it into your issue"); }
+    catch {
+      const box = h("textarea", { class: "text-input report-text", readonly: true, rows: "8", "aria-label": "The check as text" });
+      box.value = text;
+      fill(spare, box);
+      box.select();
+      toast("Couldn't copy it: it's selected, press Ctrl+C", true);
+    }
+  } });
+
+  const draw = st => {
+    text = st.text || "";
+    const now = JSON.stringify([st.rows, st.running]);
+    summary.textContent = checkSummary(st);
+    again.disabled = copy.disabled = st.running;
+    if (now === sig) return;      // (nothing new: a button someone is on stays where it is)
+    sig = now;
+    fill(list, st.rows.map(r => checkRow(r, onAction)));
+  };
+  const poll = async () => {
+    if (closed) return;
+    const r = await callRaw("setup_check_state");
+    if (closed) return;
+    if (!r || r.ok === false) { summary.textContent = (r && r.error) || "The check didn't answer."; again.disabled = false; return; }
+    draw(r.result);
+    if (r.result.running) timer = setTimeout(poll, 350);
+  };
+  const run = async () => {
+    clearTimeout(timer);
+    sig = "";
+    fill(spare);
+    again.disabled = copy.disabled = true;
+    const r = await callRaw("setup_check_start");
+    if (!r || r.ok === false) { summary.textContent = (r && r.error) || "The check didn't start."; again.disabled = false; return; }
+    poll();
+  };
+  const onAction = async (r, button) => {
+    button.disabled = true;
+    const res = await callRaw("setup_check_do", r.action.do);
+    if (!res || res.ok === false) { button.disabled = false; toast((res && res.error) || "That didn't work", true); return; }
+    if (r.action.do in CHECK_SETTLE) {
+      toast("Done: looking again in a moment");
+      setTimeout(() => { if (!closed) run(); }, CHECK_SETTLE[r.action.do]);
+    } else button.disabled = false;
+  };
+
+  openModal({
+    title: "Check my setup",
+    wide: true,
+    cancel: false,
+    body: h("div", {},
+      h("p", { class: "hint", text: "A quick look at what is most often wrong. It only looks: nothing changes unless you press a button." }),
+      summary, list, spare,
+      h("div", { class: "form-actions", style: "margin-top:10px" }, again, copy)),
+    ok: "Close",
+    onOk: () => true,
+    onClose: () => { closed = true; clearTimeout(timer); },
+  });
+  run();
 }
 
 function openSettings() { go("setup"); }

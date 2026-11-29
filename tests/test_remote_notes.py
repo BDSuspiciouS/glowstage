@@ -80,5 +80,30 @@ class PhoneNotes(unittest.TestCase):
             self.assertIn('id="notes"', r.read().decode())
 
 
+
+class LightColor(PhoneNotes):
+    """A tap on a light's dot on the phone picks that light's color."""
+
+    def test_one_light_its_color(self):
+        self.m.update(None, {"on": False})
+        self.r.act({"do": "light_color", "id": "lamp", "color": "#FF8800"})
+        st = self.m.states["lamp"]
+        self.assertEqual((st.on, st.mode, st.color), (True, "color", "#ff8800"))
+        self.assertTrue(self.m.can_undo())
+
+    def test_a_locked_light_too(self):
+        self.m.set_locked("lamp", True)
+        self.r.act({"do": "light_color", "id": "lamp", "color": "#00ff00"})
+        self.assertEqual(self.m.states["lamp"].color, "#00ff00")
+
+    def test_checked_first(self):
+        for bad in ({"id": "nope", "color": "#ff0000"}, {"id": "lamp", "color": "red"}, {"id": "lamp", "color": None}):
+            with self.assertRaises(ValueError, msg=bad):
+                self.r.act({"do": "light_color", **bad})
+        self.m.devices["lamp"].online = False
+        with self.assertRaises(ValueError):
+            self.r.act({"do": "light_color", "id": "lamp", "color": "#ff0000"})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import webview
 
-from . import automations, backups, diagnostics, genre_install, online, palette, screen, show, wallpaper, webfix, whatsnew, winutil
+from . import automations, backups, diagnostics, genre_install, online, palette, screen, setup_check, show, wallpaper, webfix, whatsnew, winutil
 from .devices import openrgb_install as installer
 from .manager import friendly_error
 from .paths import APP_NAME, DONATE, REPO, VERSION
@@ -55,6 +55,7 @@ class Api:
     def __init__(self, app):
         self._app = app  # underscore: pywebview must not expose this to JS
         self._picked_file = None    # the settings file chosen to load (Setup → Backups)
+        self._check_run = None      # the latest "Check my setup" (setup_check.Run)
 
     @property
     def _m(self):
@@ -247,6 +248,35 @@ class Api:
         webbrowser.open(diagnostics.issue_url(diagnostics.report(self._app)))
 
     @_safe
+    def setup_check_start(self):
+        """Setup → App → Check my setup: run the checks (on their own threads, within a few seconds)."""
+        self._check_run = setup_check.Run(self._app).start()
+
+    @_safe
+    def setup_check_state(self):
+        """The rows so far (each pending until its check is in), and the text to copy once all are."""
+        if self._check_run is None:
+            self._check_run = setup_check.Run(self._app).start()
+        return self._check_run.state()
+
+    @_safe
+    def setup_check_do(self, name):
+        """A button on a result: only what setup_check.ACTIONS names, and only what Setup does too."""
+        todo = {"start_openrgb": lambda: self.openrgb_restart(False),
+                "admin_openrgb": lambda: self.openrgb_restart(True),
+                "search": self.search,
+                "check_updates": self.check_online,
+                "open_releases": lambda: self.open_link(f"https://github.com/{REPO}/releases"),
+                "game_cs2": self.games_connect,
+                "game_dota": self.games_dota_connect,
+                "game_rl": self.games_rl_connect}.get(name)
+        if todo is None:
+            raise ValueError("Glowstage doesn't know that action")
+        done = todo()
+        if isinstance(done, dict) and done.get("ok") is False:
+            raise ValueError(done.get("error") or "That didn't work")
+
+    @_safe
     def list_backups(self):
         """Setup → Backups: the copies of the settings there are, newest first."""
         return backups.listing(self._app.config.path)
@@ -339,6 +369,8 @@ class Api:
 
     @_safe
     def update(self, ids, patch, named=False):
+        if "my_colors" in patch:    # your own colors for the looks: none, or 2 to 5 as #rrggbb
+            patch = {**patch, "my_colors": show.clean_show_colors(patch["my_colors"])}
         # Everything (or a group) on or off, or a new effect: something to undo. (Not every step
         # of a slider, nor one light's own power button.)
         if "mode" in patch or "effect" in patch or (set(patch) <= {"on"} and (not ids or len(ids) > 1)):
@@ -419,6 +451,21 @@ class Api:
     def duplicate_preset(self, name):
         """A copy of a preset right after it: the copy's name."""
         return self._m.duplicate_preset(name)
+
+    @_safe
+    def preset_code(self, name):
+        """A preset as a short text code to share (no light is named in it)."""
+        return self._m.preset_code(name)
+
+    @_safe
+    def preview_code(self, code):
+        """What a pasted code would do on these lights, without changing anything."""
+        return self._m.preview_preset_code(code)
+
+    @_safe
+    def add_preset_from_code(self, code, name=None):
+        """A pasted code as a preset on these lights: the name it got."""
+        return self._m.add_preset_from_code(code, name)
 
     # ---- your own groups of lights (Setup → Lights → Your groups, Home) ------------------------
 

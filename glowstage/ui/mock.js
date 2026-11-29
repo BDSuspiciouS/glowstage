@@ -3,14 +3,14 @@
 (() => {
   const OFFLINE = /[?&]offline\b/.test(location.search);   // ?offline: two lights stop answering
   const st = (o = {}) => ({ on: true, brightness: 100, mode: "color", color: "#7c4dff", color2: "#00e5ff",
-    effect: "rainbow", speed: 50, native: null, palette: null, ...o });
-  const effects = [["rainbow", "Rainbow wave", ["speed"]], ["spectrum", "Spectrum cycle", ["speed"]],
-    ["breathing", "Breathing", ["speed", "color", "color2"]], ["wave", "Color wave", ["speed", "color", "color2"]],
-    ["gradient", "Gradient", ["color", "color2"]],
-    ["comet", "Comet", ["speed", "color", "color2"]], ["twinkle", "Starlight", ["speed", "color", "color2"]],
+    effect: "rainbow", speed: 50, native: null, palette: null, my_colors: [], ...o });
+  const effects = [["rainbow", "Rainbow wave", ["speed", "palette"]], ["spectrum", "Spectrum cycle", ["speed", "palette"]],
+    ["breathing", "Breathing", ["speed", "color", "color2", "palette"]], ["wave", "Color wave", ["speed", "color", "color2", "palette"]],
+    ["gradient", "Gradient", ["color", "color2", "palette"]],
+    ["comet", "Comet", ["speed", "color", "color2", "palette"]], ["twinkle", "Starlight", ["speed", "color", "color2", "palette"]],
     ["fire", "Fire", ["speed"]], ["aurora", "Aurora", ["speed"]], ["candle", "Candle", ["speed"]], ["ocean", "Ocean", ["speed"]],
     ["lava", "Lava lamp", ["speed"]], ["storm", "Thunderstorm", ["speed"]],
-    ["snow", "Snowfall", ["speed"]], ["string_lights", "Holiday lights", ["speed"]], ["candy_cane", "Candy cane", ["speed", "color", "color2"]], ["fireflies", "Fireflies", ["speed"]], ["rain", "Rain", ["speed"]], ["plasma", "Plasma", ["speed", "color", "color2"]], ["sunset", "Sunset", ["speed"]], ["typing", "Typing ripples", ["speed", "color", "color2"]], ["pc_load", "PC load", ["color", "color2"]], ["daylight", "Follow the sun", []], ["screen", "Screen sync", []], ["screen_sound", "Screen + sound", []],
+    ["snow", "Snowfall", ["speed"]], ["string_lights", "Holiday lights", ["speed", "palette"]], ["candy_cane", "Candy cane", ["speed", "color", "color2", "palette"]], ["fireflies", "Fireflies", ["speed"]], ["rain", "Rain", ["speed"]], ["plasma", "Plasma", ["speed", "color", "color2", "palette"]], ["sunset", "Sunset", ["speed"]], ["typing", "Typing ripples", ["speed", "color", "color2"]], ["pc_load", "PC load", ["color", "color2"]], ["daylight", "Follow the sun", []], ["screen", "Screen sync", []], ["screen_sound", "Screen + sound", []],
     ["music_show", "Light show", ["speed"], "music"],
     ["music_party", "Party", ["speed"], "music"], ["music_ripple", "Bass ripple", ["speed"], "music"],
     ["music_spectrum", "Spectrum", ["speed"], "music"], ["music_pulse", "Beat pulse", ["speed", "color", "color2"], "music"],
@@ -153,7 +153,7 @@
       { title: "Ctrl+K understands you", go: "search", text: "Type \"desk red\", \"30%\", \"storm\", \"sleep 45\" or \"pause 1h\" and press Enter." },
       { title: "Someone's home, while you're away", go: "setup:schedule", text: "On holiday, your room's lights come on in the evening and go off at night, a little different every day." },
       { title: "WiZ, Razer and SteelSeries", go: "setup:lights", text: "WiZ bulbs on your network, and Razer and SteelSeries devices through Synapse or GG when those hold them." },
-      { title: "Your phone remote as an app", go: "setup:phone", text: "Add the page to your phone's home screen: it gets the Glowstage icon and opens full screen." },
+      { title: "Your colors, and presets to share", go: "effect:wave", text: "Most looks take 2 to 5 colors of your own, and a preset copies as a short code to share." },
       { title: "A light look, and lamps left alone", go: "setup:app", text: "The window in light or dark, or like Windows. Lock a lamp and only you change it." },
       { title: "Quicker, and easier with a keyboard", go: "setup:app", text: "Glowstage starts faster and uses less memory, and the color wheel, the stage and every dialog work with the keys." }] } : null,
     remote: /[?&]phone/.test(location.search) ? { on: true, url: "http://192.168.178.23:52341/?k=q7Jd0aXv3K_bS9mPwE2yTg", error: "",
@@ -322,6 +322,26 @@
     return [...new Set(ids)]; };
   const groupDevices = g => data.devices.filter(d => g.ids.includes(d.id) && !d.hidden);
   const hk = fn => { try { return ok(fn()); } catch (e) { return Promise.resolve({ ok: false, error: e.message }); } };
+  // "Check my setup": a mixed result (a light that doesn't answer, OpenRGB stopped, a Public network); the buttons fix their row.
+  const check = { t0: 0, fixed: new Set(), rows() {
+    const R = (id, title, level, text, extra = {}) => ({ id, title, level, word: { ok: "OK", warn: "Look at", bad: "Problem", unknown: "Couldn't check" }[level], text, details: [], action: null, tip: "", ...extra });
+    const f = this.fixed;
+    return [
+      R("lights", "Lights", "warn", "8 lights found, 7 answering.", { details: ["Shapes: Not responding. Check it has power. If it was reset, pair it again in Setup."], action: { do: "search", label: "Search now" } }),
+      f.has("start_openrgb") ? R("openrgb", "OpenRGB", "ok", "OpenRGB is running and found 2 devices in your PC.")
+        : R("openrgb", "OpenRGB", "bad", "OpenRGB isn't running, so the lights in your PC can't be reached.", { action: { do: "start_openrgb", label: "Start OpenRGB" } }),
+      R("network", "Network lights", "ok", "This PC is on your network (192.168.1.23); 6 network lights found, last looked 12 seconds ago."),
+      R("remote", "Phone remote", "warn", "Listening at http://192.168.1.23:49733, but your network is set to Public.",
+        { tip: "Your network is set to Public, so phones may not reach Glowstage. Set it to Private in Windows Settings → Network & internet (open your connection and choose Private network). Glowstage never changes that for you." }),
+      R("sound", "Sound for the light show", "ok", "Glowstage can hear what Headphones (WH-1000XM4) plays."),
+      R("screen", "Screen sync", "ok", "2 displays found: Main display · 2560 × 1440, Right display · 1920 × 1080."),
+      R("game_cs2", "Counter-Strike 2", "bad", "The small file in its cfg folder is gone.", { action: { do: "game_cs2", label: "Put it back" }, tip: "Counter-Strike 2 reads it when it starts, so restart the game afterwards." }),
+      R("updates", "Updates", "ok", "You have 0.9.9, the newest one Glowstage knows of (checked today at 09:41)."),
+      R("backups", "Backups", "ok", "9 backups, the newest from yesterday at 21:15."),
+      R("settings", "Settings file", "ok", "It's readable (48 KB, last saved today at 13:58)."),
+    ].filter(r => !(r.id === "game_cs2" && f.has("game_cs2")));
+  } };
+  if (/[?&]check\b/.test(location.search)) setTimeout(() => { go("setup"); openCheck(); }, 1200);
   window.pywebview = { api: {
     get_hotkeys: () => ok(HK.list()),
     set_hotkey: (id, key) => hk(() => HK.set(id, key)),
@@ -367,6 +387,15 @@
     group_look: (name, patch) => grp(() => { const here = groupDevices(findGroup(name)), free = here.filter(d => !data.locked.includes(d.id));
       for (const d of free) Object.assign(d.state, patch); data.revision++; return here.length - free.length; }),
     update: (ids, patch, named) => {
+      // (like the app: your own colors for the looks are none, or 2 to 5 different #rrggbb)
+      if ("my_colors" in patch) {
+        const list = patch.my_colors || [];
+        if (!Array.isArray(list) || list.some(c => !/^#[0-9a-f]{6}$/i.test(String(c))) || new Set(list.map(c => c.toLowerCase())).size !== list.length)
+          return Promise.resolve({ ok: false, error: "Use hex colors like #ff8800" });
+        if (list.length && list.length < 2) return Promise.resolve({ ok: false, error: "Pick at least 2 different colors" });
+        if (list.length > 5) return Promise.resolve({ ok: false, error: "Pick up to 5 colors" });
+        patch = { ...patch, my_colors: list.map(c => c.toLowerCase()) };
+      }
       for (const d of data.devices) if ((!ids || ids.includes(d.id)) && (named || !data.locked.includes(d.id))) Object.assign(d.state, patch);
       return ok();
     },
@@ -444,6 +473,13 @@
     rename_preset: (o, n) => { const p = data.presets.find(x => x.name === o); if (p) p.name = n; data.revision++; return ok(); },
     move_preset: (name, step) => { const i = data.presets.findIndex(x => x.name === name); const [p] = data.presets.splice(i, 1);
       data.presets.splice(Math.max(0, Math.min(data.presets.length, i + step)), 0, p); data.revision++; return ok(); },
+    preset_code: name => { if (!data.presets.some(p => p.name === name)) return Promise.resolve({ ok: false, error: "There's no such preset" }); return ok("GLOWSTAGE1:eJyrVkrOSSwuVrJSKkrNK0lNVrJSSs7PSylNLlHSUcpLzU0syczPAwBvsA0H"); },
+    preview_code: code => /GLOWSTAGE1:[A-Za-z0-9_-]{8,}/.test(code || "") ? ok({ name: data.presets.some(p => p.name === "Sunset pair") ? "Sunset pair 2" : "Sunset pair",
+      groups: { pc: [{ w: 1, off: false, mode: "color", color: "#ff5a00", color2: "#00e5ff", effect: null }],
+        room: [{ w: 2, off: false, mode: "color", color: "#ff3b5c", color2: "#00e5ff", effect: null }, { w: 1, off: false, mode: "effect", color: "#2b6bff", color2: "#00e5ff", effect: "aurora" }] },
+      lights: 5, of: 8, fallback: 0 }) : Promise.resolve({ ok: false, error: "That isn't a Glowstage preset code" }),
+    add_preset_from_code: (code, name) => { const n = name || "Sunset pair"; if (data.presets.some(p => p.name === n)) return Promise.resolve({ ok: false, error: `There's already a preset called ${n}` });
+      data.presets.push({ name: n, effects: ["aurora"], colors: ["#ff5a00", "#ff3b5c"], lights: 5, ids: data.devices.slice(0, 5).map(d => d.id) }); data.revision++; return ok(n); },
     duplicate_preset: name => { const i = data.presets.findIndex(x => x.name === name); let n = `${name} copy`, k = 2;
       while (data.presets.some(x => x.name === n)) n = `${name} copy ${k++}`;
       data.presets.splice(i + 1, 0, { ...data.presets[i], name: n }); data.revision++; return ok(n); },
@@ -451,6 +487,16 @@
       data.revision++; return ok(); },
     diagnostics: () => ok("Glowstage 0.9.9 (app) on Windows 11 (build 26300)\nLights: 8 (7 answering)\n- Commander Core (openrgb, pc, 32 LEDs): answering\n- Graphics card (asrock_gpu, pc, 80 LEDs): answering\n- Shapes (nanoleaf, room, 9 LEDs): not answering: Not responding\nOpenRGB: running\nAutomatic: games preset:Gaming, videos off, music off, away off, apps 1, CS2 off\nAlso: phone remote off, hotkeys off (16 keys set), schedules 2, sound Headphones (WH-1000XM4)\nLast warnings in the log:\n2026-11-27 14:18:53,884 WARNING glowstage.manager: Shapes: Not responding"),
     report_problem: () => ok(),
+    setup_check_start: () => { check.t0 = Date.now(); return ok(); },
+    setup_check_state: () => {
+      const rows = check.rows(), shown = Math.min(rows.length, Math.floor((Date.now() - check.t0) / 350));
+      const done = shown >= rows.length;
+      const out = rows.map((r, i) => i < shown ? r : { id: r.id, title: r.title, level: "pending", word: "Checking", text: "Checking…", details: [], action: null, tip: "" });
+      const counts = { ok: 0, warn: 0, bad: 0, unknown: 0 };
+      if (done) rows.forEach(r => counts[r.level]++);
+      return ok({ running: !done, rows: out, counts, text: done ? "Glowstage 0.9.9 setup check, 2026-11-29 14:03\n" + rows.map(r => `[${r.word}] ${r.title}: ${r.text}` + r.details.map(d => `\n    - ${d}`).join("") + (r.tip ? `\n    What to do: ${r.tip}` : r.action ? `\n    What to do: ${r.action.label}` : "")).join("\n") : "" });
+    },
+    setup_check_do: name => { check.fixed.add(name); return ok(); },
     list_backups: () => ok(/[?&]nobackups\b/.test(location.search) ? [] : [
       { file: "config-2026-11-27-141203-before.json", saved: "2026-11-27T14:09", before: true, ok: true, presets: 39, lights: 13 },
       { file: "config-2026-11-26.json", saved: "2026-11-26T23:41", before: false, ok: true, presets: 39, lights: 13 },

@@ -332,6 +332,8 @@ class Remote:
 
     def act(self, req: dict) -> None:
         m, what = self.manager, str(req.get("do", ""))
+        if what == "light_color":
+            return self._light_color(req)
         if what in ("group", "group_brightness", "light", "light_brightness"):
             return self._act_lights(what, req)
         if what in ("color", "effect"):
@@ -394,6 +396,22 @@ class Remote:
         m.remember()
         m.light_from_colors(colors)
         return colors
+
+    def _light_color(self, req: dict) -> None:
+        """One light's color from the phone (a tap on its dot): that light alone, by hand, so a
+        light that is left alone changes too, and it comes on if it was off."""
+        m, dev_id, color = self.manager, req.get("id"), req.get("color")
+        with m.lock:
+            known = isinstance(dev_id, str) and dev_id in m.visible_ids() and dev_id in m.states
+            online = known and bool(m.devices[dev_id].online)
+        if not known:
+            raise ValueError("There's no such light")
+        if not online:
+            raise ValueError("That light isn't answering")
+        if not isinstance(color, str) or not HEX.fullmatch(color):
+            raise ValueError("A color looks like #ff8800")
+        m.remember()
+        m.update([dev_id], {"on": True, "mode": "color", "color": color.lower()}, by_hand=True)
 
     def _lit_ids(self) -> list[str]:
         """The lights that are on: a color or a look goes to those only, like the photo does."""

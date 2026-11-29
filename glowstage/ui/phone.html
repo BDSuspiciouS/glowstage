@@ -59,6 +59,8 @@
   .item:last-child { padding-bottom: 0; }
   .item-top { display: flex; align-items: center; gap: 12px; min-height: 48px; }
   .dot { flex: none; width: 18px; height: 18px; border-radius: 50%; background: #3a3b44; border: 1px solid var(--line-2); }
+  .dot-btn { flex: none; width: 44px; height: 44px; margin: 0 -13px; border: 0; padding: 0; background: none; display: grid; place-items: center; cursor: pointer; }
+  .dot-btn:disabled { cursor: default; }
   .name { flex: 1; min-width: 0; font-weight: 600; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .note { color: var(--danger); font-size: 13.5px; font-weight: 500; }
   .keep { color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
@@ -238,7 +240,19 @@ function makeRow(kind, item, label, dot) {
   top.className = "item-top";
   const parts = [];
   let dotEl = null;
-  if (dot) { dotEl = document.createElement("span"); dotEl.className = "dot"; dotEl.setAttribute("aria-hidden", "true"); parts.push(dotEl); }
+  let dotBtn = null;
+  if (dot) {
+    // (the dot is the light's color: tap it to pick another one, with the phone's own color picker)
+    dotEl = document.createElement("span"); dotEl.className = "dot"; dotEl.setAttribute("aria-hidden", "true");
+    dotBtn = document.createElement("button");
+    dotBtn.type = "button"; dotBtn.className = "dot-btn"; dotBtn.setAttribute("aria-label", `Color of ${label}`);
+    const pick = document.createElement("input");
+    pick.type = "color"; pick.hidden = true; pick.setAttribute("aria-hidden", "true");
+    pick.onchange = () => act({ do: "light_color", id: item.id, color: pick.value });
+    dotBtn.onclick = () => { const r = rows[`${kind}:${item.id}`]; if (r && /^#[0-9a-f]{6}$/i.test(r.color || "")) pick.value = r.color; pick.click(); };
+    dotBtn.append(dotEl);
+    parts.push(dotBtn, pick);
+  }
   const name = document.createElement("span");
   name.className = "name";
   name.textContent = item.name;
@@ -264,7 +278,7 @@ function makeRow(kind, item, label, dot) {
   val.className = "num";
   line.append(range, val);
   el.append(top, line);
-  const r = { id, el, dotEl, note, keep, sw, range, val, kind, key: item.id };
+  const r = { id, el, dotEl, dotBtn, note, keep, sw, range, val, kind, key: item.id, color: item.color };
   sw.onclick = () => {
     const on = sw.getAttribute("aria-checked") !== "true";
     act(kind === "group" ? { do: "group", group: item.id, on } : { do: "light", id: item.id, on });
@@ -290,6 +304,8 @@ function updateRow(r, item) {
   r.note.hidden = online;
   if (r.keep) r.keep.hidden = !item.locked;
   if (r.dotEl) r.dotEl.style.background = online && item.on ? item.color : "";
+  if (r.dotBtn) r.dotBtn.disabled = !online;
+  r.color = item.color;
   if (document.activeElement !== r.range && !dragging) r.range.value = item.brightness || 1;
   r.val.textContent = !online ? "" : item.on ? `${Math.round(item.brightness)}%` : "off";
 }

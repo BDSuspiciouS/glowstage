@@ -291,6 +291,32 @@ class AudioAnalyzer:
             raise OSError(f"The microphones can't be listed: {box['error']}")
         return box["result"]
 
+    def probe(self, timeout: float = 3.0) -> dict:
+        """Open the PC's sound the way listening does and read 0.2 s of it ("Check my setup"):
+        {"device", "kind", "peak"}. The audio thread does it, like the listing of microphones.
+        Raises OSError when the sound can't be opened or doesn't answer in time."""
+        done, box = threading.Event(), {}
+
+        def job(sc):
+            try:
+                speaker = sc.default_speaker()
+                mic = sc.get_microphone(id=str(speaker.name), include_loopback=True)
+                with mic.recorder(samplerate=RATE, blocksize=BLOCK) as rec:
+                    data = rec.record(numframes=int(RATE * 0.2))
+                box["result"] = {"device": str(speaker.name), "kind": output_kind(speaker),
+                                 "peak": float(np.max(np.abs(data))) if len(data) else 0.0}
+            except Exception as e:
+                box["error"] = e
+            done.set()
+
+        self._jobs.put(job)
+        self._ensure_thread()
+        if not done.wait(timeout):
+            raise OSError("The PC's sound didn't answer")
+        if "error" in box:
+            raise OSError(str(box["error"]) or "The PC's sound can't be opened")
+        return box["result"]
+
     def _serve_jobs(self, sc) -> None:
         while True:
             try:

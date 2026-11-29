@@ -7,6 +7,7 @@ from __future__ import annotations
 import logging
 import socket
 import threading
+import time
 
 from .registry import Driver, Found, drivers
 
@@ -23,6 +24,8 @@ class Discovery:
         self._by_service: dict[str, list[Driver]] = {}
         self._stop = threading.Event()
         self._zc_lock = threading.Lock()
+        self.last_scan = 0.0      # when the last round of broadcast scans ended (time.time(); 0 = none yet)
+        self.scanning = 0         # rounds running now ("Check my setup" says so instead of "a while ago")
 
     def start(self) -> None:
         for d in drivers().values():
@@ -103,6 +106,14 @@ class Discovery:
             self._stop.wait(SCAN_EVERY)
 
     def _scan_once(self) -> None:
+        self.scanning += 1
+        try:
+            self._scan_round()
+        finally:
+            self.scanning -= 1
+            self.last_scan = time.time()
+
+    def _scan_round(self) -> None:
         threads = [threading.Thread(target=self._scan_driver, args=(d,), name=f"scan:{d.kind}", daemon=True)
                    for d in drivers().values() if type(d).scan is not Driver.scan]
         for t in threads:

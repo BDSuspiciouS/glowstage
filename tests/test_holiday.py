@@ -47,7 +47,7 @@ class Basics(unittest.TestCase):
             self.assertIn("speed", EFFECTS[fx].uses, fx)
         self.assertEqual(EFFECTS["snow"].name, "Snowfall")
         self.assertEqual(EFFECTS["string_lights"].name, "Holiday lights")
-        self.assertEqual(EFFECTS["candy_cane"].uses, ("speed", "color", "color2"))
+        self.assertEqual(EFFECTS["candy_cane"].uses, ("speed", "color", "color2", "palette"))   # (palette: "My colors" too)
 
     def test_flowing(self):
         self.assertEqual({fx for fx in LOOKS if EFFECTS[fx].flows}, set(LOOKS))

@@ -4,6 +4,7 @@ the PC, the WLED strips and the Nanoleaf panels animate in sync."""
 from __future__ import annotations
 
 import bisect
+import functools
 import math
 import random
 
@@ -63,20 +64,33 @@ class Effect:
 
 
 class Rainbow(Effect):
+    """The rainbow, or with your own colors the same flow through them: each color blends into the
+    next and the last into the first, so the picture keeps moving without a seam."""
     id, name = "rainbow", "Rainbow wave"
+    uses = ("speed", "palette")
     flows = True
 
     def render(self, t, n, st, mem, ctx):
         shift = t * rate(st.speed) * 0.5
+        own = own_colors(st)
+        if own:
+            return _rgb(_through(own, (np.array(_places(n, ctx), float) - shift) % 1.0, True))
         return [hsv(u - shift) for u in _places(n, ctx)]
 
 
 class Spectrum(Effect):
+    """The whole light changes color, round the wheel; with your own colors, through them one
+    after another (the last back to the first)."""
     id, name = "spectrum", "Spectrum cycle"
+    uses = ("speed", "palette")
     flows = True
 
     def render(self, t, n, st, mem, ctx):
         hue = t * rate(st.speed) * 0.25
+        own = own_colors(st)
+        if own:
+            u = np.array([hue - 0.5 * p for p in _places(n, ctx)] if ctx.get("flow") else [hue] * n, float) % 1.0
+            return _rgb(_through(own, u, True))
         if ctx.get("flow"):                 # each light a step behind the one on its left
             return [hsv(hue - 0.5 * u) for u in _places(n, ctx)]
         return [hsv(hue)] * n
@@ -84,29 +98,37 @@ class Spectrum(Effect):
 
 class Breathing(Effect):
     id, name = "breathing", "Breathing"
-    uses = ("speed", "color", "color2")
+    uses = ("speed", "color", "color2", "palette")
     flows = True
 
-    def _one(self, phase: float, st) -> RGB:
+    def _one(self, phase: float, st, own=None) -> RGB:
         level = ((1 - math.cos(2 * math.pi * phase)) / 2) ** 1.5
-        base = hex_to_rgb(st.color if math.floor(phase) % 2 == 0 else st.color2)
+        if own:     # each breath its own color, in order (the light is at its darkest when one gives way to the next)
+            base = own[math.floor(phase) % len(own)]
+        else:
+            base = hex_to_rgb(st.color if math.floor(phase) % 2 == 0 else st.color2)
         return scale(base, 0.04 + 0.96 * level)
 
     def render(self, t, n, st, mem, ctx):
         phase = t * rate(st.speed) * 0.5
+        own = own_colors(st)
         if ctx.get("flow"):                 # a breath that rolls across the room
-            return [self._one(phase - 0.6 * u, st) for u in _places(n, ctx)]
-        return [self._one(phase, st)] * n
+            return [self._one(phase - 0.6 * u, st, own) for u in _places(n, ctx)]
+        return [self._one(phase, st, own)] * n
 
 
 class Wave(Effect):
     id, name = "wave", "Color wave"
-    uses = ("speed", "color", "color2")
+    uses = ("speed", "color", "color2", "palette")
     flows = True
 
     def render(self, t, n, st, mem, ctx):
-        a, b = hex_to_rgb(st.color), hex_to_rgb(st.color2)
         shift = t * rate(st.speed) * 0.5
+        own = own_colors(st)
+        if own:     # the wave swings from your first color to your last and back, through the ones between
+            swing = np.array([(math.sin(2 * math.pi * (u - shift)) + 1) / 2 for u in _places(n, ctx)])
+            return _rgb(_through(own, swing, False))
+        a, b = hex_to_rgb(st.color), hex_to_rgb(st.color2)
         return [lerp(a, b, (math.sin(2 * math.pi * (u - shift)) + 1) / 2) for u in _places(n, ctx)]
 
 
@@ -147,30 +169,64 @@ def blend(a: RGB, b: RGB, u) -> np.ndarray:
     return np.rint(np.where(lin <= 0.0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - 0.055) * 255)
 
 
+@functools.lru_cache(maxsize=64)
+def _own_colors(hexes: tuple[str, ...]) -> tuple[RGB, ...]:
+    out = []
+    for h in hexes:
+        r, g, b = show.led_color(h)     # (the light show's rule: a dark pick is lifted, a grey becomes a soft white)
+        out.append((int(r * 255 + 0.5), int(g * 255 + 0.5), int(b * 255 + 0.5)))
+    return tuple(out)
+
+
+def own_colors(st: LightState) -> tuple[RGB, ...] | None:
+    """The person's own colors for a look (2 to 5, made for LEDs), or None for the look's own."""
+    hexes = tuple(st.my_colors or ())
+    return _own_colors(hexes) if len(hexes) >= 2 else None
+
+
+def _through(colors, u, cyclic: bool) -> np.ndarray:
+    """The colors in order, blended as Gradient does, at places u (0..1) as an (n, 3) array: the
+    first color at 0 and the last at 1, or with cyclic the last blending back into the first."""
+    u = np.clip(np.atleast_1d(np.asarray(u, float)), 0.0, 1.0)
+    count = len(colors)
+    parts = count if cyclic else count - 1
+    pos = u * parts
+    at = np.minimum(np.floor(pos).astype(int), parts - 1)
+    frac = pos - at
+    out = np.empty((len(u), 3))
+    for k in range(parts):
+        hit = at == k
+        if hit.any():
+            out[hit] = blend(colors[k], colors[(k + 1) % count], frac[hit])
+    return out
+
+
 class Gradient(Effect):
     """A still blend from the first color to the second along each light; with Flow one blend
     across the whole stage, every light taking the part where it stands (a bulb its one color).
     It doesn't move, so a light's colors are worked out once and kept until something changes."""
     id, name = "gradient", "Gradient"
-    uses = ("color", "color2")
+    uses = ("color", "color2", "palette")
     flows = True
 
     def render(self, t, n, st, mem, ctx):
         if n == 0:
             return []
+        own = own_colors(st)
         if ctx.get("flow"):
             places = tuple(_places(n, ctx))
         else:   # end to end: the last LED is the second color (a bulb takes the first)
             places = tuple(i / (n - 1) for i in range(n)) if n > 1 else (0.0,)
-        key = (st.color, st.color2, places)
+        key = (own, places) if own else (st.color, st.color2, places)
         if mem.get("key") != key:
-            mem["key"], mem["colors"] = key, _rgb(blend(hex_to_rgb(st.color), hex_to_rgb(st.color2), places))
+            ramp = _through(own, places, False) if own else blend(hex_to_rgb(st.color), hex_to_rgb(st.color2), places)
+            mem["key"], mem["colors"] = key, _rgb(ramp)
         return mem["colors"]
 
 
 class Comet(Effect):
     id, name = "comet", "Comet"
-    uses = ("speed", "color", "color2")
+    uses = ("speed", "color", "color2", "palette")
     flows = True
 
     def render(self, t, n, st, mem, ctx):
@@ -178,13 +234,22 @@ class Comet(Effect):
             return []
         head = t * rate(st.speed) * 0.5 % 1.0
         tail = 0.3 if ctx.get("flow") else max(2.0, n * 0.3) / n
+        own = own_colors(st)
+        if own:     # each pass a color of its own, in turn; every LED keeps the color of the head that lit it
+            passes = t * rate(st.speed) * 0.5
+            out = []
+            for u in _places(n, ctx):
+                behind = (head - u) % 1.0
+                color = own[math.floor(passes - behind) % len(own)]
+                out.append(scale(color, 0.06 + 0.94 * max(0.0, 1 - behind / tail) ** 2))
+            return out
         color, bg = hex_to_rgb(st.color), scale(hex_to_rgb(st.color2), 0.06)
         return [lerp(bg, color, max(0.0, 1 - ((head - u) % 1.0) / tail) ** 2) for u in _places(n, ctx)]
 
 
 class Twinkle(Effect):
     id, name = "twinkle", "Starlight"
-    uses = ("speed", "color", "color2")
+    uses = ("speed", "color", "color2", "palette")
 
     def render(self, t, n, st, mem, ctx):
         stars = mem.get("stars")
@@ -192,6 +257,14 @@ class Twinkle(Effect):
             rnd = random.Random(n)
             stars = mem["stars"] = [(rnd.uniform(0.5, 1.5), rnd.random()) for _ in range(n)]
         r = rate(st.speed)
+        own = own_colors(st)
+        if own:     # every star twinkles in one of your colors, a new pick each time, and glows faintly in it between
+            out = []
+            for i, (k, p) in enumerate(stars):
+                x = t * r * k + p
+                pick = own[int(_hash01(i, math.floor(x + 0.25)) * len(own)) % len(own)]    # (the pick changes in the dark half of the twinkle)
+                out.append(scale(pick, 0.1 + 0.9 * max(0.0, math.sin(2 * math.pi * x)) ** 6))
+            return out
         color, bg = hex_to_rgb(st.color), scale(hex_to_rgb(st.color2), 0.12)
         return [lerp(bg, color, max(0.0, math.sin(2 * math.pi * (t * r * k + p))) ** 6) for k, p in stars]
 
@@ -494,21 +567,24 @@ class StringLights(Effect):
     light. A bulb light cycles through the four colors, fading from one to the next.
     Speed: how lively the twinkle is (and how fast a bulb light changes color)."""
     id, name = "string_lights", "Holiday lights"
+    uses = ("speed", "palette")
     flows = True
     STAGE_PITCH = 0.035         # with Flow: a bulb every 3.5 % of the stage
 
     def render(self, t, n, st, mem, ctx):
         if n == 0:
             return []
+        own = own_colors(st)
+        bulbs = np.array(own, float) if own else BULBS      # (your colors take the place of red, green, gold and blue)
         seed = mem.setdefault("seed", HOLIDAY_SEED)
         speed = (rate(st.speed) / 0.3) ** 0.5       # 0.3 .. 3.2 times
         depth = 0.15 + 0.35 * st.speed / 100        # how far a bulb dims: a sixth .. half
         if n == 1:      # a bulb: the four colors in turn, a fade after a rest on each
             u = float(_places_mid(1, ctx)[0]) if ctx.get("flow") else 0.0
-            pos = t * rate(st.speed) * 0.5 - (4 * u if ctx.get("flow") else 0.0)    # (with Flow each bulb of the room a step ahead)
+            pos = t * rate(st.speed) * 0.5 - (len(bulbs) * u if ctx.get("flow") else 0.0)    # (with Flow each bulb of the room a step ahead)
             i = math.floor(pos)
             mix = float(_smooth(0.55, 1.0, np.array([pos - i]))[0])
-            color = blend(tuple(BULBS[i % 4]), tuple(BULBS[(i + 1) % 4]), [mix])[0]
+            color = blend(tuple(bulbs[i % len(bulbs)]), tuple(bulbs[(i + 1) % len(bulbs)]), [mix])[0]
             wave = math.sin(2 * math.pi * (t * (0.08 + 0.2 * _hash01(0, seed + 1)) * speed + _hash01(0, seed + 2)))
             return _rgb((color * (1 - depth * (0.5 + 0.5 * wave) * 0.6))[None, :])
         if ctx.get("flow"):
@@ -526,7 +602,7 @@ class StringLights(Effect):
             shape = _smooth(0.0, 0.14, frac) * (1 - _smooth(0.54, 0.68, frac))
         freq = (0.08 + 0.2 * _hash_np(bulb, seed + 1)) * speed
         wave = np.sin(2 * math.pi * (t * freq + _hash_np(bulb, seed + 2)))
-        return _rgb(BULBS[bulb % 4] * (shape * (1 - depth * (0.5 + 0.5 * wave)))[:, None])
+        return _rgb(bulbs[bulb % len(bulbs)] * (shape * (1 - depth * (0.5 + 0.5 * wave)))[:, None])
 
 
 # What the candy cane is when the colors are still the app's usual violet and cyan: red and white.
@@ -541,13 +617,16 @@ class CandyCane(Effect):
     between the two. With Flow the stripes run on across the whole stage. Speed: how fast they move.
     Nothing here is random, so every light shows the same stripes at the same time."""
     id, name = "candy_cane", "Candy cane"
-    uses = ("speed", "color", "color2")
+    uses = ("speed", "color", "color2", "palette")
     flows = True
     STAGE_PAIRS = 8         # with Flow: a pair of stripes is an eighth of the stage
 
     def render(self, t, n, st, mem, ctx):
         if n == 0:
             return []
+        own = own_colors(st)
+        if own:     # one stripe per color of yours (a pair of stripes is two, so the stripes keep their width)
+            return self._own_stripes(t, n, st, ctx, np.array(own, float))
         if (st.color.lower(), st.color2.lower()) == APP_COLORS:
             a, b = np.array(CANE_RED, float), np.array(CANE_WHITE, float)
         else:
@@ -560,6 +639,18 @@ class CandyCane(Effect):
         else:           # stripes: a flattened wave, so the colors hold and the edges are soft
             m = _smooth(0.0, 1.0, 0.5 + 0.5 * np.clip(1.8 * wave, -1.0, 1.0))
         return _rgb(a + (b - a) * m[:, None])
+
+    def _own_stripes(self, t, n, st, ctx, colors: np.ndarray) -> list[RGB]:
+        count = len(colors)
+        pairs = self.STAGE_PAIRS if ctx.get("flow") else min(max(n / 16, 1.0), 24.0)
+        x = (_places_mid(n, ctx) * pairs - t * rate(st.speed) * 0.35) * 2 / count % 1.0
+        if n == 1:      # a bulb: a fade through the colors
+            return _rgb(_through(tuple(map(tuple, colors)), x, True))
+        pos = x * count
+        at = np.minimum(np.floor(pos).astype(int), count - 1)
+        edge = _smooth(0.65, 1.0, pos - at)         # each stripe holds its color, then gives way softly to the next
+        a, b = colors[at], colors[(at + 1) % count]
+        return _rgb(a + (b - a) * edge[:, None])
 
 
 # ---- more everyday looks: a summer night, rain, plasma and a sunset -----------------------------
@@ -707,14 +798,17 @@ class Plasma(Effect):
     Speed: how fast the fields move. Only the fields' starting points are random: they come from the
     run's seed, so every light shows the same plasma at the same time."""
     id, name = "plasma", "Plasma"
-    uses = ("speed", "color", "color2")
+    uses = ("speed", "color", "color2", "palette")
     flows = True
 
     def render(self, t, n, st, mem, ctx):
         if n == 0:
             return []
         seed = _seed_of(mem)
-        if (st.color.lower(), st.color2.lower()) == APP_COLORS:
+        own = own_colors(st)
+        if own:
+            a = b = None
+        elif (st.color.lower(), st.color2.lower()) == APP_COLORS:
             a, b = PLASMA_MAGENTA, PLASMA_CYAN
         else:
             a, b = hex_to_rgb(st.color), hex_to_rgb(st.color2)
@@ -726,7 +820,8 @@ class Plasma(Effect):
         f3 = np.sin(tau * (u * 0.7 + 0.35 * math.sin(tau * (t * r * 0.3 + p[2])) + t * r * 0.2 + p[3]))
         mix = _smooth(0.1, 0.9, 0.5 + 0.5 * np.clip(1.35 * (0.4 * f1 + 0.35 * f2 + 0.25 * f3), -1.0, 1.0))
         glow = 0.78 + 0.22 * (0.5 + 0.5 * np.sin(tau * (u * 1.7 - t * r * 0.35 + p[4])))
-        return _rgb(blend(a, b, mix) * glow[:, None])
+        shade = _through(own, mix, False) if own else blend(a, b, mix)     # (all your colors, first to last, where the fields go)
+        return _rgb(shade * glow[:, None])
 
 
 SUN_ORANGE, SUN_PINK, SUN_VIOLET = (232, 70, 4), (238, 56, 138), (62, 46, 208)

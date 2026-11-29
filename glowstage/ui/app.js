@@ -724,6 +724,8 @@ function lightColors(d) {
 function fillFor(d) {
   const st = d.state, live = lightColors(d);
   if (live) return live.length > 1 ? `linear-gradient(90deg, ${live.join(", ")})` : live[0];
+  const mineFill = fxMineColors(st);
+  if (mineFill) return `linear-gradient(90deg in oklch, ${mineFill.join(", ")})`;      // (a look in your own colors)
   if (st.mode === "effect" && FX_LOOK[st.effect]) return FX_LOOK[st.effect];
   // (the Gradient look blends through the hues between its colors, as CSS does in oklch)
   if (st.mode === "effect" && st.effect === "gradient") return `linear-gradient(90deg in oklch, ${st.color}, ${st.color2 || st.color})`;
@@ -1256,6 +1258,8 @@ function openPresetMenu(p) {
             if (copy) openPresetMenu(copy);                 // (to name it right away)
             toast(`Made ${r.result}`);
           } }),
+        h("button", { class: "btn", type: "button", text: "Copy as a code", title: "A short text to paste on Reddit or Discord: it holds the looks, never your light names",
+          onclick: () => copyPresetCode(p) }),
         h("button", { class: "btn btn-quiet", type: "button", text: "Delete…", onclick: () => { closeModal(); confirmDeletePreset(p.name); } }))),
     ok: "Save name",
     onOk: async () => {
@@ -1270,6 +1274,98 @@ function openPresetMenu(p) {
     },
   });
   input.addEventListener("keydown", e => { if (e.key === "Enter") $("#modal-ok").click(); });
+}
+
+/** Put text on the clipboard: the browser's way first, then a hidden text box (older web views).
+ *  True when it worked. */
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* the fallback below */ }
+  const box = h("textarea", { style: "position:fixed;left:-9999px;top:0", "aria-hidden": "true", tabindex: "-1" });
+  box.value = text;
+  document.body.append(box);
+  box.select();
+  let done = false;
+  try { done = document.execCommand("copy"); } catch { done = false; }
+  box.remove();
+  return done;
+}
+
+/** A preset's menu → Copy as a code. If the clipboard won't take it, the code is shown to copy by hand. */
+async function copyPresetCode(p) {
+  const r = await callRaw("preset_code", p.name);
+  if (!r || r.ok === false) { toast((r && r.error) || "That didn't work", true); return; }
+  closeModal();
+  if (await copyText(r.result)) { toast("Copied: paste it anywhere to share"); return; }
+  const box = h("textarea", { class: "code-box", readonly: true, "aria-label": "The preset code" });
+  box.value = r.result;
+  openModal({ title: `Code for ${p.name}`, body: h("div", {}, h("p", { class: "hint", style: "margin-bottom:10px", text: "Select it, copy it and paste it anywhere to share." }), box),
+    ok: "Done", cancel: false, onOk: () => true });
+  setTimeout(() => { box.focus(); box.select(); }, 30);
+}
+
+/** One group's look as a thin strip: its runs side by side, as wide as the lights they cover. */
+function codeStrip(runs) {
+  const paint = r => {
+    if (r.off) return "var(--card)";
+    const fx = r.mode === "effect" ? PRESET_PALETTES[r.effect] : null;
+    if (fx) return `linear-gradient(90deg, ${fx.join(", ")})`;
+    return r.mode === "effect" ? `linear-gradient(90deg, ${r.color}, ${r.color2})` : r.color;
+  };
+  return h("div", { class: "code-strip", role: "img",
+    "aria-label": runs.map(r => r.off ? "off" : r.mode === "effect" ? r.effect : r.color).join(", ") },
+    runs.map(r => h("span", { class: "code-run", style: `flex:${r.w} 1 0;background:${paint(r)}` })));
+}
+
+/** Presets page → Add from a code: paste, see what it holds and where it lands, name it, add it. */
+function openFromCode() {
+  const box = h("textarea", { class: "code-box", id: "code-input", placeholder: "GLOWSTAGE1:…", spellcheck: "false", "aria-label": "Preset code" });
+  const name = h("input", { class: "text-input", style: "width:100%", maxlength: "40", "aria-label": "Preset name" });
+  const preview = h("div", { class: "code-preview", hidden: true });
+  const problem = h("p", { class: "hint", id: "code-problem", role: "alert", hidden: true });
+  let code = "", seq = 0;
+  const show = ok => { $("#modal-ok").disabled = !ok; preview.hidden = !ok; };
+  const check = async () => {
+    const text = box.value.trim(), mine = ++seq;
+    problem.hidden = true;
+    if (!text) { code = ""; show(false); return; }
+    const r = await callRaw("preview_code", text);
+    if (mine !== seq) return;                                   // (the box changed while the app was reading it)
+    if (!r || r.ok === false) {
+      code = ""; show(false);
+      problem.textContent = (r && r.error) || "That didn't work"; problem.hidden = false;
+      return;
+    }
+    const v = r.result, first = code === "";
+    code = text;
+    if (first || !name.value.trim()) name.value = v.name;
+    const titles = { pc: "In your PC", room: "In your room" };
+    fill(preview,
+      Object.entries(v.groups).map(([key, runs]) => h("div", { class: "code-group" },
+        h("span", { class: "field-label", text: titles[key] || key }), codeStrip(runs))),
+      h("p", { class: "hint code-note", text: v.lights
+        ? `It sets ${v.lights} of your ${v.of} lights, left to right as they stand.` + (v.fallback ? " Some effects aren't in this Glowstage: those lights get their color." : "")
+        : "It has nothing for the lights you have here." }),
+      h("label", { class: "field-label", style: "display:block;width:auto;margin-top:12px", text: "Preset name" }), name);
+    show(v.lights > 0);
+  };
+  let timer = null;
+  box.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(check, 150); });
+  openModal({
+    title: "Add from a code",
+    body: h("div", {}, h("p", { class: "hint", style: "margin-bottom:10px", text: "Paste a preset code someone shared. It sets each of your lights by where it stands, so a left-to-right look stays left to right." }),
+      box, problem, preview),
+    ok: "Add preset",
+    onOk: async () => {
+      if (!code) return "Paste a preset code first.";
+      const r = await callRaw("add_preset_from_code", code, name.value.trim());
+      if (!r || r.ok === false) return (r && r.error) || "That didn't work";
+      refresh(true);
+      toast(`Added ${r.result}`);
+      return true;
+    },
+  });
+  show(false);
+  setTimeout(() => box.focus(), 30);
 }
 
 function renderQuickPresets() {
@@ -1677,28 +1773,78 @@ function blendOk(a, b, u) {
   const lin = mulM(OK_LMS_INV, mulM(OK_LAB_INV, [l, c * Math.cos(h), c * Math.sin(h)]).map(v => v ** 3));
   return lin.map(v => { v = clamp(v, 0, 1); return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)); });
 }
+/** Your own colors for a look (st.my_colors: 2 to 5), made for LEDs as the app does (show.led_color):
+ *  a grey becomes a soft white and a dark pick is brightened. null: the look's own colors. */
+function ledColor(hex) {
+  const [r, g, b] = hexToRgb(hex).map(v => v / 255), v = Math.max(r, g, b), sat = v ? (v - Math.min(r, g, b)) / v : 0;
+  if (sat < 0.12) return v >= 0.85 ? [255, 255, 255] : [255, 214, 170].map(c => c * Math.max(v, 0.6));
+  const k = v < 0.65 ? 0.65 / v : 1;
+  return [r, g, b].map(c => Math.min(255, c * k * 255));
+}
+function ownColors(st) {
+  const list = (st.my_colors || []).filter(c => hexToRgb(c));
+  return list.length >= 2 ? list.map(ledColor) : null;
+}
+/** The colors in order, blended as Gradient does, at u (0..1): first to last, or round (cyclic) back to the first. */
+function throughColors(colors, u, cyclic) {
+  const count = colors.length, parts = cyclic ? count : count - 1, pos = clamp(u, 0, 1) * parts;
+  const k = Math.min(Math.floor(pos), parts - 1);
+  return blendOk(colors[k], colors[(k + 1) % count], pos - k);
+}
+const smoothStep = (lo, hi, x) => { const k = clamp((x - lo) / (hi - lo), 0, 1); return k * k * (3 - 2 * k); };
+const wrap1 = x => ((x % 1) + 1) % 1;
 const PREVIEW = {
-  rainbow: (t, n, st) => Array.from({ length: n }, (_, i) => hsvToRgb(i / n - t * rate(st.speed) * 0.5, 1, 1)),
-  spectrum: (t, n, st) => Array(n).fill(hsvToRgb(t * rate(st.speed) * 0.25, 1, 1)),
+  rainbow: (t, n, st) => {
+    const own = ownColors(st);
+    return Array.from({ length: n }, (_, i) => own ? throughColors(own, wrap1(i / n - t * rate(st.speed) * 0.5), true) : hsvToRgb(i / n - t * rate(st.speed) * 0.5, 1, 1));
+  },
+  spectrum: (t, n, st) => {
+    const own = ownColors(st), at = t * rate(st.speed) * 0.25;
+    return Array(n).fill(own ? throughColors(own, wrap1(at), true) : hsvToRgb(at, 1, 1));
+  },
   breathing: (t, n, st) => {
+    const own = ownColors(st);
     const ph = t * rate(st.speed) * 0.5, lvl = Math.pow((1 - Math.cos(2 * Math.PI * ph)) / 2, 1.5);
-    return Array(n).fill(scaleRgb(hexToRgb(Math.floor(ph) % 2 ? st.color2 : st.color), 0.04 + 0.96 * lvl));
+    const base = own ? own[Math.floor(ph) % own.length] : hexToRgb(Math.floor(ph) % 2 ? st.color2 : st.color);
+    return Array(n).fill(scaleRgb(base, 0.04 + 0.96 * lvl));
   },
   wave: (t, n, st) => {
+    const own = ownColors(st);
     const a = hexToRgb(st.color), b = hexToRgb(st.color2), sh = t * rate(st.speed) * 0.5;
-    return Array.from({ length: n }, (_, i) => lerp(a, b, (Math.sin(2 * Math.PI * (i / n - sh)) + 1) / 2));
+    return Array.from({ length: n }, (_, i) => {
+      const m = (Math.sin(2 * Math.PI * (i / n - sh)) + 1) / 2;
+      return own ? throughColors(own, m, false) : lerp(a, b, m);
+    });
   },
   gradient: (t, n, st) => {
+    const own = ownColors(st);
     const a = hexToRgb(st.color), b = hexToRgb(st.color2);
-    return Array.from({ length: n }, (_, i) => blendOk(a, b, n > 1 ? i / (n - 1) : 0));
+    return Array.from({ length: n }, (_, i) => own ? throughColors(own, n > 1 ? i / (n - 1) : 0, false) : blendOk(a, b, n > 1 ? i / (n - 1) : 0));
   },
   comet: (t, n, st) => {
+    const own = ownColors(st);
     const head = (t * rate(st.speed) * 0.5 % 1) * n, tail = Math.max(2, n * 0.3);
+    if (own) {   /* each pass its own color: an LED keeps the color of the head that lit it */
+      const passes = t * rate(st.speed) * 0.5;
+      return Array.from({ length: n }, (_, i) => {
+        const behind = (((head - i) % n) + n) % n;
+        const c = own[(((Math.floor(passes - behind / n)) % own.length) + own.length) % own.length];
+        return scaleRgb(c, 0.06 + 0.94 * Math.pow(Math.max(0, 1 - behind / tail), 2));
+      });
+    }
     const c = hexToRgb(st.color), bg = scaleRgb(hexToRgb(st.color2), 0.06);
     return Array.from({ length: n }, (_, i) => lerp(bg, c, Math.pow(Math.max(0, 1 - (((head - i) % n) + n) % n / tail), 2)));
   },
   twinkle: (t, n, st) => {
+    const own = ownColors(st);
     const c = hexToRgb(st.color), bg = scaleRgb(hexToRgb(st.color2), 0.12), r = rate(st.speed);
+    if (own) {   /* every star in one of your colors, a new pick each twinkle */
+      return Array.from({ length: n }, (_, i) => {
+        const x = t * r * (0.5 + hash01(i, 11)) + hash01(i, 12);
+        const pick = own[Math.floor(hash01(i, Math.floor(x + 0.25) + 100) * own.length) % own.length];
+        return scaleRgb(pick, 0.1 + 0.9 * Math.pow(Math.max(0, Math.sin(2 * Math.PI * x)), 6));
+      });
+    }
     return Array.from({ length: n }, (_, i) => {
       const k = 0.5 + hash01(i, 11), p = hash01(i, 12);
       return lerp(bg, c, Math.pow(Math.max(0, Math.sin(2 * Math.PI * (t * r * k + p))), 6));
@@ -1789,12 +1935,12 @@ const PREVIEW = {
     });
   },
   string_lights: (t, n, st) => {   /* red, green, gold and blue bulbs, each dimming and brightening on its own */
-    const bulbs = [[240, 24, 16], [24, 190, 52], [255, 160, 24], [24, 70, 255]], seed = 7;
+    const bulbs = ownColors(st) || [[240, 24, 16], [24, 190, 52], [255, 160, 24], [24, 70, 255]], seed = 7;
     const sp = Math.pow(rate(st.speed) / 0.3, 0.5), depth = 0.15 + 0.35 * st.speed / 100;
     if (n === 1) {
       const pos = t * rate(st.speed) * 0.5, i = Math.floor(pos), k = clamp((pos - i - 0.55) / 0.45, 0, 1);
       const wave = Math.sin(2 * Math.PI * (t * (0.08 + 0.2 * hash01(0, seed + 1)) * sp + hash01(0, seed + 2)));
-      return [scaleRgb(lerp(bulbs[i % 4], bulbs[(i + 1) % 4], k * k * (3 - 2 * k)), 1 - depth * (0.5 + 0.5 * wave) * 0.6)];
+      return [scaleRgb(lerp(bulbs[i % bulbs.length], bulbs[(i + 1) % bulbs.length], k * k * (3 - 2 * k)), 1 - depth * (0.5 + 0.5 * wave) * 0.6)];
     }
     const pitch = n >= 24 ? 6 : n >= 10 ? 3 : 1;
     const ss = (lo, hi, x) => { const k = clamp((x - lo) / (hi - lo), 0, 1); return k * k * (3 - 2 * k); };
@@ -1802,13 +1948,21 @@ const PREVIEW = {
       const x = (i + 0.5) / pitch, bulb = Math.floor(x), f = x - bulb;
       const shape = pitch === 1 ? 1 : ss(0, 0.14, f) * (1 - ss(0.54, 0.68, f));
       const wave = Math.sin(2 * Math.PI * (t * (0.08 + 0.2 * hash01(bulb, seed + 1)) * sp + hash01(bulb, seed + 2)));
-      return scaleRgb(bulbs[bulb % 4], shape * (1 - depth * (0.5 + 0.5 * wave)));
+      return scaleRgb(bulbs[bulb % bulbs.length], shape * (1 - depth * (0.5 + 0.5 * wave)));
     });
   },
   candy_cane: (t, n, st) => {   /* stripes of the two colors (red and white while they are still the app's violet and cyan) */
     const stock = st.color.toLowerCase() === "#7c4dff" && st.color2.toLowerCase() === "#00e5ff";
     const a = stock ? [222, 18, 36] : hexToRgb(st.color), b = stock ? [255, 246, 238] : hexToRgb(st.color2);
-    const pairs = clamp(n / 16, 1, 24);
+    const pairs = clamp(n / 16, 1, 24), own = ownColors(st);
+    if (own) {   /* one stripe per color of yours, in order, with soft edges */
+      return Array.from({ length: n }, (_, i) => {
+        const x = wrap1(((i + 0.5) / n * pairs - t * rate(st.speed) * 0.35) * 2 / own.length);
+        if (n === 1) return throughColors(own, x, true);
+        const pos = x * own.length, at = Math.min(Math.floor(pos), own.length - 1);
+        return lerp(own[at], own[(at + 1) % own.length], smoothStep(0.65, 1, pos - at));
+      });
+    }
     return Array.from({ length: n }, (_, i) => {
       const w = Math.cos(2 * Math.PI * ((i + 0.5) / n * pairs - t * rate(st.speed) * 0.35));
       let m = 0.5 + 0.5 * (n === 1 ? w : clamp(1.8 * w, -1, 1));
@@ -1868,6 +2022,7 @@ const PREVIEW = {
   plasma: (t, n, st) => {   /* three slow sine fields mixed, between the two colors (magenta and cyan while they are still the app's violet and cyan) */
     const stock = st.color.toLowerCase() === "#7c4dff" && st.color2.toLowerCase() === "#00e5ff";
     const a = stock ? [255, 30, 170] : hexToRgb(st.color), b = stock ? [0, 215, 255] : hexToRgb(st.color2);
+    const own = ownColors(st);
     const seed = 7, r = rate(st.speed) * 0.35, tau = 2 * Math.PI, p = Array.from({ length: 6 }, (_, i) => hash01(i, seed + 8));
     const ss = (lo, hi, x) => { const k = clamp((x - lo) / (hi - lo), 0, 1); return k * k * (3 - 2 * k); };
     return Array.from({ length: n }, (_, i) => {
@@ -1875,7 +2030,8 @@ const PREVIEW = {
       const s = 0.4 * Math.sin(tau * (u * 1.3 + t * r * 0.6 + p[0])) + 0.35 * Math.sin(tau * (u * 2.1 - t * r * 0.45 + p[1]))
         + 0.25 * Math.sin(tau * (u * 0.7 + 0.35 * Math.sin(tau * (t * r * 0.3 + p[2])) + t * r * 0.2 + p[3]));
       const glow = 0.78 + 0.22 * (0.5 + 0.5 * Math.sin(tau * (u * 1.7 - t * r * 0.35 + p[4])));
-      return scaleRgb(blendOk(a, b, ss(0.1, 0.9, 0.5 + 0.5 * clamp(1.35 * s, -1, 1))), glow);
+      const mix = ss(0.1, 0.9, 0.5 + 0.5 * clamp(1.35 * s, -1, 1));
+      return scaleRgb(own ? throughColors(own, mix, false) : blendOk(a, b, mix), glow);
     });
   },
   sunset: (t, n, st) => {   /* orange to pink to violet-blue, sliding very slowly, with the sun low at the orange end */
@@ -2081,6 +2237,85 @@ function currentFxState() {
   return p ? p.state : { speed: 50, color: "#7c4dff", color2: "#00e5ff", effect: "rainbow", mode: "color" };
 }
 
+/* Your own colors for a look: "The look's own" (none saved) or "My colors" (2 to 5), for the looks that take them
+   (the effect's "palette" use). They replace the first and second color while they are on. */
+const FX_MINE_MIN = 2, FX_MINE_MAX = 5;
+const fxMineList = st => (st.my_colors || []).filter(c => hexToRgb(c));
+const fxTakesMine = fx => !!fx && fx.uses.includes("palette");
+const FX_MINE_NOTE = {
+  rainbow: "Your colors flow along the lights, each one blending into the next and the last into the first.",
+  spectrum: "The whole light changes through your colors, one after another.",
+  breathing: "Each breath is the next of your colors.",
+  wave: "A wave swings from your first color to your last and back, through the ones between.",
+  gradient: "A still blend through your colors, in the order you put them.",
+  comet: "Each pass of the comet takes the next of your colors.",
+  twinkle: "Every star twinkles in one of your colors, a new pick each time.",
+  string_lights: "Your colors take the place of red, green, gold and blue: a bulb for each, in turn.",
+  candy_cane: "One stripe for each of your colors, in order.",
+  plasma: "The fields blend through all your colors, from the first to the last.",
+};
+/** The colors a light in "My colors" shows on its card, or null when it isn't. */
+function fxMineColors(st) {
+  const fx = st.mode === "effect" && S.data && S.data.effects.find(e => e.id === st.effect);
+  const list = fxMineList(st);
+  return fxTakesMine(fx) && list.length >= FX_MINE_MIN ? list : null;
+}
+
+function renderFxMine(st, fx) {
+  const row = $("#fx-mine"), taking = fxTakesMine(fx);
+  row.hidden = !taking;
+  if (!taking) return false;
+  const list = fxMineList(st), mine = list.length >= FX_MINE_MIN;
+  $("#fx-mine-own").setAttribute("aria-checked", String(!mine));
+  $("#fx-mine-mine").setAttribute("aria-checked", String(mine));
+  rovingRadios($("#fx-mine-own").parentElement);
+  $("#fx-mine-box").hidden = !mine;
+  if (!mine) { $("#fx-mine-tray").hidden = true; return false; }
+  const tray = $("#fx-mine-tray");
+  if (list.length >= FX_MINE_MAX) tray.hidden = true;
+  const recent = ((S.data.settings.recent_colors) || []).filter(c => !list.includes(c));
+  const sig = JSON.stringify([list, tray.hidden, recent]);
+  const chips = $("#fx-mine-chips");
+  if (chips.dataset.sig !== sig) {
+    chips.dataset.sig = sig;
+    const made = list.map((c, i) => h("span", { style: "position:relative;display:inline-block" },
+      h("span", { class: "chip", role: "img", "aria-label": `Color ${i + 1}: ${c}`, title: c, style: `background:${c};display:block` }),
+      list.length > FX_MINE_MIN ? h("button", { class: "chip-x", type: "button", "aria-label": `Remove ${c}`, title: "Remove", text: "×",
+        onclick: () => setFxMine(list.filter((_, j) => j !== i)) }) : null));
+    const add = list.length < FX_MINE_MAX
+      ? h("button", { class: "chip-add", type: "button", text: "Add a color", "aria-expanded": String(!tray.hidden),
+          onclick: () => { tray.hidden = !tray.hidden; renderEffects(); } })
+      : h("span", { class: "muted", text: `That's ${FX_MINE_MAX}, the most a look uses` });
+    fill(chips, made, add);
+    const box = $("#fx-mine-recent");
+    fill(box, ...recent.map(c => h("button", {
+      class: "swatch", type: "button", title: c, "aria-label": `Add ${c}`, style: `background:${c}`, onclick: () => addFxMine(c),
+    })));
+    box.hidden = !recent.length;
+  }
+  return true;
+}
+
+/** Your colors go to the lights the panel is for: one light, a group or all of them. */
+function setFxMine(list) { sendTargets({ my_colors: list }, "mine"); }
+
+function addFxMine(c) {
+  c = c.toLowerCase();
+  const list = fxMineList(currentFxState());
+  if (list.includes(c)) { toast("That color is in the look already"); return; }
+  if (list.length >= FX_MINE_MAX) return;
+  setFxMine([...list, c]);
+}
+
+/** "My colors" starts from the colors you see now (the pair, where the look has one) or your recent colors, so the look has something to use at once. */
+function startFxMine() {
+  const st = currentFxState(), fx = S.data.effects.find(e => e.id === st.effect);
+  const now = fx && fx.uses.includes("color") ? [st.color, st.color2] : [];
+  const seed = [...now, ...((S.data.settings.recent_colors) || []), "#ff8800", "#2d9cff"]
+    .map(c => String(c).toLowerCase()).filter((c, i, a) => hexToRgb(c) && a.indexOf(c) === i).slice(0, FX_MINE_MIN);
+  setFxMine(seed);
+}
+
 function renderEffects() {
   buildEffects();
   const st = currentFxState();
@@ -2093,8 +2328,10 @@ function renderEffects() {
   if (document.activeElement !== $("#fx-c1")) $("#fx-c1").value = hexToRgb(st.color) ? st.color : "#7c4dff";
   if (document.activeElement !== $("#fx-c2")) $("#fx-c2").value = hexToRgb(st.color2) ? st.color2 : "#00e5ff";
   const fx = st.mode === "effect" && S.data.effects.find(e => e.id === st.effect);
-  const usesColor = !fx || fx.uses.includes("color");
+  const mineOn = renderFxMine(st, fx);
+  const usesColor = (!fx || fx.uses.includes("color")) && !mineOn;      // (with My colors on, they take the place of the pair)
   $("#fx-colors").style.display = usesColor ? "" : "none";
+  $("#fx-colors .field-label").textContent = fxTakesMine(fx) ? "Pair" : "Colors";
   speed.closest(".field-row").style.display = !fx || fx.uses.includes("speed") ? "" : "none";
   $("#fx-flow").hidden = !(fx && fx.flows);
   $("#fx-flow-on").checked = !!(S.data.settings || {}).flow;
@@ -2119,7 +2356,8 @@ function renderEffects() {
     : fx.id === "pc_load" ? "Your lights fill up as your PC gets busy, from the first color when it's idle to the second when it's working hard. The graphics card shows its own load. Glowstage asks Windows twice a second while this runs and keeps nothing."
     : fx.id === "music_show" ? showNote(S.data.show, audio)
     : fx.group === "music" ? `Listening to ${audio.device || "your PC's sound output"}. Speed sets how punchy it is; when the music stops, the lights glow softly.`
-    : fx.uses.includes("color") ? "" : "This effect uses its own colors.";
+    : fx.uses.includes("color") || fx.uses.includes("palette") ? "" : "This effect uses its own colors.";
+  if (mineOn && FX_MINE_NOTE[fx.id]) $("#fx-note").textContent = FX_MINE_NOTE[fx.id] + " Dark and grey picks are brightened for LEDs.";
   renderScreenPick(fx);
 }
 
@@ -2633,6 +2871,9 @@ function bindStatic() {
   });
   $("#fx-c1").addEventListener("input", e => sendTargets({ color: e.target.value }, "c1"));
   $("#fx-c2").addEventListener("input", e => sendTargets({ color2: e.target.value }, "c2"));
+  $("#fx-mine-own").addEventListener("click", () => { if (fxMineList(currentFxState()).length) setFxMine([]); });
+  $("#fx-mine-mine").addEventListener("click", () => { if (fxMineList(currentFxState()).length < FX_MINE_MIN) startFxMine(); });
+  $("#fx-mine-pick").addEventListener("change", e => { addFxMine(e.target.value); rememberColor(e.target.value); });
   $("#native-speed").addEventListener("input", e => { const d = nativeDevice(); if (d) send([d.id], { speed: Number(e.target.value) }, "nspeed", true); });
   $("#native-palette").addEventListener("change", e => {
     const d = nativeDevice();
@@ -2640,6 +2881,7 @@ function bindStatic() {
   });
 
   $("#save-preset").addEventListener("click", openSavePreset);
+  $("#from-code").addEventListener("click", openFromCode);
   $("#take-turns").addEventListener("click", openCycle);
   $("#from-picture").addEventListener("click", fromPicture);
   $("#show-start").addEventListener("click", () => {
@@ -2743,6 +2985,7 @@ function searchItems() {
   }
   if (d.wallpaper) add(0, "Stop following my wallpaper", stopWallpaperFollow);
   add(0, "Colors from a picture", fromPicture);
+  add(0, "Add a preset from a code", openFromCode);
   add(0, "Colors from my wallpaper", fromWallpaper);
   add(0, runningShow().length ? "Stop the light show" : "Start the light show", () => $("#show-start").click());
   // (the window can't ask the app whether there is something to undo: it knows what it just offered Undo for)

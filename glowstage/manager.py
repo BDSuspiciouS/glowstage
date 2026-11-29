@@ -21,7 +21,7 @@ from .cycle import PresetCycle
 from .focus import FocusTimer
 from .night import NightLimit
 from .presence import Presence
-from . import hotkeys, wallpaper as wallpaper_look
+from . import hotkeys, presetcode, wallpaper as wallpaper_look
 from .wallpaper import WallpaperFollow
 from .timer import SleepTimer
 from .wake import WakeUp, wake_minutes
@@ -1372,6 +1372,9 @@ class DeviceManager:
             groups = {dev_id: self.devices[dev_id].group for dev_id in self.targets()}
         patches = {dev_id: per_device.get(dev_id) or preset.get(group) or preset.get("all")
                    for dev_id, group in groups.items()}
+        # A preset that sets a look without colors of its own (one saved before they existed, or a
+        # built-in one) must not show up in the colors the light was given before it.
+        patches = {i: ({"my_colors": [], **p} if p and ("mode" in p or "effect" in p) else p) for i, p in patches.items()}
         self._apply({i: p for i, p in patches.items() if p}, preset=name)
 
     def light_from_colors(self, colors: list[str]) -> int:
@@ -1499,6 +1502,81 @@ class DeviceManager:
         self.config.save_soon()
         self._changed()
         return new
+
+    # ---- presets as a code (presetcode.py) ---------------------------------------------------
+
+    def _lights_by_place(self) -> dict[str, list[str]]:
+        """The visible lights of each group ("pc", "room"), left to right as they stand on the stage
+        (lights that share a place keep name order, like "From a picture")."""
+        with self.lock:
+            everyone = list(self.devices.values())
+            visible = set(self.visible_ids())
+        spans = stage_spans(everyone, self.config.data.get("show_layout"))
+        out: dict[str, list[str]] = {"pc": [], "room": []}
+        for d in sorted((d for d in everyone if d.id in visible), key=lambda d: (d.name.lower(), d.id)):
+            out["pc" if d.group == "pc" else "room"].append(d.id)
+        for ids in out.values():
+            ids.sort(key=lambda i: (spans[i][0] + spans[i][1]) / 2)     # (stable: ties stay in name order)
+        return out
+
+    def preset_code(self, name: str) -> str:
+        """A preset as a text code to share: its looks per group, no light named."""
+        preset = next((p for p in self.config["presets"] if p["name"] == name), None)
+        if not preset:
+            raise ValueError("There's no such preset")
+        lights = self._lights_by_place()
+        groups: dict[str, list[dict]] = {}
+        for key, ids in lights.items():
+            if "states" in preset:
+                groups[key] = [preset["states"][i] for i in ids if i in preset["states"]]
+            else:       # (a built-in preset: one look for the group)
+                look = preset.get(key) or preset.get("all")
+                groups[key] = [look] if look and ids else []
+        if not any(groups.values()):
+            raise ValueError("That preset has no light that's still here to share")
+        return presetcode.encode(name, groups)
+
+    def _unique_preset_name(self, name: str) -> str:
+        names = set(self.preset_names())
+        if name not in names:
+            return name
+        n = 2
+        while True:
+            suffix = f" {n}"
+            if (new := name[:presetcode.NAME_LENGTH - len(suffix)].rstrip() + suffix) not in names:
+                return new
+            n += 1
+
+    def preview_preset_code(self, code: str) -> dict:
+        """What a code would do here: its name (made unique), each group's runs to draw, and how many
+        of this PC's lights it would set. Nothing is changed."""
+        read = presetcode.decode(code)
+        lights = self._lights_by_place()
+        placed = presetcode.place(read["groups"], lights)
+        return {"name": self._unique_preset_name(read["name"]),
+                "groups": {k: [{"w": r["w"], "off": r["off"], "mode": r["mode"], "color": r["color"],
+                                "color2": r["color2"], "effect": r["effect"]} for r in runs]
+                           for k, runs in read["groups"].items()},
+                "lights": len(placed), "of": sum(len(v) for v in lights.values()),
+                "fallback": sum(1 for runs in read["groups"].values() for r in runs if not r["known"])}
+
+    def add_preset_from_code(self, code: str, name: str | None = None) -> str:
+        """A preset from a code, on this PC's lights (a preset for some lights when the code has no
+        look for a group). The name it got."""
+        read = presetcode.decode(code)
+        placed = presetcode.place(read["groups"], self._lights_by_place())
+        if not placed:
+            raise ValueError("That preset has nothing for the lights you have here")
+        name = presetcode.clean_name(name) if name is not None and name.strip() else self._unique_preset_name(read["name"])
+        if name in self.preset_names():
+            raise ValueError(f"There's already a preset called {name}")
+        with self.lock:
+            order = self.visible_ids()
+            states = {i: placed[i] for i in order if i in placed}
+            self.config.data["presets"] = [*self.config["presets"], {"name": name, "states": states}]
+        self.config.save_soon()
+        self._changed()
+        return name
 
     def delete_preset(self, name: str) -> None:
         self.config.data["presets"] = [p for p in self.config["presets"] if p["name"] != name]
