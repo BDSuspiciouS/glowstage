@@ -50,6 +50,7 @@ const sigPick = (obj, keys) => keys.map(k => (obj || {})[k]);
 const SIG_PARTS = {
   night: ["on", "from", "to", "max"],
   quietHours: ["on", "from", "to", "baby", "scripts", "same_as_night", "nightOn", "nightHours", "hours"],
+  okToWake: ["on", "light", "bed", "wake", "days", "dim", "minutes", "phase", "trial", "text"],
   presence: ["on", "lights", "groups", "when", "at", "off"],
   attention: ["lights", "glowLight", "failed", "groups"],
   lockKeys: ["which", "keyboards"],
@@ -1249,6 +1250,7 @@ function scheduleSection() {
         } })),
     nightPart(),
     quietPart(),
+    okToWakePart(),
     awayPart(),
     newYearPart());
 }
@@ -1374,6 +1376,77 @@ function quietPart() {
     check("Still show the baby crying", "baby", q.baby),
     check("Also hold back flashes from scripts and Home Assistant", "scripts", q.scripts),
     h("p", { class: "hint", text: "In these hours the pulse for programs and your sound alerts stay dark, except the smoke or fire alarm, which always shows. Find me on your phone always works, and so does the Test button. What was held back isn't shown later. The night limit above is separate: it only keeps lights dim." }));
+}
+
+/* Setup → Schedule → OK to wake: one lamp is amber from bedtime and turns green at the wake time (oktowake.py).
+   "Try it" shows amber for 5 seconds and then green for 5. */
+function okToWakePart() {
+  const o = S.data.okToWake || { on: false, light: "", bed: "19:30", wake: "07:00", days: [0, 1, 2, 3, 4, 5, 6], dim: 8, minutes: 30, dimChoices: [2, 3, 5, 8, 10, 15, 20], minutesChoices: [15, 30, 60], phase: "", trial: false, text: "" };
+  const fields = { on: o.on, light: o.light, bed: o.bed, wake: o.wake, days: [...o.days], dim: o.dim, minutes: o.minutes };
+  const save = async () => {
+    const r = await callRaw("set_ok_to_wake", fields.on, fields.light, fields.bed, fields.wake, fields.days, fields.dim, fields.minutes);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const go = async call => {
+    const r = await callRaw(call);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't do that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+  const SETS = [["all", "Every day", [0, 1, 2, 3, 4, 5, 6]], ["weekdays", "Weekdays", [0, 1, 2, 3, 4]], ["weekends", "Weekends", [5, 6]]];
+  const found = SETS.find(x => same(x[2], o.days));
+  const own = S.okDaysOwn || !found;
+  const dims = (o.dimChoices || []).includes(o.dim) ? o.dimChoices : [...(o.dimChoices || []), o.dim];
+  const time = (key, label) => h("input", { type: "time", class: "text-input night-time", value: fields[key], "aria-label": label,
+    onchange: e => { if (e.target.value) { fields[key] = e.target.value; save(); } } });
+  const lights = (S.data.devices || []).filter(d => !d.hidden);
+  return h("div", { class: "night-part ok-wake-part" },
+    mark(h("h4", { text: "OK to wake" }), "ok-to-wake"),
+    h("label", { class: "toggle-row" }, h("span", { text: "Show a child when it's OK to get up" }),
+      h("input", { type: "checkbox", checked: !!o.on, onchange: e => { fields.on = e.target.checked; save(); } })),
+    h("div", { class: "night-row" + (o.on ? "" : " is-off") },
+      h("span", { text: "Light" }),
+      h("select", { class: "night-max", "aria-label": "Light that shows it", onchange: e => { fields.light = e.target.value; save(); } },
+        [h("option", { value: "", text: "Choose a light", selected: !fields.light }),
+          ...lights.map(d => h("option", { value: d.id, text: d.name, selected: d.id === fields.light }))])),
+    h("div", { class: "night-row" + (o.on ? "" : " is-off") },
+      h("span", { text: "Stay in bed from" }), time("bed", "Bedtime, when the light turns amber"),
+      h("span", { text: "you can get up at" }), time("wake", "Wake time, when the light turns green")),
+    h("div", { class: "night-row" + (o.on ? "" : " is-off") },
+      h("span", { text: "Days" }),
+      h("select", { class: "night-max", "aria-label": "Days", onchange: e => {
+        const v = e.target.value;
+        S.okDaysOwn = v === "own";
+        if (v !== "own") fields.days = SETS.find(x => x[0] === v)[2];
+        if (v === "own") { S.settingsSig = ""; refresh(true); } else save();
+      } }, [...SETS.map(x => [x[0], x[1]]), ["own", "Choose days"]].map(([v, t]) =>
+        h("option", { value: v, text: t, selected: v === (own ? "own" : found[0]) }))),
+      own ? h("div", { class: "sched-days", role: "group", "aria-label": "Mornings it works on" }, DAY_LETTERS.map((l, k) =>
+        h("button", { type: "button", class: "day" + (fields.days.includes(k) ? " is-on" : ""), text: l, title: DAY_NAMES[k],
+          "aria-pressed": String(fields.days.includes(k)), "aria-label": DAY_NAMES[k],
+          onclick: () => {
+            const has = fields.days.includes(k);
+            if (has && fields.days.length === 1) return;          // at least one day
+            fields.days = has ? fields.days.filter(x => x !== k) : [...fields.days, k].sort();
+            save();
+          } }))) : null),
+    h("div", { class: "night-row" + (o.on ? "" : " is-off") },
+      h("span", { text: "Amber brightness" }),
+      h("select", { class: "night-max", "aria-label": "Amber brightness", onchange: e => { fields.dim = +e.target.value; save(); } },
+        dims.map(v => h("option", { value: String(v), text: `${v}%`, selected: v === o.dim }))),
+      h("span", { text: "Green stays for" }),
+      h("select", { class: "night-max", "aria-label": "How long the green stays", onchange: e => { fields.minutes = +e.target.value; save(); } },
+        (o.minutesChoices || [15, 30, 60]).map(v => h("option", { value: String(v), text: `${v} minutes`, selected: v === o.minutes })))),
+    h("p", { class: "hint", text: "From bedtime this light shows a dim amber: stay in bed. At the wake time it fades to a calm green over a few seconds: you can get up. After the green it goes back to how it was before bedtime, on or off. Nothing flashes. The days are the mornings it works on: for weekdays it is amber from Sunday evening to Thursday evening." }),
+    h("p", { class: "hint", text: "While it shows, presets, schedules, All off and the light show leave this light alone, and a wake-up sunrise skips it; changing the light itself takes it back for the night. The night limit still applies, and a light you leave alone works too. Quiet hours don't matter: nothing here flashes. If Glowstage starts in the middle of the night it shows amber again. It uses your PC's clock and only works while this PC is on and Glowstage runs." }),
+    o.text ? h("p", { class: "hint", role: "status", text: o.text }) : null,
+    h("div", { class: "form-actions" },
+      o.trial
+        ? h("button", { class: "btn", type: "button", text: "Stop", onclick: () => go("stop_ok_to_wake") })
+        : h("button", { class: "btn", type: "button", text: "Try it", title: "Amber for 5 seconds, then green for 5", onclick: () => go("try_ok_to_wake") })));
 }
 
 /* Setup → Phone remote: the lights from your phone, on the same Wi-Fi (remote.py). */

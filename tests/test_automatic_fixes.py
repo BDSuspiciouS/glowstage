@@ -41,6 +41,8 @@ class Base(unittest.TestCase):
 
     def tearDown(self):
         self.m._stop.set()
+        with self.m.config.lock:             # (a save that is still on its timer must not write into the folder as it goes)
+            self.m.config.closed = True
         self.tmp.cleanup()
 
     def saved(self, dev_id="lamp"):

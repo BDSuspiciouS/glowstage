@@ -290,6 +290,9 @@ class TestStreaming(Base):
     def test_unchanged_frames_are_not_resent(self):
         self.desk.send_frame([(10, 20, 30)])
         self.assertTrue(self.wait_for(lambda: len(self.services()) == 1))
+        # (the server logs a call as it arrives: wait until the sender has also noted it as sent, or an
+        # equal frame sent right now would still look new to it)
+        self.assertTrue(self.wait_for(lambda: self.desk.entity_id in self.hub_._last_sent))
         for _ in range(5):
             self.desk.send_frame([(10, 20, 30)])
             time.sleep(0.12)

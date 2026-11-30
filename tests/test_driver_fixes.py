@@ -595,12 +595,14 @@ class HomeAssistantFixes(tha.Base):
 
     def test_a_still_color_is_sent_again_now_and_then(self):
         hub, light = self.connected()
+        began = time.monotonic()
         with mock.patch.object(ha, "KEEPALIVE_S", 0.3):
             for _ in range(30):
                 light.send_frame([(0, 0, 255)])
                 time.sleep(0.04)
+        elapsed = time.monotonic() - began               # (a busy machine stretches the loop: so more are allowed)
         self.assertGreaterEqual(len(self.services()), 3)
-        self.assertLessEqual(len(self.services()), 6)
+        self.assertLessEqual(len(self.services()), int(elapsed / 0.3) + 2)
 
 
 class ManagerKnowsAHubByItsId(unittest.TestCase):
@@ -658,13 +660,15 @@ class ElgatoStream(unittest.TestCase):
     def test_a_still_frame_is_sent_again_now_and_then(self):
         fake, dev = self.start()
         dev.begin_stream(LightState(mode="effect"))
+        began = time.monotonic()
         with mock.patch.object(elgato, "KEEPALIVE_S", 0.3):
             for _ in range(30):
                 dev.send_frame([(0, 0, 200)])
                 time.sleep(0.04)
+        elapsed = time.monotonic() - began               # (a busy machine stretches the loop: so more are allowed)
         sent = fake.bodies()[1:]                         # (the first is begin_stream's "on")
         self.assertGreaterEqual(len(sent), 3)
-        self.assertLessEqual(len(sent), 6)
+        self.assertLessEqual(len(sent), int(elapsed / 0.3) + 2)
 
     def test_a_working_light_never_raises(self):
         fake, dev = self.start()
@@ -688,10 +692,16 @@ class MagicHomeStream(tmh.MagicHomeTestCase):
     def test_a_frame_never_opens_the_connection_itself(self):
         ctl = self.controller()
         dev = self.device(ctl)
+        gate = threading.Event()                          # (the connection comes up when this is set)
+        self.addCleanup(gate.set)
+        real_ready = dev._ready
+        dev._ready = lambda *a, **k: (gate.wait(10), real_ready(*a, **k))[1]
         started = time.monotonic()
         dev.send_frame([(9, 9, 9)])                       # (no connection yet: dropped, a reconnect is started)
-        self.assertLess(time.monotonic() - started, 0.02)
+        self.assertLess(time.monotonic() - started, 3.0)  # (a frame that waited for the connection would wait for the gate)
         self.assertEqual(ctl.commands, [])
+        self.assertIsNone(dev._sock)
+        gate.set()
         self.assertTrue(wait_for(lambda: dev._sock is not None))
         dev.send_frame([(9, 9, 9)])
         self.assertEqual(ctl.only_bytes(1), [magichome.color_command((9, 9, 9))])
@@ -715,13 +725,15 @@ class MagicHomeStream(tmh.MagicHomeTestCase):
         ctl = self.controller()
         dev = self.device(ctl)
         dev.begin_stream(LightState(mode="effect"))
+        began = time.monotonic()
         with mock.patch.object(magichome, "KEEPALIVE_S", 0.3):
             for _ in range(30):
                 dev.send_frame([(0, 0, 200)])
                 time.sleep(0.04)
+        elapsed = time.monotonic() - began               # (a busy machine stretches the loop: so more are allowed)
         colors = [c for c in ctl.only_bytes(1) if c[0] == 0x31]
         self.assertGreaterEqual(len(colors), 3)
-        self.assertLessEqual(len(colors), 6)
+        self.assertLessEqual(len(colors), int(elapsed / 0.3) + 2)
 
     def test_a_color_is_sent_again_after_the_connection_dropped(self):
         ctl = self.controller()

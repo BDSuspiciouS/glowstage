@@ -89,8 +89,8 @@ class EngineSleeps(Manager):
             self.m.states["kb"] = LightState.from_dict({"on": True, "mode": "effect", "effect": "rainbow"})
             at = time.monotonic()
             self.m._changed()
-            self.assertTrue(wait_for(lambda: len(self.kb.frames) > seen, 1.0))
-            self.assertLess(time.monotonic() - at, 0.3)
+            self.assertTrue(wait_for(lambda: len(self.kb.frames) > seen, 10.0))
+            self.assertLess(time.monotonic() - at, 5.0)            # (the idle check is 30 seconds: only the wake-up is quick)
 
     def test_a_look_that_is_on_keeps_its_pace(self):
         self.m.states["kb"] = LightState.from_dict({"on": True, "mode": "effect", "effect": "rainbow"})
@@ -213,11 +213,11 @@ class CommandsSleep(unittest.TestCase):
         sender = commandline.CommandBox(self.box.folder, self.box.event_name)
         at = time.monotonic()
         sender.send(commandline.Command(brightness=40))
-        self.assertTrue(wait_for(lambda: got, 2.0))
-        self.assertLess(time.monotonic() - at, 0.5)
+        self.assertTrue(wait_for(lambda: got, 10.0))
+        self.assertLess(time.monotonic() - at, 2.0)         # (it sleeps five seconds: only the event is quick)
         at = time.monotonic()
         self.box.stop()
-        self.assertLess(time.monotonic() - at, 1.0)         # (it sleeps five seconds: stop() wakes it)
+        self.assertLess(time.monotonic() - at, 2.0)        # (it sleeps five seconds: stop() wakes it)
 
 
 class RazerWritersWait(unittest.TestCase):

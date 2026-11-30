@@ -346,7 +346,7 @@ class TheListener(unittest.TestCase):
 
 class TheSettings(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.patches = [mock.patch.object(games, "find_rocket_league", return_value=None),
                         mock.patch.object(games, "find_cs2", return_value=None),
                         mock.patch.object(games, "find_dota2", return_value=None)]
@@ -362,6 +362,8 @@ class TheSettings(unittest.TestCase):
         self.g.stop()
         for p in self.patches:
             p.stop()
+        with self.g.config.lock:             # (a save that is still on its timer must not write into the folder as it goes)
+            self.g.config.closed = True
         self.tmp.cleanup()
 
     def test_it_is_off_by_default(self):

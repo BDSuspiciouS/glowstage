@@ -55,7 +55,7 @@ NOT_UNDERSTOOD = "Glowstage couldn't use what the window sent. Reload the window
 
 # Settings that set_setting leaves alone: the keys, the microphone, the OBS scenes, the town, the sound alerts, the night limit,
 # quiet hours, Someone's home, the colors and the pause have calls of their own, and the rest Glowstage keeps itself.
-OWN_CALLS = ("hotkey_keys", "show_input", "obs_scenes", "weather_place", "sound_alerts", "night_limit", "quiet_hours", "presence",
+OWN_CALLS = ("hotkey_keys", "show_input", "obs_scenes", "weather_place", "sound_alerts", "night_limit", "quiet_hours", "ok_to_wake", "presence",
              "presence_before", "show_colors", "recent_colors", "auto_paused_until", "night_skip_until", "active_preset", "first_run",
              "support_asked", "seen_version", "presets_version")
 
@@ -208,6 +208,7 @@ class Api:
                  "breathe": self._m.breathe.describe(),
                  "newYear": self._m.newyear.describe(),
                  "night": self._m.night.describe(),
+                 "okToWake": self._m.oktowake.describe(),
                  "quietHours": self._m.quiet.describe(),
                  "presence": self._m.presence.describe(),
                  "lockKeys": self._m.locks.describe(),
@@ -309,6 +310,21 @@ class Api:
     def set_quiet_hours(self, on, start, end, baby, scripts, same_as_night):
         """Quiet hours: from `start` to `end` what flashes the lights by itself stays dark (quiet.py)."""
         self._m.quiet.configure(on, start, end, baby, scripts, same_as_night)
+
+    @_safe
+    def set_ok_to_wake(self, on, light, bed, wake, days, dim, minutes):
+        """OK to wake: one lamp shows a dim amber from `bed` and a calm green from `wake` (oktowake.py)."""
+        self._m.oktowake.configure(on, light, bed, wake, days, dim, minutes)
+
+    @_safe
+    def try_ok_to_wake(self):
+        """Amber for 5 seconds, then green for 5, on the lamp you picked."""
+        self._m.oktowake.try_now()
+
+    @_safe
+    def stop_ok_to_wake(self):
+        """Stop what OK to wake shows: the lamp goes back to how it was (it stays so tonight)."""
+        self._m.oktowake.cancel()
 
     @_safe
     def sound_alert_inputs(self):

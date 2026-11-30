@@ -30,6 +30,7 @@ from .breathe import BreatheTimer
 from .newyear import NewYearCountdown
 from .focus import FocusTimer
 from .night import NightLimit
+from .oktowake import OkToWake
 from .quiet import QuietHours
 from .presence import Presence
 from . import hotkeys, presetcode, wallpaper as wallpaper_look
@@ -253,6 +254,7 @@ class DeviceManager:
         self.newyear = NewYearCountdown(self)   # the countdown to the new year and the fireworks (newyear.py)
         self.wallpaper = WallpaperFollow(self)
         self.night = NightLimit(self)
+        self.oktowake = OkToWake(self)      # one lamp amber at bedtime, green at wake time (oktowake.py)
         self.quiet = QuietHours(self)       # what flashes the lights by itself stays dark at night (quiet.py)
         self.presence = Presence(self)
 
@@ -266,7 +268,7 @@ class DeviceManager:
         self.steelseries.start()
         self.discovery.start()
         self.engine.start()
-        for name in ("games", "obs", "mqtt", "automations", "night", "presence", "attention", "soundalerts", "newyear"):
+        for name in ("games", "obs", "mqtt", "automations", "night", "oktowake", "presence", "attention", "soundalerts", "newyear"):
             try:                    # (one part failing to start mustn't keep the rest from starting)
                 getattr(self, name).start()
             except Exception:
@@ -306,6 +308,7 @@ class DeviceManager:
         self.newyear.stop()
         self.wallpaper.stop()
         self.night.stop()
+        self.oktowake.stop()
         self.presence.stop()
         self.games.stop()
         self.obs.stop()
@@ -592,6 +595,15 @@ class DeviceManager:
     def is_locked(self, dev_id: str) -> bool:
         return dev_id in self.locked_ids()
 
+    def held_ids(self) -> set[str]:
+        """The light OK to wake holds from bedtime to the end of the green (oktowake.py): left alone like a locked
+        one, but only for the night. It has no lock of its own to take: this is asked with the manager's lock held."""
+        return self.oktowake.held_ids()
+
+    def left_alone_ids(self) -> set[str]:
+        """Lights that nothing automatic changes: the ones you leave alone, and the one OK to wake holds."""
+        return self.locked_ids() | self.held_ids()
+
     def targets(self, ids: list[str] | None = None, by_hand: bool = False) -> list[str]:
         """The lights a change reaches: `ids` (None: every visible light) without the locked ones,
         unless the change is made by hand on the lights it names."""
@@ -599,7 +611,7 @@ class DeviceManager:
             pool = list(self.visible_ids() if ids is None else dict.fromkeys(ids))
             if by_hand:
                 return pool
-            locked = self.locked_ids()
+            locked = self.left_alone_ids()
             return [i for i in pool if i not in locked]
 
     def set_locked(self, dev_id: str, locked: bool) -> None:
@@ -632,7 +644,7 @@ class DeviceManager:
             targets = [i for i in targets if paintkeys.has_keys(self.devices[i])]    # (My keyboard: only for lights that have keys)
             if not targets:
                 return
-        if not targets and self.locked_ids():
+        if not targets and self.left_alone_ids():
             return              # (everything it named is left alone: nothing changed, so the preset keeps showing)
         # (switching lights off and on again doesn't change the look: the preset stays)
         keep = set(patch) <= {"on"}
@@ -644,7 +656,7 @@ class DeviceManager:
         for now only, the lights come back with their saved state next time. by_hand: see above;
         locked lights are left out otherwise, and when that leaves nothing the preset stays.)"""
         if not by_hand:
-            locked = self.locked_ids()
+            locked = self.left_alone_ids()
             if locked:
                 kept = {i: p for i, p in patches.items() if i not in locked}
                 if patches and not kept:
@@ -1270,7 +1282,7 @@ class DeviceManager:
         aren't in it: nothing automatic puts them back (or takes their changes for yours), and
         Undo doesn't touch them."""
         with self.lock:
-            locked = self.locked_ids()
+            locked = self.left_alone_ids()
             return {i: st.to_dict() for i, st in self.states.items() if i in self.devices and i not in locked}
 
     def restore_looks(self, looks: dict[str, dict], preset: str, own=()) -> None:
@@ -1279,7 +1291,7 @@ class DeviceManager:
         them since, or they would stay in that look for good."""
         with self.lock:
             now = {i: st.to_dict() for i, st in self.states.items() if i in self.devices}
-            locked = self.locked_ids()
+            locked = self.left_alone_ids()
         todo = {i: look for i, look in looks.items() if i in now and now[i] != look}
         kept = {i: look for i, look in todo.items() if i not in locked or i in own}
         if todo and not kept:
@@ -1512,7 +1524,7 @@ class DeviceManager:
     def _group_off_now(self, group: str, label: str, budget: float) -> None:
         deadline = time.monotonic() + budget
         done = 0
-        left = self.locked_ids()      # (a light you leave alone stays on when Windows shuts down too)
+        left = self.left_alone_ids()      # (a light you leave alone stays on when Windows shuts down too, and so does a bedtime lamp)
         targets = [d for d in list(self.devices.values()) if d.group == group and d.online and d.id not in left]
         for dev in targets:
             left = deadline - time.monotonic()

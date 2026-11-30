@@ -1,5 +1,6 @@
 import json
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -18,6 +19,15 @@ PLAY = "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS"
 PRE = "DOTA_GAMERULES_STATE_PRE_GAME"
 POST = "DOTA_GAMERULES_STATE_POST_GAME"
 PICK = "DOTA_GAMERULES_STATE_HERO_SELECTION"
+
+
+def wait_for(cond, timeout=5.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.01)
+    return cond()
 
 
 # ---- what Dota 2's game state integration says (shaped like the real thing, trimmed) ---------------
@@ -514,7 +524,7 @@ class Cfg(unittest.TestCase):
 
 class Connecting(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)    # (a look for Steam may still hold a file)
         self.lib = steam(self.tmp.name, dota=True, cs2=True)
         self.patch = mock.patch.object(games, "steam_libraries", return_value=[self.lib])
         self.no_rl = mock.patch.object(games, "find_rocket_league", return_value=None)
@@ -638,9 +648,12 @@ class Connecting(unittest.TestCase):
 class SlowDisk(unittest.TestCase):
     """A Steam library on a hard disk that spun down: the window must never wait for it."""
 
+    WAITS = 3.0      # (waiting for the disk would take longer than this; a busy machine never stalls a call that long)
+
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.folder = Path(self.tmp.name) / "gamestate_integration"
+        self.gate = threading.Event()                  # (the "disk" answers when this is set)
         self._find, self._find_cs2 = games.find_dota2, games.find_cs2
         games.find_dota2 = self.slow_find
         games.find_cs2 = lambda: None
@@ -648,34 +661,42 @@ class SlowDisk(unittest.TestCase):
         self.g = games.Games(Config(Path(self.tmp.name) / "config.json"), lambda: None)
 
     def tearDown(self):
+        self.gate.set()
+        with self.g.config.lock:
+            self.g.config.closed = True
         games.find_dota2, games.find_cs2, games.find_rocket_league = self._find, self._find_cs2, self._find_rl
         self.tmp.cleanup()
 
     def slow_find(self):
-        time.sleep(1.0)
+        self.gate.wait(10)
         return self.folder
 
     def test_the_window_doesnt_wait(self):
         started_at = time.monotonic()
         first = self.g.describe()["dota"]
-        self.assertLess(time.monotonic() - started_at, 0.2)
+        self.assertLess(time.monotonic() - started_at, self.WAITS)        # (the disk hasn't answered yet)
         self.assertFalse(first["found"])                                  # not known yet: looked up in the background
-        time.sleep(1.4)
+        self.gate.set()
+        self.assertTrue(wait_for(lambda: self.g.describe()["dota"]["found"]))
+        self.gate.clear()                                                 # (a second look would wait for the disk again)
         started_at = time.monotonic()
         self.assertTrue(self.g.describe()["dota"]["found"])
-        self.assertLess(time.monotonic() - started_at, 0.2)
+        self.assertLess(time.monotonic() - started_at, self.WAITS)
 
     def test_it_is_looked_up_again_in_the_background_when_old(self):
+        self.gate.set()
         self.g.dota_folder(fresh=True)
         at, folder = self.g._found_dota
         self.g._found_dota = (at - 61, folder)
+        self.gate.clear()                                                 # (the new look waits for the "disk")
         started_at = time.monotonic()
         self.g.dota_folder()
-        self.assertLess(time.monotonic() - started_at, 0.2)
-        time.sleep(1.4)
-        self.assertGreater(self.g._found_dota[0], at)
+        self.assertLess(time.monotonic() - started_at, self.WAITS)
+        self.gate.set()
+        self.assertTrue(wait_for(lambda: self.g._found_dota[0] > at - 30))  # (renewed: no longer the aged stamp; the clock ticks coarsely)
 
     def test_connecting_looks_right_away(self):
+        self.gate.set()
         self.g._listen = lambda: None
         self.g.settings.update(port=1, token="t")
         self.g.connect_dota()
@@ -688,7 +709,7 @@ class SlowDisk(unittest.TestCase):
     def test_starting_never_waits_for_the_disk(self):
         started_at = time.monotonic()
         self.g.start()
-        self.assertLess(time.monotonic() - started_at, 0.3)
+        self.assertLess(time.monotonic() - started_at, self.WAITS)
         self.g.stop()
 
 

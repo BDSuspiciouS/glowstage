@@ -143,6 +143,7 @@ DEFAULTS = {
                  "auto_paused_until": 0,  # time.time() until which no automatic look runs (0: none)
                  "night_limit": {"on": False, "from": "23:00", "to": "07:00", "max": 30},   # night.py
                  "quiet_hours": {"on": False, "from": "23:00", "to": "07:00", "baby": True, "scripts": False, "same_as_night": False},   # quiet.py
+                 "ok_to_wake": {"on": False, "light": "", "bed": "19:30", "wake": "07:00", "days": [0, 1, 2, 3, 4, 5, 6], "dim": 8, "minutes": 30},   # oktowake.py
                  "night_skip_until": 0,  # "Not tonight": no night limit until then (time.time())
                  "presence": {"on": False, "lights": "room", "groups": [], "when": "sunset", "at": "17:30", "off": "23:30"},   # Someone's home while you're away (presence.py)
                  "presence_before": None,   # how those lights looked when it was switched on: {"looks", "preset"}, put back when it's switched off

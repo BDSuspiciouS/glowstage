@@ -181,6 +181,8 @@
     show: { style: "Techno", ai: true, aiError: "", confidence: 0.62, genres: ["Techno", "Electronic music"],
       mood: "Exciting", section: "drop", scene: "chase16", bpm: 128, half: false, chord: /[?&]mycolors/.test(location.search) ? "" : "Am in C", mine: /[?&]mycolors/.test(location.search) },
     autoPaused: /[?&]paused/.test(location.search) ? Date.now() / 1000 + 50 * 60 : 0,
+    okToWake: { on: /[?&]oktowake/.test(location.search), light: /[?&]oktowake/.test(location.search) ? "openrgb:QCK" : "", bed: "19:30", wake: "07:00", days: [0, 1, 2, 3, 4, 5, 6], dim: 8, minutes: 30,
+      dimChoices: [2, 3, 5, 8, 10, 15, 20], minutesChoices: [15, 30, 60], phase: "", trial: false, text: /[?&]oktowake/.test(location.search) ? "Starts at 19:30 tonight." : "" },
     quietHours: { on: false, from: "23:00", to: "07:00", baby: true, scripts: false, same_as_night: false, hours: ["23:00", "07:00"], active: false, nightOn: /[?&]night/.test(location.search), nightHours: ["23:00", "07:00"] },
     night: { on: /[?&]night/.test(location.search), from: "23:00", to: "07:00", max: 30, choices: [5, 10, 15, 20, 30, 40, 50, 60, 75],
       active: /[?&]night/.test(location.search), until: (() => { const d = new Date(); d.setDate(d.getDate() + (d.getHours() >= 7 ? 1 : 0)); d.setHours(7, 0, 0, 0); return d.getTime() / 1000; })() },
@@ -636,6 +638,18 @@
       const q = data.quietHours, hours = same && data.night.on ? [data.night.from, data.night.to] : [from, to];
       Object.assign(q, { on, from, to, baby, scripts, same_as_night: same, hours, nightOn: data.night.on, nightHours: [data.night.from, data.night.to] });
       data.revision++; return ok(); },
+    set_ok_to_wake: (on, light, bed, wake, days, dim, minutes) => {
+      if (on && !light) return Promise.resolve({ ok: false, error: "Choose the light first" });
+      if (!(days || []).length) return Promise.resolve({ ok: false, error: "Choose at least one day" });
+      Object.assign(data.okToWake, { on, light, bed, wake, days, dim, minutes, text: on ? `Starts at ${bed} tonight.` : "" });
+      data.revision++; return ok(); },
+    try_ok_to_wake: () => {
+      if (!data.okToWake.light) return Promise.resolve({ ok: false, error: "Choose the light first" });
+      const end = () => { Object.assign(data.okToWake, { phase: "", trial: false }); data.revision++; };
+      Object.assign(data.okToWake, { phase: "amber", trial: true, text: "Showing amber, then green: this is what the lamp does." }); data.revision++;
+      setTimeout(() => { data.okToWake.phase = "green"; data.revision++; }, 5000);
+      setTimeout(end, 14000); return ok(); },
+    stop_ok_to_wake: () => { Object.assign(data.okToWake, { phase: "", trial: false }); data.revision++; return ok(); },
     set_presence: (on, lights, groups, when, at, off) => {
       if (lights === "groups" && !(groups || []).length) return Promise.resolve({ ok: false, error: "Choose at least one group" });
       Object.assign(data.presence, { on, lights, groups: lights === "groups" ? groups : [], when, at, off });

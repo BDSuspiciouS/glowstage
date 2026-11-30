@@ -73,6 +73,9 @@ FINDS = {
     "new year": "newyear",
     "quiet hours": "quiet-hours",
     "do not disturb": "quiet-hours",
+    "ok to wake": "ok-to-wake",
+    "child bedside lamp": "ok-to-wake",
+    "stay in bed": "ok-to-wake",
 }
 # (what must be among the results, though not first)
 ALSO = [("stream deck", "command-line"), ("ams2", "game-racing"), ("caps lock", "lock-keys"), ("epilepsy", "soft_flashes"),

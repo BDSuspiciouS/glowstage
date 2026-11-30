@@ -784,6 +784,15 @@ def refuse(port):
     raise ConnectionRefusedError(10061, "refused")
 
 
+def wait_for(cond, timeout=5.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.01)
+    return cond()
+
+
 class Reading(unittest.TestCase):
     def reader(self, *chunks, clock=lambda: 100.0):
         self.sock = FakeSocket(chunks)
@@ -1040,10 +1049,13 @@ class Connecting(unittest.TestCase):
 class SlowDisk(unittest.TestCase):
     """A Steam library on a hard disk that spun down: the window must never wait for it."""
 
+    WAITS = 3.0      # (waiting for the disk would take longer than this; a busy machine never stalls a call that long)
+
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.install = Path(self.tmp.name) / "rocketleague"
         (self.install / "TAGame" / "Config").mkdir(parents=True)
+        self.gate = threading.Event()                  # (the "disk" answers when this is set)
         self._find = games.find_cs2, games.find_dota2, games.find_rocket_league
         games.find_cs2 = games.find_dota2 = lambda: None
         games.find_rocket_league = self.slow_find
@@ -1051,35 +1063,43 @@ class SlowDisk(unittest.TestCase):
         self.g.rl.connect = refuse
 
     def tearDown(self):
+        self.gate.set()
         self.g.stop()
+        with self.g.config.lock:
+            self.g.config.closed = True
         games.find_cs2, games.find_dota2, games.find_rocket_league = self._find
         self.tmp.cleanup()
 
     def slow_find(self):
-        time.sleep(1.0)
+        self.gate.wait(10)
         return self.install
 
     def test_the_window_doesnt_wait(self):
         started_at = time.monotonic()
         first = self.g.describe()["rl"]
-        self.assertLess(time.monotonic() - started_at, 0.2)
+        self.assertLess(time.monotonic() - started_at, self.WAITS)        # (the disk hasn't answered yet)
         self.assertFalse(first["found"])                           # not known yet: looked up in the background
-        time.sleep(1.4)
+        self.gate.set()
+        self.assertTrue(wait_for(lambda: self.g.describe()["rl"]["found"]))
+        self.gate.clear()                                          # (a second look would wait for the disk again)
         started_at = time.monotonic()
         self.assertTrue(self.g.describe()["rl"]["found"])
-        self.assertLess(time.monotonic() - started_at, 0.2)
+        self.assertLess(time.monotonic() - started_at, self.WAITS)
 
     def test_it_is_looked_up_again_in_the_background_when_old(self):
+        self.gate.set()
         self.g.rl_folder(fresh=True)
         at, folder = self.g._found_rl
         self.g._found_rl = (at - 61, folder)
+        self.gate.clear()                                          # (the new look waits for the "disk")
         started_at = time.monotonic()
         self.g.rl_folder()
-        self.assertLess(time.monotonic() - started_at, 0.2)
-        time.sleep(1.4)
-        self.assertGreater(self.g._found_rl[0], at)
+        self.assertLess(time.monotonic() - started_at, self.WAITS)
+        self.gate.set()
+        self.assertTrue(wait_for(lambda: self.g._found_rl[0] > at - 30))  # (renewed: no longer the aged stamp; the clock ticks coarsely)
 
     def test_connecting_looks_right_away(self):
+        self.gate.set()
         self.g.connect_rl()
         d = self.g.describe()["rl"]
         self.assertTrue(d["found"] and d["connected"] and d["fileThere"])
@@ -1090,7 +1110,7 @@ class SlowDisk(unittest.TestCase):
         self.g.settings["rl"] = True
         started_at = time.monotonic()
         self.g.start()
-        self.assertLess(time.monotonic() - started_at, 0.3)
+        self.assertLess(time.monotonic() - started_at, self.WAITS)
         self.g.stop()
 
 

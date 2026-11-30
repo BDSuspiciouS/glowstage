@@ -22,7 +22,7 @@ class FakeLight(Device):
 
 class Identify(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.m = DeviceManager(Config(Path(self.tmp.name) / "config.json"))
         self.light = FakeLight("desk")
         self.m._register(self.light)
@@ -31,6 +31,8 @@ class Identify(unittest.TestCase):
 
     def tearDown(self):
         self.m._stop.set()
+        with self.m.config.lock:             # (a save that is still on its timer must not write into the folder as it goes)
+            self.m.config.closed = True
         self.tmp.cleanup()
 
     def settle(self):
@@ -99,10 +101,12 @@ class Identify(unittest.TestCase):
         self.assertTrue(self.light.seen[-1].on)
 
     def test_a_second_request_does_not_start_a_second_run(self):
-        before = threading.active_count()
+        def runs():         # (only the flash threads: other threads of the app may come and go meanwhile)
+            return [t for t in threading.enumerate() if t.name == "identify:desk"]
+        self.assertEqual(runs(), [])
         self.m.identify("desk", 0.6)
         self.m.identify("desk", 0.6)
-        self.assertEqual(threading.active_count(), before + 1)
+        self.assertEqual(len(runs()), 1)
         self.wait_done()
 
     def test_slow_lights_flash_slower(self):

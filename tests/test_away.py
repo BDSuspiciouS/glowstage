@@ -26,7 +26,7 @@ class FakeLight(Device):
 
 class Away(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.config = Config(Path(self.tmp.name) / "config.json")
         self.m = DeviceManager(self.config)
         self.fan = FakeLight("fan", "pc")
@@ -40,6 +40,8 @@ class Away(unittest.TestCase):
 
     def tearDown(self):
         self.m._stop.set()
+        with self.config.lock:               # (a save that is still on its timer must not write into the folder as it goes)
+            self.config.closed = True
         self.tmp.cleanup()
 
     def on(self):
@@ -99,7 +101,9 @@ class Away(unittest.TestCase):
         time.sleep(1.3)
         self.assertEqual(steps, [])
         self.m.away.set("locked", False)
-        time.sleep(1.1)
+        end = time.monotonic() + 8.0         # (the loop looks once a second: wait for that look, not a fixed moment)
+        while not steps and time.monotonic() < end:
+            time.sleep(0.02)
         auto.stop()
         self.assertTrue(steps)
 

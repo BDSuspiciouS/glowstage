@@ -97,16 +97,17 @@ class Glides(unittest.TestCase):
 
     def test_a_drag_keeps_up_with_your_hand(self):
         self.first(color("#000000", brightness=100))
+        self.w.QUICK = 5.0       # (a drag is "changes this soon after each other": a slow machine mustn't end it midway)
         for level in range(10, 101, 10):                         # a slider dragged, ~60 updates a second
             self.w.submit(color("#ffffff", brightness=level))
             time.sleep(0.016)
         self.settle()
         self.assertEqual(self.dev.shown[-1], (255, 255, 255))
-        start = time.monotonic()
+        before = len(self.dev.shown)
         self.w.submit(color("#ffffff", brightness=50))           # still part of the drag: at once
         self.settle()
-        self.assertLess(time.monotonic() - start, self.w.FADE)
         self.assertEqual(self.dev.shown[-1], (128, 128, 128))
+        self.assertEqual(len(self.dev.shown) - before, 1)        # (one jump, not a glide of steps: no clock needed)
 
     def test_a_new_look_on_the_way_glides_on_from_there(self):
         self.first(color("#ff0000"))
