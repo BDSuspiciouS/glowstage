@@ -457,6 +457,9 @@ class MicMute:
             return white
         if st is not None and dev_id == self.painted:
             return self._red(st, self.color())
+        net = getattr(self.m, "netwatch", None)             # (the light that shows the internet is down: netwatch.py, which asks attention next)
+        if net is not None:
+            return net.effective(dev_id, st)
         attention = getattr(self.m, "attention", None)      # (a light that glows for a program keeps the glow the same way)
         return attention.effective(dev_id, st) if attention is not None else st
 

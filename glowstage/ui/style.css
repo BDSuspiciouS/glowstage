@@ -385,6 +385,22 @@ button.tile-open { align-items: stretch; padding: 0; border: 0; border-radius: 6
 .off-list { list-style: none; margin: 6px 0 2px; padding: 0; display: grid; gap: 8px; }
 .off-list li { display: flex; flex-direction: column; gap: 1px; }
 .note-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+/* a countdown that rings: a warm bar and a tint (the words say it too, so it never rests on color alone), and a big Done.
+   The same --warn the other warm notes use: it turns darker on the light look, and the bar is thicker with color-blind friendly signals. */
+.note-ringing { border-color: var(--warn); border-left-width: 5px; background: color-mix(in srgb, var(--warn) 9%, var(--card)); }
+.note-ringing .note-icon { color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.note-ringing .note-text strong { font-size: 15.5px; }
+body.cb .note-ringing { border-left-width: 9px; }
+/* the ones that run: one calm card, a row each */
+.note-countdowns { align-items: flex-start; }
+.note-countdowns .note-icon { margin-top: 6px; }
+.countdown-rows { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.countdown-item { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+.countdown-item + .countdown-item { border-top: 1px solid var(--line); }
+.countdown-name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.countdown-time { flex: none; min-width: 3.8em; text-align: right; }
+.countdown-time .countdown-clock { font-size: 15px; font-weight: 500; }
+.countdown-item .btn { height: 40px; min-width: 68px; }
 /* the support window */
 .support-lead { font-size: 15px; line-height: 1.5; margin: 0 0 6px; }
 .support-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 6px; }
@@ -501,6 +517,8 @@ button.tile-open { align-items: stretch; padding: 0; border: 0; border-radius: 6
 .code-run:first-child { box-shadow: none; }
 .code-note { margin-top: 10px; }
 .countdown-clock { font-variant-numeric: tabular-nums; }
+/* the Countdown window: room between the intro, the field names and what they name (as in the Sleep and Focus timer windows) */
+.dialog-label { display: block; width: auto; margin: 16px 0 6px; }
 .sleep-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
 .sched-days { display: flex; gap: 4px; }
 .day {

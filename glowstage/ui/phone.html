@@ -16,7 +16,7 @@
 <style>
   :root {
     --bg: #0f1013; --card: #17181c; --card-2: #1e1f24; --line: rgba(255,255,255,.08); --line-2: rgba(255,255,255,.14);
-    --text: #f3f1ed; --muted: #9c9ca5; --primary: #f3f1ed; --primary-ink: #141418; --danger: #ff6b5b;
+    --text: #f3f1ed; --muted: #9c9ca5; --primary: #f3f1ed; --primary-ink: #141418; --danger: #ff6b5b; --warn: #ff9a3c; --on-warn: #1c1406;
     --f: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -53,10 +53,23 @@
   .chips { display: flex; gap: 8px; flex-wrap: wrap; }
   .chip[aria-pressed=true] { background: var(--primary); color: var(--primary-ink); border-color: transparent; }
   .chip { flex: 1 1 0; min-height: 44px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--card-2); color: var(--text); font: 500 14px var(--f); cursor: pointer; }
-  .countdown-row + .countdown-row { margin-top: 10px; }
-  .countdown-row .clock { font-variant-numeric: tabular-nums; }
+  /* Countdowns: the ones that run are quiet rows (name, ticking time, Stop); one that rings gets a card of its own at the top. */
   #countdown-list { margin-bottom: 12px; }
   #countdown-list:empty { display: none; }
+  .countdown-row { display: flex; align-items: center; gap: 12px; min-height: 52px; border-top: 1px solid var(--line); }
+  .countdown-row:first-child { border-top: 0; }
+  .cd-name { flex: 1 1 auto; min-width: 0; font-weight: 600; font-size: 16px; overflow-wrap: anywhere; }
+  .countdown-row .clock { flex: none; font-variant-numeric: tabular-nums; font-size: 18px; min-width: 3.4em; text-align: right; }
+  .countdown-row .chip { flex: 0 0 auto; min-width: 76px; padding: 0 16px; }
+  .ring-card { background: var(--card); border: 1px solid var(--warn); border-left-width: 6px; border-radius: 18px; padding: 16px; margin-bottom: 12px; }
+  .ring-title { font-size: 20px; font-weight: 700; overflow-wrap: anywhere; }
+  .ring-card .hint { margin: 4px 0 14px; }
+  .done-big { display: block; width: 100%; min-height: 64px; border: 0; border-radius: 16px; background: var(--warn); color: var(--on-warn);
+    font: 700 20px var(--f); cursor: pointer; }
+  .done-big:active { transform: scale(.98); }
+  /* "Color-blind friendly signals": the card is also told apart by its thick bar and its words, never by its color alone */
+  body.cb .ring-card { border-left-width: 10px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .sleep-on { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
   .banner { display: none; position: sticky; top: max(8px, env(safe-area-inset-top)); z-index: 10; background: #2c1b1c; color: #ffb3aa;
     border: 1px solid rgba(255,107,91,.3); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; font-size: 14px; }
@@ -138,6 +151,8 @@
     </button>
   </header>
   <div class="banner" id="banner" role="alert"></div>
+  <div id="countdown-ring" hidden></div>
+  <div class="sr-only" id="countdown-say" role="status"></div>
   <div id="notes" aria-live="polite"></div>
   <button class="last-change" id="last-change" type="button" aria-expanded="false" aria-controls="changes" hidden></button>
   <section id="changes" aria-labelledby="changes-title" hidden>
@@ -218,9 +233,9 @@
     </div>
   </section>
   <section>
-    <h2>Countdown</h2>
+    <h2 id="countdown-title" tabindex="-1">Countdown</h2>
     <p class="hint" id="countdown-hint">A kitchen timer in light: your lights pulse orange when the time is up.</p>
-    <div id="countdown-list" aria-live="polite"></div>
+    <div id="countdown-list"></div>
     <div class="chips" id="countdown-choices" role="group" aria-label="Start a countdown"></div>
   </section>
   <section>
@@ -261,8 +276,11 @@
 <script>
 "use strict";
 const key = new URLSearchParams(location.search).get("k") || "";
+// A preview in a plain browser (a static server, no Glowstage): ?mock and no key. The real page always has the key,
+// and Glowstage never serves phone-mock.js, so this can't switch on for a phone.
+const MOCK = !key && /[?&]mock(&|=|$)/.test(location.search);
 // "Add to home screen": the name, the icon and opening full screen come from the PC (they need the key too)
-for (const [id, href] of [["manifest", "/manifest.webmanifest"], ["touch-icon", "/icon.png?s=180"], ["favicon", "/icon.png?s=192"]])
+if (!MOCK) for (const [id, href] of [["manifest", "/manifest.webmanifest"], ["touch-icon", "/icon.png?s=180"], ["favicon", "/icon.png?s=192"]])
   document.getElementById(id).href = href + (href.includes("?") ? "&" : "?") + "k=" + encodeURIComponent(key);
 const $ = id => document.getElementById(id);
 let state = null, busyUntil = 0, breatheMinutes = 0;
@@ -650,38 +668,63 @@ function render(s) {
   }
 }
 
-// The countdowns: a row for each (what is left, Stop; or "is done" and Done), and the choices to start another one.
+// The countdowns: the ones that run are rows (name, what is left, Stop), one that rings is a card at the top with a big
+// Done, and below are the choices to start another one. The clock is not in a live region (it would be read every second):
+// only "Tea is done" is announced, once.
 let countdownSeen = 0;
+const rung = new Set();                                  // (the countdowns whose "is done" was announced)
 const clockText = sec => {
   const n = Math.max(0, Math.ceil(sec)), hrs = Math.floor(n / 3600), min = Math.floor(n % 3600 / 60), se = n % 60;
   return hrs ? `${hrs}:${String(min).padStart(2, "0")}:${String(se).padStart(2, "0")}` : `${min}:${String(se).padStart(2, "0")}`;
 };
+/** After Stop or Done the button is gone: the focus goes to the section's title, not to nothing. */
+async function countdownAct(body) {
+  if (await act(body) && (!document.activeElement || document.activeElement === document.body)) $("countdown-title").focus({ preventScroll: true });
+}
 function renderCountdown(s) {
   const cd = s.countdown || { items: [], choices: [], full: false };
   countdownSeen = Date.now();
-  const list = $("countdown-list");
+  const list = $("countdown-list"), ring = $("countdown-ring");
   const sig = cd.items.map(c => `${c.id}:${c.state}:${c.name}`).join("|");     // (rebuilt only when this changes, so a tap on Stop lands)
   if (list.dataset.sig !== sig) {
     list.dataset.sig = sig;
-    list.innerHTML = "";
+    const rows = [], cards = [], ringing = cd.items.filter(c => c.state === "ringing");
     for (const c of cd.items) {
-      const row = document.createElement("div");
-      row.className = "sleep-on countdown-row";
-      const t = document.createElement("span");
-      const ringing = c.state === "ringing";
-      if (ringing) t.textContent = `${c.name} is done`;
-      else {
-        const clk = document.createElement("span");
-        clk.className = "clock"; clk.dataset.id = String(c.id); clk.textContent = c.clock;
-        t.append(`${c.name}: `, clk, " left");
+      if (c.state === "ringing") {
+        const card = document.createElement("div");
+        card.className = "ring-card";
+        const title = document.createElement("div");
+        title.className = "ring-title"; title.textContent = `${c.name} is done`;
+        const hint = document.createElement("p");
+        hint.className = "hint"; hint.textContent = "Your lights pulse orange until you press Done.";
+        const b = document.createElement("button");
+        b.className = "done-big"; b.type = "button"; b.textContent = "Done";
+        b.setAttribute("aria-label", `Done, ${c.name}`);
+        b.onclick = () => countdownAct({ do: "countdown", action: "done", id: c.id });
+        card.append(title, hint, b);
+        cards.push(card);
+        continue;
       }
+      const row = document.createElement("div");
+      row.className = "countdown-row";
+      const name = document.createElement("span");
+      name.className = "cd-name"; name.textContent = c.name;
+      const clk = document.createElement("span");
+      clk.className = "clock"; clk.dataset.id = String(c.id); clk.textContent = c.clock;
       const b = document.createElement("button");
-      b.className = "chip"; b.type = "button"; b.style.flex = "0 0 auto"; b.style.padding = "0 16px";
-      b.textContent = ringing ? "Done" : "Stop";
-      b.onclick = () => act({ do: "countdown", action: ringing ? "done" : "stop", id: c.id });
-      row.append(t, b);
-      list.append(row);
+      b.className = "chip"; b.type = "button"; b.textContent = "Stop";
+      b.setAttribute("aria-label", `Stop ${c.name}`);
+      b.onclick = () => countdownAct({ do: "countdown", action: "stop", id: c.id });
+      row.append(name, clk, b);
+      rows.push(row);
     }
+    list.replaceChildren(...rows);
+    ring.replaceChildren(...cards);
+    ring.hidden = !cards.length;
+    const fresh = ringing.filter(c => !rung.has(c.id));
+    for (const id of [...rung]) if (!ringing.some(c => c.id === id)) rung.delete(id);
+    for (const c of ringing) rung.add(c.id);
+    if (fresh.length) $("countdown-say").textContent = fresh.map(c => `${c.name} is done`).join(". ");
   }
   const choices = $("countdown-choices");
   if (!choices.children.length) {              // (built once: the minutes the app offers)
@@ -804,7 +847,13 @@ $("bright").oninput = e => {
   slide = setTimeout(() => act({ do: "brightness", value: Number(e.target.value) }), 120);
 };
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
-poll();
+if (MOCK) {                                      // (the sample backend answers the page's requests: it loads first)
+  const s = document.createElement("script");
+  s.src = "phone-mock.js";
+  s.onload = poll;
+  s.onerror = () => problem("The preview file phone-mock.js didn't load");
+  document.head.append(s);
+} else poll();
 
 </script>
 </body>

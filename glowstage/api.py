@@ -22,6 +22,7 @@ from .away import SCOPES
 from .gamekeys import clean_more
 from .lockkeys import clean_color, clean_which
 from .micmute import clean_key as clean_mic_key, clean_light as clean_mic_light
+from .netwatch import clean_light as clean_net_light
 from .config import DEFAULTS
 from .state import MODES
 from .sun import SUN
@@ -55,7 +56,7 @@ NOT_UNDERSTOOD = "Glowstage couldn't use what the window sent. Reload the window
 
 # Settings that set_setting leaves alone: the keys, the microphone, the OBS scenes, the town, the sound alerts, the night limit,
 # quiet hours, Someone's home, the colors and the pause have calls of their own, and the rest Glowstage keeps itself.
-OWN_CALLS = ("hotkey_keys", "show_input", "obs_scenes", "weather_place", "sound_alerts", "night_limit", "quiet_hours", "ok_to_wake", "presence",
+OWN_CALLS = ("hotkey_keys", "show_input", "obs_scenes", "weather_place", "sound_alerts", "night_limit", "quiet_hours", "ok_to_wake", "break_reminders", "presence",
              "presence_before", "show_colors", "recent_colors", "auto_paused_until", "night_skip_until", "active_preset", "first_run",
              "support_asked", "seen_version", "presets_version")
 
@@ -210,10 +211,12 @@ class Api:
                  "newYear": self._m.newyear.describe(),
                  "night": self._m.night.describe(),
                  "okToWake": self._m.oktowake.describe(),
+                 "breakReminders": self._m.reminders.describe(),
                  "quietHours": self._m.quiet.describe(),
                  "presence": self._m.presence.describe(),
                  "lockKeys": self._m.locks.describe(),
                  "micMute": self._m.micmute.describe(),
+                 "netWatch": self._m.netwatch.describe(),
                  "volumeKeys": self._m.volume.describe(),
                  "timerKeys": self._m.timerkeys.describe(),
                  "hotkeyGlow": self._m.hotkeyglow.describe(),
@@ -341,6 +344,16 @@ class Api:
     def stop_ok_to_wake(self):
         """Stop what OK to wake shows: the lamp goes back to how it was (it stays so tonight)."""
         self._m.oktowake.cancel()
+
+    @_safe
+    def set_break_reminders(self, look, stand, water, lights):
+        """Break reminders: your lights pulse softly to look away, stand up or drink water (reminders.py). Each kind is {"on", "every"}."""
+        self._m.reminders.configure(look, stand, water, lights)
+
+    @_safe
+    def try_break_reminder(self, kind):
+        """Show the pulse of one break reminder now ("look", "stand" or "water")."""
+        self._m.reminders.try_now(kind)
 
     @_safe
     def sound_alert_inputs(self):
@@ -991,6 +1004,10 @@ class Api:
             value = clean_mic_light(value)
             if value and value not in self._m.devices:
                 raise ValueError("Choose a light from the list")
+        if key == "net_watch_light":   # "" or the id of a light
+            value = clean_net_light(value)
+            if value and value not in self._m.devices:
+                raise ValueError("Choose a light from the list")
         if key == "mic_mute_color":   # "" (red) or #rrggbb
             value = clean_color(value)
         if key == "lock_keys_which":   # a list of "caps", "num" and "scroll"
@@ -1005,6 +1022,8 @@ class Api:
             self._m.locks.changed()
         if key.startswith("mic_mute"):
             self._m.micmute.changed()
+        if key.startswith("net_watch"):
+            self._m.netwatch.changed()
         if key.startswith("volume_"):
             self._m.volume.changed()
         if key == "newyear_countdown":

@@ -118,6 +118,8 @@ DEFAULTS = {
                  "mic_mute_light": "",   # ... and/or a light (its id) that shows it
                  "mic_mute_call": False,  # ... only while a program uses the microphone
                  "mic_mute_color": "",   # ... in what color ("" = red)
+                 "net_watch": False,     # one light turns a dim warning color while the PC has no internet (netwatch.py)
+                 "net_watch_light": "",  # ... which light (its id)
                  "volume_keys": False,   # the number keys of a per-key keyboard show the volume for a moment when it changes (volume.py)
                  "volume_color": "",     # ... in what color ("" = white)
                  "timer_keys": False,    # the F-keys of a per-key keyboard show how much of the focus or sleep timer is left (timerkeys.py)
@@ -145,6 +147,7 @@ DEFAULTS = {
                  "night_limit": {"on": False, "from": "23:00", "to": "07:00", "max": 30},   # night.py
                  "quiet_hours": {"on": False, "from": "23:00", "to": "07:00", "baby": True, "scripts": False, "same_as_night": False},   # quiet.py
                  "ok_to_wake": {"on": False, "light": "", "bed": "19:30", "wake": "07:00", "days": [0, 1, 2, 3, 4, 5, 6], "dim": 8, "minutes": 30},   # oktowake.py
+                 "break_reminders": {"look": {"on": False, "every": 20}, "stand": {"on": False, "every": 60}, "water": {"on": False, "every": 60}, "lights": ""},   # reminders.py
                  "night_skip_until": 0,  # "Not tonight": no night limit until then (time.time())
                  "presence": {"on": False, "lights": "room", "groups": [], "when": "sunset", "at": "17:30", "off": "23:30"},   # Someone's home while you're away (presence.py)
                  "presence_before": None,   # how those lights looked when it was switched on: {"looks", "preset"}, put back when it's switched off

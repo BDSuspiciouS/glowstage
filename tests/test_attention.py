@@ -5,6 +5,7 @@ recording workers, and the clock is a number we pass in."""
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -325,6 +326,16 @@ class Rules(Setup):
         self.assertEqual(self.att.painted, {"b", "c"})
         self.run_pulse()
         self.assertEqual(self.rec["a"].sent, [])
+
+    def test_the_bedside_lamp_ok_to_wake_holds_is_passed_by(self):
+        """A child's lamp at night: no program's pulse, no countdown and no /do/flash goes on it."""
+        with mock.patch.object(self.m.oktowake, "held_ids", return_value={"b"}):
+            self.flash(101, 100.0)
+            self.assertEqual(self.att.painted, {"a", "c"})
+            self.run_pulse()
+            self.assertEqual(self.rec["b"].sent, [])
+            self.att.notify("#ff8a1f", None, 1, now=200.0)
+            self.assertNotIn("b", self.att.painted)
 
     def test_lights_that_are_off_stay_off(self):
         self.m.states["b"] = LightState.from_dict({"on": False})

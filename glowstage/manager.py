@@ -19,6 +19,7 @@ from .automations import Automations, clean_app_looks
 from .away import Away
 from .lockkeys import LockKeys
 from .micmute import MicMute
+from .netwatch import NetWatch
 from .volume import VolumeKeys
 from .timerkeys import TimerKeys
 from .hotkeyglow import HotkeyGlow
@@ -33,6 +34,7 @@ from .focus import FocusTimer
 from .night import NightLimit
 from .oktowake import OkToWake
 from .quiet import QuietHours
+from .reminders import Reminders
 from .presence import Presence
 from . import hotkeys, presetcode, wallpaper as wallpaper_look
 from .wallpaper import WallpaperFollow
@@ -234,6 +236,7 @@ class DeviceManager:
         self.discovery = Discovery(self._on_discovered)
         self.locks = LockKeys(self)        # Caps Lock and the like on per-key keyboards (lockkeys.py)
         self.micmute = MicMute(self)       # the muted microphone in a key or a light (micmute.py)
+        self.netwatch = NetWatch(self)     # one light that is a dim warning color while the PC has no internet (netwatch.py)
         self.volume = VolumeKeys(self)     # the volume on the number keys when it changes (volume.py)
         self.timerkeys = TimerKeys(self)   # the focus and sleep timers on the F-keys (timerkeys.py)
         self.hotkeyglow = HotkeyGlow(self)   # your Glowstage hotkeys light up while you hold their modifiers (hotkeyglow.py)
@@ -259,6 +262,7 @@ class DeviceManager:
         self.oktowake = OkToWake(self)      # one lamp amber at bedtime, green at wake time (oktowake.py)
         self.quiet = QuietHours(self)       # what flashes the lights by itself stays dark at night (quiet.py)
         self.presence = Presence(self)
+        self.reminders = Reminders(self)    # a soft pulse to look away, stand up or drink water (reminders.py)
 
     # ---- lifecycle -------------------------------------------------------------------
 
@@ -270,7 +274,7 @@ class DeviceManager:
         self.steelseries.start()
         self.discovery.start()
         self.engine.start()
-        for name in ("games", "obs", "mqtt", "automations", "night", "oktowake", "presence", "attention", "soundalerts", "newyear"):
+        for name in ("games", "obs", "mqtt", "automations", "night", "oktowake", "presence", "reminders", "attention", "soundalerts", "newyear", "netwatch"):
             try:                    # (one part failing to start mustn't keep the rest from starting)
                 getattr(self, name).start()
             except Exception:
@@ -295,6 +299,7 @@ class DeviceManager:
         self._stop.set()
         self.locks.stop()
         self.micmute.stop()
+        self.netwatch.stop()
         self.volume.stop()
         self.timerkeys.stop()
         self.hotkeyglow.stop()
@@ -313,6 +318,7 @@ class DeviceManager:
         self.night.stop()
         self.oktowake.stop()
         self.presence.stop()
+        self.reminders.stop()
         self.games.stop()
         self.obs.stop()
         self.mqtt.stop()
@@ -330,6 +336,7 @@ class DeviceManager:
         self.engine.poke()      # (a flash that ended, a light you left alone: the engine sleeps while no light shows a look)
         self.locks.sync()
         self.micmute.sync()
+        self.netwatch.sync()
         self.volume.sync()
         self.timerkeys.sync()
         self.hotkeyglow.sync()
@@ -456,6 +463,7 @@ class DeviceManager:
                 self._applied.add(dev.id)
                 self.workers[dev.id].submit(self.states[dev.id])
                 self.micmute.repaint(dev.id)     # (the light that shows the muted microphone is red again, not its own look)
+                self.netwatch.repaint(dev.id)    # (and the light that shows the internet is down is dim again)
                 self.attention.repaint(dev.id)   # (and the light that glows for a program glows again)
             elif not has_saved:
                 current = dev.read_state()
@@ -570,8 +578,8 @@ class DeviceManager:
         out = []
         for dev_id, dev in list(self.devices.items()):
             st = self.states.get(dev_id)
-            if dev_id in self._identifying or dev_id == self.micmute.painted or dev_id in self.attention.painted:
-                continue   # (flashing, red for the muted microphone, or pulsing for a program that wants you: the effect must not draw over it)
+            if dev_id in self._identifying or dev_id == self.micmute.painted or dev_id == self.netwatch.painted or dev_id in self.attention.painted:
+                continue   # (flashing, red for the muted microphone, dim for no internet, or pulsing for a program that wants you: the effect must not draw over it)
             if st and dev.streaming and dev.online and st.on and (st.mode == "effect" or st.pulses_plain) and dev.pixel_count:
                 out.append((dev, st))
         return out

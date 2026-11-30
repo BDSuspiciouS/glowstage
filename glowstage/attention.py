@@ -555,9 +555,9 @@ class Attention:
         m, out = self.m, []
         for dev_id in ids:
             dev, st = m.devices.get(dev_id), m.states.get(dev_id)
-            if dev is None or st is None or not dev.online or not st.on or m.is_locked(dev_id):
+            if dev is None or st is None or not dev.online or not st.on or m.is_locked(dev_id) or dev_id in _held(m):
                 continue
-            if dev_id in m._identifying or dev_id == m.micmute.painted or dev_id in out:
+            if dev_id in m._identifying or _shows_something(m, dev_id) or dev_id in out:
                 continue
             out.append(dev_id)
         return out
@@ -678,7 +678,7 @@ class Attention:
         if m.states.get(dev_id) is not st:
             return "changed"
         dev = m.devices.get(dev_id)
-        if dev is None or not st.on or m.is_locked(dev_id) or dev_id == m.micmute.painted:
+        if dev is None or not st.on or m.is_locked(dev_id) or dev_id in _held(m) or _shows_something(m, dev_id):
             return "gone"           # (the mute is red on its light: nothing of ours goes over it, see _send)
         return "ok" if dev.online else "offline"
 
@@ -706,7 +706,7 @@ class Attention:
         with m.lock:
             worker, st = m.workers.get(dev_id), m.states.get(dev_id)
             shown = self.effective(dev_id, st)
-            if worker is not None and shown is not st and dev_id != m.micmute.painted:
+            if worker is not None and shown is not st and not _shows_something(m, dev_id):
                 worker.submit(shown, instant=True)
 
     def release(self) -> None:
@@ -732,7 +732,7 @@ class Attention:
             worker, st = m.workers.get(dev_id), m.states.get(dev_id)
             if worker is None or st is None or (color is not None and expected is not None and st is not expected):
                 return False
-            if color is not None and dev_id == m.micmute.painted:
+            if color is not None and _shows_something(m, dev_id):
                 return False            # (the mute is red on this light: no pulse goes over it)
             try:
                 if color is None:
@@ -764,6 +764,19 @@ class Attention:
                  "not in a full-screen game" if self.not_in_full_screen() else "",
                  "the hook was refused" if self.failed else ""]
         return "on (" + ", ".join(p for p in parts if p) + ")"
+
+
+def _held(m) -> set[str]:
+    """The light OK to wake holds for the night (oktowake.py): a child's bedside lamp, so no pulse goes on it."""
+    held = getattr(m, "held_ids", None)
+    return held() if held is not None else set()
+
+
+def _shows_something(m, dev_id: str) -> bool:
+    """Does this light show the muted microphone (micmute.py) or that the internet is down (netwatch.py)?
+    Neither has a pulse go over it."""
+    net = getattr(m, "netwatch", None)
+    return dev_id == m.micmute.painted or (net is not None and dev_id == net.painted)
 
 
 def _full_screen() -> str | None:

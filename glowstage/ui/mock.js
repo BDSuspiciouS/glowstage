@@ -1,6 +1,8 @@
 "use strict";
 /* Sample backend so the UI can be previewed in a plain browser. Not used by the app.
    Flags go in the address (?offline&groups): offline, locked, groups, update, asking, port, ... Each is explained where it is used below.
+   The internet watch (a light that warns when the PC has no internet): ?netwatch it is on with the Desk strip, ?netwatch=down the internet is down
+   (the light shows the warning), ?netwatch=unknown Windows can't tell.
    The countdown (a kitchen timer in light): ?countdown two that run (Tea and Pizza), ?countdownring one that rings and one that runs.
    The first start and the empty states:
      ?fresh       a first start: no lights found yet, no groups, schedules or looks per program, OpenRGB not installed, the welcome tour not done
@@ -184,6 +186,10 @@
     autoPaused: /[?&]paused/.test(location.search) ? Date.now() / 1000 + 50 * 60 : 0,
     okToWake: { on: /[?&]oktowake/.test(location.search), light: /[?&]oktowake/.test(location.search) ? "openrgb:QCK" : "", bed: "19:30", wake: "07:00", days: [0, 1, 2, 3, 4, 5, 6], dim: 8, minutes: 30,
       dimChoices: [2, 3, 5, 8, 10, 15, 20], minutesChoices: [15, 30, 60], phase: "", trial: false, text: /[?&]oktowake/.test(location.search) ? "Starts at 19:30 tonight." : "" },
+    breakReminders: { on: false, lights: "", groups: [],
+      kinds: [{ key: "look", title: "Look away", on: false, every: 20, choices: [20, 30, 45], color: "#3fc8b4", hint: "Every 20 minutes at the PC: look at something far away for 20 seconds." },
+        { key: "stand", title: "Stand up and move", on: false, every: 60, choices: [30, 45, 60, 90], color: "#ffb347", hint: "Every 60 minutes at the PC: stand up and move around." },
+        { key: "water", title: "Drink some water", on: false, every: 60, choices: [60, 90, 120], color: "#6cb8ff", hint: "Every 60 minutes at the PC: drink some water." }] },
     quietHours: { on: false, from: "23:00", to: "07:00", baby: true, scripts: false, same_as_night: false, hours: ["23:00", "07:00"], active: false, nightOn: /[?&]night/.test(location.search), nightHours: ["23:00", "07:00"] },
     night: { on: /[?&]night/.test(location.search), from: "23:00", to: "07:00", max: 30, choices: [5, 10, 15, 20, 30, 40, 50, 60, 75],
       active: /[?&]night/.test(location.search), until: (() => { const d = new Date(); d.setDate(d.getDate() + (d.getHours() >= 7 ? 1 : 0)); d.setHours(7, 0, 0, 0); return d.getTime() / 1000; })() },
@@ -230,6 +236,7 @@
     micMute: { key: /[?&]micmute/.test(location.search) ? "scroll" : "", light: "", call: false, color: "", muted: false, shown: false,   // (?nokeys: no keyboard it knows the keys of)
       keys: [{ id: "scroll", label: "Scroll Lock" }, { id: "pause", label: "Pause" }, { id: "esc", label: "Esc" }, { id: "caps", label: "Caps Lock" }, { id: "num", label: "Num Lock" }],
       keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard", keys: ["Scroll Lock", "Pause", "Esc", "Caps Lock"] }] },
+    netWatch: { on: /[?&]netwatch/.test(location.search), light: /[?&]netwatch/.test(location.search) ? "wled:1" : "", shown: false, state: "", text: "" },    // (filled in by netWatchMock below)
     timerKeys: { on: /[?&]timerkeys\b/.test(location.search), shown: false,
       keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard" }] },
     gameKeys: { on: /[?&]gamekeys\b/.test(location.search), more: [], color: "", shown: false,
@@ -262,12 +269,23 @@
       obs_scenes: /[?&]obs/.test(location.search) ? { "Starting soon": "preset:Chill", "Gameplay": "preset:Gaming", "Old scene": "preset:Cozy" } : {},
       lock_keys: /[?&]lockkeys/.test(location.search), lock_keys_which: ["caps", "num", "scroll"], lock_keys_color: "",
       mic_mute_key: /[?&]micmute/.test(location.search) ? "scroll" : "", mic_mute_light: "", mic_mute_call: false, mic_mute_color: "",
+      net_watch: /[?&]netwatch/.test(location.search), net_watch_light: /[?&]netwatch/.test(location.search) ? "wled:1" : "",
       volume_keys: /[?&]volume\b/.test(location.search), volume_color: "", timer_keys: /[?&]timerkeys\b/.test(location.search), hotkey_keys_glow: /[?&]hotkeyglow\b/.test(location.search),
       game_keys: /[?&]gamekeys\b/.test(location.search), game_keys_more: [], game_keys_color: "",
       attention: /[?&]attention/.test(location.search), attention_lights: "", attention_color: "#ffb000", attention_glow: false, attention_glow_light: "", attention_full_screen: true,
       lights_on_at_startup: true, pc_lights_off_at_shutdown: true, room_lights_off_at_shutdown: true, away_lights: "", flow: false,
       setup_done: !/[?&]tour\b/.test(location.search) },
   };
+  // The internet watch: what netwatch.py tells the window, from the switch, the light and the flag in the address.
+  function netWatchMock() {
+    const flag = (location.search.match(/[?&]netwatch=(down|unknown)/) || [])[1] || "";
+    const s = data.settings, nw = data.netWatch;
+    const watching = !!s.net_watch && !!s.net_watch_light;
+    const state = !watching ? "off" : flag === "down" ? "down" : flag === "unknown" ? "unknown" : "up";
+    Object.assign(nw, { on: !!s.net_watch, light: s.net_watch_light || "", state, shown: state === "down",
+      text: !watching ? "" : state === "down" ? "Internet: down for 2 minutes" : state === "unknown" ? "Internet: can't tell on this PC" : "Internet: connected" });
+  }
+  netWatchMock();
   // The empty states (see the top): the same sample data with the lights, and what hangs on them, taken away.
   const FRESH = /[?&]fresh\b/.test(location.search), NOLIGHTS = FRESH || /[?&]nolights\b/.test(location.search);
   if (NOLIGHTS) {
@@ -643,6 +661,7 @@
       if (k === "newyear_countdown") Object.assign(data.newYear, { on: !!v, text: v ? "Starts at 23:59:50 on 31 December 2026." : "" });
       if (k.startsWith("volume_")) Object.assign(data.volumeKeys, { on: !!data.settings.volume_keys, color: data.settings.volume_color });
       if (k.startsWith("mic_mute")) Object.assign(data.micMute, { key: data.settings.mic_mute_key, light: data.settings.mic_mute_light, call: !!data.settings.mic_mute_call, color: data.settings.mic_mute_color });
+      if (k.startsWith("net_watch")) netWatchMock();
       if (k.startsWith("attention")) Object.assign(data.attention, { on: !!data.settings.attention, lights: data.settings.attention_lights, color: data.settings.attention_color,
         glow: !!data.settings.attention_glow, glowLight: data.settings.attention_glow_light, fullScreen: data.settings.attention_full_screen !== false });
       data.revision++; return ok();
@@ -662,6 +681,18 @@
       if (!(days || []).length) return Promise.resolve({ ok: false, error: "Choose at least one day" });
       Object.assign(data.okToWake, { on, light, bed, wake, days, dim, minutes, text: on ? `Starts at ${bed} tonight.` : "" });
       data.revision++; return ok(); },
+    set_break_reminders: (look, stand, water, lights) => {
+      const what = { look: "look at something far away for 20 seconds", stand: "stand up and move around", water: "drink some water" };
+      for (const k of data.breakReminders.kinds) {
+        const v = { look, stand, water }[k.key];
+        if (!v || !k.choices.includes(v.every)) return Promise.resolve({ ok: false, error: "Choose one of the intervals offered" });
+        Object.assign(k, { on: !!v.on, every: v.every, hint: `Every ${v.every} minutes at the PC: ${what[k.key]}.` });
+      }
+      Object.assign(data.breakReminders, { lights: lights || "", on: data.breakReminders.kinds.some(k => k.on) });
+      data.revision++; return ok(); },
+    try_break_reminder: kind => {
+      if (!data.breakReminders.kinds.some(k => k.key === kind)) return Promise.resolve({ ok: false, error: "Choose one of the reminders" });
+      return ok(); },
     try_ok_to_wake: () => {
       if (!data.okToWake.light) return Promise.resolve({ ok: false, error: "Choose the light first" });
       const end = () => { Object.assign(data.okToWake, { phase: "", trial: false }); data.revision++; };

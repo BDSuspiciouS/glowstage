@@ -93,6 +93,8 @@ def table(m):
         "set_night_limit": [True, "23:00", "07:00", 30],
         "set_quiet_hours": [True, "23:00", "07:00", True, False, False],
         "set_ok_to_wake": [True, "lamp", "19:30", "07:00", [0, 1, 2, 3, 4], 8, 30],
+        "set_break_reminders": [{"on": True, "every": 20}, {"on": True, "every": 60}, {"on": False, "every": 60}, ""],
+        "try_break_reminder": ["look"],
         "set_sound_alerts": [{"on": True, "mic": "default", "lights": "", "kinds": {"doorbell": {"on": True, "color": "#ff0000"}}}],
         "test_sound_alert": ["doorbell"],
         "set_presence": [True, "room", [], "sunset", "17:30", "23:30"],

@@ -13,7 +13,8 @@ read at every look (a few seconds), so switching it in the night changes the lam
 
 What it does with the rest of Glowstage:
   - While it holds the lamp it is left alone by everything that isn't you at that lamp: presets, All
-    off, schedules, the light show, automatic looks, timers, Undo and the wake-up sunrise skip it
+    off, schedules, the light show, automatic looks, timers, pulses (a program, a countdown, /do/flash),
+    Undo and the wake-up sunrise skip it
     (manager.held_ids(), the same rule as "leave this light alone"). Switching the lamp itself, or
     changing it from its own card or the phone, takes it back for the night: it is yours then, the
     amber doesn't return until the next night, and nothing is put back.

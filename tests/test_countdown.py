@@ -377,6 +377,12 @@ class TheClock(Base):
         self.assertFalse(self.c.ringing)
         self.assertEqual(self.items()[0]["left"], 3600 - 1 - 1800)
 
+    def test_the_bar_of_the_f_keys_loses_the_sleep_too(self):
+        """Half of 10 minutes slept away: the bar shows half, not a full bar that then empties in half the time."""
+        self.c.start(10)
+        self.tick(1, asleep=300)
+        self.assertAlmostEqual(self.c.closest(), (600 - 1 - 300) / 600)
+
     def test_a_ringing_one_is_not_moved_by_a_sleep(self):
         self.c.start(1)
         self.tick(60)
@@ -969,6 +975,8 @@ class CtrlK(unittest.TestCase):
             "countdown 0": [],
             "countdown 181": [],
             "countdown 2.5": [],
+            "countdown 30 seconds": [],          # (not 30 minutes with a label "Seconds")
+            "countdown 10 sec tea": [],
             "countdown tea": [],
             "countdown 10 a label that is much too long for it": [],
         })

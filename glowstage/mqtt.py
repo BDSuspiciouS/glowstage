@@ -63,6 +63,7 @@ DEFAULT_PORT = 1883
 KEEPALIVE = 30                   # seconds: the broker hears from us at least this often
 CONNECT_TIMEOUT = 5.0
 READ_TIMEOUT = 0.5               # how often a quiet connection looks whether it should end
+DRAIN = 1.0                      # seconds a closing connection reads what the broker still says, so it isn't reset
 MAX_PACKET = 64 << 10            # what the broker may send us: commands are tiny, anything bigger isn't one
 RETRY, RETRY_MAX = 2.0, 60.0     # seconds before the next try, doubling up to the maximum
 REFUSED_RETRY = 30.0             # after "wrong password": the same one won't suddenly work (a new one wakes us)
@@ -247,6 +248,23 @@ def _handshake(sock, params: dict) -> None:
         buf += chunk
 
 
+def _drain(sock, limit: float | None = None) -> None:
+    """Read what the broker still sends (acks) until it closes its side, for at most DRAIN seconds. On
+    Windows a socket closed with unread data in it is reset, and a reset can make the broker drop the
+    last things we sent (the emptied configs, "offline") before it reads them."""
+    end = time.monotonic() + (DRAIN if limit is None else limit)
+    try:
+        while time.monotonic() < end:
+            sock.settimeout(max(0.01, min(0.2, end - time.monotonic())))
+            try:
+                if not sock.recv(65536):
+                    return
+            except (TimeoutError, socket.timeout):
+                continue
+    except OSError:
+        pass
+
+
 class MqttClient:
     """One broker, one thread: connects, says hello (with a last will), calls `on_connect()`, hands
     every PUBLISH it hears to `on_message(topic, payload)`, keeps the connection alive, and connects
@@ -287,16 +305,18 @@ class MqttClient:
                     sock.sendall(disconnect_packet())
                 except OSError:
                     pass
+        t = self._thread
         if sock is not None:
             try:
                 sock.shutdown(socket.SHUT_WR)       # (what we sent still arrives: a plain close with unread data can reset it)
             except OSError:
                 pass
+            if t is not None and t is not threading.current_thread() and t.is_alive():
+                t.join(DRAIN + READ_TIMEOUT + 0.5)  # (the thread reads what the broker still says, then closes: no reset)
             try:
-                sock.close()            # (wakes the thread out of its read at once)
+                sock.close()            # (if the thread didn't get to it: wakes it out of its read at once)
             except OSError:
                 pass
-        t = self._thread
         if t is not None and t is not threading.current_thread():
             t.join(wait)
 
@@ -399,6 +419,8 @@ class MqttClient:
         finally:
             with self._send_lock:
                 self._sock, self.connected = None, False
+            if self._stop.is_set():
+                _drain(sock)
             try:
                 sock.close()
             except OSError:

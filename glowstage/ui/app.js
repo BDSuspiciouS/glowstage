@@ -405,6 +405,7 @@ function renderHomeNotes() {
   const cycle = S.data.cycle;
   const focus = S.data.focus;
   const countdowns = (S.data.countdown && S.data.countdown.items) || [];
+  announceRinging(countdowns);
   const breathe = S.data.breathe;
   const paused = S.data.autoPaused;
   const night = S.data.night && S.data.night.active ? S.data.night : null;
@@ -454,16 +455,7 @@ function renderHomeNotes() {
       h("div", { class: "note-actions" },
         h("button", { class: "btn", type: "button", text: "Skip", onclick: skipFocus }),
         h("button", { class: "btn", type: "button", text: "Stop", onclick: stopFocus }))) : null,
-    countdowns.map(c => h("div", { class: "note card", role: "status" },
-      h("span", { class: "note-icon" }, icon("timer")),
-      h("div", { class: "note-text" }, h("strong", { text: c.state === "ringing" ? `${c.name} is done` : c.name }),
-        c.state === "ringing"
-          ? h("span", { class: "muted", text: "Your lights pulse orange until you press Done." })
-          : h("span", { class: "muted" }, h("span", { class: "countdown-clock", "data-countdown": c.id, text: c.clock }), " left")),
-      h("div", { class: "note-actions" },
-        c.state === "ringing"
-          ? h("button", { class: "btn btn-primary", type: "button", text: "Done", onclick: () => doneCountdown(c.id) })
-          : h("button", { class: "btn", type: "button", text: "Stop", onclick: () => stopCountdown(c.id, c.name) })))),
+    countdownNotes(countdowns),
     breathe ? h("div", { class: "note card", role: "status" },
       h("span", { class: "note-icon" }, icon("breath")),
       h("div", { class: "note-text" }, h("strong", { text: breathe.label }), h("span", { class: "muted", text: breathe.text })),
@@ -742,6 +734,36 @@ function openFocus() {
   setTimeout(() => work.focus(), 30);
 }
 
+/** Home's countdown notes. One that rings is a card of its own: a warm accent bar and a Done to press. The ones that
+ *  run share one calm card, a row each (label, the time left, Stop), so three timers don't take three tall cards.
+ *  The ticking clock is never in a live region (it would be read out every second): see announceRinging. */
+function countdownNotes(items) {
+  const cards = items.filter(c => c.state === "ringing").map(c => h("div", { class: "note card note-ringing" },
+    h("span", { class: "note-icon" }, icon("timer")),
+    h("div", { class: "note-text" }, h("strong", { text: `${c.name} is done` }),
+      h("span", { class: "muted", text: "Your lights pulse orange until you press Done." })),
+    h("div", { class: "note-actions" },
+      h("button", { class: "btn btn-primary btn-lg", type: "button", text: "Done", "aria-label": `Done, ${c.name}`, onclick: () => doneCountdown(c.id) }))));
+  const running = items.filter(c => c.state !== "ringing");
+  if (running.length) cards.push(h("div", { class: "note card note-countdowns" },
+    h("span", { class: "note-icon" }, icon("timer")),
+    h("ul", { class: "countdown-rows", "aria-label": "Countdowns" }, running.map(c => h("li", { class: "countdown-item" },
+      h("span", { class: "countdown-name", text: c.name }),
+      h("span", { class: "countdown-time" }, h("span", { class: "countdown-clock", "data-countdown": c.id, text: c.clock }), h("span", { class: "sr-only", text: " left" })),
+      h("button", { class: "btn", type: "button", text: "Stop", "aria-label": `Stop ${c.name}`, onclick: () => stopCountdown(c.id, c.name) }))))));
+  return cards;
+}
+
+const rangSeen = new Set();
+/** "Tea is done", said once to a screen reader when a countdown starts to ring (not at every redraw, and never the clock). */
+function announceRinging(items) {
+  const ringing = items.filter(c => c.state === "ringing"), fresh = ringing.filter(c => !rangSeen.has(c.id));
+  for (const id of [...rangSeen]) if (!ringing.some(c => c.id === id)) rangSeen.delete(id);
+  for (const c of ringing) rangSeen.add(c.id);
+  const live = $("#countdown-live");
+  if (live && fresh.length) live.textContent = fresh.map(c => `${c.name} is done`).join(". ");
+}
+
 /** minutes:seconds, like countdown.py's clock_text. */
 function countdownClock(seconds) {
   const s = Math.max(0, Math.ceil(seconds)), hrs = Math.floor(s / 3600), min = Math.floor(s % 3600 / 60), sec = s % 60;
@@ -763,8 +785,8 @@ const COUNTDOWN_MAX = 3;
 function openCountdown() {
   const cd = (S.data && S.data.countdown) || { items: [] };
   if (cd.items.length >= COUNTDOWN_MAX) return toast(`${COUNTDOWN_MAX} countdowns are running already: stop one first`);
-  const label = h("input", { id: "countdown-label", class: "text-input", style: "width:100%", type: "text", maxlength: "30", autocomplete: "off", placeholder: "Tea, pizza, laundry…", "aria-label": "Label (optional)" });
-  const minutes = h("input", { id: "countdown-minutes", class: "text-input", style: "width:100%", type: "number", min: "1", max: "180", step: "1", inputmode: "numeric", "aria-label": "Minutes" });
+  const label = h("input", { id: "countdown-label", class: "text-input", style: "width:100%", type: "text", maxlength: "30", autocomplete: "off", placeholder: "Tea, pizza, laundry…" });
+  const minutes = h("input", { id: "countdown-minutes", class: "text-input", style: "width:100%", type: "number", min: "1", max: "180", step: "1", inputmode: "numeric" });
   const start = async m => {
     const r = await callRaw("start_countdown", m, label.value.trim());
     if (!r || r.ok === false) return (r && r.error) || "Couldn't start the countdown";
@@ -777,13 +799,13 @@ function openCountdown() {
     title: "Countdown",
     body: h("div", {},
       h("p", { class: "hint", text: "Tea, pizza in the oven, the laundry: when the time is up your lights pulse orange, so you notice it from across the room. Nothing changes in your lights until then." }),
-      h("label", { class: "field-label", for: "countdown-label", text: "Label (optional)" }), label,
+      h("label", { class: "field-label dialog-label", for: "countdown-label", text: "Label (optional)" }), label,
       h("div", { class: "sleep-choices" }, [3, 5, 10, 15, 30].map(m =>
         h("button", { class: "app-pick", type: "button", onclick: async () => {
           const res = await start(m);
           if (res !== true) { $("#modal-error").textContent = res; $("#modal-error").hidden = false; }
         } }, h("span", { text: plainMinutes(m) })))),
-      h("label", { class: "field-label", for: "countdown-minutes", text: "Or a number of minutes (1 to 180)" }), minutes),
+      h("label", { class: "field-label dialog-label", for: "countdown-minutes", text: "Or a number of minutes (1 to 180)" }), minutes),
     ok: "Start",
     onOk: async () => {
       const m = Number(minutes.value);
@@ -792,6 +814,8 @@ function openCountdown() {
     },
   });
   setTimeout(() => label.focus(), 30);
+  label.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); minutes.focus(); } });   // (on to the minutes)
+  minutes.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#modal-ok").click(); } });   // (Enter starts it)
 }
 
 async function stopCountdown(id, name) {

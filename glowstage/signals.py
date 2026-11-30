@@ -31,6 +31,8 @@ SIGNALS: dict[str, tuple[RGB, RGB]] = {
     "break": ((0x4f, 0xd1, 0xa5), (0x56, 0xb4, 0xe9)),
     # Stop: a muted microphone (micmute.py) and a muted volume row (volume.py).
     "stop": ((255, 0, 0), (255, 105, 0)),
+    # Offline: the one light that warns when the PC has no internet (netwatch.py). Orange-red, shown dim.
+    "offline": ((255, 40, 0), (255, 105, 0)),
     # Rev lights of the racing games (effects.Racing): low, middle and top of the bar.
     "rev_low": ((0, 255, 40), (0, 110, 255)),
     "rev_mid": ((255, 205, 0), (255, 205, 0)),

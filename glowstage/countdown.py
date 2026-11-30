@@ -262,6 +262,7 @@ class Countdown:
             log.info("Countdown: the PC was asleep for about %d seconds", gap)
             for it in self._items:
                 if it.ringing_since is None:
+                    it.start -= gap         # (both move: the F-keys bar is the part left of the same whole)
                     it.end -= gap
 
     def _pulse(self) -> None:

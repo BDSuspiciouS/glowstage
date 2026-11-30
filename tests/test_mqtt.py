@@ -689,5 +689,30 @@ class Bridge(unittest.TestCase):
             self.ha.set_password("")
 
 
+class Closing(unittest.TestCase):
+    def test_a_closing_connection_reads_what_is_left_until_the_broker_closes(self):
+        """(closing with unread acks in it would reset the connection, and the broker could drop our last packets)"""
+        ours, broker = socket.socketpair()
+        try:
+            broker.sendall(bytes([0x40, 2, 0, 1]) * 50)       # (acks we never read)
+            broker.shutdown(socket.SHUT_WR)
+            started = time.monotonic()
+            mqtt._drain(ours, 2.0)
+            self.assertLess(time.monotonic() - started, 1.0)
+            ours.settimeout(0.1)
+            self.assertEqual(ours.recv(10), b"")
+        finally:
+            ours.close(), broker.close()
+
+    def test_a_broker_that_never_closes_holds_it_up_no_longer_than_the_limit(self):
+        ours, broker = socket.socketpair()
+        try:
+            started = time.monotonic()
+            mqtt._drain(ours, 0.3)
+            self.assertLess(time.monotonic() - started, 1.0)
+        finally:
+            ours.close(), broker.close()
+
+
 if __name__ == "__main__":
     unittest.main()

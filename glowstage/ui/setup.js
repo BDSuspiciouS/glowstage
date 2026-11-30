@@ -51,10 +51,12 @@ const SIG_PARTS = {
   night: ["on", "from", "to", "max"],
   quietHours: ["on", "from", "to", "baby", "scripts", "same_as_night", "nightOn", "nightHours", "hours"],
   okToWake: ["on", "light", "bed", "wake", "days", "dim", "minutes", "phase", "trial", "text"],
+  breakReminders: ["kinds", "lights", "groups"],
   presence: ["on", "lights", "groups", "when", "at", "off"],
   attention: ["lights", "glowLight", "failed", "groups"],
   lockKeys: ["which", "keyboards"],
   micMute: ["keys", "keyboards"],
+  netWatch: ["on", "light", "text"],
   volumeKeys: ["keyboards"],
   timerKeys: ["keyboards"],
   hotkeyGlow: ["mods", "keyboards"],
@@ -950,6 +952,7 @@ function automaticSection() {
     obsLooks(pick),
     ...attentionRows(),
     ...soundAlertRows(),
+    ...netWatchRows(),
     pick("auto_show", "When music plays", [["", "Nothing"], ["show", "Start the light show"]], s.auto_show ? "show" : ""),
     pick("away_lights", "When you step away: the PC is locked, its screen goes off or it sleeps",
       [["", "Nothing"], ["pc", "Switch the PC's lights off"], ["all", "Switch all lights off"]], s.away_lights || ""),
@@ -990,6 +993,28 @@ function attentionRows() {
   out.push(check("Not while a game runs full screen", "attention_full_screen", s.attention_full_screen !== false));
   out.push(h("p", { class: "hint", text: `Two soft swells when a program flashes its taskbar button, once per program every 20 seconds. ${(at.programs || []).map(p => p.name).join(", ")} have their own colors. Lights that are off, lights you leave alone and the light show are passed by. Soften flashes makes it slower and softer.` }));
   if (at.failed) out.push(h("p", { class: "hint", text: "Windows wouldn't let Glowstage listen for flashing windows, so this does nothing for now. Turn it off and on to try again." }));
+  return out;
+}
+
+/* "Show when the internet is down": one light you pick turns a dim warning color while Windows says the PC has no
+   internet (for 20 seconds or more), and goes back to its own look when it's back. Off until switched on (netwatch.py). */
+function netWatchRows() {
+  const s = S.data.settings, nw = S.data.netWatch || {};
+  const save = async (key, value) => {
+    const r = await callRaw("set_setting", key, value);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
+  const out = [h("label", { class: "toggle-row", "data-find": "net-watch" },
+    h("span", {}, "Show when the internet is down", nw.text ? h("span", { class: "hint", text: ` · ${nw.text}` }) : null),
+    h("input", { type: "checkbox", checked: !!s.net_watch, onchange: e => save("net_watch", e.target.checked) }))];
+  if (!s.net_watch) return out;
+  out.push(h("label", { class: "toggle-row" }, h("span", { text: "Show it on this light" }),
+    h("select", { class: "auto-look", onchange: e => save("net_watch_light", e.target.value) },
+      [["", "No light"], ...lights].map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.net_watch_light || "") })))));
+  out.push(h("p", { class: "hint", text: "The light turns a dim orange-red after 20 seconds without internet, and goes back to its own look when it's back. Windows checks the connection itself: Glowstage sends nothing." }));
   return out;
 }
 
@@ -1254,6 +1279,7 @@ function scheduleSection() {
     nightPart(),
     quietPart(),
     okToWakePart(),
+    breakRemindersPart(),
     awayPart(),
     newYearPart());
 }
@@ -1452,6 +1478,43 @@ function okToWakePart() {
       o.trial
         ? h("button", { class: "btn", type: "button", text: "Stop", onclick: () => go("stop_ok_to_wake") })
         : h("button", { class: "btn", type: "button", text: "Try it", title: `Amber for 5 seconds, then ${goWord} for 5`, onclick: () => go("try_ok_to_wake") })));
+}
+
+/* Setup → Schedule → Break reminders: a soft pulse to look away, stand up or drink water after a stretch of use (reminders.py).
+   Each kind has its own switch and interval; "Try it" shows its pulse now. */
+function breakRemindersPart() {
+  const b = S.data.breakReminders || { on: false, kinds: [], lights: "", groups: [] };
+  const fields = { lights: b.lights };
+  for (const k of b.kinds) fields[k.key] = { on: k.on, every: k.every };
+  const save = async () => {
+    const r = await callRaw("set_break_reminders", fields.look, fields.stand, fields.water, fields.lights);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const tryIt = async key => {
+    const r = await callRaw("try_break_reminder", key);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't show that", true);
+  };
+  const lights = (S.data.devices || []).filter(d => !d.hidden);
+  const kindRows = b.kinds.flatMap(k => [
+    h("label", { class: "toggle-row" }, h("span", { text: k.title }),
+      h("input", { type: "checkbox", checked: !!k.on, "aria-label": k.title, onchange: e => { fields[k.key].on = e.target.checked; save(); } })),
+    h("div", { class: "night-row" + (k.on ? "" : " is-off") },
+      h("span", { text: "Every" }),
+      h("select", { class: "night-max", "aria-label": `How often: ${k.title.toLowerCase()}`, onchange: e => { fields[k.key].every = +e.target.value; save(); } },
+        k.choices.map(v => h("option", { value: String(v), text: `${v} minutes`, selected: v === k.every }))),
+      h("button", { class: "btn", type: "button", text: "Try it", title: `Show the pulse of "${k.title}" now`, onclick: () => tryIt(k.key) })),
+    h("p", { class: "hint", text: k.hint })]);
+  return h("div", { class: "night-part break-part" },
+    mark(h("h4", { text: "Break reminders" }), "break-reminders"),
+    ...kindRows,
+    h("div", { class: "night-row" + (b.on ? "" : " is-off") },
+      h("span", { text: "Pulse these lights" }),
+      h("select", { class: "night-max", "aria-label": "Lights that show the break reminders", onchange: e => { fields.lights = e.target.value; save(); } },
+        [["", "All lights"], ...(b.groups || []).map(g => ["group:" + g, "Group: " + g]), ...lights.map(d => ["light:" + d.id, d.name])]
+          .map(([v, t]) => h("option", { value: v, text: t, selected: v === b.lights })))),
+    h("p", { class: "hint", text: "Only minutes of use count: time while the PC is locked or asleep, or while you haven't touched the keyboard or mouse for 5 minutes, doesn't, and a break of 5 minutes or more starts every reminder from zero. A reminder that falls in quiet hours, a call, the light show, the focus timer or a full-screen game or video waits and shows once afterwards. Two at the same time come one after the other. Soften flashes makes the pulse slower and softer. Lights that are off, that you leave alone or that OK to wake holds are passed by. Nothing is saved but these settings." }));
 }
 
 /* Setup → Phone remote: the lights from your phone, on the same Wi-Fi (remote.py). */

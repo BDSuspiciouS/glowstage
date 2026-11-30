@@ -170,6 +170,7 @@ const Commands = (() => {
     while (end < others.length && (isNumber(others[end]) || UNIT[others[end]] || ["half", "an", "a", "and", "of"].includes(others[end]))) end++;
     const run = others.slice(first, end);
     if (run.length === 1 && run[0].includes(".")) return null;       // (a bare 2.5 is not whole minutes)
+    if (["s", "sec", "secs", "second", "seconds"].includes(others[end])) return null;     // ("30 seconds" is not 30 minutes with a label "Seconds")
     const m = duration(run);
     if (m === null || !Number.isInteger(m) || m < 1 || m > 180) return null;      // (the countdown takes 1 to 180 whole minutes)
     const kept = String(text == null ? "" : text).split(/\s+/).filter(raw => {
@@ -481,10 +482,14 @@ const Commands = (() => {
       words: "video film movie netflix youtube browser player fullscreen full screen look automatic cinema" },
     { name: "When your camera or microphone is on", where: "Setup · Automatic", go: "auto_call",
       words: "call meeting zoom teams webcam camera mic microphone video call look" },
+    { name: "Show when the internet is down", where: "Setup · Automatic", go: "net-watch",
+      words: "internet connection offline down network wifi wi-fi router lag disconnected outage warning light ping stream streamer gamer" },
     { name: "Pulse when a program wants your attention", where: "Setup · Automatic", go: "attention",
       words: "attention notification notifications notify taskbar flash flashing message call discord whatsapp teams alert ping soft glow" },
     { name: "OK to wake: amber at bedtime, green to get up", where: "Setup · Schedule", go: "ok-to-wake",
       words: "ok to wake okay child kid kids toddler bedside lamp bedtime stay in bed green amber get up wake time sleep trainer traffic light clock" },
+    { name: "Break reminders: look away, stand up, drink water", where: "Setup · Schedule", go: "break-reminders",
+      words: "break reminders reminder rest eyes eye strain look away 20-20-20 twenty stand up move stretch walk drink water hydrate sitting posture health pulse" },
     { name: "Quiet hours: no flashes by themselves at night", where: "Setup · Schedule", go: "quiet-hours",
       words: "quiet hours do not disturb night sleep silence no flash pulse alerts notifications hold back" },
     { name: "Show sounds as light: doorbell, smoke alarm, baby", where: "Setup · Automatic", go: "sound-alerts",
