@@ -116,6 +116,8 @@ def table(m):
         "native_options": ["desk"],
         "apply_preset": [preset],
         "colors_from_picture": ["picture.png"],
+        "read_palette_text": ["#ff8800 #00ff88", 5, 2],
+        "colors_from_text": ["#ff8800 #00ff88"],
         "save_preset": ["Mine", ["desk"]],
         "rename_preset": [preset, "Renamed"],
         "move_preset": [preset, 1],

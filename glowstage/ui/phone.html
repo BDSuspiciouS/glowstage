@@ -15,7 +15,7 @@
 <title>Glowstage</title>
 <style>
   :root {
-    --bg: #0f1013; --card: #17181c; --card-2: #1e1f24; --line: rgba(255,255,255,.08); --line-2: rgba(255,255,255,.14);
+    --bg: #0f1013; --card: #17181c; --card-2: #1e1f24; --line: rgba(255,255,255,.08); --line-2: rgba(255,255,255,.14); --edge: #70717a;
     --text: #f3f1ed; --muted: #9c9ca5; --primary: #f3f1ed; --primary-ink: #141418; --danger: #ff6b5b; --warn: #ff9a3c; --on-warn: #1c1406;
     --f: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
   }
@@ -106,7 +106,7 @@
   .hint { color: var(--muted); font-size: 14px; margin: -4px 0 12px; }
   .note-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--card);
     border-radius: 14px; padding: 10px 14px; margin-bottom: 10px; font-size: 14px; }
-  .note-line .chip { flex: 0 0 auto; padding: 0 14px; min-height: 40px; }
+  .note-line .chip { flex: 0 0 auto; padding: 0 14px; min-height: 44px; }
   .btn:disabled { opacity: .55; cursor: default; }
   .swatches { display: flex; height: 44px; border-radius: 12px; overflow: hidden; margin: 14px 0 12px; }
   .swatches span { flex: 1; }
@@ -122,7 +122,7 @@
   .focus-label { font-weight: 600; font-size: 16px; margin-bottom: 4px; }
   .save-row { display: flex; flex-wrap: wrap; gap: 8px; }
   .save-row input {
-    flex: 1 1 100%; min-width: 0; min-height: 44px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--card-2);
+    flex: 1 1 100%; min-width: 0; min-height: 44px; border-radius: 12px; border: 1px solid var(--edge); background: var(--card-2);
     color: var(--text); font: 15px var(--f); padding: 0 12px;
   }
   .done { color: var(--muted); font-size: 14px; margin-top: 10px; min-height: 1.4em; }
@@ -137,9 +137,16 @@
   .history-row:first-child { border-top: 0; padding-top: 0; }
   .history-what { font-size: 15px; overflow-wrap: anywhere; }
   .history-time { color: var(--muted); font-size: 13.5px; }
+  .change-kind { display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid currentColor; border-radius: 8px; font-size: 12px; line-height: 17px; }
+  .change-pulse .history-what, .change-signal .history-what { color: var(--muted); }
   #changes .btn { margin-top: 12px; }
   h2:focus { outline: none; }
-  button:focus-visible, input:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  /* Motion: the page's own (a pressed button shrinking, a switch sliding) stops when the phone asks for less of it */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+    .power:active, .btn:active, .preset:active, .chip:active, .color:active, .done-big:active { transform: none; }
+  }
 </style>
 </head>
 <body>
@@ -330,8 +337,13 @@ async function call(path, init, ms, ctl) {
 }
 const api = (path, body, ctl, ms = 8000) => call(path, body
   ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}, ms, ctl);
+// Sets a text only when it is another one: a live region is read out again at every write, even of the same words,
+// and the page asks the PC every few seconds.
+function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
+// A slider says what its number is a number of ("68 percent, Brightness" alone would not).
+function sliderText(range, label) { range.setAttribute("aria-valuetext", range.disabled ? `off, ${label}` : `${range.value} percent ${label}`); }
 function problem(text) {
-  $("banner").textContent = text || "";
+  setText($("banner"), text || "");
   $("banner").classList.toggle("show", !!text);
 }
 // Returns true when Glowstage took the action.
@@ -422,7 +434,7 @@ function makeRow(kind, item, label, dot) {
   val.className = "num";
   line.append(range, val);
   el.append(top, line);
-  const r = { id, el, dotEl, dotBtn, note, keep, sw, range, val, kind, key: item.id, color: item.color };
+  const r = { id, el, dotEl, dotBtn, note, keep, sw, range, val, kind, label, key: item.id, color: item.color };
   sw.onclick = () => {
     const on = sw.getAttribute("aria-checked") !== "true";
     act(kind === "group" ? { do: "group", group: item.id, on } : { do: "light", id: item.id, on });
@@ -430,6 +442,7 @@ function makeRow(kind, item, label, dot) {
   let slide;
   range.oninput = () => {
     val.textContent = `${range.value}%`;
+    sliderText(range, `brightness, ${label}`);
     clearTimeout(slide);
     const value = Number(range.value);
     slide = setTimeout(() => act(kind === "group"
@@ -453,6 +466,7 @@ function updateRow(r, item) {
     r.range.value = item.brightness || 1;
     r.val.textContent = !online ? "" : item.on ? `${Math.round(item.brightness)}%` : "off";
   }
+  sliderText(r.range, `brightness, ${r.label}`);
 }
 function syncRows(box, kind, items, labelOf, dot) {
   const sig = JSON.stringify(items.map(i => [i.id, i.name]));
@@ -486,12 +500,15 @@ function renderNotes(notes) {
 
 // "Why did my lights change?": the newest change is a quiet line (it comes with the state); the list of the
 // last 30 is asked for when you open it, and again when a newer change turns up while it is open.
+// A pulse or a signal (a program's flash, a countdown ringing, no internet) is in the list too, with a label and no way to undo it;
+// Home shows it as the last one only while it is newer than the last real change and under a minute old (the phone just gets what the PC says).
 const changeLine = c => `${c.what} · ${c.by} · ${clock(c.at)}`;
+const kindWord = c => c.kind === "signal" ? "Signal" : c.kind === "pulse" ? "Pulse" : "";
 let changesSig = "";
 function renderLastChange(c) {
   const b = $("last-change");
   b.hidden = !c;
-  b.textContent = c ? `Last change: ${changeLine(c)}` : "";
+  b.textContent = c ? `Last ${kindWord(c).toLowerCase() || "change"}: ${changeLine(c)}` : "";
   if (!c) closeChanges();
   const sig = c ? JSON.stringify(c) : "";
   if (sig !== changesSig) {
@@ -506,15 +523,22 @@ async function loadChanges() {
   if (!Array.isArray(list)) return;
   $("changes-hint").textContent = list.length
     ? "Newest first: what changed, when, and what did it. Glowstage keeps the last 30 until it closes."
+      + (list.some(c => c.kind) ? " A pulse or a signal is a light that showed something for a moment. It isn't a change to your lights, so there is nothing to undo." : "")
     : "Nothing has changed your lights since Glowstage started.";
   $("changes-list").replaceChildren(...list.map(c => {
     const row = document.createElement("div");
-    row.className = "history-row";
+    row.className = "history-row" + (c.kind ? " change-" + c.kind : "");
     row.setAttribute("role", "listitem");
     const what = document.createElement("span");
     what.className = "history-what"; what.textContent = c.what;
     const when = document.createElement("span");
-    when.className = "history-time"; when.textContent = `${clock(c.at)} · ${c.by}`;
+    when.className = "history-time";
+    if (c.kind) {
+      const tag = document.createElement("span");
+      tag.className = "change-kind"; tag.textContent = kindWord(c); tag.title = "Not a change you can undo";
+      when.append(tag);
+    }
+    when.append(`${clock(c.at)} · ${c.by}`);
     row.append(what, when);
     return row;
   }));
@@ -556,6 +580,7 @@ function render(s) {
     $("bright").value = s.brightness || 1;
     $("bright-val").textContent = s.on ? `${s.brightness}%` : "off";
   }
+  sliderText($("bright"), "brightness");
   // The looks come from Glowstage with the colors of their tile; presets that use one are drawn in them too.
   for (const l of s.looks) if (!PALETTES[l.id]) PALETTES[l.id] = l.colors;
   const lookSig = JSON.stringify([s.looks, s.current.effect]);
@@ -599,7 +624,7 @@ function render(s) {
   const heard = s.sound.last ? `Last heard: ${s.sound.last}.` : "";
   const idle = s.sound.on ? "Listening. Your lights pulse for a doorbell, a smoke alarm and more."
     : "Off. Which sounds, which microphone and which lights: Setup on the PC.";
-  $("sound-note").textContent = s.sound.problem ? `${s.sound.problem}. ${heard}`.trim() : (heard || idle);
+  setText($("sound-note"), s.sound.problem ? `${s.sound.problem}. ${heard}`.trim() : (heard || idle));
   $("sound-note").classList.toggle("problem", !!s.sound.problem);
   $("show").textContent = s.show ? "Stop the light show" : "Start the light show";
   $("show").classList.toggle("is-on", s.show);
@@ -725,6 +750,7 @@ function renderCountdown(s) {
     for (const id of [...rung]) if (!ringing.some(c => c.id === id)) rung.delete(id);
     for (const c of ringing) rung.add(c.id);
     if (fresh.length) $("countdown-say").textContent = fresh.map(c => `${c.name} is done`).join(". ");
+    else if (!ringing.length) $("countdown-say").textContent = "";      // (so "Tea is done" is read again the next time Tea rings)
   }
   const choices = $("countdown-choices");
   if (!choices.children.length) {              // (built once: the minutes the app offers)
@@ -843,6 +869,7 @@ trackDrag($("bright"));
 let slide;
 $("bright").oninput = e => {
   $("bright-val").textContent = `${e.target.value}%`;
+  sliderText(e.target, "brightness");
   clearTimeout(slide);
   slide = setTimeout(() => act({ do: "brightness", value: Number(e.target.value) }), 120);
 };

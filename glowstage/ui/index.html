@@ -213,9 +213,12 @@
         <div class="card control control-colors">
           <div class="colors-head">
             <span class="control-text"><span class="control-title" role="heading" aria-level="2">Colors</span><span id="show-colors-sub" class="muted"></span></span>
-            <div class="seg" role="radiogroup" aria-label="Colors of the show">
-              <button id="show-colors-music" type="button" role="radio" aria-checked="true">Follow the music</button>
-              <button id="show-colors-mine" type="button" role="radio" aria-checked="false">My colors</button>
+            <div class="colors-tools">
+              <div class="seg" role="radiogroup" aria-label="Colors of the show">
+                <button id="show-colors-music" type="button" role="radio" aria-checked="true">Follow the music</button>
+                <button id="show-colors-mine" type="button" role="radio" aria-checked="false">My colors</button>
+              </div>
+              <button id="show-colors-paste" class="link-btn" type="button">Paste colors</button>
             </div>
           </div>
           <div id="show-colors-box" class="colors-box" hidden>
@@ -316,9 +319,12 @@
       <div id="fx-mine" class="field-row fx-mine" hidden>
         <span class="field-label">Colors</span>
         <div class="fx-mine-body">
-          <div class="seg" role="radiogroup" aria-label="Colors of this look">
-            <button id="fx-mine-own" type="button" role="radio" aria-checked="true">The look's own</button>
-            <button id="fx-mine-mine" type="button" role="radio" aria-checked="false">My colors</button>
+          <div class="colors-tools">
+            <div class="seg" role="radiogroup" aria-label="Colors of this look">
+              <button id="fx-mine-own" type="button" role="radio" aria-checked="true">The look's own</button>
+              <button id="fx-mine-mine" type="button" role="radio" aria-checked="false">My colors</button>
+            </div>
+            <button id="fx-mine-paste" class="link-btn" type="button">Paste colors</button>
           </div>
           <div id="fx-mine-box" class="colors-box" hidden>
             <div id="fx-mine-chips" class="chips"></div>

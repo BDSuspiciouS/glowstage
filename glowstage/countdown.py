@@ -10,6 +10,10 @@ orange pulses (the same pulse as `Glowstage.exe --flash` and /do/flash, attentio
 30 seconds until you press Done, or 10 minutes have passed: then it is over by itself. Stop on a
 countdown that still runs simply drops it. Done ends the ones that ring.
 
+The ringing is in "Why did my lights change?" as a pulse ("Countdown: Tea is done"), once, when it starts
+to ring: not for the repeats every 30 seconds, and not for its end. Like every pulse it is no change you
+can undo.
+
 What the pulse does with the rest of Glowstage is what attention.notify does:
   - "Soften flashes" (Setup) makes the pulse slower and softer, as it does for every pulse;
   - a light that is off, offline or that you leave alone doesn't pulse, and while the light show runs
@@ -41,6 +45,8 @@ import math
 import threading
 import time
 from dataclasses import dataclass
+
+from .attention import telling
 
 log = logging.getLogger(__name__)
 
@@ -224,7 +230,7 @@ class Countdown:
     def tick(self, now: float | None = None, wall: float | None = None) -> bool:
         """One look: bring the countdowns forward by the time the PC slept, start ringing the ones whose time is
         up, pulse for the ones that ring, end the ones that rang long enough. False once none is left."""
-        pulse, changed = False, False
+        pulse, changed, rang = False, False, []
         with self._lock:
             if not self._items:
                 return False
@@ -234,7 +240,8 @@ class Countdown:
             for it in list(self._items):
                 if it.ringing_since is None and now >= it.end:
                     it.ringing_since, it.next_pulse, changed = now, now, True
-                    log.info("Countdown: %s is done", it.label or f"{it.minutes} min")
+                    rang.append(it.label or f"{it.minutes} min")
+                    log.info("Countdown: %s is done", rang[-1])
                 if it.ringing_since is None:
                     continue
                 if now - it.ringing_since >= RING_LIMIT:
@@ -246,7 +253,8 @@ class Countdown:
                     pulse = True
             left = bool(self._items)
         if pulse:
-            self._pulse()
+            # (only the first pulse of a ring is told to "Why did my lights change?": the repeats every 30 seconds are the same event)
+            self._pulse(f"Countdown: {' and '.join(rang)} {'is' if len(rang) == 1 else 'are'} done" if rang else "")
         if changed:
             self.manager._changed()
         return left
@@ -265,10 +273,12 @@ class Countdown:
                     it.start -= gap         # (both move: the F-keys bar is the part left of the same whole)
                     it.end -= gap
 
-    def _pulse(self) -> None:
-        """The pulse. Never raises: a light that can't show it now is tried again at the next one."""
+    def _pulse(self, why: str = "") -> None:
+        """The pulse. Never raises: a light that can't show it now is tried again at the next one. why: what the
+        list "Why did my lights change?" says about it (the first pulse of a ring only; "" tells nothing)."""
         try:
-            self.manager.attention.notify(COLOR, None, ROUNDS)
+            with telling(why, "Countdown"):
+                self.manager.attention.notify(COLOR, None, ROUNDS)
         except ValueError as e:
             log.info("Countdown: no light could show the pulse now: %s", e)
         except Exception:

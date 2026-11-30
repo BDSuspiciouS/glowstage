@@ -25,7 +25,7 @@
   /* What changes between the looks (the dark values are what the window always had; the light ones
      are the two blocks below, kept the same, so "Like Windows" and "Light" can never drift apart). */
   --ink: 255, 255, 255;        /* the color of washes on a surface, as r, g, b: white on dark, near black on light */
-  --edge: var(--line-2);       /* the border of a field you type in or choose from */
+  --edge: #70717a;             /* the border of a field you type in or choose from: 3:1 on every surface (a faint line is not enough to find a field) */
   --primary-hover: #ffffff;
   --on-warn: #1c1406;          /* text on the warn color (the Pair button) */
   --on-danger: #1a0d0b;        /* text on the danger color (an error toast) */
@@ -464,6 +464,8 @@ body.cb .note-ringing { border-left-width: 9px; }
 .last-change:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 3px; }
 .change-row { cursor: default; }
 .change-row .history-time { white-space: normal; text-align: right; }
+.change-kind { display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid currentColor; border-radius: 8px; font-size: 11px; line-height: 16px; }
+.change-pulse .history-what, .change-signal .history-what { font-weight: 400; }
 .report-text { width: 100%; min-height: 220px; font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; resize: vertical; white-space: pre; }
 /* the list of keyboard shortcuts */
 .keys-head { margin: 4px 0 8px; font-family: var(--f-display); font-size: 15px; font-weight: 600; }
@@ -631,6 +633,9 @@ body.cb .note-ringing { border-left-width: 9px; }
 }
 .seg button:hover { color: var(--text); }
 .seg button[aria-checked="true"] { background: var(--hover); color: var(--text); }
+.colors-tools { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.colors-tools .link-btn { font-size: 13px; }
+.paste-colors .pic-swatches { min-height: 28px; margin: 12px 0 8px; flex-wrap: wrap; }
 .colors-box { display: flex; flex-direction: column; gap: 10px; }
 .chips { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .chip { position: relative; width: 38px; height: 38px; border-radius: 50%; border: 0; padding: 0; box-shadow: inset 0 0 0 1px var(--ring); }

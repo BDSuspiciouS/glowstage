@@ -11,6 +11,8 @@ While the microphone is muted the lights can show it (all off until you switch t
   - and/or one light you pick shows red, and goes back to its own look when the mute is lifted;
   - "red" is orange with "Color-blind friendly signals" on (signals.py), unless you picked a color
     yourself, which is always kept. Switching the setting recolors a mute that is showing at the next look.
+  - "Why did my lights change?" hears about it twice, as a signal with no Undo step: when the mute starts
+    to show ("Microphone is muted: showing it on Desk strip") and when it stops. Not at every look.
   - "Only during a call": only while a program uses the microphone (calls.py).
 
 Windows is asked, twice a second, by a small thread that only runs while one of those is on. A
@@ -257,6 +259,7 @@ class MicMute:
         self.lit = False                   # the mute is to be shown now
         self.muted = False                 # ... the microphone is muted now (shown or not)
         self.painted: str | None = None   # the light that shows it now (its id)
+        self._told: list[str] = []         # the lights "Why did my lights change?" was told show it (the end is told too)
         self._blind = False                # the "Color-blind friendly signals" setting as the last look found it
         self._call = (-1e9, False)         # when the programs were asked last, and the answer
         self._known: dict[str, tuple] = {}       # light id -> (what it was made of, its keys)
@@ -404,9 +407,27 @@ class MicMute:
     # ---- showing it -----------------------------------------------------------------------
 
     def _show(self, lit: bool) -> None:
-        self.lit = lit
+        was, self.lit = self.lit, lit
         self.reapply()
         self._paint_light(lit)
+        if lit != was:
+            self._tell(lit)
+
+    def _tell(self, lit: bool) -> None:
+        """"Why did my lights change?" hears when the mute starts to show and when it stops (a signal, no Undo
+        step), not at every look. Nothing when no light or key shows it."""
+        m = self.m
+        if lit:
+            ids = ([self.painted] if self.painted else []) + [d.id for d in self.keyboards()]
+            if not ids:
+                return
+            self._told = list(dict.fromkeys(ids))
+            names = [m.devices[i].name for i in self._told if i in m.devices]
+            m.note("Microphone is muted: showing it on " + (", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]),
+                   "Mute", self._told, "signal")
+        elif self._told:
+            m.note("Microphone is unmuted" if not self.muted else "No longer showing the muted microphone", "Mute", self._told, "signal")
+            self._told = []
 
     def reapply(self) -> None:
         """Keyboards that show a plain color aren't redrawn by themselves: send them their color
@@ -426,8 +447,8 @@ class MicMute:
         m = self.m
         target = self.light_id() if lit else ""
         if self.painted and self.painted != target:
-            self._send(self.painted, None)
-            self.painted = None
+            old, self.painted = self.painted, None      # (let go first: what comes next is asked of netwatch.effective)
+            self._send(old, None)
         if target and target != self.painted and not m.is_locked(target) and self._send(target, self.color()):
             self.painted = target
 
@@ -439,7 +460,9 @@ class MicMute:
         if worker is None or st is None:
             return False
         if dev_id not in getattr(m, "_white", {}):      # (its Balance window is open: the red comes when it closes)
-            worker.submit(st if color is None else self._red(st, color), instant=True)
+            net = getattr(m, "netwatch", None)          # (its own state again, or the warning when this light shows "no internet")
+            back = net.effective(dev_id, st) if net is not None else st
+            worker.submit(back if color is None else self._red(st, color), instant=True)
         return True
 
     def _red(self, st, color: RGB):

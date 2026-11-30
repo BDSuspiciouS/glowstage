@@ -422,7 +422,7 @@ const Commands = (() => {
        "key"            the row (or heading) marked data-find="key" in Setup (setup.js)
        "fx:id"          that look's card in Color & effects, or its own setting when that look is chosen
        "show:#selector" a control on the Light show page (the first of the list that is shown)
-       "pulse", "shortcut"  the two that have their own jump (app.js, findSetting) */
+       "pulse", "shortcut", "paste-colors"  the three that have their own jump (app.js, findSetting) */
   const SETTINGS = [
     // Setup -> App
     { name: "Show the volume on my keyboard's number keys", where: "Setup · App", go: "volume-keys",
@@ -533,6 +533,8 @@ const Commands = (() => {
     // other pages
     { name: "Listen to one program only (the light show)", where: "Light show", go: "show:#show-listen-app,#show-listen-pc",
       words: "sound audio spotify youtube browser one program app only music listen source discord game sounds what the show listens to microphone pc" },
+    { name: "Paste colors for the light show", where: "Light show", go: "paste-colors",
+      words: "paste palette colors colours hex code codes coolors adobe lospec css rgb hsl import copy my colors own" },
     { name: "Pulse with the music", where: "Color & effects", go: "pulse",
       words: "music beat pulse reactive sound strength light show" },
     { name: "Skip black bars in films", where: "Color & effects", go: "fx:screen",

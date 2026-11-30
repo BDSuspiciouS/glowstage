@@ -306,6 +306,60 @@
     "Fireworks", "Lake", "Meteor", "Noise 1", "Pacifica", "Plasma", "Rainbow", "Ripple", "Sinelon", "Twinkle", "Wipe"]
     .map((name, i) => ({ id: String(i + 1), name }));
   const ok = result => Promise.resolve({ ok: true, result });
+
+  /** The colors over the lights that are on (the real app places each light where it stands on the stage; here it is the order on the page). */
+  function spreadOverLights(colors) {
+    const lit = data.devices.filter(d => !d.hidden && d.state.on);
+    lit.forEach((d, i) => {
+      const at = Math.min(colors.length - 1, Math.floor(i / lit.length * colors.length));
+      if (d.pixels <= 1 || colors.length === 1) Object.assign(d.state, { mode: "color", color: colors[at] });
+      else Object.assign(d.state, { mode: "effect", effect: "gradient", color: colors[at], color2: colors[Math.min(colors.length - 1, at + 1)] });
+    });
+    data.activePreset = ""; data.revision++;
+  }
+
+  /** The same answer as palette_text.read(), for the few forms a preview needs (the real rules are in Python). */
+  function readPaletteText(text, limit, least) {
+    const EMPTY = "No colors found: paste hex codes like #ff8800, or a coolors.co link.";
+    text = String(text || "").slice(0, 10000);
+    const found = [], links = [];
+    const hex2 = n => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, "0");
+    const add = c => { if (!found.includes(c)) found.push(c); };
+    const listy = /^[\s,;:|/\-[\]{}()"'`#0-9a-f]*$/i.test(text.replace(/(?:https?:\/\/|(?:www\.)?(?:coolors\.co|lospec\.com|color\.adobe\.com)\/)\S*/gi, " "));
+    const re = /(https?:\/\/[^\s"'<>\]]+|(?:www\.)?(?:coolors\.co|lospec\.com|color\.adobe\.com)\/[^\s"'<>\]]*)|\b(rgb|hsl)a?\(\s*([^()]*?)\s*\)|(?<![0-9a-z])(#?)([0-9a-f]{3,8})(?![0-9a-z])/gi;
+    let m;
+    while ((m = re.exec(text))) {
+      if (m[1]) {
+        const url = m[1].replace(/[.,;:!)]+$/, "");
+        if (/lospec\.com/i.test(url)) links.push("Lospec links can't be read without opening the page, and Glowstage never opens links. Open it yourself and paste its hex codes here.");
+        else if (/adobe/i.test(url)) links.push("Adobe Color links can't be read without opening the page, and Glowstage never opens links. Copy the hex codes from Adobe Color and paste those here.");
+        else if (/coolors\.co/i.test(url)) {
+          const seg = url.split("?")[0].split("/").find(p => /^[0-9a-f]{6}(-[0-9a-f]{6})*$/i.test(p));
+          if (seg) seg.split("-").forEach(c => add("#" + c.toLowerCase())); else links.push("That link has no colors in it. Paste hex codes like #ff8800, or a coolors.co link.");
+        } else links.push("That link can't be read: Glowstage never opens links. Paste hex codes like #ff8800, or a coolors.co link.");
+      } else if (m[2]) {
+        const v = m[3].split(/[,\s/]+/).filter(Boolean).map(parseFloat);
+        if (v.length < 3 || v.some(Number.isNaN)) continue;
+        if (m[2].toLowerCase() === "rgb") add("#" + v.slice(0, 3).map(hex2).join(""));
+        else {
+          const [hu, s, l] = [((v[0] % 360) + 360) % 360, Math.max(0, Math.min(100, v[1])) / 100, Math.max(0, Math.min(100, v[2])) / 100];
+          const a = s * Math.min(l, 1 - l), f = n => { const k = (n + hu / 30) % 12; return (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255; };
+          add("#" + [f(0), f(8), f(4)].map(hex2).join(""));
+        }
+      } else {
+        const d = m[5].toLowerCase();
+        if (m[4] && (d.length === 3 || d.length === 4)) add("#" + [...d.slice(0, 3)].map(c => c + c).join(""));
+        else if (m[4] && (d.length === 6 || d.length === 8)) add("#" + d.slice(0, 6));
+        else if (!m[4] && d.length === 6 && (listy || /\d/.test(d))) add("#" + d);
+        else if (!m[4] && d.length === 3 && listy && /\d/.test(d)) add("#" + [...d].map(c => c + c).join(""));
+      }
+    }
+    const out = { colors: found.slice(0, limit), found: found.length, problem: "", note: "" };
+    if (!found.length) out.problem = links[0] || EMPTY;
+    else if (found.length < least) out.problem = `Found only ${found.length} color${found.length === 1 ? "" : "s"}: this needs at least ${least}.`;
+    else out.note = found.length > limit ? `Found ${found.length} colors; the first ${limit} are used.` : "";
+    return out;
+  }
   /** What countdown.py's describe() says: the ones whose time is up ring (for 10 minutes), then they are gone. null when none is left. */
   const countdownState = () => {
     const cd = data.countdown, now = Date.now() / 1000;
@@ -323,7 +377,8 @@
   const CHANGES = () => {
     if (FRESH) return [];     // (nothing has happened yet)
     const now = Date.now() / 1000;
-    return [{ at: now - 240, what: "Look Candle", by: "Schedule 19:00" }, { at: now - 1500, what: "Brightness 40%", by: "Phone" },
+    return [{ at: now - 240, what: "Look Candle", by: "Schedule 19:00" }, { at: now - 700, what: "Discord wants your attention", by: "Program flash", kind: "pulse", lights: ["Desk strip"] },
+      { at: now - 1500, what: "Brightness 40%", by: "Phone" }, { at: now - 2400, what: "Internet is down: showing it on Desk strip", by: "Internet watch", kind: "signal", lights: ["Desk strip"] },
       { at: now - 3600, what: "Preset Movie night", by: "Game: Counter-Strike 2 is over" }, { at: now - 5400, what: "All off", by: "Night limit" },
       { at: now - 7200, what: "Color on Desk", by: "You, in the window" }];
   };
@@ -499,7 +554,8 @@
     pause_hotkeys: () => ok(), resume_hotkeys: () => ok(),
     get_state: () => { const state = JSON.parse(JSON.stringify(data)), f = state.focus;
       state.countdown = countdownState();
-      state.lastChange = CHANGES()[0] || null;     // (just the newest, like the app: the list is change_log)
+      { const all = CHANGES(), real = all.find(c => !c.kind), top = all[0];     // (like the app: the newest real change, or a pulse or signal that is newer and under a minute old; the list is change_log)
+        state.lastChange = !top ? null : (!real || (top !== real && Date.now() / 1000 - top.at < 60)) ? top : real; }
       state.groups = groupDefs.map(g => {   // (what manager.groups_info() says: the lights that are here, and how many are on)
         const here = g.ids.filter(i => data.devices.some(d => d.id === i && !d.hidden));
         return { name: g.name, ids: [...g.ids], lights: here.length,
@@ -791,16 +847,17 @@
     pick_picture: () => ok("C:\\Users\\You\\Pictures\\sunset_over_the_bay.jpg"),
     colors_from_picture: () => {
       const colors = ["#ff5a1f", "#ff2e63", "#c11fd6", "#3b5bff", "#1fd2c8"];
-      // (the real app places each light where it stands on the stage; here it is the order on the page)
-      const lit = data.devices.filter(d => !d.hidden && d.state.on);
-      lit.forEach((d, i) => {
-        const at = Math.min(colors.length - 1, Math.floor(i / lit.length * colors.length));
-        if (d.pixels <= 1) Object.assign(d.state, { mode: "color", color: colors[at] });
-        else Object.assign(d.state, { mode: "effect", effect: "gradient", color: colors[at], color2: colors[Math.min(colors.length - 1, at + 1)] });
-      });
-      data.activePreset = ""; data.revision++;
+      spreadOverLights(colors);
       const svg = "<svg xmlns='http://www.w3.org/2000/svg' width='240' height='160'><defs><linearGradient id='g' x1='0' x2='1'><stop offset='0' stop-color='#ff5a1f'/><stop offset='.35' stop-color='#ff2e63'/><stop offset='.65' stop-color='#c11fd6'/><stop offset='1' stop-color='#1fd2c8'/></linearGradient></defs><rect width='240' height='160' fill='url(#g)'/></svg>";
       return ok({ colors, name: "Sunset over the bay", thumb: "data:image/svg+xml," + encodeURIComponent(svg) });
+    },
+    // Paste colors: a small copy of palette_text.py's rules (hex, rgb(), hsl(), coolors.co links), so the preview works in a browser.
+    read_palette_text: (text, limit = 5, least = 1) => ok(readPaletteText(text, limit, least)),
+    colors_from_text: text => {
+      const found = readPaletteText(text, 5, 1);
+      if (found.problem) return Promise.resolve({ ok: false, error: found.problem });
+      spreadOverLights(found.colors);
+      return ok({ colors: found.colors, name: "Pasted colors", thumb: "", note: found.note });
     },
     remote_set: on => { data.remote = { on, url: on ? "http://192.168.178.23:52341/?k=q7Jd0aXv3K_bS9mPwE2yTg" : "", error: "" }; data.revision++; return ok(); },
     remote_new_link: () => { data.remote = { ...data.remote, url: data.remote.url.replace(/k=.*/, "k=" + Math.random().toString(36).slice(2, 24)) }; data.revision++; return ok(); },

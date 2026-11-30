@@ -327,6 +327,28 @@ class RulesOfAHeldLight(Setup):
         self.assertEqual(self.nw.painted, self.lamp.id)
 
 
+class SharingTheLightWithTheMute(Setup):
+    def test_the_internet_coming_back_does_not_wipe_the_red_of_the_mute(self):
+        self.down_for(25)
+        self.m.micmute.painted = self.lamp.id           # (the microphone got muted: this light is red now)
+        self.sent.clear()
+        self.look(1, UP)
+        self.assertIsNone(self.nw.painted)
+        self.assertEqual(self.sent, [])                 # (nothing is sent over the red)
+        self.m.micmute.painted = None
+
+    def test_the_mute_ending_brings_the_warning_back_while_the_internet_is_still_down(self):
+        self.down_for(25)
+        self.settings(mic_mute_light=self.lamp.id)
+        self.m.micmute._show(True)
+        self.assertEqual(self.m.micmute.painted, self.lamp.id)
+        self.m.micmute._show(False)
+        self.assertIsNone(self.m.micmute.painted)
+        self.assertEqual((self.sent[-1].color, self.sent[-1].brightness), (ORANGE_RED, DIM))   # (not the light's own green)
+        self.look(1, UP)
+        self.assertEqual(self.sent[-1].color, "#00ff00")
+
+
 class ChangedMeanwhile(Setup):
     def test_a_change_by_hand_shows_and_is_not_painted_over(self):
         self.down_for(25)

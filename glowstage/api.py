@@ -14,7 +14,7 @@ from pathlib import Path
 
 import webview
 
-from . import attention, automations, backups, commandline, diagnostics, genre_install, online, paintkeys, palette, screen, setup_check, show, wallpaper, weather, webfix, whatsnew, winutil
+from . import attention, automations, backups, commandline, diagnostics, genre_install, online, paintkeys, palette, palette_text, screen, setup_check, show, wallpaper, weather, webfix, whatsnew, winutil
 from .devices import openrgb_install as installer
 from .manager import DeviceManager, friendly_error
 from .paths import APP_NAME, DONATE, REPO, VERSION
@@ -420,6 +420,32 @@ class Api:
         """The light show in your own colors: 2 to 5 as #rrggbb, or none to let the music pick them."""
         self._app.config["settings"]["show_colors"] = show.clean_show_colors(colors)
         self._app.config.save_soon()
+
+    @_safe
+    def read_palette_text(self, text, limit=palette_text.MAX_COLORS, least=1):
+        """Paste colors: the colors in some text (hex codes, rgb(), hsl(), a coolors.co link), for the
+        window's preview and for Use. Nothing is saved and nothing is fetched: see palette_text.py.
+        The answer says if it can be used (`problem` is empty) and what to tell the person."""
+        if not isinstance(text, str):
+            raise ValueError(NOT_UNDERSTOOD)
+        for n in (limit, least):
+            if not (isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= palette_text.MAX_COLORS):
+                raise ValueError(NOT_UNDERSTOOD)
+        return palette_text.read(text, limit, least)
+
+    @_safe
+    def colors_from_text(self, text):
+        """Pasted colors on the lights that are on, spread the way a picture's colors are (Undo like a
+        preset): the same answer as colors_from_picture, without a picture."""
+        if not isinstance(text, str):
+            raise ValueError(NOT_UNDERSTOOD)
+        found = palette_text.read(text, palette.COLORS, 1)
+        if found["problem"]:
+            raise ValueError(found["problem"])
+        self._m.remember("Pasted colors")
+        if not self._m.light_from_colors(found["colors"], "Pasted colors"):
+            raise ValueError("Switch a light on first, then try again")
+        return {"colors": found["colors"], "name": "Pasted colors", "thumb": "", "note": found["note"]}
 
     @_safe
     def set_show_sync(self, ms):

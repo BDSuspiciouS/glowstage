@@ -762,6 +762,7 @@ function announceRinging(items) {
   for (const c of ringing) rangSeen.add(c.id);
   const live = $("#countdown-live");
   if (live && fresh.length) live.textContent = fresh.map(c => `${c.name} is done`).join(". ");
+  else if (live && !ringing.length) live.textContent = "";      // (so the same words, "Tea is done", are read again the next time Tea rings)
 }
 
 /** minutes:seconds, like countdown.py's clock_text. */
@@ -1810,7 +1811,10 @@ function fromPicture() {
       h("p", { class: "hint", text: "Your lights take the main colors of a picture, left to right as they stand." }),
       h("p", { class: "hint", text: "Or use the picture on your desktop right now." }),
       h("button", { class: "btn", type: "button", id: "use-wallpaper", text: "Use my wallpaper",
-        onclick: () => { closeModal(); fromWallpaper(); } })),
+        onclick: () => { closeModal(); fromWallpaper(); } }),
+      h("p", { class: "hint", style: "margin-top:14px", text: "Or paste colors you found, like a palette from coolors.co." }),
+      h("button", { class: "btn", type: "button", id: "paste-picture-colors", text: "Paste colors",
+        onclick: () => { closeModal(); pastePictureColors(); } })),
     ok: "Choose a picture…",
     onOk: () => { setTimeout(pickPicture, 0); return true; },
   });
@@ -1842,9 +1846,29 @@ async function fromWallpaper() {
   if (found) showPictureColors(found, true);
 }
 
-/** What was found, in a window. For the wallpaper it offers to keep following it (wallpaper.py). */
+/** From a picture → Paste colors: the lights take the pasted colors the way they take a picture's (up to 5, left to right). */
+function pastePictureColors() {
+  if (!visible().length) return noLights();
+  openPasteColors({
+    title: "Paste colors",
+    hint: "Paste hex codes, rgb() colors or a coolors.co link. Your lights take up to 5 of them, left to right as they stand.",
+    limit: 5, least: 1,
+    use: (colors, text) => {
+      setTimeout(async () => {                            // (this window closes first, then the one that shows what was found)
+        const r = await callRaw("colors_from_text", text);
+        S.quietUntil = 0; refresh(true);
+        if (!r || r.ok === false) { toast((r && r.error) || "That didn't work", true); return; }
+        showPictureColors(r.result, false);
+      }, 0);
+      return true;
+    },
+  });
+}
+
+/** What was found, in a window. For the wallpaper it offers to keep following it (wallpaper.py). Pasted colors have no picture. */
 function showPictureColors({ colors, name, thumb }, isWallpaper) {
-  const what = isWallpaper ? "your wallpaper" : name;
+  const pasted = !thumb && !isWallpaper;
+  const what = isWallpaper ? "your wallpaper" : pasted ? "the pasted colors" : name;
   let following = false;
   const follow = isWallpaper ? h("input", { type: "checkbox", class: "switch", id: "follow-wallpaper", checked: false,
     "aria-label": "Keep following my wallpaper",
@@ -1858,10 +1882,10 @@ function showPictureColors({ colors, name, thumb }, isWallpaper) {
   let saved = false, replace = "";
   input.addEventListener("input", () => { replace = ""; $("#modal-ok").textContent = "Save as preset"; });
   openModal({
-    title: isWallpaper ? "Colors from your wallpaper" : "Colors from your picture",
+    title: isWallpaper ? "Colors from your wallpaper" : pasted ? "Your pasted colors" : "Colors from your picture",
     body: h("div", { class: "picture-colors" },
       h("div", { class: "pic-top" },
-        h("img", { class: "pic-thumb", src: thumb, alt: isWallpaper ? "Your wallpaper" : "Your picture" }),
+        pasted ? null : h("img", { class: "pic-thumb", src: thumb, alt: isWallpaper ? "Your wallpaper" : "Your picture" }),
         h("div", { class: "pic-found" },
           h("div", { class: "pic-swatches" }, colors.map(c => h("span", { class: "pic-swatch", style: `background:${c}`, title: c, role: "img", "aria-label": c }))),
           h("p", { class: "hint", text: "Your lights show these colors now, left to right as they stand." }))),
@@ -2748,7 +2772,7 @@ function buildEffects() {
     onclick: () => e.id === PAINT_ID      // (My keyboard goes to the keyboards only)
       ? send(paintKeyboards().map(d => d.id), { mode: "effect", on: true, effect: e.id }, "fx", !!S.selected)
       : sendTargets({ mode: "effect", on: true, effect: e.id }, "fx"),
-  }, h("canvas", { height: "14" }), h("span", { class: "fx-name", text: e.name, title: e.name }));
+  }, h("canvas", { height: "14", "aria-hidden": "true" }), h("span", { class: "fx-name", text: e.name, title: e.name }));
   const anim = S.data.effects.filter(e => e.group !== "music" && e.group !== "game" && e.group !== "timer");
   const music = S.data.effects.filter(e => e.group === "music");
   fill($("#fx-grid"), 
@@ -2848,6 +2872,53 @@ function holdFocus(box) {
 
 /** Your colors go to the lights the panel is for: one light, a group or all of them. */
 function setFxMine(list) { sendTargets({ my_colors: list }, "mine"); }
+
+/** "Paste colors": text from a site or a design file (hex codes, rgb(), a coolors.co link) is read by the app
+ *  (palette_text.py, nothing is opened or fetched), and the colors it finds show as you type. `use(colors, text)`
+ *  gets them on Use and answers true, or the problem to show in the window. */
+function openPasteColors({ title, hint, limit, least, use }) {
+  const box = h("textarea", { class: "code-box", id: "paste-colors-input", spellcheck: "false", maxlength: "10000",
+    placeholder: "#264653  #2a9d8f  #e9c46a\nor a link like coolors.co/264653-2a9d8f-e9c46a", "aria-label": "Colors to paste", "aria-describedby": "paste-colors-say" });
+  const swatches = h("div", { class: "pic-swatches", id: "paste-colors-found" });
+  const say = h("p", { class: "hint", id: "paste-colors-say", role: "status" });
+  let colors = [], text = "", seq = 0, timer = null;
+  const check = async () => {
+    const typed = box.value, mine = ++seq;
+    if (!typed.trim()) { colors = []; fill(swatches); say.textContent = ""; $("#modal-ok").disabled = true; return; }
+    const r = await callRaw("read_palette_text", typed, limit, least);
+    if (mine !== seq) return;                                       // (the box changed while the app was reading it)
+    if (!r || r.ok === false) { colors = []; fill(swatches); say.textContent = (r && r.error) || "That didn't work"; $("#modal-ok").disabled = true; return; }
+    const v = r.result;
+    colors = v.problem ? [] : v.colors; text = typed;
+    fill(swatches, v.colors.map(c => h("span", { class: "pic-swatch", style: `background:${c}`, title: c, role: "img", "aria-label": c })));
+    say.textContent = v.problem || [v.colors.length === 1 ? "1 color found." : `${v.colors.length} colors found.`, v.note].filter(Boolean).join(" ");
+    $("#modal-ok").disabled = !colors.length;
+  };
+  box.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(check, 120); });
+  openModal({
+    title,
+    body: h("div", { class: "paste-colors" },
+      h("p", { class: "hint", style: "margin-bottom:10px", text: hint }),
+      box, swatches, say),
+    ok: "Use",
+    onOk: async () => {
+      if (!colors.length) return "Paste some colors first.";
+      return use(colors, text);
+    },
+  });
+  $("#modal-ok").disabled = true;
+  setTimeout(() => box.focus(), 30);
+}
+
+/** Paste colors for your colors of a look (the lights the panel is for). */
+function pasteFxMine() {
+  openPasteColors({
+    title: "Paste colors",
+    hint: `Paste hex codes, rgb() colors or a coolors.co link. Your look uses up to ${FX_MINE_MAX} of them, in the order you paste them.`,
+    limit: FX_MINE_MAX, least: FX_MINE_MIN,
+    use: colors => { setFxMine(colors); return true; },
+  });
+}
 
 function addFxMine(c) {
   c = c.toLowerCase();
@@ -3494,6 +3565,24 @@ function addShowColor(c) {
   setShowColors([...list, c]);
 }
 
+/** Paste colors for the light show: Use turns "My colors" on with what was pasted (2 to 5). */
+function pasteShowColors() {
+  openPasteColors({
+    title: "Paste colors",
+    hint: `Paste hex codes, rgb() colors or a coolors.co link. The light show uses up to ${SHOW_COLORS_MAX} of them, in the order you paste them.`,
+    limit: SHOW_COLORS_MAX, least: SHOW_COLORS_MIN,
+    use: async colors => {
+      const r = await callRaw("set_show_colors", colors);
+      if (!r || r.ok === false) return (r && r.error) || "That didn't work";
+      S.data.settings.show_colors = colors;
+      renderShowColors();
+      refresh(true);
+      toast(`The light show uses ${colors.length} colors`);
+      return true;
+    },
+  });
+}
+
 /** "My colors" starts from your recent colors (or two festival ones) so the show has something to use at once. */
 function startMyColors() {
   const recent = ((S.data.settings.recent_colors) || []).slice(0, SHOW_COLORS_MIN);
@@ -3698,7 +3787,15 @@ function toast(msg, isError = false, action = null) {
     ...actions.map(a => h("button", { class: "toast-action", type: "button", text: a.label,
       onclick: () => { t.remove(); a.run(); } })));
   $("#toasts").append(t);
-  setTimeout(() => t.remove(), isError ? 6000 : actions.length ? 6000 : 2600);
+  // (a toast you point at or tab into stays until you leave it: there is time to reach Undo)
+  const wait = isError ? 6000 : actions.length ? 6000 : 2600;
+  let timer = setTimeout(() => t.remove(), wait);
+  const hold = () => { clearTimeout(timer); timer = 0; };
+  const release = () => { if (!timer && t.isConnected && !t.matches(":hover") && !t.contains(document.activeElement)) timer = setTimeout(() => t.remove(), wait); };
+  t.addEventListener("mouseenter", hold);
+  t.addEventListener("mouseleave", release);
+  t.addEventListener("focusin", hold);
+  t.addEventListener("focusout", () => setTimeout(release, 0));
 }
 
 /* ===== Undo: back through the last ten big changes, one at a time ===== */
@@ -3744,10 +3841,11 @@ const undoable = msg => {
 async function openHistory() {
   await refresh(true);
   const hist = undoHistory();
-  const row = (step, label, run) => h("button", { class: "history-row", type: "button", role: "listitem",
+  // (the list item is a wrapper: a role on the button itself would take away that it is a button)
+  const row = (step, label, run) => h("div", { role: "listitem" }, h("button", { class: "history-row", type: "button",
     onclick: () => { closeModal(); run(); } },
     h("span", { class: "history-what", text: step.what }),
-    h("span", { class: "history-time", text: `${stepTime(step.at)} · ${label}` }));
+    h("span", { class: "history-time", text: `${stepTime(step.at)} · ${label}` })));
   const body = !hist.steps.length && !hist.redo.length
     ? h("p", { class: "hint", text: "Nothing to go back to yet. Your last ten big changes show up here." })
     : h("div", {},
@@ -3767,24 +3865,32 @@ async function openHistory() {
 /** One change in a line: "Look Candle · Schedule 19:00 · 19:04". */
 const changeLine = c => `${c.what} · ${c.by} · ${stepTime(c.at)}`;
 
-/** Home's quiet line: the newest change (the state carries only that one; the list is asked for when it opens). */
+/** A pulse or a signal (a program's flash, a countdown ringing, no internet) is told in the list but is no change you can undo. */
+const kindWord = c => c.kind === "signal" ? "Signal" : c.kind === "pulse" ? "Pulse" : "";
+
+/** Home's quiet line: the newest change, or a pulse or signal when that is newer and just happened (the state
+ *  carries only that one; the list is asked for when it opens). */
 function renderLastChange() {
   const b = $("#last-change"), c = S.data && S.data.lastChange;
+  const head = c ? `Last ${kindWord(c).toLowerCase() || "change"}` : "";
   b.hidden = !c;
-  b.textContent = c ? `Last change: ${changeLine(c)}` : "";
-  b.title = c ? `Last change: ${changeLine(c)}. Why did my lights change?` : "";     // (a narrow window cuts the line short)
+  b.textContent = c ? `${head}: ${changeLine(c)}` : "";
+  b.title = c ? `${head}: ${changeLine(c)}. Why did my lights change?` : "";     // (a narrow window cuts the line short)
 }
 
 async function openChanges() {
   const list = await call("change_log");
   if (!list) return;
-  const row = c => h("div", { class: "history-row change-row", role: "listitem" },
+  const row = c => h("div", { class: "history-row change-row" + (c.kind ? " change-" + c.kind : ""), role: "listitem" },
     h("span", { class: "history-what", text: c.what }),
-    h("span", { class: "history-time", text: `${stepTime(c.at)} · ${c.by}` }));
+    h("span", { class: "history-time" },
+      c.kind ? h("span", { class: "change-kind", text: kindWord(c), title: "Not a change you can undo" }) : null,
+      `${stepTime(c.at)} · ${c.by}`));
   const body = !list.length
     ? h("p", { class: "hint", text: "Nothing has changed your lights since Glowstage started." })
     : h("div", {},
       h("p", { class: "hint", text: "Newest first: what changed, when, and what did it. Glowstage keeps the last 30 until it closes." }),
+      list.some(c => c.kind) ? h("p", { class: "hint", text: "A pulse or a signal is a light that showed something for a moment, like a program that wants your attention. It isn't a change to your lights, so there is nothing to undo." }) : null,
       h("div", { class: "history-list", role: "list", "aria-label": "Changes to your lights" }, ...list.map(row)));
   openModal({ title: "Why did my lights change?", body, ok: "Close", cancel: false, onOk: () => true });
 }
@@ -3932,6 +4038,8 @@ function bindStatic() {
   $("#show-strobe").addEventListener("change", async e => { await call("set_setting", "show_strobe", e.target.checked); refresh(true); });
   $("#show-colors-music").addEventListener("click", () => { if (showColors().length) setShowColors([]); });
   $("#show-colors-mine").addEventListener("click", () => { if (showColors().length < SHOW_COLORS_MIN) startMyColors(); });
+  $("#show-colors-paste").addEventListener("click", pasteShowColors);
+  $("#fx-mine-paste").addEventListener("click", pasteFxMine);
   $("#show-colors-pick").addEventListener("change", e => { addShowColor(e.target.value); rememberColor(e.target.value); });
   const listen = async value => {
     const r = await callRaw("set_show_input", value);
@@ -4299,6 +4407,10 @@ function findSetting(where) {
   }
   if (where.startsWith("fx:")) return jumpToEffect(where.slice(3));
   if (S.sheetOpen) closeSheet();                           // (a page opens under the panel: the panel goes first)
+  if (where === "paste-colors") {                          // (the Paste colors window for the light show's colors, open at once)
+    go("show");
+    return pasteShowColors();
+  }
   if (where === "shortcut") {                              // (the button is in a preset's menu: open the first preset's)
     go("presets");
     const first = (S.data.presets || [])[0];

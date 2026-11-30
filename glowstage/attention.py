@@ -16,7 +16,9 @@ that program's color, and you notice it from the corner of your eye. Off until y
 How it reaches the lights, the way micmute.py shows the mute on a light: the light's worker is handed a
 plain color (the pulse's brightness at that moment) and, when it's over, its real state again. While
 a light is ours, manager.stream_targets skips it, so a look that is drawn every frame doesn't draw over
-it. Nothing is saved: the look simply continues afterwards. It can't get stuck:
+it. Nothing is saved: the look simply continues afterwards. The pulses are no change of look, so they don't
+go through the manager's _apply, but each one is told to the list "Why did my lights change?" (manager.note):
+one entry per pulse, marked as a pulse, with no Undo step. It can't get stuck:
   - every light we take has a time it must be given back by (the pulse's end; the glow's 10 minutes);
   - the thread gives back what is past that time at every step, and everything when it ends, when the
     switch goes off, when the light show starts and when the app stops;
@@ -34,6 +36,7 @@ tests give `Attention` a stand-in for the hook and call `tick` themselves.
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import logging
 import math
@@ -83,6 +86,31 @@ PROGRAMS = (
 )
 COLORS = {exe: color for _, exes, color in PROGRAMS for exe in exes}
 OWN_EXES = {"glowstage.exe"}
+
+
+_telling = threading.local()
+
+
+@contextlib.contextmanager
+def telling(why: str, by: str):
+    """A pulse asked for inside this block (Attention.notify) is told to "Why did my lights change?" as `why`, done
+    by `by` ("Countdown: Tea is done", "Countdown"). Per thread, so it needs no change of notify's own arguments."""
+    before = (getattr(_telling, "why", ""), getattr(_telling, "by", ""))
+    _telling.why, _telling.by = why, by
+    try:
+        yield
+    finally:
+        _telling.why, _telling.by = before
+
+
+def program_name(exe: str) -> str:
+    """What to call a program in words ("Discord"): its label above, or its exe name without ".exe", capitalized."""
+    exe = (exe or "").lower()
+    for label, exes, _ in PROGRAMS:
+        if exe in exes:
+            return label
+    stem = exe[:-4] if exe.endswith(".exe") else exe
+    return stem[:1].upper() + stem[1:] if stem else "A program"
 
 
 def clean_color_setting(value) -> str:
@@ -493,6 +521,8 @@ class Attention:
                 self._glow = Glow(glow_light[0], color, exe, hwnd, now + duration(soft), now + duration(soft) + GLOW_SECONDS, st)
             self._mark()
         self._wake.set()
+        # (for "Why did my lights change?": once per pulse, so the 20 seconds the gate keeps between two of a program's are the cap)
+        self.m.note(f"{program_name(exe)} wants your attention", "Program flash", [*lights, *glow_light])
         return True
 
     def fronted(self, exe: str, hwnd: int) -> None:
@@ -510,7 +540,8 @@ class Attention:
         It goes first: a program's pulse that runs is ended. Lights that are off or that you leave
         alone are passed by, and the light show keeps its lights. Quiet hours (quiet.py) are for the callers
         to look at: a person's Find me and the Test buttons always show. How many lights pulse; ValueError
-        when none can."""
+        when none can. A caller that wants this pulse in "Why did my lights change?" says so with telling()
+        around the call (one entry for the whole notification, however many rounds; none without it)."""
         color = clean_color(color)
         if not color:
             raise ValueError("A color looks like #00ff00")
@@ -536,6 +567,9 @@ class Attention:
             self._mark()
             self._ensure_thread()
         self._wake.set()
+        why = getattr(_telling, "why", "")
+        if why:
+            self.m.note(why, getattr(_telling, "by", "") or "Pulse asked for", lights)
         return len(lights)
 
     def _ensure_thread(self) -> None:

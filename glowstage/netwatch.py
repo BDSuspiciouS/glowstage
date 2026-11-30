@@ -12,6 +12,9 @@ whether it is the connection. Off until you switch it on and pick a light.
     own brightness). With "Color-blind friendly signals" on it is the orange of signals.py.
   - If Windows can't say (the call fails, or this isn't Windows), the setting shows "can't tell on
     this PC" and nothing happens: no color, nothing in the log but one line.
+  - "Why did my lights change?" gets two entries, marked as signals with no Undo step: "Internet is down:
+    showing it on <light>" when the light takes the warning and "Internet is back" when the internet returns
+    (not one for every look, and none when no light could show it).
 
 The rules of a light that is held, the way micmute.py holds the light that shows a muted microphone:
 the light's worker is handed a plain color and, afterwards, the light's real state again (nothing is
@@ -120,6 +123,7 @@ class NetWatch:
         self._since: float | None = None   # when the internet was first seen down (this time)
         self._yielded = False              # the light was changed meanwhile: not taken back until the internet is
         self._said = False                 # "Internet is down" is in the log
+        self._told: list[str] = []         # the light "Why did my lights change?" was told shows it (its end is told too)
         self._thread: threading.Thread | None = None
         self._guard = threading.Lock()
         self._lock = threading.RLock()
@@ -211,6 +215,9 @@ class NetWatch:
             if up:
                 if self.state != "up" and self._said:
                     log.info("Internet is back")
+                if self.state != "up" and self._told:
+                    self.m.note("Internet is back", "Internet watch", self._told, "signal")
+                self._told = []
                 self.state, self._since, self._said, self._yielded = "up", None, False, False
             else:
                 if self.state != "down":
@@ -223,12 +230,12 @@ class NetWatch:
         """Windows doesn't say: nothing to show, and what we showed is given back (we can't know it's still true)."""
         if self.state != "unknown":
             log.info("Can't tell whether the internet is up on this PC (%s)", error)
-        self.state, self._since, self._said, self._yielded = "unknown", None, False, False
+        self.state, self._since, self._said, self._yielded, self._told = "unknown", None, False, False, []
         self._give_back()
 
     def _reset(self) -> None:
         self._give_back()
-        self.state, self._since, self._said, self._yielded = "off", None, False, False
+        self.state, self._since, self._said, self._yielded, self._told = "off", None, False, False, []
 
     def _due(self, now: float) -> bool:
         return self.state == "down" and self._since is not None and now - self._since >= DOWN_AFTER
@@ -256,6 +263,8 @@ class NetWatch:
             self._seen = m.states.get(target)
             dev = m.devices.get(target)
             log.info("Internet is down: showing it on %s", getattr(dev, "name", target))
+            self._told = [target]
+            m.note(f"Internet is down: showing it on {getattr(dev, 'name', target)}", "Internet watch", [target], "signal")
             self._said = True
         elif not self._said:
             log.info("Internet is down (no light can show it right now)")
@@ -287,6 +296,8 @@ class NetWatch:
                 return False
             if color is not None and dev_id == m.micmute.painted:
                 return False                        # (the mute is red on this light: it keeps it)
+            if color is None and dev_id == m.micmute.painted:
+                return True                         # (nothing to give back over the red: the mute lets go of it itself)
             if dev_id not in getattr(m, "_white", {}):      # (its Balance window is open: the color comes when it closes)
                 worker.submit(st if color is None else self._warning(st, color), instant=True)
         return True

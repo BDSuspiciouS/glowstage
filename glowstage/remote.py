@@ -27,6 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import effects, signals
+from .attention import telling
 from .breathe import LENGTHS, PATTERNS, pattern_id
 from .countdown import CHOICES as COUNTDOWN_CHOICES, MAX_COUNTDOWNS
 from .paths import UI_DIR
@@ -590,7 +591,8 @@ class Remote:
     def _find_me(self) -> None:
         """"Find me": a warm pulse on every light, to see which lights are the PC's from another
         room. Changes nothing, so it isn't an Undo step. ValueError when no light can show it."""
-        self.manager.attention.notify(FIND_COLOR, None, FIND_ROUNDS)
+        with telling("Find me: the lights pulsed", "Phone"):
+            self.manager.attention.notify(FIND_COLOR, None, FIND_ROUNDS)
 
     def _breathe_line(self) -> str:
         """What Start will do, in words: "Calm, 3 minutes"."""
@@ -715,7 +717,8 @@ class Remote:
             if quiet is not None and quiet.holds("script"):
                 return fail(409, "Quiet hours hold back flashes from scripts now")
             try:
-                count = m.attention.notify("#" + args[0].lower(), None, times)
+                with telling("A pulse from a link", "Link or Home Assistant"):
+                    count = m.attention.notify("#" + args[0].lower(), None, times)
             except ValueError as e:
                 return fail(409, str(e))
             return 200, {"ok": True, "action": "/".join([action, *args]), "lights": count}

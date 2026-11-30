@@ -81,7 +81,7 @@ FINDS = {
 ALSO = [("stream deck", "command-line"), ("ams2", "game-racing"), ("caps lock", "lock-keys"), ("epilepsy", "soft_flashes"),
         ("mute", "change-keys"), ("pulse", "pulse"), ("doorbell", "command-line"), ("notification", "attention"),
         ("hotkey", "change-keys"), ("shut down", "pc_lights_off_at_shutdown"), ("netflix", "auto_video")]
-SPECIAL = {"pulse", "shortcut"}
+SPECIAL = {"pulse", "shortcut", "paste-colors"}
 
 
 @unittest.skipUnless(shutil.which("node"), "needs Node on the PATH")
@@ -145,7 +145,7 @@ class JumpsLandSomewhere(unittest.TestCase):
 
     def test_the_jump_knows_every_kind(self):
         jump = APP[APP.index("function findSetting"):]
-        for kind in ('where === "pulse"', 'where === "shortcut"', 'startsWith("fx:")', 'startsWith("show:")'):
+        for kind in ('where === "pulse"', 'where === "shortcut"', 'where === "paste-colors"','startsWith("fx:")', 'startsWith("show:")'):
             self.assertIn(kind, jump)
 
     def test_a_jump_highlights_and_respects_reduced_motion(self):

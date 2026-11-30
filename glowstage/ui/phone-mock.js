@@ -66,7 +66,8 @@
     sound: { on: false, last: "Doorbell, 21:04" },
     paused: FLAGS.paused ? now() + 45 * 60 : 0, night: FLAGS.night,
     countdowns: [], serial: 0,
-    changes: [{ what: "Preset Warm evening", by: "Schedule", at: now() - 50 * 60 }, { what: "Brightness 80%", by: "Phone", at: now() - 3 * 3600 }, { what: "Sunset look", by: "Hotkey", at: now() - 5 * 3600 }],
+    changes: [{ what: "Discord wants your attention", by: "Program flash", at: now() - 12 * 60, kind: "pulse", lights: ["Desk strip"] },
+      { what: "Preset Warm evening", by: "Schedule", at: now() - 50 * 60 }, { what: "Internet is down: showing it on Desk strip", by: "Internet watch", at: now() - 2 * 3600, kind: "signal", lights: ["Desk strip"] }, { what: "Brightness 80%", by: "Phone", at: now() - 3 * 3600 }, { what: "Sunset look", by: "Hotkey", at: now() - 5 * 3600 }],
     undo: [], redo: [],
   };
   if (has("countdown") || has("countdownring")) {
@@ -131,7 +132,8 @@
       const lit = group(key).filter(l => l.on && l.online && !l.locked);
       return { key, name, on: lit.length > 0, brightness: average(lit) };
     });
-    const last = S.changes[0];
+    const real = S.changes.find(c => !c.kind), newest = S.changes[0];
+    const last = !real || (newest !== real && now() - newest.at < 60) ? newest : real;     // (what the PC says: the last real change, or a pulse that just happened)
     return { on: on.length, count: online.length, free: fr.length, brightness: average(fr), groups,
       lights: lights.map(l => ({ id: l.id, name: l.name, group: l.group, on: l.on, brightness: l.brightness, color: l.color, online: l.online, locked: l.locked })),
       presets, active: S.active, show: S.show, current: current(fr),
@@ -139,7 +141,7 @@
       focus: focusState(), breathe: breatheState(), countdown: countdownState(),
       sound: { on: S.sound.on, last: S.sound.last, problem: S.sound.on && FLAGS.soundproblem ? "The microphone isn't there" : "" },
       sleep: S.sleep ? { until: S.sleep.until } : null, canUndo: S.undo.length > 0, canRedo: S.redo.length > 0,
-      lastChange: last ? { what: last.what, by: last.by, at: last.at } : null, notes: notes(), now: now(), colorblind: FLAGS.colorblind };
+      lastChange: last ? { what: last.what, by: last.by, at: last.at, ...(last.kind ? { kind: last.kind, lights: last.lights } : {}) } : null, notes: notes(), now: now(), colorblind: FLAGS.colorblind };
   };
 
   // ---- what a tap does ----
@@ -156,7 +158,7 @@
     S.redo = [];
     note(what);
   };
-  const note = what => { S.changes.unshift({ what, by: "Phone", at: now() }); S.changes.length = Math.min(S.changes.length, 30); };
+  const note = (what, kind) => { S.changes.unshift({ what, by: "Phone", at: now(), ...(kind ? { kind, lights: ["Every light"] } : {}) }); S.changes.length = Math.min(S.changes.length, 30); };
   const fail = text => { const e = new Error(text); e.refused = true; throw e; };
   const whole = v => typeof v === "number" && Number.isInteger(v) ? v : null;
   const lightOf = id => byId(id) || fail("There's no such light");
@@ -203,7 +205,7 @@
       S.undo.push({ what: step.what, before: snapshot() });
       restore(step.before); note(`Redo: ${step.what}`);
     },
-    findme: () => note("Find me"),
+    findme: () => note("Find me: the lights pulsed", "pulse"),     // (a pulse: told in the list, nothing to undo)
     soundalerts: r => { S.sound.on = !!r.on; },
     pause: r => {
       if (!["hour", "tomorrow"].includes(r.for)) fail("Pause for an hour or until tomorrow");
@@ -275,7 +277,7 @@
     if (FLAGS.oldlink) return reply({ ok: false, error: "This link is no longer valid" }, 403);
     const method = String(init.method || "GET").toUpperCase();
     if (url.pathname === "/api/state" && method === "GET") return reply(state());
-    if (url.pathname === "/api/changes" && method === "GET") return reply({ ok: true, changes: S.changes.map(c => ({ what: c.what, by: c.by, at: c.at })) });
+    if (url.pathname === "/api/changes" && method === "GET") return reply({ ok: true, changes: S.changes.map(c => ({ what: c.what, by: c.by, at: c.at, ...(c.kind ? { kind: c.kind, lights: c.lights } : {}) })) });
     if (url.pathname === "/api/picture" && method === "POST") {
       const colors = ["#ff8a3a", "#7c3dff", "#2bd3c4", "#ffd25a", "#1f4bff"];
       remember("Photo colors");

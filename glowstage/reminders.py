@@ -16,8 +16,8 @@ often they pulse (one against two).
 What counts is use, not the clock on the wall. Time while you're away (the PC is locked, its screen is
 off or it sleeps: away.py) or while there has been no key or mouse move for 5 minutes (the same
 GetLastInputInfo the updater uses, updater.idle_seconds) doesn't count. Coming back after being away or
-idle for 5 minutes or more starts every reminder from zero: that was your break. A shorter pause (a
-phone call, a cup of tea at the PC) is simply not counted.
+idle for 5 minutes or more starts every reminder from zero: that was your break. A shorter time away (the
+PC locked for a minute) is simply not counted; a minute or two without touching the keyboard still is.
 
 A reminder that is due waits while something else has the lights or your attention, and then shows once
 (not a pile-up of the ones that were missed):
@@ -34,7 +34,7 @@ The Try it buttons in Setup always show their pulse, whatever holds the rest, an
 Nothing is saved but the settings: after a restart the counting starts from zero. It has a thread only
 while at least one kind is on (it looks every 5 seconds), and the manager stops it when the app stops.
 The pulses don't go through the lights' own change (they are not a look that is saved), so, like every
-pulse, they are not in "Why did my lights change?"; they are in the log.
+pulse, they are in "Why did my lights change?" as a pulse ("Break reminder: stand up and move"), one entry each, with no Undo step.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ import threading
 import time
 
 from . import calls
-from .attention import clean_lights
+from .attention import clean_lights, telling
 
 log = logging.getLogger(__name__)
 
@@ -130,7 +130,7 @@ class Reminders:
             every = _every(part.get("every"), kind)
             if every is None:
                 raise ValueError("Choose one of the intervals offered")
-            out[kind] = {"on": bool(part.get("on")), "every": every}
+            out[kind] = {"on": part.get("on") is True, "every": every}
         out["lights"] = clean_lights(lights, [g["name"] for g in m.my_groups()], m.devices)
         with self._lock:
             m.config["settings"][SETTING] = out
@@ -168,16 +168,17 @@ class Reminders:
 
     # ---- the pulse -----------------------------------------------------------------------------
 
-    def _pulse(self, kind: str) -> int:
+    def _pulse(self, kind: str, by: str = "Break reminders") -> int:
         """Show a kind's pulse now; how many lights pulsed. ValueError when none can."""
         spec = SPEC[kind]
-        return self.manager.attention.notify(spec["color"], self.lights(), spec["rounds"])
+        with telling(f"Break reminder: {spec['title'].lower()}", by):
+            return self.manager.attention.notify(spec["color"], self.lights(), spec["rounds"])
 
     def try_now(self, kind) -> None:
         """Try it: the pulse of this kind now, whether or not it is on and whatever holds the real ones."""
         if not isinstance(kind, str) or kind not in SPEC:
             raise ValueError("Choose one of the reminders")
-        self._pulse(kind)
+        self._pulse(kind, "Try it in Setup")
 
     # ---- the steps -----------------------------------------------------------------------------
 

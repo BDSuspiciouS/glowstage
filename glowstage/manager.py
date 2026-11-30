@@ -64,6 +64,9 @@ log = logging.getLogger(__name__)
 UNDO_STEPS = 10                  # how many big changes Undo can go back through (in memory: a restart starts fresh)
 CHANGE_LOG = 30                  # how many changes "Why did my lights change?" remembers (in memory only)
 CHANGE_MERGE = 2.0               # seconds: the same change by the same cause again (a slider drag) is one entry
+PULSE_MERGE = 60.0               # seconds: the same pulse or signal by the same cause again is one entry (see note())
+PULSE_KEEP = 10                  # pulses and signals the list keeps at most, so a program that keeps flashing can't push the real changes out
+PULSE_FRESH = 60.0               # seconds a pulse or signal is newer news than the last real change on Home (see last_change())
 
 
 class Step(NamedTuple):
@@ -224,7 +227,7 @@ class DeviceManager:
         self._origin = threading.local()     # who is changing the lights ("From your phone"), for the words of a step
         self._cause = threading.local()      # what is changing them ("Phone", "Schedule 23:00"), for the log of changes
         self._said = threading.local()       # the words of the change in progress ("Preset Cozy"), when the caller knows them
-        self._changes: list[dict] = []       # the last changes, oldest first: {"at", "what", "by"} (see change_log())
+        self._changes: list[dict] = []       # the last changes, oldest first: {"at", "what", "by"}, and for a pulse or signal "kind" and "lights" (see change_log())
         self._connecting: set[str] = set()
         self.force_on = False                # set when started with Windows: lights come on
         self._forced: set[str] = set()
@@ -696,11 +699,16 @@ class DeviceManager:
 
     # ---- why did my lights change? the last 30 changes and what did them -----------------------
     #
-    # Only a change to how the lights look is logged, at the one place all of them pass (_apply).
-    # The frames of an effect, a pulse's own color steps and a flash don't come through there (they
-    # go straight to the light and never change what is saved), so they never show up here. The cause
-    # comes from the caller, like origin(): a context manager around it. A change nobody gave a cause
-    # (the window's api gives one for every call) is "Glowstage itself".
+    # A change to how the lights look is logged at the one place all of them pass (_apply). The frames
+    # of an effect don't come through there (they go straight to the light), so they never show up here.
+    # The cause comes from the caller, like origin(): a context manager around it. A change nobody gave
+    # a cause (the window's api gives one for every call) is "Glowstage itself".
+    #
+    # Short-lived things that paint a light without changing what is saved (a program's pulse, a
+    # countdown ringing, a break reminder, the internet-down light, the muted microphone) are told with
+    # note(): one entry per event, marked with a "kind" ("pulse" or "signal"). They are only for reading:
+    # not a step of Undo or Redo (those are kept apart, see remember()), nothing of them is saved, and
+    # Undo never goes to or past one.
 
     @contextlib.contextmanager
     def cause(self, text: str, ramp: bool = False):
@@ -751,7 +759,7 @@ class DeviceManager:
         shape = re.sub(r"\d+", "", what)
         with self.lock:
             last = self._changes[-1] if self._changes else None
-            if (last and last["by"] == by and re.sub(r"\d+", "", last["what"]) == shape
+            if (last and not last.get("kind") and last["by"] == by and re.sub(r"\d+", "", last["what"]) == shape
                     and (now - last["at"] < CHANGE_MERGE or (ramp and last.get("ramp")))):
                 last["what"], last["at"] = what, now
             else:
@@ -763,15 +771,55 @@ class DeviceManager:
         or going), for the log."""
         self._log_change(what, by)
 
-    def change_log(self) -> list[dict]:
-        """The last changes to the lights, newest first: when, what, and what did it."""
+    def note(self, what: str, by: str, ids=(), kind: str = "pulse") -> None:
+        """A pulse or a signal that painted lights without changing them, for the list ("Discord wants your
+        attention", "Internet is down: showing it on Desk strip"). kind: "pulse" (a short flash of light) or
+        "signal" (a light that shows a state, like no internet or a muted microphone: tell its start and its
+        end, not every repaint). Not a change you can undo: no Undo step, nothing saved, and Undo never goes
+        to or past it. Safe from any thread. The same words by the same cause again within a minute are one
+        entry (its time moves on), and the list keeps only the last PULSE_KEEP of these, so they can't push
+        the real changes out."""
+        kind = kind if kind in ("pulse", "signal") else "pulse"
+        now = time.time()
         with self.lock:
-            return [{k: c[k] for k in ("at", "what", "by")} for c in reversed(self._changes)]
+            names = [self.devices[i].name for i in dict.fromkeys(ids or ()) if i in self.devices]
+            for old in reversed(self._changes):
+                if now - old["at"] >= PULSE_MERGE:
+                    break
+                if old.get("kind") == kind and old["what"] == what and old["by"] == by:
+                    self._changes.remove(old)       # (it comes again as the newest)
+                    break
+            self._changes.append({"at": now, "what": what, "by": by, "kind": kind, "lights": names})
+            for old in [c for c in self._changes if c.get("kind")][:-PULSE_KEEP]:
+                self._changes.remove(old)
+            del self._changes[:-CHANGE_LOG]
+
+    @staticmethod
+    def _shown(c: dict) -> dict:
+        """An entry as the window and the phone get it; a pulse or signal also says its kind and which lights."""
+        out = {k: c[k] for k in ("at", "what", "by")}
+        if c.get("kind"):
+            out["kind"], out["lights"] = c["kind"], list(c.get("lights") or [])
+        return out
+
+    def change_log(self) -> list[dict]:
+        """The last changes to the lights, newest first: when, what, and what did it. Pulses and signals are in
+        it too, with "kind" ("pulse" or "signal") and "lights" (their names): they have no Undo."""
+        with self.lock:
+            return [self._shown(c) for c in reversed(self._changes)]
 
     def last_change(self) -> dict | None:
-        """The newest entry of change_log(), for Home (None: nothing changed since Glowstage started)."""
+        """What Home and the phone show as the last change (None: nothing since Glowstage started): the newest
+        real change, unless a pulse or signal is newer and under a minute old. Someone who just saw the lights
+        pulse is asking about that; a minute later it would hide the change that really is how their lights
+        are set. (With no real change at all, the newest pulse shows.) The whole list is change_log()."""
         with self.lock:
-            return {k: self._changes[-1][k] for k in ("at", "what", "by")} if self._changes else None
+            if not self._changes:
+                return None
+            newest = self._changes[-1]
+            real = next((c for c in reversed(self._changes) if not c.get("kind")), None)
+            fresh = time.time() - newest["at"] < PULSE_FRESH
+            return self._shown(newest if real is None or (newest is not real and fresh) else real)
 
     # ---- undo: back through the last big changes by hand, one step at a time ----------------
 
@@ -1895,7 +1943,7 @@ class DeviceManager:
         with self.saying(f"Preset {name}"):
             self._apply({i: p for i, p in patches.items() if p}, preset=name, save=save)
 
-    def light_from_colors(self, colors: list[str]) -> int:
+    def light_from_colors(self, colors: list[str], what: str = "Colors from a picture") -> int:
         """Spread the colors of a picture over the lights that are on, left to right as they stand
         on the stage, as one change (how many lights took one). No preset shows after it: it is
         saved as one only if the person says so."""
@@ -1906,7 +1954,7 @@ class DeviceManager:
         spans = stage_spans(everyone, self.config.data.get("show_layout"))
         lights.sort(key=lambda d: d.name.lower())   # (lights that share a place divide it in this order)
         patches = palette.spread(colors, [(d.id, d.pixel_count, spans[d.id]) for d in lights])
-        with self.saying("Colors from a picture"):
+        with self.saying(what):
             self._apply(patches, preset="")
         return len(patches)
 

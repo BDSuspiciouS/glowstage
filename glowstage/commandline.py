@@ -367,6 +367,7 @@ def run(m, command: Command) -> bool:
 
 
 def _flash(m, command: Command) -> None:
+    from .attention import telling      # (here, so a command that only changes lights doesn't load it)
     quiet = getattr(m, "quiet", None)
     if quiet is not None and quiet.holds("script"):
         log.info("Command: flash held back by quiet hours")
@@ -376,7 +377,8 @@ def _flash(m, command: Command) -> None:
         if ids is not None and not ids:
             log.info("Command: no lights in %s to flash right now", command.group)
             return
-        count = m.attention.notify(command.flash, ids, command.times or 1)
+        with telling("A pulse from the command line", "Command line"):
+            count = m.attention.notify(command.flash, ids, command.times or 1)
         log.info("Command: flash %s on %d light%s", command.flash, count, "" if count == 1 else "s")
     except ValueError as e:
         log.warning("Command: --flash: %s", e)

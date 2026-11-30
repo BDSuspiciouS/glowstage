@@ -39,7 +39,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import signals
-from .attention import clean_lights
+from .attention import clean_lights, telling
 from .audio import DEFAULT_MIC, FOLLOW_SECONDS, RATE
 from .genre import _ANTI_ALIAS, CLASS_MAP, MODEL, SR, load_yamnet, to_16k
 from .lockkeys import clean_color
@@ -496,7 +496,8 @@ class SoundAlerts:
             log.info("Sound alert %s held back by quiet hours", key)       # (not shown later either)
             return 0
         try:
-            return self.m.attention.notify(color, self.lights(), kind.rounds)
+            with telling(f"Sound alert: {kind.label}", "Sound alerts"):
+                return self.m.attention.notify(color, self.lights(), kind.rounds)
         except ValueError as e:
             log.info("Sound alert %s not shown: %s", key, e)
             return 0
@@ -508,7 +509,8 @@ class SoundAlerts:
         """Setup → Test: the pulse of one kind, whether or not the switch is on. ValueError when no light can show it."""
         if key not in BY_KEY:
             raise ValueError(UNKNOWN)
-        return self.m.attention.notify(self.shown_color(key), self.lights(), BY_KEY[key].rounds)
+        with telling(f"Sound alert: {BY_KEY[key].label}", "Try it in Setup"):
+            return self.m.attention.notify(self.shown_color(key), self.lights(), BY_KEY[key].rounds)
 
     # ---- for the window and the report ----------------------------------------------------
 
