@@ -47,7 +47,7 @@ KEYS = {
     "pause": ("Pause", 0x13, ("Pause/Break", "Pause"), (0, 17)),
     "esc": ("Esc", 0x1B, ("Escape", "Esc"), (0, 1)),
     "caps": ("Caps Lock", 0x14, ("Caps Lock",), (3, 1)),
-    "num": ("Num Lock", 0x90, ("Num Lock",), (1, 19)),
+    "num": ("Num Lock", 0x90, ("Num Lock",), (1, 18)),
 }
 LABELS = {k: v[0] for k, v in KEYS.items()}
 VKS = {k: v[1] for k, v in KEYS.items()}
@@ -409,7 +409,7 @@ class MicMute:
         m = self.m
         with m.lock:
             for dev in self.capable():     # (all that have a key: the one chosen before may have to go)
-                st = m.states.get(dev.id)
+                st = self.effective(dev.id, m.states.get(dev.id))
                 worker = m.workers.get(dev.id)
                 if worker and st and st.on and st.mode == "color" and dev.id in m._applied:
                     worker.submit(st, instant=True)
@@ -432,13 +432,24 @@ class MicMute:
             worker, st = m.workers.get(dev_id), m.states.get(dev_id)
         if worker is None or st is None:
             return False
-        if color is None:
-            worker.submit(st, instant=True)
-        else:
-            hex_color = "#%02x%02x%02x" % tuple(color)
-            worker.submit(st.patched({"on": True, "mode": "color", "color": hex_color,
-                                      "brightness": st.brightness if st.on else 100}), instant=True)
+        worker.submit(st if color is None else self._red(st, color), instant=True)
         return True
+
+    def _red(self, st, color: RGB):
+        """The state the light shows while it shows the mute: a plain color of its own, at its brightness."""
+        hex_color = "#%02x%02x%02x" % tuple(color)
+        return st.patched({"on": True, "mode": "color", "color": hex_color, "brightness": st.brightness if st.on else 100})
+
+    def effective(self, dev_id: str, st):
+        """What this light shows now: the red of the mute while it is the light that shows it, else its own
+        state. The other key overlays send a light "its state again" when their keys change; for this light
+        that has to be the red one, or the first Caps Lock would give it its own look back."""
+        return self._red(st, self.color()) if st is not None and dev_id == self.painted else st
+
+    def repaint(self, dev_id: str) -> None:
+        """The light that shows the mute came back (it was off line): red again, over the state it got."""
+        if dev_id == self.painted:
+            self._send(dev_id, self.color())
 
     # ---- for the window and the report ----------------------------------------------------
 

@@ -341,16 +341,17 @@ class Capture:
         last = None
         for kind in (WAVE_FORMAT_FLOAT, WAVE_FORMAT_PCM):       # (what works is the one we give it: check both)
             client = _activate(pid)
+            cap = ctypes.c_void_p()
             try:
                 fmt = _format(kind)
                 _method(client, 3, ctypes.c_int, wt.DWORD, ctypes.c_longlong, ctypes.c_longlong,
                         ctypes.c_void_p, ctypes.c_void_p)(
                     0, LOOPBACK | AUTOCONVERT | SRC_QUALITY, 2000000, 0, ctypes.byref(fmt), None)   # shared, a 0.2 s buffer
-                cap = ctypes.c_void_p()
                 _method(client, 14, ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))(
                     ctypes.byref(_guid(IID_CAPTURE_CLIENT)), ctypes.byref(cap))
                 _method(client, 10)()                           # Start
             except OSError as e:
+                _release(cap.value)         # (the capture client too, when we got that far)
                 _release(client)
                 last = e
                 continue

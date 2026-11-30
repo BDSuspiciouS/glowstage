@@ -242,7 +242,7 @@ class VolumeKeys:
         m = self.m
         with m.lock:
             for dev in self.keyboards():
-                st = m.states.get(dev.id)
+                st = m.micmute.effective(dev.id, m.states.get(dev.id))      # (red, while this light shows the mute: micmute.py)
                 worker = m.workers.get(dev.id)
                 if worker and st and st.on and st.mode == "color" and not st.pulses_plain and dev.id in m._applied:
                     worker.submit(st, instant=True)

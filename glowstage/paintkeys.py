@@ -60,18 +60,19 @@ _NAMES = {
 _SYMBOLS = {"-": 0xBD, "=": 0xBB, "[": 0xDB, "]": 0xDD, "\\": 0xDC, ";": 0xBA, "'": 0xDE, "`": 0xC0, ",": 0xBC,
             ".": 0xBE, "/": 0xBF}
 
-# Razer's grid (row, column) of each key we know (the Chroma key table); the number pad is left out.
+# Razer's grid (row, column) of each key we know (the Chroma key table: a column for the macro keys, 14 for the main block,
+# 15 to 17 for Insert and the arrows, 18 to 21 for the number pad, which is left out). The other key overlays use the same spots.
 _RAZER_ROWS = {
     0: [(1, 0x1B), *[(3 + i, 0x70 + i) for i in range(12)], (15, 0x2C), (16, 0x91), (17, 0x13)],
-    1: [(1, 0xC0), *[(2 + i, 0x31 + i) for i in range(9)], (11, 0x30), (12, 0xBD), (13, 0xBB), (15, 0x08),
-        (16, 0x2D), (17, 0x24), (18, 0x21)],
+    1: [(1, 0xC0), *[(2 + i, 0x31 + i) for i in range(9)], (11, 0x30), (12, 0xBD), (13, 0xBB), (14, 0x08),
+        (15, 0x2D), (16, 0x24), (17, 0x21)],
     2: [(1, 0x09), *[(2 + i, ord(c)) for i, c in enumerate("QWERTYUIOP")], (12, 0xDB), (13, 0xDD), (14, 0xDC),
-        (16, 0x2E), (17, 0x23), (18, 0x22)],
+        (15, 0x2E), (16, 0x23), (17, 0x22)],
     3: [(1, 0x14), *[(2 + i, ord(c)) for i, c in enumerate("ASDFGHJKL")], (11, 0xBA), (12, 0xDE), (14, 0x0D)],
     4: [(1, 0xA0), *[(3 + i, ord(c)) for i, c in enumerate("ZXCVBNM")], (10, 0xBC), (11, 0xBE), (12, 0xBF),
-        (14, 0xA1), (17, 0x26)],
-    5: [(1, 0xA2), (2, 0x5B), (3, 0xA4), (7, 0x20), (11, 0xA5), (12, 0x5C), (13, 0x5D), (14, 0xA3), (16, 0x25),
-        (17, 0x28), (18, 0x27)],
+        (14, 0xA1), (16, 0x26)],
+    5: [(1, 0xA2), (2, 0x5B), (3, 0xA4), (7, 0x20), (11, 0xA5), (12, 0x5C), (13, 0x5D), (14, 0xA3), (15, 0x25),
+        (16, 0x28), (17, 0x27)],
 }
 RAZER_KEYS = {(r, c): vk for r, row in _RAZER_ROWS.items() for c, vk in row}
 

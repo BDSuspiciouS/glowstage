@@ -38,7 +38,7 @@ VK = {"caps": 0x14, "num": 0x90, "scroll": 0x91}      # VK_CAPITAL, VK_NUMLOCK, 
 POLL = 0.25               # seconds between two looks at the locks
 WHITE: RGB = (255, 255, 255)
 NEAR = 0.6                # a known key counts as this LED when it sits within this many key widths
-RAZER_KEYS = {"caps": (3, 1), "num": (1, 19), "scroll": (0, 16)}   # Chroma's keyboard grid: (row, column)
+RAZER_KEYS = {"caps": (3, 1), "num": (1, 18), "scroll": (0, 16)}   # Chroma's keyboard grid: (row, column); the number pad takes the last four columns, 18 to 21
 
 
 def _key_state():
@@ -258,7 +258,7 @@ class LockKeys:
         m = self.m
         with m.lock:
             for dev in self.keyboards():
-                st = m.states.get(dev.id)
+                st = m.micmute.effective(dev.id, m.states.get(dev.id))      # (red, while this light shows the mute: micmute.py)
                 worker = m.workers.get(dev.id)
                 if worker and st and st.on and st.mode == "color" and dev.id in m._applied:
                     worker.submit(st, instant=True)

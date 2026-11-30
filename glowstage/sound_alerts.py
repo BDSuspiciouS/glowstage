@@ -118,7 +118,10 @@ def clean_settings(raw, current: dict, groups: list[str], light_ids) -> dict:
         out["mic"] = str(raw["mic"] or DEFAULT_MIC).strip()[:300] or DEFAULT_MIC
     if "lights" in raw:
         out["lights"] = clean_lights(raw["lights"], groups, light_ids)
-    for key, one in (raw.get("kinds") or {}).items():
+    kinds = raw.get("kinds") or {}
+    if not isinstance(kinds, dict):
+        raise ValueError("Choose on or off, and a color")
+    for key, one in kinds.items():
         if key not in BY_KEY:
             raise ValueError(UNKNOWN)
         if not isinstance(one, dict):
@@ -178,11 +181,13 @@ class Tracker:
         self.quiet = quiet
         self.reset()
 
-    def reset(self) -> None:
+    def reset(self, keep_last: bool = False) -> None:
+        """Forget what was heard. `keep_last`: but not when each kind last alerted (a microphone that
+        starts again must not lift the limit of one alert per kind in 20 seconds)."""
         self._streak: dict[str, int] = {}
         self._gone: dict[str, int] = {}
         self._held: set[str] = set()
-        self._last: dict[str, float] = {}
+        self._last: dict[str, float] = {} if not keep_last else getattr(self, "_last", {})
 
     def update(self, hits: set[str], enabled, now: float) -> list[str]:
         fired = []
@@ -213,7 +218,7 @@ class Tracker:
 def leveled(wave: np.ndarray) -> np.ndarray | None:
     """The window at a normal level for the model (a quiet room lifted by 18 dB at most), or None when it is silence."""
     rms = float(np.sqrt(np.mean(np.square(wave, dtype=np.float64)))) if wave.size else 0.0
-    if rms < SILENT:
+    if rms < SILENT or not np.isfinite(rms):      # (silence, or a driver that hands out NaN or infinity: nothing to score)
         return None
     return np.clip(wave * min(MAX_GAIN, TARGET / rms), -1.0, 1.0).astype(np.float32)
 
@@ -391,12 +396,22 @@ class SoundAlerts:
             self._end(thread)
             return
         log.info("Sound alerts on")
+        retry, failed = 2.0, ""
         try:
             while self._wanted():
-                self._listen_once(scorer, ids, music)
-        except Exception:
-            log.exception("sound alerts: listening stopped")
-            self.error = "Listening stopped: see the log"
+                try:
+                    self._listen_once(scorer, ids, music)
+                except Exception as e:
+                    # (a microphone that is pulled out while it is read, a model that fails: say so once, and
+                    # try again ever more calmly, so a thread that has died doesn't leave you without alerts)
+                    self.listening = False
+                    if str(e) != failed:
+                        log.exception("sound alerts: listening failed, trying again")
+                        failed, retry = str(e), 2.0
+                    else:
+                        retry = min(30.0, retry * 1.5)
+                    self.error = "Listening stopped: see the log"
+                    self._sleep(retry)
         finally:
             self._end(thread)
             log.info("Sound alerts off: the microphone and the model are let go")
@@ -424,9 +439,10 @@ class SoundAlerts:
         self.missing, self.device = False, mic.name
         log.info("Listening for sounds with %s", mic.name)
         resampler, pending, ring = Resampler(), np.zeros(0, dtype=np.float32), np.zeros(0, dtype=np.float32)
-        self.tracker.reset()
+        self.tracker.reset(keep_last=True)
         with mic.open() as rec:
             self.listening = True
+            self.error = ""
             while self._wanted() and self.settings["mic"] == source:
                 pending = np.concatenate([pending, rec.record(READ)])    # (the only place sound is kept: a second of it)
                 while len(pending) >= CHUNK:

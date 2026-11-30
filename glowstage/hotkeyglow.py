@@ -237,8 +237,9 @@ class HotkeyGlow:
         if self.wanted():
             if self._get is None:
                 self._get = _async_key_state()
-            main, keys = self.combo()
-            if main and keys and read_mods(self._get) == main:
+            held = read_mods(self._get)
+            main, keys = self.combo() if held else (0, {})      # (what the hotkeys are is only looked up while a modifier is down: 15 times a second)
+            if main and keys and held == main:
                 if self._since is None:
                     self._since = now
                 if now - self._since >= HOLD:
@@ -257,7 +258,7 @@ class HotkeyGlow:
         m = self.m
         with m.lock:
             for dev in self.keyboards():
-                st = m.states.get(dev.id)
+                st = m.micmute.effective(dev.id, m.states.get(dev.id))      # (red, while this light shows the mute: micmute.py)
                 worker = m.workers.get(dev.id)
                 if worker and st and st.on and st.mode == "color" and not st.pulses_plain and dev.id in m._applied:
                     worker.submit(st, instant=True)

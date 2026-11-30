@@ -16,8 +16,10 @@ last weather stays for up to 3 hours, after that the look is a calm soft warm wh
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
+import math
 import re
 import threading
 import time
@@ -34,6 +36,7 @@ FIELDS = "weather_code,temperature_2m,is_day,cloud_cover,precipitation,wind_spee
 EVERY = 15 * 60         # seconds between two questions, at the most
 STALE = 3 * 3600        # seconds after which an old answer is no longer shown
 TIMEOUT = 6             # seconds to wait for Open-Meteo
+DEADLINE = 20           # seconds for a whole answer, however slowly it trickles in
 MAX_BYTES = 200_000     # a longer answer isn't one of ours
 MATCHES = 5
 
@@ -58,7 +61,7 @@ def classify(code, cloud=None) -> tuple[str, str]:
     """(kind, words) for a WMO weather code. A code we don't know is told by the cloud cover instead."""
     try:
         got = WMO.get(int(code))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):      # (NaN and infinity are no code)
         got = None
     if got:
         return got
@@ -81,7 +84,7 @@ def parse(answer) -> dict | None:
         return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi else None
 
     code = cur.get("weather_code")
-    if not isinstance(code, (int, float)) or isinstance(code, bool):
+    if not isinstance(code, (int, float)) or isinstance(code, bool) or not math.isfinite(code):
         return None
     cloud = num("cloud_cover", 0, 100)
     kind, text = classify(code, cloud)
@@ -148,7 +151,15 @@ def fetch_json(url: str) -> dict:
     """One small GET and its JSON. Raises on any trouble; the callers keep going without it."""
     req = urllib.request.Request(url, headers={"User-Agent": "Glowstage", "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-        return json.loads(resp.read(MAX_BYTES).decode("utf-8"))
+        body, end = b"", time.monotonic() + DEADLINE
+        while len(body) < MAX_BYTES:        # (a little at a time: an answer that trickles in must not hold the thread for ever)
+            chunk = resp.read1(min(8192, MAX_BYTES - len(body)))
+            if not chunk:
+                break
+            body += chunk
+            if time.monotonic() > end:
+                raise TimeoutError("Open-Meteo answered too slowly")
+        return json.loads(body.decode("utf-8"))
 
 
 def search(text, fetch=fetch_json) -> list[dict]:
@@ -159,7 +170,7 @@ def search(text, fetch=fetch_json) -> list[dict]:
     url = f"{GEOCODING}?{urllib.parse.urlencode({'name': q, 'count': MATCHES, 'language': 'en'})}"
     try:
         return matches(fetch(url))
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:      # (an answer cut off half way is an HTTPException)
         log.info("Town search failed: %s", e)
         raise ValueError("Couldn't reach Open-Meteo. Check your connection and try again") from e
 

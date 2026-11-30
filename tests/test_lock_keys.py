@@ -123,7 +123,7 @@ class FindingTheKeys(unittest.TestCase):
     def test_razer_keyboard_grid(self):
         found = find_leds(razer())
         # pixels run column by column, 6 rows to a column: Caps Lock is row 3, column 1
-        self.assertEqual(found, {"caps": 1 * 6 + 3, "num": 19 * 6 + 1, "scroll": 16 * 6 + 0})
+        self.assertEqual(found, {"caps": 1 * 6 + 3, "num": 18 * 6 + 1, "scroll": 16 * 6 + 0})
 
     def test_other_razer_devices_and_other_grids_get_nothing(self):
         self.assertEqual(find_leds(razer(1, 15, "mousepad")), {})

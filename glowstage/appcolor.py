@@ -215,9 +215,11 @@ def read_icon(path: str) -> np.ndarray | None:
         return None
     ii, dc = _IconInfo(), u32.GetDC(None)
     try:
-        if not u32.GetIconInfo(large, ctypes.byref(ii)) or not ii.hbmColor:
+        if not u32.GetIconInfo(large, ctypes.byref(ii)):
             return None
         try:
+            if not ii.hbmColor:      # (a black-and-white icon has only its mask: that still has to be let go, below)
+                return None
             bm = _BitmapObject()
             gdi.GetObjectW(ii.hbmColor, ctypes.sizeof(bm), ctypes.byref(bm))
             width, height = bm.bmWidth, bm.bmHeight
@@ -232,7 +234,8 @@ def read_icon(path: str) -> np.ndarray | None:
                     alpha = np.full((height, width), 255, np.uint8)
             return np.dstack([color[:, :, 2], color[:, :, 1], color[:, :, 0], alpha])
         finally:
-            gdi.DeleteObject(ii.hbmColor)
+            if ii.hbmColor:
+                gdi.DeleteObject(ii.hbmColor)
             if ii.hbmMask:
                 gdi.DeleteObject(ii.hbmMask)
     finally:
@@ -264,6 +267,7 @@ class AppColor:
         self._lock = threading.Lock()
         self._colors: dict[str, str] = {}           # program (path and date, lower case) -> #rrggbb from its icon, newest last
         self._names: dict[str, str] = {}
+        self._failed: set[str] = set()              # programs whose icon couldn't be read: neutral for this run, never saved
         self._loaded = False
         self._thread: threading.Thread | None = None
         self._polled = -1e9
@@ -308,7 +312,8 @@ class AppColor:
     def _save(self) -> None:
         if not self._cache_file:
             return
-        data = {"v": 1, "items": {k: {"c": c, "n": self._names.get(k, "")} for k, c in self._colors.items()}}
+        data = {"v": 1, "items": {k: {"c": c, "n": self._names.get(k, "")} for k, c in self._colors.items()
+                                  if k not in self._failed}}
         try:
             os.makedirs(os.path.dirname(self._cache_file), exist_ok=True)
             tmp = f"{self._cache_file}.tmp"
@@ -388,7 +393,11 @@ class AppColor:
             if icon:
                 self._colors.pop(key, None)
                 self._colors[key] = color or NEUTRAL
+                self._failed.discard(key)
+                if failed:
+                    self._failed.add(key)
                 self._trim()
+                self._failed &= self._colors.keys()
                 if not failed:
                     self._save()
 

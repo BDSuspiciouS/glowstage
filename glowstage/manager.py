@@ -449,6 +449,7 @@ class DeviceManager:
             if dev.id in self._applied or (has_saved and self.config["settings"].get("restore_on_launch", True)):
                 self._applied.add(dev.id)
                 self.workers[dev.id].submit(self.states[dev.id])
+                self.micmute.repaint(dev.id)     # (the light that shows the muted microphone is red again, not its own look)
             elif not has_saved:
                 current = dev.read_state()
                 if current:
