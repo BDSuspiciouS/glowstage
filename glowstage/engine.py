@@ -18,7 +18,7 @@ from .genre import DiscogsDetector
 from .keys import KeyWatcher
 from .load import LoadWatcher
 from .screen import ScreenSampler
-from .show import SLOW_FPS, ShowDirector, stage_spans
+from .show import SLOW_FPS, ShowDirector, colors_source, stage_spans
 from .weather import Weather
 
 log = logging.getLogger(__name__)
@@ -52,10 +52,11 @@ class EffectEngine:
         self.keys = KeyWatcher()
         self.load = LoadWatcher()
         self.appcolor = AppColor(lambda: manager.config["settings"])
-        self.album = AlbumColors()          # (its media reader runs only while a light shows "Album colors": albumcolors.py)
+        self.album = AlbumColors()          # (its media reader runs only while a light shows "Album colors" or the light show uses the cover's colors: albumcolors.py)
         self.weather = Weather(lambda: manager.config["settings"])
         self.show = ShowDirector(DiscogsDetector(self.audio))
         self.show_active = False
+        self._album_fed: tuple | None = None      # the cover colors the show was last given (None: it isn't using the cover)
         self._epoch = time.monotonic()
         self._mem: dict[tuple[str, str], dict] = {}
         self._last: dict[str, float] = {}
@@ -149,7 +150,12 @@ class EffectEngine:
                    for dev, st in self.manager.stream_targets()]    # (a pulsing plain color is drawn as a look of its own)
         show = [st for _, st in targets if st.effect == "music_show"]
         self.show_active = bool(show)
-        album = any(st.effect == "album_colors" for _, st in targets)
+        settings = self.manager.config["settings"]
+        source = colors_source(settings)
+        show_album = bool(show) and source == "album"      # (the light show in the cover's colors needs the media reader too)
+        album = show_album or any(st.effect == "album_colors" for _, st in targets)
+        if not show_album:
+            self._album_fed = None
         if not album:
             self.album.release()      # (no light shows the look: the media reader goes; this costs nothing when it isn't running)
         if not targets:
@@ -201,7 +207,13 @@ class EffectEngine:
                 settings = self.manager.config["settings"]
                 intensity = sum(st.speed for st in show) / len(show) / 100
                 strobe = settings.get("show_strobe", True) and not soft    # (softened flashes: no strobes either)
-                self.show.set_colors(settings.get("show_colors"))   # (your own colors, or none: the music picks)
+                if show_album:      # (the cover's colors, handed over once for each cover; before any cover none, so the music picks)
+                    cover = tuple(self.album.show_colors())
+                    if cover != self._album_fed:
+                        self._album_fed = cover
+                        self.show.set_colors(list(cover))
+                else:
+                    self.show.set_colors(settings.get("show_colors") if source == "mine" else None)   # (your own colors, or none: the music picks)
                 ctx["show"] = self.show.update(heard, now, intensity, strobe, sync)
         flow = bool(self.manager.config["settings"].get("flow")) and any(
             getattr(EFFECTS.get(st.effect), "flows", False) for _, st in targets)

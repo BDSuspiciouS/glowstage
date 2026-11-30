@@ -116,6 +116,7 @@ def table(m):
         "set_app_looks": [[{"exe": "photoshop.exe", "name": "Adobe Photoshop", "action": f"preset:{preset}"}]],
         "set_show_excluded": [["desk"]],
         "set_show_colors": [["#ff0000", "#00ff00"]],
+        "set_show_colors_source": ["album"],
         "set_show_sync": [120],
         "set_show_input": ["default"],
         "remote_set": [True],

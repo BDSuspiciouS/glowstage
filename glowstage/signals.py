@@ -33,6 +33,8 @@ SIGNALS: dict[str, tuple[RGB, RGB]] = {
     "stop": ((255, 0, 0), (255, 105, 0)),
     # Offline: the one light that warns when the PC has no internet (netwatch.py). Orange-red, shown dim.
     "offline": ((255, 40, 0), (255, 105, 0)),
+    # Rain on the way (rainwatch.py): a soft calm blue, shown dim. Blue needs no color-blind variant.
+    "rain": ((70, 130, 255), (70, 130, 255)),
     # Rev lights of the racing games (effects.Racing): low, middle and top of the bar.
     "rev_low": ((0, 255, 40), (0, 110, 255)),
     "rev_mid": ((255, 205, 0), (255, 205, 0)),

@@ -17,9 +17,11 @@ from .config import Config
 from .devices import asrock_gpu, dmx, qmk_keyboard
 from .automations import Automations, clean_app_looks
 from .away import Away
+from .drops import DropLog
 from .lockkeys import LockKeys
 from .micmute import MicMute
 from .netwatch import NetWatch
+from .rainwatch import RainWatch
 from .volume import VolumeKeys
 from .timerkeys import TimerKeys
 from .hotkeyglow import HotkeyGlow
@@ -231,7 +233,8 @@ class DeviceManager:
         self._said = threading.local()       # the words of the change in progress ("Preset Cozy"), when the caller knows them
         self._changes: list[dict] = []       # the last changes, oldest first: {"at", "what", "by"}, and for a pulse or signal "kind" and "lights" (see change_log())
         self._connecting: set[str] = set()
-        self.force_on = False                # set when started with Windows: lights come on
+        self.drops = DropLog()               # how often each light stopped answering in the last 24 hours (drops.py)
+        self.force_on = False               # set when started with Windows: lights come on
         self._forced: set[str] = set()
         self._stop = threading.Event()
         self.openrgb = OpenRGBProvider(config["openrgb"], self._on_openrgb_change, config.save_soon)
@@ -242,6 +245,7 @@ class DeviceManager:
         self.locks = LockKeys(self)        # Caps Lock and the like on per-key keyboards (lockkeys.py)
         self.micmute = MicMute(self)       # the muted microphone in a key or a light (micmute.py)
         self.netwatch = NetWatch(self)     # one light that is a dim warning color while the PC has no internet (netwatch.py)
+        self.rainwatch = RainWatch(self)   # one light that is a soft blue while rain is on the way (rainwatch.py)
         self.volume = VolumeKeys(self)     # the volume on the number keys when it changes (volume.py)
         self.timerkeys = TimerKeys(self)   # the focus and sleep timers on the F-keys (timerkeys.py)
         self.hotkeyglow = HotkeyGlow(self)   # your Glowstage hotkeys light up while you hold their modifiers (hotkeyglow.py)
@@ -279,7 +283,7 @@ class DeviceManager:
         self.steelseries.start()
         self.discovery.start()
         self.engine.start()
-        for name in ("games", "obs", "mqtt", "automations", "night", "oktowake", "presence", "reminders", "attention", "soundalerts", "newyear", "netwatch"):
+        for name in ("games", "obs", "mqtt", "automations", "night", "oktowake", "presence", "reminders", "attention", "soundalerts", "newyear", "netwatch", "rainwatch"):
             try:                    # (one part failing to start mustn't keep the rest from starting)
                 getattr(self, name).start()
             except Exception:
@@ -305,6 +309,7 @@ class DeviceManager:
         self.locks.stop()
         self.micmute.stop()
         self.netwatch.stop()
+        self.rainwatch.stop()
         self.volume.stop()
         self.timerkeys.stop()
         self.hotkeyglow.stop()
@@ -342,6 +347,7 @@ class DeviceManager:
         self.locks.sync()
         self.micmute.sync()
         self.netwatch.sync()
+        self.rainwatch.sync()
         self.volume.sync()
         self.timerkeys.sync()
         self.hotkeyglow.sync()
@@ -354,7 +360,13 @@ class DeviceManager:
 
     # ---- device registry -------------------------------------------------------------
 
+    def _dropped(self, dev: Device) -> None:
+        """A light that was answering stopped (Device.online): counted for "Dropped 7 times today"."""
+        if self.devices.get(dev.id) is dev:
+            self.drops.record(dev.id)
+
     def _register(self, dev: Device) -> None:
+        dev.on_drop = self._dropped
         with self.lock:
             self.devices[dev.id] = dev
             saved = self.config["states"].get(dev.id)
@@ -469,6 +481,7 @@ class DeviceManager:
                 self.workers[dev.id].submit(self.states[dev.id])
                 self.micmute.repaint(dev.id)     # (the light that shows the muted microphone is red again, not its own look)
                 self.netwatch.repaint(dev.id)    # (and the light that shows the internet is down is dim again)
+                self.rainwatch.repaint(dev.id)   # (and the light that shows rain is on the way is blue again)
                 self.attention.repaint(dev.id)   # (and the light that glows for a program glows again)
             elif not has_saved:
                 current = dev.read_state()
@@ -490,6 +503,7 @@ class DeviceManager:
             for dev_id in [i for i, d in self.devices.items() if d.kind == "razer" and i not in offered]:
                 self.devices.pop(dev_id, None)    # (its worker and saved look stay for the next time it is switched on)
                 self._razer_up.discard(dev_id)
+                self.drops.forget(dev_id)
             for dev in offered.values():
                 if dev.id not in self.devices:
                     self._register(dev)
@@ -507,6 +521,7 @@ class DeviceManager:
         with self.lock:
             for dev_id in [i for i, d in self.devices.items() if d.kind == "steelseries" and i not in present]:
                 self.devices.pop(dev_id).streaming = False
+                self.drops.forget(dev_id)
         for dev in present.values():
             if dev.id not in self.devices:
                 self._register(dev)
@@ -552,6 +567,7 @@ class DeviceManager:
 
     def _monitor(self) -> None:
         while not self._stop.wait(15):
+            self.drops.look()       # (a long gap since the last look: the PC slept, so what dropped meanwhile isn't counted)
             for hub in list(self.hubs.values()):
                 if not hub.online and hub.paired:
                     self._connect_hub_async(hub)
@@ -583,7 +599,7 @@ class DeviceManager:
         out = []
         for dev_id, dev in list(self.devices.items()):
             st = self.states.get(dev_id)
-            if dev_id in self._identifying or dev_id == self.micmute.painted or dev_id == self.netwatch.painted or dev_id in self.attention.painted:
+            if dev_id in self._identifying or dev_id == self.micmute.painted or dev_id == self.netwatch.painted or dev_id == self.rainwatch.painted or dev_id in self.attention.painted:
                 continue   # (flashing, red for the muted microphone, dim for no internet, or pulsing for a program that wants you: the effect must not draw over it)
             if st and dev.streaming and dev.online and st.on and (st.mode == "effect" or st.pulses_plain) and dev.pixel_count:
                 out.append((dev, st))
@@ -1927,6 +1943,7 @@ class DeviceManager:
                 dev = self.devices.pop(i, None)
                 if dev is not None:
                     dev.streaming = dev.online = False
+                self.drops.forget(i)
                 worker = self.workers.pop(i, None)
                 if worker is not None:
                     worker.stop()
@@ -2270,6 +2287,9 @@ class DeviceManager:
                 d["hidden"] = dev_id in hidden
                 d["balance"] = self.balance(dev_id)
                 d["keys"] = paintkeys.has_keys(dev)      # (a keyboard whose keys Glowstage knows: My keyboard, paintkeys.py)
+                trouble = self.drops.trouble(dev_id)     # (a light that keeps dropping off: Home says so, with advice; drops.py)
+                if trouble:
+                    d["drops"] = trouble
                 devices.append(d)
         devices.sort(key=lambda d: (d["group"] != "pc", d["name"].lower()))
         return {
@@ -2429,6 +2449,7 @@ class DeviceManager:
         with self.lock:
             for old in list(hub.devices):
                 self.devices.pop(old, None)
+                self.drops.forget(old)
                 worker = self.workers.pop(old, None)
                 if worker is not None:
                     worker.stop()

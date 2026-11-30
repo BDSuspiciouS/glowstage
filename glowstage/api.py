@@ -57,7 +57,7 @@ NOT_UNDERSTOOD = "Glowstage couldn't use what the window sent. Reload the window
 # Settings that set_setting leaves alone: the keys, the microphone, the OBS scenes, the town, the sound alerts, the night limit,
 # quiet hours, Someone's home, the colors and the pause have calls of their own, and the rest Glowstage keeps itself.
 OWN_CALLS = ("hotkey_keys", "show_input", "obs_scenes", "weather_place", "sound_alerts", "night_limit", "quiet_hours", "ok_to_wake", "break_reminders", "presence",
-             "presence_before", "show_colors", "recent_colors", "auto_paused_until", "night_skip_until", "active_preset", "first_run",
+             "presence_before", "show_colors", "show_colors_source", "recent_colors", "auto_paused_until", "night_skip_until", "active_preset", "first_run",
              "support_asked", "seen_version", "presets_version")
 
 NAME_MOST = 40      # the window's name fields (a preset, a light) stop at 40 letters
@@ -219,6 +219,7 @@ class Api:
                  "lockKeys": self._m.locks.describe(),
                  "micMute": self._m.micmute.describe(),
                  "netWatch": self._m.netwatch.describe(),
+                 "rainWatch": self._m.rainwatch.describe(),
                  "volumeKeys": self._m.volume.describe(),
                  "timerKeys": self._m.timerkeys.describe(),
                  "hotkeyGlow": self._m.hotkeyglow.describe(),
@@ -420,7 +421,24 @@ class Api:
     @_safe
     def set_show_colors(self, colors):
         """The light show in your own colors: 2 to 5 as #rrggbb, or none to let the music pick them."""
-        self._app.config["settings"]["show_colors"] = show.clean_show_colors(colors)
+        settings = self._app.config["settings"]
+        settings["show_colors"] = show.clean_show_colors(colors)
+        settings["show_colors_source"] = "mine" if settings["show_colors"] else "music"     # (picking colors turns My colors on, clearing them lets the music pick)
+        self._app.config.save_soon()
+
+    @_safe
+    def set_show_colors_source(self, source):
+        """Where the light show's colors come from: "music" (its own for each style), "mine" (the colors you
+        picked: only when there are some) or "album" (the cover of what's playing, changing with each song).
+        Your own colors are kept while the cover is used, and given up when the music picks."""
+        if source not in show.SHOW_COLOR_SOURCES:
+            raise ValueError("Choose the colors from the list")
+        settings = self._app.config["settings"]
+        if source == "mine" and not show.clean_show_colors(settings.get("show_colors")):
+            raise ValueError("Pick your colors first")
+        if source == "music":
+            settings["show_colors"] = []
+        settings["show_colors_source"] = source
         self._app.config.save_soon()
 
     @_safe
@@ -1041,6 +1059,10 @@ class Api:
             value = clean_net_light(value)
             if value and value not in self._m.devices:
                 raise ValueError("Choose a light from the list")
+        if key == "rain_watch_light":   # "" or the id of a light
+            value = clean_net_light(value)
+            if value and value not in self._m.devices:
+                raise ValueError("Choose a light from the list")
         if key == "mic_mute_color":   # "" (red) or #rrggbb
             value = clean_color(value)
         if key == "lock_keys_which":   # a list of "caps", "num" and "scroll"
@@ -1057,6 +1079,8 @@ class Api:
             self._m.micmute.changed()
         if key.startswith("net_watch"):
             self._m.netwatch.changed()
+        if key.startswith("rain_watch"):
+            self._m.rainwatch.changed()
         if key.startswith("volume_"):
             self._m.volume.changed()
         if key == "newyear_countdown":

@@ -57,6 +57,7 @@ const SIG_PARTS = {
   lockKeys: ["which", "keyboards"],
   micMute: ["keys", "keyboards"],
   netWatch: ["on", "light", "text"],
+  rainWatch: ["on", "light", "text"],
   volumeKeys: ["keyboards"],
   timerKeys: ["keyboards"],
   hotkeyGlow: ["mods", "keyboards"],
@@ -953,6 +954,7 @@ function automaticSection() {
     ...attentionRows(),
     ...soundAlertRows(),
     ...netWatchRows(),
+    ...rainWatchRows(),
     pick("auto_show", "When music plays", [["", "Nothing"], ["show", "Start the light show"]], s.auto_show ? "show" : ""),
     pick("away_lights", "When you step away: the PC is locked, its screen goes off or it sleeps",
       [["", "Nothing"], ["pc", "Switch the PC's lights off"], ["all", "Switch all lights off"]], s.away_lights || ""),
@@ -1015,6 +1017,31 @@ function netWatchRows() {
     h("select", { class: "auto-look", onchange: e => save("net_watch_light", e.target.value) },
       [["", "No light"], ...lights].map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.net_watch_light || "") })))));
   out.push(h("p", { class: "hint", text: "The light turns a dim orange-red after 20 seconds without internet, and goes back to its own look when it's back. Windows checks the connection itself: Glowstage sends nothing." }));
+  return out;
+}
+
+/* "Show when rain is on the way": one light you pick turns a soft blue while rain is expected in the next 30 minutes (or it is
+   raining now), and goes back to its own look when the forecast is dry. Off until switched on; it asks Open-Meteo only
+   while it is on and a light is chosen (rainwatch.py). */
+function rainWatchRows() {
+  const s = S.data.settings, rw = S.data.rainWatch || {};
+  const save = async (key, value) => {
+    const r = await callRaw("set_setting", key, value);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
+  const out = [h("label", { class: "toggle-row", "data-find": "rain-watch" },
+    h("span", {}, "Show when rain is on the way", rw.text ? h("span", { class: "hint", text: ` · ${rw.text}` }) : null),
+    h("input", { type: "checkbox", checked: !!s.rain_watch, onchange: e => save("rain_watch", e.target.checked) }))];
+  if (s.rain_watch) {
+    out.push(h("label", { class: "toggle-row" }, h("span", { text: "Show it on this light" }),
+      h("select", { class: "auto-look", onchange: e => save("rain_watch_light", e.target.value) },
+        [["", "No light"], ...lights].map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.rain_watch_light || "") })))));
+    out.push(h("p", { class: "hint", text: "The light turns a soft blue while rain is expected within 30 minutes, or it is raining now, and goes back to its own look when the forecast is dry. A light that is off stays off." }));
+  }
+  out.push(h("p", { class: "hint", text: "Asks Open-Meteo every 10 minutes for the rain where you are (only your rough location is sent)." }));
   return out;
 }
 

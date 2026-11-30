@@ -25,6 +25,8 @@ else (manager.py asks effective()). Where this goes further than micmute.py:
     because a muted microphone is urgent; a dark room with the internet down isn't);
   - a light you leave alone is not used, even when you picked it (the same rule as micmute.py);
   - the light that shows a muted microphone keeps the mute's color: the mute wins, this waits;
+  - "Show when rain is on the way" (rainwatch.py) waits behind this one on a shared light, and comes back
+    when this lets go;
   - the light show doesn't take the light away (as with the mute): while the show runs, the show plays
     on the other lights and this one keeps the warning;
   - a change made to the light meanwhile (by hand, a preset, the PC being locked or away) is its real
@@ -299,7 +301,11 @@ class NetWatch:
             if color is None and dev_id == m.micmute.painted:
                 return True                         # (nothing to give back over the red: the mute lets go of it itself)
             if dev_id not in getattr(m, "_white", {}):      # (its Balance window is open: the color comes when it closes)
-                worker.submit(st if color is None else self._warning(st, color), instant=True)
+                back = st
+                if color is None:
+                    rain = getattr(m, "rainwatch", None)         # (the light also shows "rain on the way": it goes to the blue, not to its own look)
+                    back = (rain.held(dev_id, st) if rain is not None else None) or st
+                worker.submit(back if color is None else self._warning(st, color), instant=True)
         return True
 
     def _warning(self, st, color: RGB):
@@ -314,6 +320,9 @@ class NetWatch:
         to be the warning (micmute.effective asks this)."""
         if st is not None and dev_id == self.painted and st is self._seen and dev_id != self.m.micmute.painted:
             return self._warning(st, self.color())
+        rain = getattr(self.m, "rainwatch", None)           # (the next in line: rainwatch.py, which asks attention next)
+        if rain is not None:
+            return rain.effective(dev_id, st)
         attention = getattr(self.m, "attention", None)
         return attention.effective(dev_id, st) if attention is not None else st
 

@@ -33,7 +33,8 @@ log = logging.getLogger(__name__)
 FORECAST = "https://api.open-meteo.com/v1/forecast"
 GEOCODING = "https://geocoding-api.open-meteo.com/v1/search"
 FIELDS = "weather_code,temperature_2m,is_day,cloud_cover,precipitation,wind_speed_10m"
-EVERY = 15 * 60         # seconds between two questions, at the most
+RAIN_STEPS = 8          # 15-minute steps of the rain forecast to ask for (two hours: rainwatch.py only needs the next half hour)
+EVERY = 15 * 60        # seconds between two questions, at the most
 STALE = 3 * 3600        # seconds after which an old answer is no longer shown
 TIMEOUT = 6             # seconds to wait for Open-Meteo
 DEADLINE = 20           # seconds for a whole answer, however slowly it trickles in
@@ -198,6 +199,16 @@ class Weather:
 
     def url(self, lat: float, lon: float) -> str:
         return f"{FORECAST}?latitude={lat:.2f}&longitude={lon:.2f}&current={FIELDS}"
+
+    def rain_url(self, lat: float, lon: float) -> str:
+        """The question for "Show when rain is on the way" (rainwatch.py): the rain now and in 15-minute steps,
+        with times as plain seconds so no time zone has to be guessed. Only the rounded place is sent."""
+        return (f"{FORECAST}?latitude={lat:.2f}&longitude={lon:.2f}&current=precipitation"
+                f"&minutely_15=precipitation&forecast_minutely_15={RAIN_STEPS}&timeformat=unixtime&timezone=auto")
+
+    def fetch(self, url: str) -> dict:
+        """One question through the same fetch function the look uses (so one place to stub, and one timeout)."""
+        return self._fetch(url)
 
     def request(self, now: float):
         """The weather to show (dict from parse(), or None: "unknown"). Called by the engine each frame

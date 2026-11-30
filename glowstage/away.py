@@ -45,6 +45,10 @@ class Away:
 
     def set(self, reason: str, on: bool) -> None:
         """Windows says: locked / screen off / asleep, or not any more."""
+        if reason == "asleep":
+            drops = getattr(self.manager, "drops", None)     # (lights that drop while the PC sleeps or wakes aren't counted as drops)
+            if drops is not None:
+                drops.sleeping(on)
         with self._lock:
             was = bool(self.reasons)
             (self.reasons.add if on else self.reasons.discard)(reason)

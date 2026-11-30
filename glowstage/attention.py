@@ -807,10 +807,11 @@ def _held(m) -> set[str]:
 
 
 def _shows_something(m, dev_id: str) -> bool:
-    """Does this light show the muted microphone (micmute.py) or that the internet is down (netwatch.py)?
-    Neither has a pulse go over it."""
-    net = getattr(m, "netwatch", None)
-    return dev_id == m.micmute.painted or (net is not None and dev_id == net.painted)
+    """Does this light show the muted microphone (micmute.py), that the internet is down (netwatch.py) or that rain
+    is on the way (rainwatch.py)? None of them has a pulse go over it."""
+    net, rain = getattr(m, "netwatch", None), getattr(m, "rainwatch", None)
+    return (dev_id == m.micmute.painted or (net is not None and dev_id == net.painted)
+            or (rain is not None and dev_id == rain.painted))
 
 
 def _full_screen() -> str | None:

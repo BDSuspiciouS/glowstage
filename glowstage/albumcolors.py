@@ -145,6 +145,8 @@ try {
   $closed = [Console]::OpenStandardInput().ReadAsync($buffer, 0, 1)      # (done when Glowstage closes its end; the console reader's own ReadLineAsync blocks)
 } catch { Say @{ error = "start: $($_.Exception.Message)" }; exit 1 }
 $last = $null
+$coverTries = 0
+$hasCover = $false
 $lastError = ''
 while ($true) {
   if ($closed.IsCompleted) { break }
@@ -159,8 +161,10 @@ while ($true) {
     } else {
       $props = Wait-Op ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
       $key = "$($session.SourceAppUserModelId)|$($props.Title)|$($props.Artist)"
-      if ($key -ne $last) {
-        $last = $key
+      $fresh = $key -ne $last
+      if ($fresh) { $last = $key; $coverTries = 0; $hasCover = $false }
+      # (Windows sometimes has the cover a moment after the title: a song without one is asked again a few rounds)
+      if ($fresh -or (-not $hasCover -and $coverTries -lt 4)) {
         $has = $false
         if ($null -ne $props.Thumbnail) {
           try {
@@ -174,9 +178,13 @@ while ($true) {
             }
           } catch { Say @{ error = "cover: $($_.Exception.Message)" } }
         }
-        $line = @{ title = [string]$props.Title; artist = [string]$props.Artist; app = [string]$session.SourceAppUserModelId }
-        if ($has) { $line.cover = $cover }
-        Say $line
+        if (-not $has) { $coverTries++ }
+        if ($fresh -or $has) {
+          $hasCover = $has
+          $line = @{ title = [string]$props.Title; artist = [string]$props.Artist; app = [string]$session.SourceAppUserModelId }
+          if ($has) { $line.cover = $cover }
+          Say $line
+        }
       }
     }
     $lastError = ''
@@ -369,6 +377,8 @@ class AlbumColors:
 
     def _offer(self, colors, text: str, playing: bool) -> None:
         with self._lock:
+            if colors is None and self._pending is not None:      # (two songs between two frames: a cover that was found isn't lost to a next song without one)
+                colors = self._pending[0]
             self._pending = (colors, text, playing)
 
     # -- the colors
@@ -400,6 +410,17 @@ class AlbumColors:
             log.info("Couldn't keep the media reader going: %s", e)
         self._take(now)
         return {"colors": [tuple(int(round(v)) for v in c) for c in self._shown(now)], "text": self._text}
+
+    def show_colors(self) -> list[str]:
+        """The cover's colors for the light show: 2 to 5 different #rrggbb, or [] before any cover is known
+        (the show then uses its usual colors). A cover with a single color gets a soft sand beside it, as the
+        show needs two. Changes only when the cover does, never while the colors glide."""
+        out = list(dict.fromkeys(self._palette))
+        if not out:
+            return []
+        if len(out) < 2:
+            out.append(NEUTRAL_PALETTE[2] if out[0] != NEUTRAL_PALETTE[2] else NEUTRAL_PALETTE[0])
+        return out[:SLOTS]
 
     def describe(self) -> dict:
         """What the look's note shows: the song, and the colors the lights are gliding to."""

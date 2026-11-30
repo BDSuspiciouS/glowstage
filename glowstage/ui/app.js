@@ -375,10 +375,68 @@ function offlineNote(gone) {
         onclick: () => { S.offClosed = gone.map(d => d.id).join("|"); renderHomeNotes(); } })));
 }
 
+/* Home: a light that keeps dropping off and coming back (3 times or more in 24 hours, counted by the app: drops.py).
+   It works right now, so the note is quiet: no warning color. The advice is the same words as Check my setup
+   (DROP_TIPS in setup_check.py; a test keeps them equal). */
+const DROP_FIXED = "give it a fixed address in your router (a DHCP reservation)";
+const DROP_SIGNAL = `Check the Wi-Fi signal where it sits: move it or your router closer. Also ${DROP_FIXED}.`;
+const DROP_USB = "Try another USB port on the PC, one on the PC itself and not on a hub.";
+const DROP_TIPS = {
+  wled: `Switch off WiFi sleep in its WiFi settings, keep it on 2.4 GHz and near the router, and ${DROP_FIXED}.`,
+  hue: "Put the Hue bridge on a network cable instead of Wi-Fi, and check its Zigbee channel doesn't clash with your Wi-Fi channel. "
+    + "Also give the bridge a fixed address in your router (a DHCP reservation).",
+  govee: DROP_SIGNAL, lifx: DROP_SIGNAL, wiz: DROP_SIGNAL, yeelight: DROP_SIGNAL, shelly: DROP_SIGNAL,
+  twinkly: DROP_SIGNAL, magichome: DROP_SIGNAL,
+  openrgb: DROP_USB + " Check that OpenRGB keeps running.",
+  qmk: DROP_USB, razer: DROP_USB, steelseries: DROP_USB,
+  asrock_gpu: "Restart Glowstage. If it keeps happening, restart your PC.",
+  network: DROP_SIGNAL,
+};
+const dropTip = d => DROP_TIPS[d.kind] || DROP_TIPS.network;
+const dropWhen = d => d.drops.today ? "today" : "in the last 24 hours";
+const dropLine = d => `${d.name}: dropped ${d.drops.count} times ${dropWhen(d)}, last at ${clockTime(d.drops.last)}`;
+
+/** The lights that dropped 3 times or more in 24 hours (the app only sends `drops` from 3); `until` is when the oldest drops have aged out. */
+function droppingLights() {
+  const now = Date.now() / 1000;
+  return visible().filter(d => d.drops && d.drops.until > now);
+}
+
+function openDropAdvice(lights) {
+  openModal({
+    title: lights.length > 1 ? "Lights that keep dropping off" : `${lights[0].name} keeps dropping off`,
+    body: h("div", {},
+      h("p", { class: "hint", text: `${lights.length > 1 ? "These lights" : "This light"} stopped answering three or more times in the last 24 hours and came back each time. Glowstage counts it while it runs: nothing is saved or sent. A PC that sleeps doesn't count.` }),
+      h("ul", { class: "off-list", role: "list", "aria-label": "Lights that drop off" }, lights.map(d => h("li", {},
+        h("span", { class: "new-title", text: dropLine(d) }),
+        h("span", { class: "muted", text: dropTip(d) }))))),
+    ok: "Check my setup", cancel: true, cancelText: "Close",
+    onOk: () => { setTimeout(() => { if (typeof openCheck === "function") { go("setup"); openCheck(); } }, 0); return true; },
+  });
+}
+
+function dropsNote(lights) {
+  const many = lights.length > 1;
+  return h("div", { class: "note card note-drops", role: "status" },
+    h("span", { class: "note-icon" }, icon("strip")),
+    h("div", { class: "note-text" },
+      h("strong", { role: "heading", "aria-level": "2", text: many ? `${lights.length} lights keep dropping off` : `${lights[0].name} keeps dropping off` }),
+      many ? h("ul", { class: "off-list", role: "list" }, lights.map(d => h("li", {}, h("span", { class: "muted", text: dropLine(d) }))))
+        : h("span", { class: "muted", text: `Dropped ${lights[0].drops.count} times ${dropWhen(lights[0])}, last at ${clockTime(lights[0].drops.last)}. It answers now, but this can make the light show stutter.` })),
+    h("div", { class: "note-actions" },
+      h("button", { class: "btn", type: "button", text: "What to do",
+        "aria-label": many ? "What to do about the lights that keep dropping off" : `What to do about ${lights[0].name} dropping off`,
+        onclick: () => openDropAdvice(lights) }),
+      h("button", { class: "btn btn-quiet", type: "button", text: "Close", "aria-label": "Close this note",
+        onclick: () => { S.dropsClosed = lights.map(d => d.id).join("|"); renderHomeNotes(); } })));
+}
+
 function renderHomeNotes() {
   const host = $("#home-notes");
   const gone = offlineLights();
   const showOff = gone.length && S.offClosed !== gone.map(d => d.id).join("|");
+  const dropping = droppingLights();
+  const showDrops = dropping.length && S.dropsClosed !== dropping.map(d => d.id).join("|");
   const up = S.data.update;
   const upd = S.data.updating || {};
   const busy = ["downloading", "checking", "installing"].includes(upd.state);
@@ -413,7 +471,7 @@ function renderHomeNotes() {
   const news = !S.newsClosed && S.data.whatsNew;
   const asking = (S.data.openrgb || {}).status === "asking";   // a Windows prompt for OpenRGB waits for an answer
   const sig = JSON.stringify([asking, home && [home.plan, home.going], showUpdate && up, showSupport, S.data.auto, upd.state, upd.ready, Math.round((upd.progress || 0) * 50), upd.message,
-    sleep && sleep.until, wake && wake.until, cycle && [cycle.now, cycle.next, cycle.at], focus && [focus.phase, focus.label, focus.text], countdowns.map(c => [c.id, c.state, c.name, c.state === "running" ? Math.round(c.at / 20) : 0]), breathe && [breathe.phase, breathe.label, breathe.text], !!S.data.wallpaper, paused, night && [night.max, night.until], news && news.version, showOff && gone.map(d => [d.id, d.name, d.error]), S.offChecking]);
+    sleep && sleep.until, wake && wake.until, cycle && [cycle.now, cycle.next, cycle.at], focus && [focus.phase, focus.label, focus.text], countdowns.map(c => [c.id, c.state, c.name, c.state === "running" ? Math.round(c.at / 20) : 0]), breathe && [breathe.phase, breathe.label, breathe.text], !!S.data.wallpaper, paused, night && [night.max, night.until], news && news.version, showOff && gone.map(d => [d.id, d.name, d.error]), S.offChecking, showDrops && dropping.map(d => [d.id, d.name, d.drops.count, d.drops.last, d.drops.today])]);
   if (host.dataset.sig === sig) return;
   host.dataset.sig = sig;
   // (the notes are rebuilt when what they say changes, every minute for the focus timer: a button
@@ -527,6 +585,7 @@ function renderHomeNotes() {
           host.dataset.sig = ""; renderHomeNotes();
         } }))) : null,
     showOff ? offlineNote(gone) : null,
+    showDrops ? dropsNote(dropping) : null,
     showSupport ? h("div", { class: "note card note-support" },
       h("span", { class: "note-icon" }, icon("heart")),
       h("div", { class: "note-text" }, h("strong", { text: "Enjoying Glowstage?" }),
@@ -3344,7 +3403,7 @@ function showNote(show, audio) {
     : show.aiError ? `${show.aiError}; style from the tempo: ${show.style}` : `Style: ${show.style} (the AI is still listening)`;
   const tempo = show.bpm ? ` · ${show.bpm} BPM${show.half ? " (half time)" : ""}` : "";
   const chord = show.chord ? ` · colors follow the chords (${show.chord})` : "";
-  const mine = show.mine ? " · in your colors" : "";
+  const mine = show.mine ? (showSource() === "album" ? " · in the colors of the album cover" : " · in your colors") : "";
   return `${genre} · ${SHOW_SECTIONS[show.section] || show.section}${tempo}${chord}${mine}. Speed sets how wild it gets.`;
 }
 
@@ -3531,18 +3590,29 @@ function renderListen(audio) {
   note.textContent = audio.missing ? "The microphone isn't there. The show waits for it and uses it again when it's back. " + MIC_NOTE : MIC_NOTE;
 }
 
-/* Colors of the show: "Follow the music" (none saved) or "My colors" (2 to 5 of your own). */
+/* Colors of the show: "Follow the music" (none saved), "My colors" (2 to 5 of your own) or "From the album cover". */
 const SHOW_COLORS_MIN = 2, SHOW_COLORS_MAX = 5;
 const showColors = () => (S.data.settings.show_colors || []).filter(c => hexToRgb(c));
+/** Where the colors come from: the album cover when chosen, otherwise your own colors when there are some (as the app has always done). */
+const showSource = () => S.data.settings.show_colors_source === "album" ? "album" : showColors().length >= SHOW_COLORS_MIN ? "mine" : "music";
 
 function renderShowColors() {
-  const list = showColors(), mine = list.length >= SHOW_COLORS_MIN;
-  $("#show-colors-music").setAttribute("aria-checked", String(!mine));
+  const list = showColors(), source = showSource(), mine = source === "mine", album = source === "album";
+  $("#show-colors-music").setAttribute("aria-checked", String(source === "music"));
   $("#show-colors-mine").setAttribute("aria-checked", String(mine));
+  $("#show-colors-album").setAttribute("aria-checked", String(album));
   rovingRadios($("#show-colors-music").parentElement);
-  $("#show-colors-sub").textContent = mine
-    ? "Every color of the show comes from yours; the moves stay the same. Dark and grey picks are brightened for LEDs."
+  const a = (S.data && S.data.album) || {}, covers = (a.colors || []).filter(c => hexToRgb(c));
+  $("#show-colors-sub").textContent = album
+    ? (covers.length ? "The colors of the cover of what's playing, changing with each song. Glowstage only reads what Windows' media flyout shows."
+        : "No cover yet, so the show uses the music's own colors until one plays. Glowstage only reads what Windows' media flyout shows.")
+    : mine ? "Every color of the show comes from yours; the moves stay the same. Dark and grey picks are brightened for LEDs."
     : "The music picks them: each style has its own, and they follow the chords.";
+  $("#show-colors-album-box").hidden = !album;
+  if (album) {
+    setText($("#show-album-now"), a.playing && a.text ? `Now: ${a.text}` : covers.length ? "Nothing playing right now, the last cover's colors stay" : "Nothing playing right now");
+    fill($("#show-album-dots"), covers.map(c => h("span", { class: "fx-dot", role: "img", "aria-label": `A color of the cover: ${c}`, style: `background:${c}` })));
+  }
   $("#show-colors-box").hidden = !mine;
   const row = $("#show-colors");
   if (!mine) { $("#show-colors-tray").hidden = true; row.dataset.key = ""; return; }
@@ -3578,6 +3648,7 @@ async function setShowColors(list) {
   const r = await callRaw("set_show_colors", list);
   if (!r || r.ok === false) { toast((r && r.error) || "Something went wrong", true); return; }
   S.data.settings.show_colors = list;     // (shown at once; the next refresh confirms it)
+  S.data.settings.show_colors_source = list.length ? "mine" : "music";
   renderShowColors();
   refresh(true);
 }
@@ -3600,12 +3671,22 @@ function pasteShowColors() {
       const r = await callRaw("set_show_colors", colors);
       if (!r || r.ok === false) return (r && r.error) || "That didn't work";
       S.data.settings.show_colors = colors;
+      S.data.settings.show_colors_source = "mine";
       renderShowColors();
       refresh(true);
       toast(`The light show uses ${colors.length} colors`);
       return true;
     },
   });
+}
+
+/** "From the album cover" (or back to "My colors" with the colors you picked before): the show takes the colors of the cover. */
+async function setShowSource(source) {
+  const r = await callRaw("set_show_colors_source", source);
+  if (!r || r.ok === false) { toast((r && r.error) || "Something went wrong", true); return; }
+  S.data.settings.show_colors_source = source;
+  renderShowColors();
+  refresh(true);
 }
 
 /** "My colors" starts from your recent colors (or two festival ones) so the show has something to use at once. */
@@ -4100,8 +4181,12 @@ function bindStatic() {
     send(running.length ? running.map(d => d.id) : null, { speed: v }, "speed:show");
   }, 1);
   $("#show-strobe").addEventListener("change", async e => { await call("set_setting", "show_strobe", e.target.checked); refresh(true); });
-  $("#show-colors-music").addEventListener("click", () => { if (showColors().length) setShowColors([]); });
-  $("#show-colors-mine").addEventListener("click", () => { if (showColors().length < SHOW_COLORS_MIN) startMyColors(); });
+  $("#show-colors-music").addEventListener("click", () => { if (showSource() !== "music") setShowColors([]); });
+  $("#show-colors-mine").addEventListener("click", () => {
+    if (showSource() === "mine") return;
+    if (showColors().length < SHOW_COLORS_MIN) startMyColors(); else setShowSource("mine");     // (the colors you picked before the cover are still there)
+  });
+  $("#show-colors-album").addEventListener("click", () => { if (showSource() !== "album") setShowSource("album"); });
   $("#show-colors-paste").addEventListener("click", pasteShowColors);
   $("#fx-mine-paste").addEventListener("click", pasteFxMine);
   $("#show-colors-pick").addEventListener("change", e => { addShowColor(e.target.value); rememberColor(e.target.value); });

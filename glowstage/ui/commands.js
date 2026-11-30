@@ -490,6 +490,8 @@ const Commands = (() => {
       words: "call meeting zoom teams webcam camera mic microphone video call look" },
     { name: "Show when the internet is down", where: "Setup · Automatic", go: "net-watch",
       words: "internet connection offline down network wifi wi-fi router lag disconnected outage warning light ping stream streamer gamer" },
+    { name: "Show when rain is on the way", where: "Setup · Automatic", go: "rain-watch",
+      words: "rain weather forecast buienradar raining wet cycle cycling bike bicycle fiets walk walking umbrella jacket leave now blue light open-meteo" },
     { name: "Pulse when a program wants your attention", where: "Setup · Automatic", go: "attention",
       words: "attention notification notifications notify taskbar flash flashing message call discord whatsapp teams alert ping soft glow" },
     { name: "OK to wake: amber at bedtime, green to get up", where: "Setup · Schedule", go: "ok-to-wake",

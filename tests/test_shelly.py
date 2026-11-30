@@ -462,6 +462,15 @@ class TestNoAnswer(ShellyCase):
             dev._failed()
         self.assertEqual(dev._blocked_until - now[0], shelly.BACKOFF_MAX)
 
+    def test_a_light_that_has_been_gone_for_a_day_still_gets_its_wait(self):
+        fake = self.fake("bulb")
+        now = [0.0]
+        dev = device(fake)
+        dev.clock = lambda: now[0]
+        dev._fails = 1100          # (one failed try a minute, for most of a day)
+        dev._failed()
+        self.assertEqual(dev._blocked_until - now[0], shelly.BACKOFF_MAX)
+
     def test_a_stream_to_a_dead_light_stops_after_a_few_tries(self):
         fake = self.fake("bulb")
         dev = self.connected(fake)

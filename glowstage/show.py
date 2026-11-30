@@ -80,6 +80,22 @@ def clean_show_colors(colors) -> list[str]:
     return out
 
 
+SHOW_COLOR_SOURCES = ("music", "mine", "album")
+
+
+def colors_source(settings) -> str:
+    """Where the show's colors come from: "album" (the cover of what's playing), "mine" (2 to 5 colors the person
+    picked) or "music" (the genre's own). Settings from before the album choice have no source: they are "mine"
+    when colors were picked and "music" otherwise, exactly as they were. A damaged value counts as not set."""
+    settings = settings if isinstance(settings, dict) else {}
+    if settings.get("show_colors_source") == "album":
+        return "album"
+    try:
+        return "mine" if clean_show_colors(settings.get("show_colors")) else "music"
+    except ValueError:
+        return "music"
+
+
 def led_color(h: str) -> np.ndarray:
     """A picked color made for LEDs, keeping what the person chose as far as it can: a grey
     can't be shown (a grey LED is a dim white), so it becomes a soft warm white, and a dark

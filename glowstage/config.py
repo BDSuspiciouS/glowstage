@@ -109,6 +109,7 @@ DEFAULTS = {
                  "lights_on_at_startup": True, "pc_lights_off_at_shutdown": True,
                  "room_lights_off_at_shutdown": True, "show_strobe": True,
                  "show_colors": [],      # the light show in your own colors: 2-5 as #rrggbb, [] = the colors follow the music
+                 "show_colors_source": "music",   # where the show's colors come from: "music", "mine" (show_colors) or "album" (the cover of what's playing: albumcolors.py). A config without it goes by show_colors, as before
                  "show_input": "",       # what the light show listens to: "" = what the PC plays, "default" = Windows' default microphone, or a microphone's id (audio.py)
                  "soft_flashes": False,  # no light jumps: every look brightens and dims softly (soft.py)
                  "colorblind_signals": False,   # signals that tell red from green use orange and blue instead (signals.py)
@@ -122,6 +123,8 @@ DEFAULTS = {
                  "mic_mute_color": "",   # ... in what color ("" = red)
                  "net_watch": False,     # one light turns a dim warning color while the PC has no internet (netwatch.py)
                  "net_watch_light": "",  # ... which light (its id)
+                 "rain_watch": False,    # one light turns a soft blue while rain is expected within 30 minutes (rainwatch.py)
+                 "rain_watch_light": "", # ... which light (its id)
                  "volume_keys": False,   # the number keys of a per-key keyboard show the volume for a moment when it changes (volume.py)
                  "volume_color": "",     # ... in what color ("" = white)
                  "timer_keys": False,    # the F-keys of a per-key keyboard show how much of the focus or sleep timer is left (timerkeys.py)

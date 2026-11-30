@@ -65,6 +65,8 @@ class Device:
     glide = 0.35                 # seconds a new color, brightness or on/off takes ("How lights change", GLIDES)
     moment = 0.35                # ... for the change being applied now: 0 for a drag or a flash (DeviceWorker sets it)
     overlay = None               # (light, brightness %) -> {pixel: color} | None: keys to light on top of a plain color (lockkeys.py; the manager sets it)
+    on_drop = None               # (light) -> None: told when it stops answering after it did (drops.py; the manager sets it)
+    _online = False
 
     def __init__(self, dev_id: str, name: str):
         self.id = dev_id
@@ -74,6 +76,21 @@ class Device:
         self.pixel_count = 0
         self.streaming = False
         self.lock = threading.RLock()
+
+    @property
+    def online(self) -> bool:
+        return self._online
+
+    @online.setter
+    def online(self, value: bool) -> None:
+        """The one place that tells a light stopped answering: from answering to not answering counts
+        once as a drop (drops.py), however often it is then marked offline again or retried."""
+        was, self._online = self._online, bool(value)
+        if was and not self._online and self.on_drop is not None:
+            try:
+                self.on_drop(self)
+            except Exception:
+                pass            # (counting never gets in the way of a light going offline)
 
     # ---- balance: what the light is sent, so that it looks like the others -------------------
 

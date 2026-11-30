@@ -186,7 +186,10 @@ class ShellyDevice(Device):
     def _failed(self) -> None:
         self._fails += 1
         if self._fails >= FAILS_BEFORE_BACKOFF:
-            wait = min(BACKOFF_MAX, BACKOFF_BASE * 2 ** (self._fails - FAILS_BEFORE_BACKOFF))
+            # (the doubling stops at the ceiling for good: a light unplugged for a day has failed over a thousand
+            # times, and 2 ** 1000 no longer fits a float, which would end the waiting and the answer with it)
+            steps = min(self._fails - FAILS_BEFORE_BACKOFF, 16)
+            wait = min(BACKOFF_MAX, BACKOFF_BASE * 2 ** steps)
             self._blocked_until = self.clock() + wait
 
     def _rpc(self, method: str, params: dict | None = None, timeout: float | None = None):

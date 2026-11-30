@@ -3,11 +3,14 @@
    Flags go in the address (?offline&groups): offline, locked, groups, update, asking, port, ... Each is explained where it is used below.
    The internet watch (a light that warns when the PC has no internet): ?netwatch it is on with the Desk strip, ?netwatch=down the internet is down
    (the light shows the warning), ?netwatch=unknown Windows can't tell.
+   The rain watch (a light that turns blue when rain is on the way): ?rain it is on with the Desk strip and rain is expected (the light is blue),
+   ?rain=now it is raining, ?rain=dry the forecast is dry, ?rain=unknown the forecast can't be had.
    The countdown (a kitchen timer in light): ?countdown two that run (Tea and Pizza), ?countdownring one that rings and one that runs.
    The first start and the empty states:
      ?fresh       a first start: no lights found yet, no groups, schedules or looks per program, OpenRGB not installed, the welcome tour not done
      ?nolights    a search that found no lights at all (OpenRGB runs and has nothing to light)
      ?alloffline  every light has stopped answering
+     ?drops       the Desk strip has dropped off 7 times today: Home's quiet note, and a row in Check my setup (?check opens it)
      ?nopresets   every preset deleted */
 (() => {
   const OFFLINE = /[?&]offline\b/.test(location.search);   // ?offline: two lights stop answering
@@ -253,6 +256,7 @@
       keys: [{ id: "scroll", label: "Scroll Lock" }, { id: "pause", label: "Pause" }, { id: "esc", label: "Esc" }, { id: "caps", label: "Caps Lock" }, { id: "num", label: "Num Lock" }],
       keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard", keys: ["Scroll Lock", "Pause", "Esc", "Caps Lock"] }] },
     netWatch: { on: /[?&]netwatch/.test(location.search), light: /[?&]netwatch/.test(location.search) ? "wled:1" : "", shown: false, state: "", text: "" },    // (filled in by netWatchMock below)
+    rainWatch: { on: /[?&]rain\b/.test(location.search), light: /[?&]rain\b/.test(location.search) ? "wled:1" : "", shown: false, state: "", text: "" },    // (filled in by rainWatchMock below)
     timerKeys: { on: /[?&]timerkeys\b/.test(location.search), shown: false,
       keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard" }] },
     gameKeys: { on: /[?&]gamekeys\b/.test(location.search), more: [], color: "", shown: false,
@@ -281,11 +285,12 @@
         inGame: /[?&]wt\b/.test(location.search), inVehicle: /[?&]wt\b/.test(location.search), kind: "air" },
       racing: { on: /[?&]racing\b/.test(location.search), forzaPort: 5300, f1Port: 20777, outgaugePort: 4444, gt7Address: "", receiving: /[?&]racing\b/.test(location.search),
         inRace: /[?&]racing\b/.test(location.search), game: (location.search.match(/[?&]racing=(Forza|F1 24|BeamNG.drive|Live for Speed|DiRT \/ GRID|iRacing|Assetto Corsa|Automobilista 2|Gran Turismo 7)/) || [])[1] || "Forza", seen: "", problem: "" } },
-    settings: { recent_colors: ["#ff8800", "#2d9cff", "#ffb46b", "#9b59ff", "#00e0a0"], close_to_tray: true, start_minimized: false, restore_on_launch: true, autostart: false, show_strobe: true, glide: "smooth", theme: (location.search.match(/[?&]theme=(light|system|dark)/) || [])[1] || "dark", show_colors: /[?&]mycolors/.test(location.search) ? ["#ff3ca0", "#00d9ff", "#ffd000"] : [], soft_flashes: /[?&]soft/.test(location.search), colorblind_signals: /[?&]colorblind/.test(location.search), newyear_countdown: /[?&]newyear/.test(location.search), auto_show: /[?&]auto=music/.test(location.search), show_input: appAsked ? `app:${appAsked}` : micAsked === "usb" ? "mic-usb" : micAsked, auto_game: "preset:Gaming", auto_video: "", auto_call: /[?&]auto=call/.test(location.search) ? "preset:Gaming" : "", auto_live: /[?&](auto=live|obs)/.test(location.search) ? "preset:Focus" : "",
+    settings: { recent_colors: ["#ff8800", "#2d9cff", "#ffb46b", "#9b59ff", "#00e0a0"], close_to_tray: true, start_minimized: false, restore_on_launch: true, autostart: false, show_strobe: true, glide: "smooth", theme: (location.search.match(/[?&]theme=(light|system|dark)/) || [])[1] || "dark", show_colors: /[?&]mycolors/.test(location.search) ? ["#ff3ca0", "#00d9ff", "#ffd000"] : [], show_colors_source: /[?&]albumshow/.test(location.search) ? "album" : /[?&]mycolors/.test(location.search) ? "mine" : "music", soft_flashes: /[?&]soft/.test(location.search), colorblind_signals: /[?&]colorblind/.test(location.search), newyear_countdown: /[?&]newyear/.test(location.search), auto_show: /[?&]auto=music/.test(location.search), show_input: appAsked ? `app:${appAsked}` : micAsked === "usb" ? "mic-usb" : micAsked, auto_game: "preset:Gaming", auto_video: "", auto_call: /[?&]auto=call/.test(location.search) ? "preset:Gaming" : "", auto_live: /[?&](auto=live|obs)/.test(location.search) ? "preset:Focus" : "",
       obs_scenes: /[?&]obs/.test(location.search) ? { "Starting soon": "preset:Chill", "Gameplay": "preset:Gaming", "Old scene": "preset:Cozy" } : {},
       lock_keys: /[?&]lockkeys/.test(location.search), lock_keys_which: ["caps", "num", "scroll"], lock_keys_color: "",
       mic_mute_key: /[?&]micmute/.test(location.search) ? "scroll" : "", mic_mute_light: "", mic_mute_call: false, mic_mute_color: "",
       net_watch: /[?&]netwatch/.test(location.search), net_watch_light: /[?&]netwatch/.test(location.search) ? "wled:1" : "",
+      rain_watch: /[?&]rain\b/.test(location.search), rain_watch_light: /[?&]rain\b/.test(location.search) ? "wled:1" : "",
       volume_keys: /[?&]volume\b/.test(location.search), volume_color: "", timer_keys: /[?&]timerkeys\b/.test(location.search), hotkey_keys_glow: /[?&]hotkeyglow\b/.test(location.search),
       game_keys: /[?&]gamekeys\b/.test(location.search), game_keys_more: [], game_keys_color: "",
       attention: /[?&]attention/.test(location.search), attention_lights: "", attention_color: "#ffb000", attention_glow: false, attention_glow_light: "", attention_full_screen: true,
@@ -302,6 +307,16 @@
       text: !watching ? "" : state === "down" ? "Internet: down for 2 minutes" : state === "unknown" ? "Internet: can't tell on this PC" : "Internet: connected" });
   }
   netWatchMock();
+  // The rain watch: what rainwatch.py tells the window, from the switch, the light and the flag in the address.
+  function rainWatchMock() {
+    const flag = (location.search.match(/[?&]rain=(now|dry|unknown)/) || [])[1] || "";
+    const s = data.settings, rw = data.rainWatch;
+    const watching = !!s.rain_watch && !!s.rain_watch_light;
+    const state = !watching ? "off" : flag === "now" ? "now" : flag === "dry" ? "dry" : flag === "unknown" ? "unknown" : "soon";
+    Object.assign(rw, { on: !!s.rain_watch, light: s.rain_watch_light || "", state, shown: state === "soon" || state === "now",
+      text: { now: "Raining now", dry: "Dry for the next 30 minutes", unknown: "Can't tell right now", soon: "Rain expected around 17:45" }[state] || "" });
+  }
+  rainWatchMock();
   // The empty states (see the top): the same sample data with the lights, and what hangs on them, taken away.
   const FRESH = /[?&]fresh\b/.test(location.search), NOLIGHTS = FRESH || /[?&]nolights\b/.test(location.search);
   if (NOLIGHTS) {
@@ -317,11 +332,32 @@
     for (const d of data.devices) Object.assign(d, { online: false, error: d.error || "Not responding" });
     Object.assign(data, { offlineAge: 120, show: null });
   }
+  if (/[?&]drops\b/.test(location.search)) {   // ?drops: the Desk strip has dropped off 7 times today (Home's note, and a row in Check my setup)
+    const strip = data.devices.find(d => d.id === "wled:1");
+    strip.drops = { count: 7, last: Date.now() / 1000 - 40 * 60, today: true, until: Date.now() / 1000 + 6 * 3600 };
+  }
   if (/[?&]nopresets\b/.test(location.search)) data.presets = [];
   const wledFx = ["Android", "Aurora", "Blink", "Bouncing Balls", "Breathe", "Candle", "Chase", "Colorloop", "Fire 2012",
     "Fireworks", "Lake", "Meteor", "Noise 1", "Pacifica", "Plasma", "Rainbow", "Ripple", "Sinelon", "Twinkle", "Wipe"]
     .map((name, i) => ({ id: String(i + 1), name }));
   const ok = result => Promise.resolve({ ok: true, result });
+
+  /** The light show's colors: its look follows where they come from ("In your colors" for your own and for a cover that is known). */
+  function showColorsMock() {
+    const source = data.settings.show_colors_source, mine = source === "mine" || (source === "album" && data.album.colors.length > 0);
+    if (data.show) Object.assign(data.show, { mine, chord: mine ? "" : "Am in C" });
+    data.revision++;
+  }
+  if (data.settings.show_colors_source === "album") showColorsMock();      // (?albumshow: the Light show page starts on the cover's colors)
+  // ?album: the song changes every 12 seconds (the cover's colors with it), so the show's "From the album cover" can be seen following it
+  if (/[?&]album/.test(location.search)) {
+    const songs = [
+      { text: "Golden Hour – Lena Marsh", playing: true, colors: ["#e0a13c", "#b8466e", "#3b5ba8", "#f1dcc0"] },
+      { text: "Night Swim – The Quiet Hours", playing: true, colors: ["#2f6fd6", "#27b7a4", "#7a4fd6", "#9fd8ff"] },
+      { text: "Red Clay Road – Juniper & Co", playing: true, colors: ["#d6452f", "#e8a23c", "#8c3b2a"] }];
+    let at = 0;
+    setInterval(() => { at = (at + 1) % songs.length; data.album = { ...songs[at] }; showColorsMock(); }, 12000);
+  }
 
   /** The colors over the lights that are on (the real app places each light where it stands on the stage; here it is the order on the page). */
   function spreadOverLights(colors) {
@@ -423,6 +459,7 @@
     if (s.away_lights) add("away_lights", "When you step away", `When the PC locks, its screen goes off or it sleeps, ${s.away_lights === "pc" ? "the PC's lights" : "all your lights"} go off.`, "away_lights");
     if (s.attention) add("attention", "Pulse when a program wants you", "A soft pulse on all lights when a program flashes its taskbar button.", "attention");
     if (s.net_watch) add("net_watch", "Internet is down", `${light(s.net_watch_light)} turns a dim warning color while the PC has no internet.`, "net-watch");
+    if (s.rain_watch) add("rain_watch", "Rain on the way", `${light(s.rain_watch_light)} turns a soft blue while rain is expected in the next 30 minutes.`, "rain-watch");
     const mine = (data.schedules || []).filter(x => x.enabled !== false);
     if (mine.length) {
       const next = mine.find(x => /^\d\d:\d\d$/.test(x.time)) || mine[0], what = next.action.startsWith("preset:") ? next.action.slice(7) : next.action === "off" ? "All off" : "All on";
@@ -587,6 +624,8 @@
     const f = this.fixed;
     return [
       R("lights", "Lights", "warn", "8 lights found, 7 answering.", { details: ["Shapes: Not responding. Check it has power. If it was reset, pair it again in Setup."], action: { do: "search", label: "Search now" } }),
+      ...(/[?&]drops\b/.test(location.search) ? [R("drops_wled:1", "Connection: Desk strip", "warn", `Desk strip lost its connection 7 times today (last at ${new Date(Date.now() - 40 * 60e3).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}).`,
+        { tip: "Switch off WiFi sleep in its WiFi settings, keep it on 2.4 GHz and near the router, and give it a fixed address in your router (a DHCP reservation)." })] : []),
       f.has("start_openrgb") ? R("openrgb", "OpenRGB", "ok", "OpenRGB is running and found 2 devices in your PC.")
         : R("openrgb", "OpenRGB", "bad", "OpenRGB isn't running, so the lights in your PC can't be reached.", { action: { do: "start_openrgb", label: "Start OpenRGB" } }),
       R("network", "Network lights", "ok", "This PC is on your network (192.168.1.23); 6 network lights found, last looked 12 seconds ago."),
@@ -776,6 +815,7 @@
       if (k.startsWith("volume_")) Object.assign(data.volumeKeys, { on: !!data.settings.volume_keys, color: data.settings.volume_color });
       if (k.startsWith("mic_mute")) Object.assign(data.micMute, { key: data.settings.mic_mute_key, light: data.settings.mic_mute_light, call: !!data.settings.mic_mute_call, color: data.settings.mic_mute_color });
       if (k.startsWith("net_watch")) netWatchMock();
+      if (k.startsWith("rain_watch")) rainWatchMock();
       if (k.startsWith("attention")) Object.assign(data.attention, { on: !!data.settings.attention, lights: data.settings.attention_lights, color: data.settings.attention_color,
         glow: !!data.settings.attention_glow, glowLight: data.settings.attention_glow_light, fullScreen: data.settings.attention_full_screen !== false });
       data.revision++; return ok();
@@ -984,8 +1024,16 @@
       if (clean.length && clean.length < 2) return Promise.resolve({ ok: false, error: "Pick at least 2 different colors" });
       if (clean.length > 5) return Promise.resolve({ ok: false, error: "Pick up to 5 colors" });
       data.settings.show_colors = clean;
-      if (data.show) Object.assign(data.show, { mine: clean.length > 0, chord: clean.length ? "" : "Am in C" });
-      data.revision++;
+      data.settings.show_colors_source = clean.length ? "mine" : "music";
+      showColorsMock();
+      return ok();
+    },
+    set_show_colors_source: source => {
+      if (!["music", "mine", "album"].includes(source)) return Promise.resolve({ ok: false, error: "Choose the colors from the list" });
+      if (source === "mine" && data.settings.show_colors.length < 2) return Promise.resolve({ ok: false, error: "Pick your colors first" });
+      if (source === "music") data.settings.show_colors = [];
+      data.settings.show_colors_source = source;
+      showColorsMock();
       return ok();
     },
     set_show_sync: ms => { data.audio.sync = ms === null ? { ms: data.audio.source && !data.audio.app ? 0 : 200, auto: true } : { ms, auto: false }; return ok(); },

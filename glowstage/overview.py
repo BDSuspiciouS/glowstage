@@ -18,6 +18,7 @@ import logging
 import time
 
 from . import sound_alerts
+from .show import colors_source
 
 log = logging.getLogger(__name__)
 
@@ -152,7 +153,8 @@ def wallpaper(c: Ctx):
 
 def light_show(c: Ctx):
     if c.m.show_running():
-        return item("show", "Light show", "Your lights move to the music.", "page:show")
+        album = colors_source(c.s) == "album"
+        return item("show", "Light show", "Your lights move to the music" + (", in the colors of the album cover." if album else "."), "page:show")
 
 
 def paused(c: Ctx):
@@ -238,6 +240,12 @@ def internet_down(c: Ctx):
     if c.s.get("net_watch"):
         return item("net_watch", "Internet is down", f"{_light(c.m, c.s.get('net_watch_light'))} turns a dim warning color while the PC has no internet.",
                     "net-watch")
+
+
+def rain_on_the_way(c: Ctx):
+    if c.s.get("rain_watch"):
+        return item("rain_watch", "Rain on the way", f"{_light(c.m, c.s.get('rain_watch_light'))} turns a soft blue while rain is expected in the next 30 minutes.",
+                    "rain-watch")
 
 
 def lock_keys(c: Ctx):
@@ -416,7 +424,7 @@ ITEMS = (countdown, focus, sleep_timer, waking, breathe, cycle, wallpaper, light
          games, full_screen_look("auto_game", "A game in full screen", "a game is full screen"),
          full_screen_look("auto_video", "A video in full screen", "a video is full screen"),
          full_screen_look("auto_call", "A call", "your camera or microphone is on"),
-         on_air, obs_scenes, app_looks, music, stepping_away, attention, sounds, mic_mute, internet_down, lock_keys,
+         on_air, obs_scenes, app_looks, music, stepping_away, attention, sounds, mic_mute, internet_down, rain_on_the_way, lock_keys,
          volume_keys, timer_keys, game_keys, hotkey_glow,
          schedules, wake_up, night_limit, quiet_hours, ok_to_wake, break_reminders, presence, new_year,
          phone, home_assistant, hotkeys, updates)

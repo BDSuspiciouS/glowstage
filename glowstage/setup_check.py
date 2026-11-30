@@ -55,6 +55,24 @@ OFFLINE_TIPS = {
 }
 DEFAULT_TIP = "Check it has power and is on your network."
 
+# For a light that keeps dropping off and coming back (drops.py): what helps for its kind. Every network light
+# gets "a fixed address in your router" (its address changing is the most common reason). The same words as
+# Home's dialog (DROP_TIPS in app.js; a test keeps them equal). "network" is for any other network light.
+FIXED_ADDRESS = "give it a fixed address in your router (a DHCP reservation)"
+SIGNAL_TIP = f"Check the Wi-Fi signal where it sits: move it or your router closer. Also {FIXED_ADDRESS}."
+USB_TIP = "Try another USB port on the PC, one on the PC itself and not on a hub."
+DROP_TIPS = {
+    "wled": f"Switch off WiFi sleep in its WiFi settings, keep it on 2.4 GHz and near the router, and {FIXED_ADDRESS}.",
+    "hue": "Put the Hue bridge on a network cable instead of Wi-Fi, and check its Zigbee channel doesn't clash with your Wi-Fi channel. "
+           "Also give the bridge a fixed address in your router (a DHCP reservation).",
+    "govee": SIGNAL_TIP, "lifx": SIGNAL_TIP, "wiz": SIGNAL_TIP, "yeelight": SIGNAL_TIP, "shelly": SIGNAL_TIP,
+    "twinkly": SIGNAL_TIP, "magichome": SIGNAL_TIP,
+    "openrgb": USB_TIP + " Check that OpenRGB keeps running.",
+    "qmk": USB_TIP, "razer": USB_TIP, "steelseries": USB_TIP,
+    "asrock_gpu": "Restart Glowstage. If it keeps happening, restart your PC.",
+    "network": SIGNAL_TIP,
+}
+
 RAM_TIP_ADMIN = "Memory (RAM) and some motherboard lighting only appear when OpenRGB runs as administrator."
 RAM_TIP_PAWNIO = "Memory (RAM) lighting needs the PawnIO driver (pawnio.eu) and OpenRGB running as administrator."
 PUBLIC_TIP = "Your network is set to Public, so phones may not reach Glowstage. Set it to Private in Windows Settings → Network & internet (open your connection and choose Private network). Glowstage never changes that for you."
@@ -65,6 +83,11 @@ def offline_tip(kind: str) -> str:
         return OFFLINE_TIPS[kind]
     driver = drivers().get(kind)
     return OFFLINE_TIPS["hue"] if driver is not None and driver.hub else DEFAULT_TIP
+
+
+def drop_tip(kind: str) -> str:
+    """What helps a light of this kind that keeps dropping off."""
+    return DROP_TIPS.get(kind) or DROP_TIPS["network"]
 
 
 @dataclass
@@ -166,6 +189,27 @@ def check_lights(app, p: Probes) -> Result:
     level = BAD if answering == 0 and gone else WARN
     return Result("lights", "Lights", level, f"{found}, {answering} answering.", details,
                   act("search", "Search now") if any(d["kind"] in drivers() for d in gone) else None)
+
+
+def check_drops(app, p: Probes) -> list[Result] | None:
+    """A light that stopped answering 3 times or more in the last 24 hours (and came back each time)
+    gets a row of its own: it looks fine now, but it is why a show stutters or a schedule was missed."""
+    drops = getattr(app.manager, "drops", None)
+    if drops is None:
+        return None
+    hidden = set(app.config["hidden"])
+    now = p.now()
+    out: list[Result] = []
+    for dev in list(app.manager.devices.values()):
+        t = None if dev.id in hidden else drops.trouble(dev.id)
+        if not t:
+            continue
+        when = day(t["last"], now).replace("today at", "at")        # ("last at 21:14", "last yesterday at 21:14")
+        span = "today" if t["today"] else "in the last 24 hours"
+        out.append(Result(f"drops_{dev.id}", f"Connection: {dev.name}", WARN,
+                          f"{dev.name} lost its connection {t['count']} times {span} (last {when}).",
+                          tip=drop_tip(dev.kind)))
+    return out or None
 
 
 def check_openrgb(app, p: Probes) -> Result:
@@ -474,6 +518,7 @@ def check_settings(app, p: Probes) -> Result:
 
 CHECKS: tuple[tuple[str, str, Callable], ...] = (
     ("lights", "Lights", check_lights),
+    ("drops", "Lights that drop off", check_drops),
     ("openrgb", "OpenRGB", check_openrgb),
     ("network", "Network lights", check_network),
     ("remote", "Phone remote", check_remote),

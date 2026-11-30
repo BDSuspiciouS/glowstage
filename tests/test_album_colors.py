@@ -247,6 +247,20 @@ class Glide(unittest.TestCase):
         self.assertEqual(rig.ac.describe()["text"], "Back – Artist")
         self.assertTrue(rig.ac.describe()["playing"])
 
+    def test_a_cover_is_not_lost_when_a_song_without_one_follows_before_the_next_frame(self):
+        rig = Rig()
+        at(rig.ac, 0.0)
+        rig.says("One")                                         # (a skipped song and the next one arrive between two frames)
+        rig.says("Two", cover=False)
+        at(rig.ac, 0.0)
+        self.assertEqual(at(rig.ac, 5.0), [tuple(int(round(v)) for v in c) for c in slots([RED, GREEN, BLUE])])
+        self.assertEqual(rig.ac.describe()["text"], "Two – Artist")
+        rig.ac._on_line('{"none": true}')                       # (nor to a "nothing playing")
+        rig.says("Three")
+        rig.ac._on_line('{"none": true}')
+        at(rig.ac, 6.0)
+        self.assertEqual(rig.ac.describe()["colors"], [RED, GREEN, BLUE])
+
     def test_nothing_playing_before_any_cover_stays_neutral(self):
         rig = Rig()
         rig.ac._on_line('{"none": true}')
@@ -598,7 +612,7 @@ class WiredIn(unittest.TestCase):
 
     def test_the_engine_starts_the_reader_only_for_the_look(self):
         src = self.source("glowstage", "engine.py")
-        self.assertRegex(src, r'album = any\(st\.effect == "album_colors" for _, st in targets\)')
+        self.assertRegex(src, r'album = show_album or any\(st\.effect == "album_colors" for _, st in targets\)')    # (or the light show uses the cover: show_album)
         self.assertRegex(src, r'if album:\s+ctx\["album"\] = self\.album\.request\(now\)')
         self.assertIn("self.album.release()", src)
         self.assertIn("self.album.stop()", src)
