@@ -46,6 +46,20 @@ const SIG_KEYS = {
   mqtt: ["on", "host", "port", "user", "tls", "base", "defaultBase", "hasPassword", "status", "text"],
 };
 const sigPick = (obj, keys) => keys.map(k => (obj || {})[k]);
+/** The same for the cards that sit beside the games: only what Setup draws of them (their live numbers stay out). */
+const SIG_PARTS = {
+  night: ["on", "from", "to", "max"],
+  quietHours: ["on", "from", "to", "baby", "scripts", "same_as_night", "nightOn", "nightHours", "hours"],
+  presence: ["on", "lights", "groups", "when", "at", "off"],
+  attention: ["lights", "glowLight", "failed", "groups"],
+  lockKeys: ["which", "keyboards"],
+  micMute: ["keys", "keyboards"],
+  volumeKeys: ["keyboards"],
+  timerKeys: ["keyboards"],
+  hotkeyGlow: ["mods", "keyboards"],
+  updating: ["canInstall"],
+  sun: ["sunrise", "sunset"],
+};
 
 function settingsSignature() {
   const d = S.data;
@@ -55,7 +69,8 @@ function settingsSignature() {
     d.hubs, d.openrgb, d.razer, d.steelseries, genre, d.settings,
     Object.keys(SIG_KEYS).filter(k => k !== "obs" && k !== "mqtt").map(k => sigPick(g[k], SIG_KEYS[k])),
     sigPick(d.obs, SIG_KEYS.obs), sigPick(d.mqtt, SIG_KEYS.mqtt), (d.drivers || []).length, d.stage, d.schedules,
-    (d.presets || []).map(p => p.name), d.hotkeysTaken, d.hotkeyKeys, d.remote, d.appLooks, d.groups, d.soundAlerts, d.newYear]);
+    (d.presets || []).map(p => p.name), d.hotkeysTaken, d.hotkeyKeys, d.remote, d.appLooks, d.groups, d.soundAlerts, d.newYear,
+    d.autoPaused, Object.keys(SIG_PARTS).map(k => sigPick(d[k], SIG_PARTS[k])), (d.about || {}).commandLine]);
 }
 
 function renderSettings(force = false) {
@@ -81,25 +96,37 @@ function renderSettings(force = false) {
 function isTextLike(el) {
   if (!el || !el.matches) return false;
   if (el.matches("textarea")) return true;
-  return el.matches("input") && /^(text|password|number|search|email|url|tel|)$/.test(el.getAttribute("type") || "text");
+  return el.matches("input") && /^(text|password|number|search|email|url|tel|time|date|datetime-local|month|week|)$/.test(el.getAttribute("type") || "text");   // (a time you are typing is half there until the last digit)
 }
 
 /** What it takes to find the same control again after the page is drawn anew: its id, its label or its row, and its place. */
 function focusLocator(el) {
   const row = el.closest("[data-find]");
   const same = row ? [...row.querySelectorAll("input, select, button, textarea")] : [];
-  return { id: el.id || "", label: el.getAttribute("aria-label") || "", find: row ? row.getAttribute("data-find") : "",
-    nth: same.indexOf(el), tag: el.tagName };
+  const body = el.closest("#settings-body");
+  const label = el.getAttribute("aria-label") || "";
+  // (many controls share a name: the "On" switch of each schedule; and many have none: the switch in a plain row)
+  const named = body && label ? [...body.querySelectorAll(el.tagName.toLowerCase())].filter(x => x.getAttribute("aria-label") === label) : [];
+  const all = body ? [...body.querySelectorAll("input, select, button, textarea")] : [];
+  return { id: el.id || "", label, find: row ? row.getAttribute("data-find") : "",
+    nth: same.indexOf(el), tag: el.tagName, at: named.indexOf(el), place: all.indexOf(el) };
 }
 
 /** Puts the focus back on the control a locator describes; true when it was found. */
 function refocus(body, loc) {
   let el = null;
   if (loc.id) el = body.querySelector("#" + CSS.escape(loc.id));
-  if (!el && loc.label) el = [...body.querySelectorAll(loc.tag.toLowerCase())].find(x => x.getAttribute("aria-label") === loc.label);
+  if (!el && loc.label) {
+    const named = [...body.querySelectorAll(loc.tag.toLowerCase())].filter(x => x.getAttribute("aria-label") === loc.label);
+    el = named[loc.at] || named[0];                       // (the same one of several with that name)
+  }
   if (!el && loc.find && loc.nth >= 0) {
     const row = body.querySelector(`[data-find="${loc.find}"]`);
     el = row && [...row.querySelectorAll("input, select, button, textarea")][loc.nth];
+  }
+  if (!el && !loc.id && !loc.label && !loc.find && loc.place >= 0) {      // (nothing to tell it by: the same place in the page)
+    const there = [...body.querySelectorAll("input, select, button, textarea")][loc.place];
+    if (there && there.tagName === loc.tag) el = there;
   }
   if (!el || el.disabled) return false;
   el.focus({ preventScroll: true });
@@ -197,7 +224,7 @@ function lightsSection() {
       .filter(Boolean).join(" · ");
     const child = hubOf(d);
     const actions = h("div", { class: "dev-actions" },
-      d.paired === false ? h("button", { class: "btn btn-primary", type: "button", text: "Pair", onclick: () => openPairDialog(d) }) : null,
+      d.paired === false ? h("button", { class: "btn btn-primary", type: "button", text: "Pair", "aria-label": `Pair ${d.name}`, onclick: () => openPairDialog(d) }) : null,
       h("button", {
         class: "btn", type: "button", text: "Find", disabled: !d.online,
         title: "Flash this light for a few seconds so you can see which one it is",
@@ -212,12 +239,12 @@ function lightsSection() {
       }),
       lockButton(d),
       h("button", {
-        class: "btn", type: "button", text: d.hidden ? "Show again" : "Hide",
+        class: "btn", type: "button", text: d.hidden ? "Show again" : "Hide", "aria-label": `${d.hidden ? "Show" : "Hide"} ${d.name}${d.hidden ? " again" : ""}`,
         title: d.hidden ? "Show it on the stage and in the fader bank" : "Hide it from the stage and the fader bank",
         onclick: async () => { await call("set_hidden", d.id, !d.hidden); refresh(true); },
       }),
       dr && !child ? h("button", {
-        class: "btn btn-quiet", type: "button", text: "Forget", title: "Remove it; it comes back if Glowstage finds it again",
+        class: "btn btn-quiet", type: "button", text: "Forget", "aria-label": `Forget ${d.name}`, title: "Remove it; it comes back if Glowstage finds it again",
         onclick: async () => { await call("forget", d.id); refresh(true); },
       }) : null);
     const zones = (d.zones || []).filter(z => z.resizable);
@@ -394,7 +421,14 @@ function openBalanceDialog(d) {
     orderVal.textContent = cur.order === "RGB" ? "As it comes" : `${cur.order} order`;
     resetOrder.hidden = cur.order === "RGB";
   };
-  const save = () => callRaw("set_balance", d.id, cur.warmth, cur.max);
+  let saveFailed = false;
+  const save = async () => {
+    const r = await callRaw("set_balance", d.id, cur.warmth, cur.max);
+    const bad = !r || r.ok === false;
+    if (bad && !saveFailed) toast((r && r.error) || "Couldn't save that", true);      // (once, not at every step of the drag)
+    saveFailed = bad;
+    return r;
+  };
   const saveSoon = throttle(save, 90);          // (a few times a second while dragging, the last value always)
   warmth.addEventListener("input", () => { cur.warmth = Number(warmth.value); sync(); saveSoon(); });
   top.addEventListener("input", () => { cur.max = Number(top.value); sync(); saveSoon(); });
@@ -505,15 +539,16 @@ function hubsSection() {
   const rows = hubs.map(hb => {
     const dr = driverOf(hb.kind);
     const dot = "dev-dot" + (hb.online ? " is-on" : " is-warn");
+    const hubName = hb.name || (dr ? dr.title : hb.kind);
     const status = hb.paired === false ? "Not paired" : hb.online ? `${hb.lights} light${hb.lights === 1 ? "" : "s"}` : (hb.error || "Offline");
     return h("div", { class: "dev-row" },
       h("div", { class: "dev-line" }, h("span", { class: dot }),
-        h("span", { style: "flex:1; font-weight:600", text: hb.name || (dr ? dr.title : hb.kind) })),
+        h("span", { style: "flex:1; font-weight:600", text: hubName })),
       h("div", { class: "dev-sub", text: [dr ? dr.title : hb.kind, hb.host, status].filter(Boolean).join(" · ") }),
       h("div", { class: "dev-actions" },
-        hb.paired === false ? h("button", { class: "btn btn-primary", type: "button", text: "Pair", onclick: () => openPairDialog(hb) }) : null,
-        hb.kind === "dmx" ? h("button", { class: "btn", type: "button", text: "Edit fixtures", onclick: () => openDmxEditor(hb) }) : null,
-        h("button", { class: "btn btn-quiet", type: "button", text: "Forget",
+        hb.paired === false ? h("button", { class: "btn btn-primary", type: "button", text: "Pair", "aria-label": `Pair ${hubName}`, onclick: () => openPairDialog(hb) }) : null,
+        hb.kind === "dmx" ? h("button", { class: "btn", type: "button", text: "Edit fixtures", "aria-label": `Edit fixtures of ${hubName}`, onclick: () => openDmxEditor(hb) }) : null,
+        h("button", { class: "btn btn-quiet", type: "button", text: "Forget", "aria-label": `Forget ${hubName}`,
           onclick: async () => { await call("forget", hb.id); refresh(true); } })));
   });
   return h("section", { class: "set-section", id: "set-hubs" },
@@ -575,7 +610,7 @@ function openrgbSection() {
     setTimeout(() => refresh(true), 1500);
   };
   const auto = h("input", { type: "checkbox", checked: o.autoLaunch,
-    onchange: async e => { await call("set_openrgb_option", "auto_launch", e.target.checked); refresh(true); } });
+    onchange: async e => { await call("set_openrgb_option", "auto_launch", e.target.checked); S.settingsSig = ""; refresh(true); } });   // (a refused one: the switch goes back)
   return h("section", { class: "set-section", id: "set-pc" },
     h("h3", { text: "PC lighting (OpenRGB)" }),
     h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (ok ? " is-on" : " is-warn") }),
@@ -736,6 +771,7 @@ function leagueCard() {
         onchange: async e => {
           const on = e.target.checked;
           if (await call("games_lol", on) !== undefined) toast(on ? "On: start a match and play" : "League of Legends is off");
+          S.settingsSig = "";
           refresh(true);
         } })));
 }
@@ -1682,11 +1718,11 @@ function autoUpdateRows(s) {
     h("label", { class: "toggle-row", "data-find": "auto-update" }, h("span", { text: "Install updates by themselves" }),
       h("input", { type: "checkbox", checked: !!s.auto_update && can, disabled: !can,
         onchange: async e => {
-          await call("set_setting", "auto_update", e.target.checked);
-          if (e.target.checked && !s.check_updates) {     // (it only hears of a new version through that check)
-            await call("set_setting", "check_updates", true);
-            toast("Checking once a day for a new version is on too");
+          const done = await callDone("set_setting", "auto_update", e.target.checked);
+          if (done && e.target.checked && !s.check_updates) {     // (it only hears of a new version through that check)
+            if (await callDone("set_setting", "check_updates", true)) toast("Checking once a day for a new version is on too");
           }
+          S.settingsSig = "";
           refresh(true);
         } })),
     !can ? h("p", { class: "hint", text: "This copy of Glowstage can't update itself (it isn't the installed app, or its folder can't be written to), so this setting does nothing." })
@@ -1713,7 +1749,7 @@ function appSection() {
   const s = S.data.settings;
   const row = (key, label) => h("label", { class: "toggle-row", "data-find": key }, h("span", { text: label }),
     h("input", { type: "checkbox", checked: !!s[key],
-      onchange: async e => { await call("set_setting", key, e.target.checked); refresh(true); } }));
+      onchange: async e => { await call("set_setting", key, e.target.checked); S.settingsSig = ""; refresh(true); } }));   // (a refused one: the switch goes back)
   const about = S.data.about || {};
   return h("section", { class: "set-section", id: "set-app" },
     h("h3", { text: "App" }),
@@ -1782,10 +1818,16 @@ function hotkeyName(code) {
   return m ? "Num" + m[1] : (HK_CODES[code] || "");
 }
 
+let hotkeysOpening = false;
 async function openHotkeys() {
+  if (hotkeysOpening) return;       // (a second press while the first is on its way would open a second window, and the first one's clean-up would be lost)
+  hotkeysOpening = true;
   let st = await call("get_hotkeys");
-  if (!st) return;
+  if (!st) { hotkeysOpening = false; return; }
   const msgs = {};              // what went wrong with an action's key, in words
+  const msgIds = new Map();
+  const msgId = id => { if (!msgIds.has(id)) msgIds.set(id, "hk-msg-" + msgIds.size); return msgIds.get(id); };
+  const hasMsg = a => !!(msgs[a.id] || (a.taken && a.key));
   let capturing = null;         // the key button that is waiting for a combination
   let focusAction = null;       // the key to put the focus back on after a redraw
   const wrap = h("div", { class: "hk" });
@@ -1798,7 +1840,8 @@ async function openHotkeys() {
 
   const keyButton = a => {
     const btn = h("button", { class: "hk-key" + (a.key ? "" : " is-empty"), type: "button", "data-action": a.id,
-      "aria-label": `${a.label}: ${a.key || "no key"}. Press Enter to change it.`, text: a.key || "No key" });
+      "aria-label": `${a.label}: ${a.key || "no key"}. Press Enter to change it.`, text: a.key || "No key",
+      "aria-describedby": hasMsg(a) ? msgId(a.id) : null, "aria-invalid": msgs[a.id] ? "true" : null });
     const stop = () => { capturing = null; btn.classList.remove("is-capturing"); btn.textContent = a.key || "No key"; };
     const start = () => {
       if (capturing === btn) return;
@@ -1853,8 +1896,8 @@ async function openHotkeys() {
         onclick: async () => { const err = await change("clear_hotkey", a.id); if (err) msgs[a.id] = err; focusAction = a.id; draw(); } }) : h("span", { class: "hk-gap" }),
       a.section === "named" ? h("button", { class: "btn btn-quiet btn-sm", type: "button", text: "Remove", "aria-label": `Remove the row for ${a.label}`,
         onclick: async () => { const err = await change("remove_preset_hotkey", a.label); if (err) toast(err, true); draw(); } }) : null),
-    msgs[a.id] || (a.taken && a.key)
-      ? h("p", { class: "hk-msg", role: msgs[a.id] ? "alert" : null,
+    hasMsg(a)
+      ? h("p", { class: "hk-msg", id: msgId(a.id), role: msgs[a.id] ? "alert" : null,
           text: msgs[a.id] || "Another program already has this key, so it doesn't work here. Choose another." }) : null);
 
   const section = (title, items, extra) => h("div", {}, h("h3", { class: "keys-head", text: title }), items.map(row), extra);
@@ -1896,7 +1939,7 @@ async function openHotkeys() {
   draw();
 
   const paused = await callRaw("pause_hotkeys");
-  if (!paused || paused.ok === false) { toast((paused && paused.error) || "Couldn't pause the hotkeys", true); return; }
+  if (!paused || paused.ok === false) { hotkeysOpening = false; toast((paused && paused.error) || "Couldn't pause the hotkeys", true); return; }
   const beat = setInterval(() => callRaw("pause_hotkeys"), 30000);    // (they come back by themselves if this window vanishes)
   const finish = async () => { clearInterval(beat); await callRaw("resume_hotkeys"); refresh(true); };
   try {
@@ -1904,6 +1947,8 @@ async function openHotkeys() {
   } catch (e) {
     finish();
     throw e;
+  } finally {
+    hotkeysOpening = false;
   }
   setTimeout(() => { const first = wrap.querySelector(".hk-key"); if (first) first.focus(); }, 40);
 }

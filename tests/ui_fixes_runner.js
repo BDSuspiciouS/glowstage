@@ -23,7 +23,7 @@ const out = {};
 if (input.case === "signature") {
   const src = read("setup.js");
   const code = cut(src, "const SIG_KEYS = {", "};") + "\nconst sigPick = (obj, keys) => keys.map(k => (obj || {})[k]);\n"
-    + cut(src, "function settingsSignature() {", "}");
+    + cut(src, "const SIG_PARTS = {", "};") + "\n" + cut(src, "function settingsSignature() {", "}");
   const ctx = { S: { data: null }, JSON, Math, Object };
   vm.createContext(ctx);
   vm.runInContext(code + "\nthis.sig = settingsSignature;", ctx);

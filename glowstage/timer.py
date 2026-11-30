@@ -26,6 +26,7 @@ class SleepTimer:
         self.manager = manager
         self.started = 0.0          # time.time() when it started, 0 when no timer runs
         self.until = 0.0            # ... when the lights go off
+        self._last = 0.0            # the clock at the last step: to see that it was set back
         self._lights: dict[str, list[int]] = {}   # id -> [brightness before, change count after our last step]
         self._lock = threading.RLock()
         self._wake = threading.Event()
@@ -61,7 +62,7 @@ class SleepTimer:
             if not ids:
                 raise ValueError("Switch some lights on first")
             self._lights = {i: [before[i], m.touches(i)] for i in ids}
-            self.started = time.time()
+            self.started = self._last = time.time()
             self.until = self.started + minutes * 60
             log.info("Sleep timer: %d lights off in %d min", len(ids), minutes)
         if self._thread is None or not self._thread.is_alive():
@@ -111,6 +112,10 @@ class SleepTimer:
             if not self._lights:
                 self._end("every light was changed by hand")
                 return False
+            if now < self._last:                # the clock was set back: the time that was left stays what it was
+                self.started -= self._last - now
+                self.until -= self._last - now
+            self._last = now
             preset = m.config["settings"].get("active_preset", "")
             if now >= self.until:
                 with m.cause("Sleep timer"), m.saying("Lights off"):

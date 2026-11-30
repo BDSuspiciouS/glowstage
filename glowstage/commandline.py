@@ -38,6 +38,8 @@ VALUED = ("--preset", "--brightness", "--color", "--effect", "--group", "--flash
 MAX_NAME = 80
 _COUNT = itertools.count()    # (every command of this process gets its own name, whichever box sent it)
 STALE = 120          # seconds: a command file older than this was left by a copy that never ran it
+RETRY_MS = 500       # milliseconds until a file that couldn't be taken off the folder is tried again
+IDLE_MS = 5000       # milliseconds the loop sleeps with nothing waiting (a command wakes it at once, by the event)
 READY_WAIT = 20      # seconds a command waits for the lights to connect after a cold start
 
 # What Setup → App lists: (options, what it does). The window puts the program's path in front.
@@ -283,6 +285,7 @@ class CommandBox:
 
         def loop() -> None:
             signalled = True            # (what was already there when we started)
+            left = False
             while not self._stop.is_set():
                 if signalled:
                     for command in self.take():
@@ -290,8 +293,11 @@ class CommandBox:
                             handler(command)
                         except Exception:
                             log.exception("Could not run the command %s", command)
-                # (the event, or a file that couldn't be taken off the folder last time)
-                signalled = winutil.wait_event(handle, 500) or any(self.folder.glob("*.json"))
+                    left = any(self.folder.glob("*.json"))
+                # The event says a command came in (at once). A file that couldn't be taken off the folder is
+                # tried again soon; with nothing left the folder is only looked at now and then, in case
+                # a sender ended between putting the file down and setting the event.
+                signalled = winutil.wait_event(handle, RETRY_MS if left else IDLE_MS) or any(self.folder.glob("*.json"))
 
         self._thread = threading.Thread(target=loop, name="commands", daemon=True)
         self._thread.start()
@@ -299,6 +305,7 @@ class CommandBox:
     def stop(self) -> None:
         self._stop.set()
         if self._thread:
+            winutil.set_event(self._handle())      # (wakes the loop out of its wait)
             self._thread.join(2)
 
 

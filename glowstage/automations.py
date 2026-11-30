@@ -85,6 +85,7 @@ CALL_ON, CALL_OFF = 5.0, 10.0   # seconds the camera or microphone has to be in 
                                 # message shouldn't flick the lights, a short pause in a call shouldn't end it
 SCENE_ON, SCENE_OFF = 1.0, 3.0   # the same for the look of the scene on the program (a click through scenes doesn't flick the lights; OBS closing is not instant news)
 LIVE_ON, LIVE_OFF = 1.0, 3.0   # seconds OBS has to be streaming or recording / not: the state comes from OBS itself, so a short settle does
+IDLE_POLL = 10.0     # seconds between looks while every rule is off (a setting that changes wakes the loop at once: Config.watchers)
 CALL_POLL = 3.0      # seconds between looks at which apps use the camera or microphone
 
 VIDEO_APPS = {
@@ -369,6 +370,36 @@ class LevelMeter:
 
 # ---- the decisions ---------------------------------------------------------------------------
 
+class Nap:
+    """The stop flag the loop sleeps on. wait() ends when it is set (stop) or nudged (a setting changed: look
+    at the rules now, not at the end of a long nap), and says True only for a stop."""
+
+    def __init__(self):
+        self._cond = threading.Condition()
+        self._set = False
+        self._nudged = False
+
+    def set(self) -> None:
+        with self._cond:
+            self._set = True
+            self._cond.notify_all()
+
+    def is_set(self) -> bool:
+        return self._set
+
+    def nudge(self) -> None:
+        with self._cond:
+            self._nudged = True
+            self._cond.notify_all()
+
+    def wait(self, timeout: float | None = None) -> bool:
+        with self._cond:
+            if not self._set and not self._nudged:
+                self._cond.wait(timeout)
+            self._nudged = False
+            return self._set
+
+
 class Automations:
     def __init__(self, manager):
         self.manager = manager
@@ -407,7 +438,8 @@ class Automations:
         self._app_seen: dict[str, tuple[bool, float]] = {}   # exe -> (open, since)
         self._apps: set[str] = set()        # the apps open long enough to count (SCREEN_SETTLE)
         self._applied = ""                  # the look that's on now (a scene look changes while the rule stays)
-        self._stop = threading.Event()
+        self._stop = Nap()
+        self._napping = False              # the loop sleeps the long nap (every rule off): only then does a setting wake it
 
     def rules(self) -> dict[str, str]:
         """What each rule does: "" (nothing), "screen", "screen_sound", "show" or "preset:<name>"."""
@@ -476,10 +508,18 @@ class Automations:
             self.manager._changed()
 
     def start(self) -> None:
+        watchers = getattr(self.manager.config, "watchers", None)
+        if watchers is not None:
+            watchers.append(self._settings_changed)
         threading.Thread(target=self._run, name="automations", daemon=True).start()
 
     def stop(self) -> None:
         self._stop.set()
+
+    def _settings_changed(self) -> None:
+        # (while a rule is on the loop keeps its own one-second pace: its counts and settle times are made of those looks)
+        if self._napping:
+            self._stop.nudge()
 
     def release(self) -> None:
         """"Put my lights back": undo the automatic look now and leave the lights alone until
@@ -523,11 +563,16 @@ class Automations:
         apps: set[str] = set()
         on_call, call_at = False, -1e9
         broken = ""
-        while not self._stop.wait(1.0):
+        nap = 1.0
+        while not self._stop.wait(nap):
+            nap, self._napping = 1.0, True      # (a setting that changes during the look nudges the next wait to end at once)
             try:
                 if self.manager.away.active:   # nobody's watching: no automatic looks (away.py)
                     continue
                 rules = self.rules()
+                self._napping = not any(rules.values())
+                if self._napping:
+                    nap = IDLE_POLL     # (every rule off, the usual state: step() only forgets; no need to look every second)
                 now = time.monotonic()
                 kind, peak = None, 0.0
                 if any(r.startswith("app:") for r in rules):

@@ -106,7 +106,7 @@ class RazerLight(Device):
         self._closed = False
         self._cv = threading.Condition()
         self._link: dict = {}    # the writer's own connection to Synapse, kept open between frames
-        threading.Thread(target=self._writer, name=f"writer:{self.id}", daemon=True).start()
+        self._writing = False    # the writer starts with the first frame: a type that is never offered (Razer off) costs no thread
 
     # ---- what is sent -----------------------------------------------------------------------
 
@@ -119,6 +119,9 @@ class RazerLight(Device):
     def _submit(self, body: dict) -> None:
         with self._cv:
             self._pending = body
+            if not self._writing and not self._closed:
+                self._writing = True
+                threading.Thread(target=self._writer, name=f"writer:{self.id}", daemon=True).start()
             self._cv.notify()
 
     def send_frame(self, colors: list[RGB]) -> None:

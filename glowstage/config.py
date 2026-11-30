@@ -182,6 +182,7 @@ class Config:
         self.path = path
         self.lock = threading.RLock()
         self._timer: threading.Timer | None = None
+        self.watchers: list = []   # called (no arguments) at every change that is saved: parts that sleep until a setting may have changed (automations.py)
         self.recovered = ""     # the day of the copy brought back for a config.json that couldn't be read
         self.closed = False     # replaced by a copy or a file: saves nothing more until the restart
         data = {}
@@ -258,6 +259,11 @@ class Config:
         return self.data[key]
 
     def save_soon(self, delay: float = 0.8) -> None:
+        for fn in list(self.watchers):
+            try:
+                fn()
+            except Exception:
+                log.exception("Settings watcher failed")
         with self.lock:
             if self._timer:
                 self._timer.cancel()

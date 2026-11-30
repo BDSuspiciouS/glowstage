@@ -247,8 +247,16 @@ class Hotkeys:
             return
         raise ValueError("There's no such action")
 
+    def _overrides(self) -> dict:
+        """The saved keys. A hand-edited file may hold something else there (null, a list): that counts as
+        none saved, so changing a key still works instead of failing for good."""
+        over = self._settings.get("hotkey_keys")
+        if not isinstance(over, dict):
+            over = self._settings["hotkey_keys"] = {}
+        return over
+
     def _store(self, action: str, key: str) -> None:
-        over = self._settings.setdefault("hotkey_keys", {})
+        over = self._overrides()
         if action in DEFAULTS and key == DEFAULTS[action]:
             over.pop(action, None)           # (back to the default: nothing to remember)
         else:
@@ -281,7 +289,7 @@ class Hotkeys:
         """A row for a preset of its own (it gets its key next)."""
         if name not in self.manager.preset_names():
             raise ValueError("There's no such preset")
-        self._settings.setdefault("hotkey_keys", {}).setdefault(named(name), "")
+        self._overrides().setdefault(named(name), "")
         self._saved()
 
     def remove_preset(self, name: str) -> None:

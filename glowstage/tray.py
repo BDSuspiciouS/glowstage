@@ -120,8 +120,9 @@ def tray_lines(m, ids=None) -> list[str]:
     if focus:
         out.append(("Focus" if focus["phase"] == "work" else "Break") + f" until {_clock(focus['at'])}")
     breathe = getattr(m, "breathe", None)
-    if breathe is not None and breathe.active:
-        out.append(f"Breathing until {_clock(breathe.describe()['at'])}")
+    breathing = breathe.describe() if breathe is not None and breathe.active else None    # (it may have ended just now: then None)
+    if breathing and breathing.get("at"):
+        out.append(f"Breathing until {_clock(breathing['at'])}")
     if m.sleep.active:
         out.append(f"Sleep timer: lights off at {_clock(m.sleep.until)}")
     alerts = getattr(m, "soundalerts", None)

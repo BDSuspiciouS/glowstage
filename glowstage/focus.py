@@ -37,6 +37,7 @@ WORK_CHOICES = (15, 25, 45, 50)   # minutes of work, as offered
 REST_CHOICES = (5, 10, 15)        # minutes of break, as offered
 ROUNDS = (1, 8)                   # how many rounds you can ask for
 POLL = 1.0                        # seconds between two looks at the clock and the lights
+CLOCK_SLACK = 5.0                 # seconds a phase may seem longer than it is before we take it for a clock set back
 BREAK_COLOR = "#4fd1a5"           # a calm soft green-teal: clearly not a work light
 DEFAULT_WORK, DEFAULT_REST, DEFAULT_ROUNDS = 25, 5, 4
 DEFAULT_LOOK = "Focus"            # the work light when you have a preset by that name
@@ -90,8 +91,16 @@ class FocusTimer:
     def last(self) -> dict:
         """The choice made last time (or the defaults), with a work light that still exists."""
         names = self.manager.preset_names()
-        base = {**defaults(names), **(self.manager.config["settings"].get("focus_last") or {})}
-        if base["look"] not in names:
+        saved = self.manager.config["settings"].get("focus_last")
+        base = {**defaults(names), **(saved if isinstance(saved, dict) else {})}
+        # (a hand-edited file: a length or a number of rounds that isn't offered would make every start from
+        # the tray, a hotkey or the phone fail, so each part that doesn't fit falls back to its default)
+        first = defaults(names)
+        base["work"] = self._number(base["work"]) if self._number(base["work"]) in WORK_CHOICES else first["work"]
+        base["rest"] = self._number(base["rest"]) if self._number(base["rest"]) in REST_CHOICES else first["rest"]
+        rounds = self._number(base["rounds"])
+        base["rounds"] = rounds if ROUNDS[0] <= rounds <= ROUNDS[1] else first["rounds"]
+        if not isinstance(base["look"], str) or base["look"] not in names:
             base["look"] = ""
         return base
 
@@ -112,6 +121,7 @@ class FocusTimer:
         m.wallpaper.cancel()            # ... and so would following the wallpaper
         m.breathe.cancel()              # ... and a breathing exercise
         m.newyear.cancel()             # nor does the countdown to the new year
+        m.sleep.cancel()                # ... nor a sleep timer: a green break would stop its fade and leave the lights dimmed
         with self._lock:
             if self.active:             # a new start begins again (from the work look, not a green room)
                 self.cancel()
@@ -150,7 +160,7 @@ class FocusTimer:
         with self._lock:
             if not self.active:
                 return
-            if self.phase == "break":
+            if self.phase == "break" or (self._missed and self._captured):   # (or a break that ended while you were away)
                 self._put_back()
             self._end("stopped")
 
@@ -164,7 +174,7 @@ class FocusTimer:
             if self.look == old:
                 self.look = new
             last = self.manager.config["settings"].get("focus_last")
-            if last and last.get("look") == old:
+            if isinstance(last, dict) and last.get("look") == old:
                 self.manager.config["settings"]["focus_last"] = {**last, "look": new}
 
     def forget(self, name: str) -> None:
@@ -173,7 +183,7 @@ class FocusTimer:
         with self._lock:
             settings = self.manager.config["settings"]
             last = settings.get("focus_last")
-            if last and last.get("look") == name:
+            if isinstance(last, dict) and last.get("look") == name:
                 settings["focus_last"] = {**last, "look": ""}
             if self.look == name:
                 self.look = ""
@@ -205,7 +215,8 @@ class FocusTimer:
                         m.restore_looks(*self._before, own=self._taken)
                 self._end("all rounds done")
                 return
-            self._captured = None
+            if not away:        # (away: a break that ended unseen still holds the real work look, so it is kept)
+                self._captured = None
             if not (auto or away):
                 self._green()
             self._missed = away
@@ -214,6 +225,8 @@ class FocusTimer:
         else:
             if not (auto or away):
                 self._put_back()
+            elif auto:
+                self._captured = None       # (the automatic look has them; when it ends they get their saved look)
             self._missed = away
             self.phase, self.round, self.at = "work", self.round + 1, now + self.work * 60
             log.info("Focus timer: work, round %d of %d", self.round, self.rounds)
@@ -222,7 +235,8 @@ class FocusTimer:
     def _green(self) -> None:
         """The break: how the lights look now is kept for after it, the ones that are on go green."""
         m = self.manager
-        self._captured = (m.looks(), m.config["settings"].get("active_preset", ""))
+        if self._captured is None:      # (not again for a break that comes while the last one is still green: they'd keep green)
+            self._captured = (m.looks(), m.config["settings"].get("active_preset", ""))
         with m.lock:
             ids = [i for i in m.targets() if i in m.states and m.states[i].on]   # (a light you leave alone doesn't go green)
         self._taken |= set(ids)
@@ -237,6 +251,20 @@ class FocusTimer:
             with self.manager.cause("Focus timer"):
                 self.manager.restore_looks(*captured, own=self._taken)
 
+    def _give_back_locked(self) -> None:
+        """Every light that is on was locked since (so "all off" is true for the timer) and a break turned it
+        green: it gets its look back before the timer ends, or it would stay green for good."""
+        m = self.manager
+        if self.phase != "break" or not self._captured:
+            return
+        with m.lock:
+            locked = m.locked_ids()
+            mine = [i for i in self._taken if i in locked and i in m.states and m.states[i].on and i in self._captured[0]]
+        if mine:
+            with m.cause("Focus timer"):
+                m.restore_looks({i: self._captured[0][i] for i in mine}, m.config["settings"].get("active_preset", ""),
+                                own=set(mine))
+
     def tick(self, now: float) -> bool:
         """One look: did you switch everything off (then it's over), is this phase over? False
         once it doesn't run."""
@@ -249,8 +277,12 @@ class FocusTimer:
                     self._missed = False
                     self._green() if self.phase == "break" else self._put_back()
                 if not self._any_on():
+                    self._give_back_locked()
                     self._end("you switched the lights off")
                     return False
+            span = (self.work if self.phase == "work" else self.rest) * 60
+            if self.at - now > span + CLOCK_SLACK:      # (the clock was set back: this phase doesn't get longer for it)
+                self.at = now + span
             if now >= self.at:
                 self._next(now)
             return self.active

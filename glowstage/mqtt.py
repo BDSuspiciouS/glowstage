@@ -828,7 +828,7 @@ class HomeAssistant:
         self._kick.set()
 
     def _pump_run(self) -> None:
-        wait = 5.0
+        wait: float | None = None     # (switched off or not connected yet: nothing to publish, so sleep until a change or the connection kicks it)
         while not self._stop.is_set():
             self._kick.wait(wait)
             if self._stop.is_set():
@@ -836,7 +836,7 @@ class HomeAssistant:
             self._stop.wait(self._coalesce)         # (changes that come in a burst go out as one)
             self._kick.clear()
             try:
-                wait = self._flush() or 5.0
+                wait = self._flush() or (5.0 if self._ready else None)
             except Exception:
                 log.exception("MQTT: publishing failed")
                 wait = 5.0

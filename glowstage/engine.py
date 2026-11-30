@@ -24,6 +24,7 @@ log = logging.getLogger(__name__)
 
 SHOW_FPS = 50   # the light show's chases need more frames than the other effects
 SLOW_SEND = 0.015   # seconds: a light that takes longer than this to take a frame holds up all the others
+IDLE_CHECK = 0.25   # seconds: with no light showing a look the engine sleeps this long at most (a change wakes it at once: poke())
 
 
 def is_gpu(dev) -> bool:
@@ -62,6 +63,7 @@ class EffectEngine:
         self._soft = Softener()                          # "Soften flashes" (soft.py)
         self._heard: collections.deque[tuple[float, dict]] = collections.deque(maxlen=40)  # for the sync delay
         self._stop = threading.Event()
+        self._kick = threading.Event()     # a light may have started a look: stop sleeping (poke())
         self._thread = threading.Thread(target=self._run, name="effects", daemon=True)
 
     def start(self) -> None:
@@ -69,6 +71,12 @@ class EffectEngine:
 
     def stop(self) -> None:
         self._stop.set()
+        self._kick.set()
+
+    def poke(self) -> None:
+        """Something changed that may put a light on a look (a new state, a light that started streaming):
+        an engine that is asleep because nothing was drawn looks again now, not at the end of its nap."""
+        self._kick.set()
 
     def restart(self) -> None:
         """Run again after stop(): a Windows shutdown that was called off."""
@@ -113,23 +121,32 @@ class EffectEngine:
         next_at = time.monotonic()
         while not self._stop.is_set():
             start = time.monotonic()
+            self._kick.clear()      # (before the frame: a poke that comes during it still counts)
+            drew = True
             try:
-                self._frame(start)
+                drew = self._frame(start) is not False
             except Exception:
                 log.exception("effect frame failed")
+            if not drew:
+                # No light shows a look (the usual state: plain colors): nothing to draw thirty times a
+                # second. Sleep until something may have changed, and start a fresh schedule then.
+                self._kick.wait(IDLE_CHECK)
+                next_at = time.monotonic()
+                continue
             next_at += 1 / (SHOW_FPS if self.show_active else self.fps)
             now = time.monotonic()
             if next_at < now - 0.1:  # fell far behind (sleep/hibernate): start a fresh schedule
                 next_at = now
             time.sleep(max(0.0, next_at - now))
 
-    def _frame(self, now: float) -> None:
+    def _frame(self, now: float) -> bool:
+        """Draws one frame. False when no light shows a look (the engine may sleep, see _run)."""
         targets = [(dev, st if st.mode == "effect" else st.patched({"mode": "effect", "effect": PLAIN.id}))
                    for dev, st in self.manager.stream_targets()]    # (a pulsing plain color is drawn as a look of its own)
         show = [st for _, st in targets if st.effect == "music_show"]
         self.show_active = bool(show)
         if not targets:
-            return
+            return False
         t = now - self._epoch
         ctx = {}
         soft = bool(self.manager.config["settings"].get("soft_flashes"))

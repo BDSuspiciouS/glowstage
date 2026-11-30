@@ -38,6 +38,8 @@ def state():
                 "recording": False, "scene": "Game", "scenes": ["Game", "Talk"], "live": False, "text": "Connected to OBS 30"},
         "mqtt": {"on": True, "host": "h", "port": 1883, "user": "", "tls": False, "base": "", "defaultBase": "glowstage/pc",
                  "hasPassword": False, "status": "connected", "text": "Connected", "lights": 4},
+        "night": {"on": False, "from": "23:00", "to": "07:00", "max": 30}, "micMute": {"keys": [], "keyboards": []},
+        "volumeKeys": {"keyboards": []}, "presence": {"on": False, "lights": "room"}, "updating": {"canInstall": False},
     }
 
 
@@ -63,6 +65,11 @@ class SetupSignature(unittest.TestCase):
             s["mqtt"]["lights"] = 9
             s["genreAi"]["active"] = "effnet"
             s["genreAi"]["progress"] = 0.42
+            s["night"].update(active=True, until=99.0)
+            s["micMute"].update(muted=True, shown=True)
+            s["volumeKeys"].update(level=0.4, muted=True, shown=True)
+            s["presence"].update(plan={"on": "17:00"}, going=True, lit=3)
+            s["updating"].update(state="downloading", progress=0.3, message="Getting it")
         a, b = self.sigs(live)
         self.assertEqual(a, b)
 
@@ -89,6 +96,14 @@ class SetupSignature(unittest.TestCase):
             lambda s: s["genreAi"].update(state="done"),
             lambda s: s["razer"].update(on=True),
             lambda s: s["settings"].update(x=2),
+            lambda s: s.update(autoPaused=1_900_000_000),                   # "For an hour", pressed on this page
+            lambda s: s.update(night={"on": True, "from": "23:00", "to": "07:00", "max": 30}),
+            lambda s: s.update(quietHours={"on": False, "nightOn": True, "nightHours": ["23:00", "07:00"]}),
+            lambda s: s.update(presence={"on": True, "lights": "room", "when": "sunset"}),
+            lambda s: s.update(attention={"lights": "light:a", "groups": [], "glowLight": ""}),
+            lambda s: s.update(updating={"canInstall": True}),
+            lambda s: s.update(lockKeys={"which": ["caps"], "keyboards": [{"name": "Board"}]}),
+            lambda s: s.update(sun={"sunrise": "06:30", "sunset": "17:10"}),
         ]
         sigs = self.sigs(*changes)
         for i, sig in enumerate(sigs[1:]):

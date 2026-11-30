@@ -102,9 +102,10 @@ class DeviceWorker:
     FADE = 0.35        # seconds a change glides over (the device's own `glide` wins: "How lights change")
     QUICK = 0.25       # a change this soon after the last one is part of a drag: no glide
 
-    def __init__(self, device: Device, on_error):
+    def __init__(self, device: Device, on_error, on_applied=None):
         self.device = device
         self.on_error = on_error
+        self.on_applied = on_applied        # called when a state is on the light (the effects engine wakes: a look may have started)
         self._pending: LightState | None = None
         self._instant = False
         self._last_submit = float("-inf")
@@ -156,6 +157,8 @@ class DeviceWorker:
                         continue           # a newer state came: it glides on from where this one is
                 self.device.apply(state)
                 self._shown = target
+                if self.on_applied:
+                    self.on_applied()
             except Exception as e:
                 self._shown = None
                 self.on_error(self.device, e)
@@ -315,6 +318,7 @@ class DeviceManager:
 
     def _changed(self) -> None:
         self.revision += 1
+        self.engine.poke()      # (a flash that ended, a light you left alone: the engine sleeps while no light shows a look)
         self.locks.sync()
         self.micmute.sync()
         self.volume.sync()
@@ -335,7 +339,7 @@ class DeviceManager:
             self.states.setdefault(dev.id, LightState.from_dict(saved))
             worker = self.workers.get(dev.id)
             if worker is None:
-                self.workers[dev.id] = DeviceWorker(dev, self.report_error)
+                self.workers[dev.id] = DeviceWorker(dev, self.report_error, self.engine.poke)
             else:       # (a light that comes back as a new object, a SteelSeries or Razer one: its worker drives the new one)
                 worker.device = dev
             dev.name = self.config["names"].get(dev.id) or dev.name
