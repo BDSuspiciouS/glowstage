@@ -96,6 +96,8 @@ COUNTDOWN_ACTIONS = ("start", "stop", "done")
 BREATHE_ACTIONS = ("start", "stop")
 FIND_COLOR = "#ff9a3c"          # "Find me": a warm amber pulse (attention.notify) to spot the PC's lights
 FIND_ROUNDS = 3
+SHORTCUTS_MAX = 4               # what Android shows when you long-press the home screen icon
+SHORTCUT_PRESETS = 2            # of those, up to this many are your first presets (the order the phone shows them)
 PAUSES = {"hour": 60, "tomorrow": "tomorrow"}      # what the phone can pause the automatic looks for
 
 
@@ -402,7 +404,20 @@ class Remote:
                  for s in ("192", "512")]
         return json.dumps({"name": "Glowstage", "short_name": "Glowstage", "start_url": f"/?k={k}", "scope": "/",
                            "display": "standalone", "background_color": "#0f1013", "theme_color": "#0f1013",
-                           "icons": icons}).encode()
+                           "icons": icons, "shortcuts": self.shortcuts(k)}).encode()
+
+    def shortcuts(self, k: str) -> list[dict]:
+        """The quick actions in the menu of a long press on the home screen icon (Android; iPhones ignore
+        them): All off, All on, your first presets, then the light show and a 10 minute countdown, four at
+        most. Each opens the page with the key and an action (`do=`), which the page runs once and then
+        removes from the address. They have no icon of their own. Presets come from your list, so this is made per request."""
+        def one(name: str, do: str, extra: str = "") -> dict:
+            return {"name": name, "short_name": name[:12], "url": f"/?k={k}&do={do}{extra}"}
+        found = [one(name, "preset", "&name=" + quote(name, safe="")) for name in self.manager.preset_names()[:SHORTCUT_PRESETS]
+                 if isinstance(name, str) and name]
+        quick = [one("All off", "alloff"), one("All on", "allon"), *found,
+                 one("Light show", "show"), one("Countdown 10 minutes", "countdown10")]
+        return quick[:SHORTCUTS_MAX]
 
     def state(self) -> dict:
         m = self.manager

@@ -4,7 +4,8 @@ the time of the schedule.
 
 On the way the lights show a sunrise but nothing is saved: if Glowstage or Windows stops halfway,
 the lights come back as they were. At the end they stay on in warm white at full brightness and
-that is saved, so you wake up to lights that stay on. A light you (or anything else) change meanwhile
+that is saved, so you wake up to lights that stay on. A schedule can say "then" a preset: after the
+bright warm white the lights glide into it for about a minute (glide.py), "Focus" for instance. A light you (or anything else) change meanwhile
 is yours again: the wake-up leaves it alone. When every one of them is changed or switched off, the
 wake-up is over.
 """
@@ -16,6 +17,7 @@ import threading
 import time
 
 from .colors import kelvin_to_rgb, lerp, rgb_to_hex
+from .glide import THEN_SECONDS
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +54,7 @@ class WakeUp:
         self.started = 0.0          # time.time() when it started, 0 when no wake-up runs
         self.until = 0.0            # ... when the lights are fully light
         self.minutes = 0
+        self.then = ""              # the preset the lights glide into after the wake-up ("" = they stay in warm white)
         self._lights: dict[str, int] = {}   # id -> change count after our last step
         self._before: dict[str, dict] = {}  # id -> the light as it was, for Stop
         self._preset = ""                   # the preset that showed before, for Stop
@@ -69,11 +72,13 @@ class WakeUp:
             return None
         return {"until": self.until, "minutes": self.minutes}
 
-    def start(self, minutes: int) -> None:
+    def start(self, minutes: int, then: str = "") -> None:
+        """then: a preset the lights glide into (about a minute) once they are fully light."""
         minutes = int(minutes)
         if not 1 <= minutes <= 240:
             raise ValueError("Choose between 1 minute and 4 hours")
         m = self.manager
+        m.glide.cancel()                # a slow change into a preset and a wake-up don't run at once
         m.sleep.cancel()                # a sleep timer and a wake-up don't run at once
         m.cycle.cancel()                # nor do presets in turn (they would undo the sunrise)
         m.focus.cancel()                # nor does a focus timer (its break would undo it too)
@@ -92,6 +97,7 @@ class WakeUp:
             self.started = time.time()
             self.until = self.started + minutes * 60
             self.minutes = minutes
+            self.then = then
             log.info("Wake-up: %d lights come up in %d min", len(ids), minutes)
             self.tick(self.started)     # the first step: the lights come on, dim and red
         if self._thread is None or not self._thread.is_alive():
@@ -146,7 +152,10 @@ class WakeUp:
                 done = {"on": True, "mode": "color", "color": FINAL, "brightness": 100}
                 with m.cause("Wake-up", ramp=True), m.saying("Lights coming up"):
                     m._apply({i: done for i in self._lights}, preset="")    # saved: they stay on
+                then, ours = self.then, list(self._lights)
                 self._end("fully light")
+                if then and not m.glide.start(then, THEN_SECONDS, by="Wake-up", now=now, ids=ours, undo=False):
+                    log.info("Wake-up: the preset %s is gone, so it ends in warm white", then)
                 return False
             color, bright = look((now - self.started) / (self.until - self.started))
             step = {"on": True, "mode": "color", "color": color, "brightness": bright}
@@ -163,5 +172,6 @@ class WakeUp:
         log.info("Wake-up over: %s", why)
         self.started = self.until = 0.0
         self.minutes = 0
+        self.then = ""
         self._lights = {}
         self.manager._changed()

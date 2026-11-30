@@ -48,6 +48,7 @@ class SleepTimer:
             raise ValueError("Choose between 1 minute and 4 hours")
         m = self.manager
         m.wake.cancel(put_back=False)   # a sleep timer and a wake-up don't run at once
+        m.glide.cancel()                # nor a slow change into a preset (it would undo the fade)
         m.cycle.cancel()                # nor does it go on switching presets under the fade
         m.focus.cancel()                # nor a focus timer (a green break would fight the fade)
         m.breathe.cancel()              # nor a breathing exercise

@@ -77,6 +77,10 @@
     // (the first one has its next time skipped: "skip" is the day it is due, "Skips 23:00 tomorrow" in its row)
     schedules: [{ time: "23:00", days: [0, 1, 2, 3, 4, 5, 6], action: "preset:Late night", enabled: true, skip: mockDay(1) },
       { time: "sunset", offset: -30, days: [0, 1, 2, 3, 4, 5, 6], action: "preset:Focus", enabled: true },
+      // a preset that arrives slowly ("over": 5, 15, 30 or 60 minutes), and a wake-up that ends on a preset ("then"; one that is gone says "(preset removed)")
+      { time: "21:30", days: [0, 1, 2, 3, 4, 5, 6], action: "preset:Late night", over: 30, enabled: true },
+      { time: "07:00", days: [0, 1, 2, 3, 4], action: "wake:30", then: "Focus", enabled: true },
+      { time: "09:00", days: [5, 6], action: "wake:15", then: "Old sunrise", enabled: true },
       { time: "01:00", days: [0, 1, 2, 3, 6], action: "off", enabled: true },
       // a fade off (the sleep timer, started by a schedule) and on or off for some lights: "pc", "room" or "group:<name>" (shows "(group removed)" without ?groups)
       { time: "23:30", days: [0, 1, 2, 3, 4, 5, 6], action: "sleep:30", enabled: true },
@@ -465,7 +469,9 @@
     if (s.rain_watch) add("rain_watch", "Rain on the way", `${light(s.rain_watch_light)} turns a soft blue while rain is expected in the next 30 minutes.`, "rain-watch");
     const mine = (data.schedules || []).filter(x => x.enabled !== false);
     if (mine.length) {
-      const name = x => x.action.startsWith("preset:") ? x.action.slice(7) : x.action === "off" ? "All off" : "All on";
+      const name = x => x.action.startsWith("preset:") ? x.action.slice(7) + (x.over ? ` over ${x.over} minutes` : "")
+        : x.action.startsWith("wake:") ? "Wake-up" + (x.then && data.presets.some(p => p.name === x.then) ? `, then ${x.then}` : "")
+        : x.action === "off" ? "All off" : "All on";
       const next = mine.find(x => /^\d\d:\d\d$/.test(x.time) && !x.skip) || mine[0], skipped = mine.filter(x => x.skip);
       add("schedules", "Schedules", `${mine.length} schedule${mine.length === 1 ? "" : "s"}. Next: ${name(next)} at ${next.time}.`
         + (skipped.length ? ` Skipping ${name(skipped[0])} at ${skipped[0].time} tomorrow${skipped.length > 1 ? ` (and ${skipped.length - 1} more)` : ""}.` : ""), "schedules");

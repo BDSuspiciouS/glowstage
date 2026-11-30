@@ -100,7 +100,22 @@ class Dimming(Rig):
         self.assertTrue(self.d.active)
         self.assertIsNotNone(self.fan.cap)
 
+    def test_a_light_that_glides_by_itself_gets_one_command_at_the_end(self):
+        self.fan.fades = True                     # (the fan follows each step; the keyboard here is like a Wi-Fi bulb)
+        self.look(10 * MIN)
+        self.settle()
+        sent = len(self.keys.shown)
+        for _ in range(STEPS - 2):
+            self.look(10 * MIN, STEP_EVERY)
+            self.settle()
+        self.assertEqual(len(self.keys.shown), sent)          # (nothing new sent on the way down)
+        self.assertEqual(self.fan.cap, 40)
+        self.look(10 * MIN, STEP_EVERY)
+        self.settle()
+        self.assertEqual(self.keys.shown[-1], 12)            # (one command, straight to where the glide ends)
+
     def test_it_glides_down_in_steps_to_a_share_of_each_lights_own_brightness(self):
+        self.fan.fades = self.keys.fades = True   # (lights that take quick updates follow every step)
         steps = []
         self.look(10 * MIN)
         steps.append((self.fan.cap, self.keys.cap))
@@ -604,7 +619,7 @@ class TheWindow(unittest.TestCase):
     def test_setup_has_the_rows_in_automatic_next_to_stepping_away(self):
         auto = self.setup[self.setup.index("function automaticSection"):self.setup.index("function idleDimRows")]
         self.assertLess(auto.index('pick("away_lights"'), auto.index("...idleDimRows(pick)"))
-        self.assertLess(auto.index("...idleDimRows(pick)"), auto.index("appLooks()"))
+        self.assertLess(auto.index("...idleDimRows(pick)"), auto.index("obsLooks(pick)"))   # (grouped: both under "When you're away or idle")
         self.assertIn('pick("idle_dim", "When you\'re idle: dim the lights"', self.part)
 
     def test_the_times_the_lights_and_the_levels_are_the_ones_offered(self):

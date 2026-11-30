@@ -419,6 +419,7 @@ body.cb .note-ringing { border-left-width: 9px; }
 .sched-hint { font-size: 12.5px; white-space: nowrap; }
 .sched-action { flex: 1 1 120px; min-width: 0; }
 .sched-lights { flex: 0 1 auto; min-width: 0; max-width: 100%; }      /* (which lights, next to what happens: it wraps to its own line when the window is narrow) */
+.sched-over, .sched-then { flex: 0 1 auto; min-width: 0; max-width: min(100%, 15em); }      /* (next to what happens, and on its own line when the window is narrow, like which lights) */
 .sched-kind { flex: 0 0 auto; }
 .sched-date { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
 .sched-date .sched-year { width: 5.5em; }
@@ -428,6 +429,7 @@ body.cb .note-ringing { border-left-width: 9px; }
 .sched-row.is-done { opacity: .75; }
 .auto-look { flex: 0 0 220px; }
 .app-looks { border-top: 1px solid var(--line); padding-top: 12px; }
+.app-looks .sched-row { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 8px; }      /* (an app look is one line: name, look, remove; a schedule entry is two) */
 .app-look-name { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-pick-list { display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow-y: auto; margin-top: 10px; }
 .app-pick {

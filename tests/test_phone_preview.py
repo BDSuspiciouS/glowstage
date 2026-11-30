@@ -84,10 +84,11 @@ class PreviewSwitch(unittest.TestCase):
         self.assertEqual(PHONE.count("phone-mock.js"), 3)        # (the comment, the load, the message when it can't load)
         block = PHONE[PHONE.index("if (MOCK) {"):]
         self.assertIn('s.src = "phone-mock.js"', block)
-        self.assertEqual(block.count("} else poll();"), 1)
+        self.assertEqual(block.count("} else begin();"), 1)     # (begin() polls, and runs a home screen shortcut once)
 
     def test_the_page_polls_only_after_the_sample_backend_is_in(self):
-        self.assertIn("s.onload = poll;", PHONE)
+        self.assertIn("s.onload = begin;", PHONE)
+        self.assertRegex(PHONE, r"function begin\(\) \{\s+const q = takeQuick\(\);\s+poll\(\);")
 
     def test_the_file_is_in_the_ui_folder_and_bundled_like_mock_js(self):
         self.assertTrue((UI_DIR / "phone-mock.js").is_file())

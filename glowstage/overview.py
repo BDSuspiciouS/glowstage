@@ -284,13 +284,16 @@ def hotkey_glow(c: Ctx):
 
 # ---- what follows the clock ----------------------------------------------------------------------------------
 
-def _action_text(s: dict) -> str:
-    """What a schedule does, in a few words: "Cozy", "Wake-up", "Fade off", "Room lights off"."""
+def _action_text(s: dict, presets=None) -> str:
+    """What a schedule does, in a few words: "Cozy", "Late night over 30 minutes", "Wake-up, then Focus",
+    "Fade off", "Room lights off". `presets`: the names there are; a wake-up's preset that is gone is not named."""
     action = str(s.get("action", ""))
     if action.startswith("preset:"):
-        return action[7:]
+        over = s.get("over")
+        return action[7:] + (f" over {over} minutes" if isinstance(over, int) and not isinstance(over, bool) and over > 0 else "")
     if action.startswith("wake:"):
-        return "Wake-up"
+        then = s.get("then")
+        return "Wake-up" + (f", then {then}" if isinstance(then, str) and then and (presets is None or then in presets) else "")
     if action.startswith("sleep:"):
         return "Fade off"
     if action in ("on", "off"):
@@ -357,15 +360,18 @@ def schedules(c: Ctx):
         text = _plural(len(mine), "schedule", "schedules") + "."
         nxt, skipped = _outlook(c.m, c.now)
         label = ""
-        if nxt and _action_text(nxt[1]):
-            label = f"{_action_text(nxt[1])} at {_when(nxt[0], c.now)}"
+        names = {p.get("name") for p in _list(c.data.get("presets")) if isinstance(p, dict)}
+        if nxt and _action_text(nxt[1], names):
+            label = f"{_action_text(nxt[1], names)} at {_when(nxt[0], c.now)}"
             text += f" Next: {label}."
         # (the skipped one says "today" too: next to a "Next" that is tomorrow, a bare time would read as the same day)
-        named = [f"{_action_text(s)} at {_when(at, c.now)}" + (" today" if at.date() == c.now.date() else "") for at, s in skipped if _action_text(s)]
+        named = [f"{_action_text(s, names)} at {_when(at, c.now)}" + (" today" if at.date() == c.now.date() else "") for at, s in skipped if _action_text(s, names)]
         if named:
             text += f" Skipping {named[0]}" + (f" (and {len(named) - 1} more)" if len(named) > 1 else "") + "."
         got = item("schedules", "Schedules", text, "schedules")
-        if label and _skippable(nxt[1]):     # (a button next to Change: skip just that one)
+        # (a wake-up that has begun is still "Next" until its time, but it can't be skipped any more: the button would skip tomorrow's)
+        if label and _skippable(nxt[1]) and next((at for _d, _start, at in c.m.schedule_moments(nxt[1], c.now)), None) == nxt[0]:
+            # (a button next to Change: skip just that one)
             items = _list(c.data.get("schedules"))
             at = next((i for i, x in enumerate(items) if x is nxt[1]), None)
             if at is not None:
@@ -377,7 +383,9 @@ def wake_up(c: Ctx):
     wakes = [s for s in _schedules(c) if str(s.get("action", "")).startswith("wake:")]
     if wakes:
         s = wakes[0]
-        return item("wake_up", "Wake up slowly", f"Your lights come up over {str(s['action'])[5:]} minutes, ready at {s.get('time')}"
+        names = {p.get("name") for p in _list(c.data.get("presets")) if isinstance(p, dict)}
+        then = _action_text(s, names)[len("Wake-up"):]        # (", then Focus", or nothing)
+        return item("wake_up", "Wake up slowly", f"Your lights come up over {str(s['action'])[5:]} minutes, ready at {s.get('time')}{then}"
                     + (f" (and {len(wakes) - 1} more)" if len(wakes) > 1 else "") + ".", "schedules")
 
 

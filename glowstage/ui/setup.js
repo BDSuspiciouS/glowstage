@@ -945,21 +945,26 @@ function automaticSection() {
           h("div", { class: "form-actions", style: "margin:0" },
             h("button", { class: "btn", type: "button", text: "For an hour", onclick: () => pauseAutomatic(60) }),
             h("button", { class: "btn", type: "button", text: "Until tomorrow", onclick: () => pauseAutomatic("tomorrow") }))),
+    // (five small groups, each under a sub-heading like "Command line" in Setup → App; the OBS block brings its own two)
+    h("h4", { class: "set-sub", text: "Games, videos and calls" }),
     pick("auto_game", "When a game is full screen", looks, s.auto_game || ""),
     pick("auto_video", "When a video is full screen (a browser or video player)", looks, s.auto_video || ""),
     pick("auto_call", "When your camera or microphone is on (a call)",
       [["", "Nothing"], ...(S.data.presets || []).map(p => ["preset:" + p.name, p.name])], s.auto_call || ""),
     h("p", { class: "hint", text: "Glowstage only looks whether they're in use, never at what they pick up. A game in full screen goes first, so voice chat while you play keeps your game's lighting." }),
-    obsLooks(pick),
+    h("h4", { class: "set-sub", text: "Music and apps" }),
+    pick("auto_show", "When music plays", [["", "Nothing"], ["show", "Start the light show"]], s.auto_show ? "show" : ""),
+    appLooks(),
+    h("h4", { class: "set-sub", text: "Signals" }),
     ...attentionRows(),
     ...soundAlertRows(),
     ...netWatchRows(),
     ...rainWatchRows(),
-    pick("auto_show", "When music plays", [["", "Nothing"], ["show", "Start the light show"]], s.auto_show ? "show" : ""),
+    h("h4", { class: "set-sub", text: "When you're away or idle" }),
     pick("away_lights", "When you step away: the PC is locked, its screen goes off or it sleeps",
       [["", "Nothing"], ["pc", "Switch the PC's lights off"], ["all", "Switch all lights off"]], s.away_lights || ""),
     ...idleDimRows(pick),
-    appLooks());
+    obsLooks(pick));
 }
 
 /* "When you're idle: dim the lights": after 5, 10, 15 or 30 minutes without a key or mouse move the PC's lights (or all of
@@ -1186,7 +1191,7 @@ function obsLooks(pick) {
       presetOptions.map(([v, t]) => h("option", { value: v, text: t, selected: v === (saved[name] || "") }))));
   const lines = ["Connected", "Live now"].some(t => (o.text || "").startsWith(t));
   return h("div", { class: "obs-looks" },
-    mark(h("h4", { text: "When you stream or record in OBS" }), "obs"),
+    mark(h("h4", { class: "set-sub", text: "When you stream or record in OBS" }), "obs"),
     h("label", { class: "toggle-row" }, h("span", { text: "Connect to OBS Studio on this PC" }),
       h("input", { type: "checkbox", checked: !!o.on, "aria-label": "Connect to OBS Studio",
         onchange: e => apply(e.target.checked, port.value, st.when) })),
@@ -1205,7 +1210,7 @@ function obsLooks(pick) {
         [["both", "Stream or record"], ["stream", "Stream"], ["record", "Record"]].map(([v, t]) => h("option", { value: v, text: t, selected: v === (o.when || "both") })))),
     pick("auto_live", "Your lights while you're on air",
       [["", "Nothing"], ...(S.data.presets || []).map(p => ["preset:" + p.name, p.name])], s.auto_live || ""),
-    mark(h("h4", { text: "A look for each OBS scene" }), "obs-scenes"),
+    mark(h("h4", { class: "set-sub", text: "A look for each OBS scene" }), "obs-scenes"),
     o.status === "connected"
       ? (inObs.length || gone.length ? h("div", {}, ...inObs.map(n => sceneRow(n, false)), ...gone.map(n => sceneRow(n, true)))
           : h("p", { class: "hint", text: "OBS has no scenes yet." }))
@@ -1289,8 +1294,22 @@ function scheduleSection() {
     const end = (+s.time.slice(0, 2) * 60 + +s.time.slice(3, 5) + min) % 1440;
     return `Starts fading at ${s.time}, and the lights are off at ${pad(Math.floor(end / 60))}:${pad(end % 60)}.`;
   };
+  // A preset can arrive slowly ("over": minutes, 0 or none is now: the lights glide there, glide.py) and a wake-up can end on a
+  // preset ("then": its name: after the bright warm white the lights glide into it for about a minute). Neither is saved when it is the default.
+  const isPreset = s => String(s.action).startsWith("preset:");
+  const isWake = s => String(s.action).startsWith("wake:");
+  const overChoices = [[0, "Now"], [5, "Over 5 minutes"], [15, "Over 15 minutes"], [30, "Over 30 minutes"], [60, "Over 60 minutes"]];
+  const presetNames = (S.data.presets || []).map(p => p.name);
+  const thenGone = s => isWake(s) && !!s.then && !presetNames.includes(s.then);
+  const thenChoices = s => [["", "Nothing"], ...presetNames.map(n => [n, n]), ...(thenGone(s) ? [[s.then, `${s.then} (preset removed)`]] : [])];
+  const glideStatus = s => {
+    if (!isPreset(s) || !s.over) return "";
+    if (!/^\d\d:\d\d$/.test(s.time)) return `Starts changing at the time above, and the lights show the preset ${s.over} minutes later.`;
+    const end = (+s.time.slice(0, 2) * 60 + +s.time.slice(3, 5) + s.over) % 1440;
+    return `Starts changing at ${s.time}, and the lights show the preset at ${pad(Math.floor(end / 60))}:${pad(end % 60)}.`;
+  };
   const sunNow = S.data.sun || {};
-  const isSun = s => s.time === "sunrise" || s.time === "sunset";
+  const isSun =s => s.time === "sunrise" || s.time === "sunset";
   // Today's time for a sun schedule, with its offset, kept within the day; "" when the sun doesn't rise or set today.
   const sunToday = s => {
     const at = sunNow[s.time];
@@ -1399,9 +1418,21 @@ function scheduleSection() {
     h("select", { class: "sched-action", "aria-label": "What happens", onchange: e => {
       s.action = e.target.value;
       if (!takesLights(s)) delete s.lights;        // (which lights only means something for on and off)
+      if (!isPreset(s)) delete s.over;             // (slowly only means something for a preset, and "then" for a wake-up)
+      if (!isWake(s)) delete s.then;
       save();
     } },
       actions.map(([v, t]) => h("option", { value: v, text: t, selected: v === s.action }))),
+    isPreset(s)
+      ? h("select", { class: "sched-over", "aria-label": "How fast the preset arrives",
+          onchange: e => { if (+e.target.value) s.over = +e.target.value; else delete s.over; save(); } },
+          overChoices.map(([v, t]) => h("option", { value: String(v), text: t, selected: v === (s.over || 0) })))
+      : null,
+    isWake(s)
+      ? h("select", { class: "sched-then", "aria-label": "Preset after the wake-up",
+          onchange: e => { if (e.target.value) s.then = e.target.value; else delete s.then; save(); } },
+          thenChoices(s).map(([v, t]) => h("option", { value: v, text: "Then: " + t, selected: v === (s.then || "") })))
+      : null,
     takesLights(s)
       ? h("select", { class: "sched-lights", "aria-label": "Which lights",
           onchange: e => { if (e.target.value === "all") delete s.lights; else s.lights = e.target.value; save(); } },
@@ -1426,6 +1457,8 @@ function scheduleSection() {
     skipWhen(s) ? h("p", { class: "muted sched-status", text: `Skips ${skipWhen(s)}` }) : null,
     dateStatus(s) ? h("p", { class: "muted sched-status", text: dateStatus(s) }) : null,
     fadeStatus(s) ? h("p", { class: "muted sched-status", text: fadeStatus(s) }) : null,
+    glideStatus(s) ? h("p", { class: "muted sched-status", text: glideStatus(s) }) : null,
+    thenGone(s) ? h("p", { class: "muted sched-status", text: `${s.then} is removed, so the wake-up just ends in warm white. Pick another preset, or Nothing.` }) : null,
     groupGone(s) ? h("p", { class: "muted sched-status", text: "That group is removed, so this does nothing. Pick other lights, or remove it." }) : null);
   return h("section", { class: "set-section", id: "set-schedule" },
     mark(h("h3", { text: "Schedule" }), "schedules"),

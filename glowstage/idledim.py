@@ -145,6 +145,7 @@ class IdleDim:
         self._next_hold = 0.0
         self._armed = True                  # a dim may start: input was seen since the last one
         self._held = ""                     # what holds a dim now (logged when it changes)
+        self._dirty = False                 # a dim started or ended: the manager's listeners are told after the lock is let go
         self._wake = threading.Event()
         self._stop = threading.Event()
 
@@ -211,7 +212,7 @@ class IdleDim:
         """What keeps a dim from starting (or, while dimmed, makes the lights come back): "" for nothing. Cheap checks first."""
         m = self.manager
         checks = [("the light show", m.show_running), ("the focus timer", lambda: m.focus.active),
-                  ("the sleep timer", lambda: m.sleep.active), ("a wake-up", lambda: m.wake.active),
+                  ("the sleep timer", lambda: m.sleep.active), ("a wake-up", lambda: m.wake.active), ("a slow change to a preset", lambda: m.glide.active),
                   ("the breathing exercise", lambda: m.breathe.active), ("a countdown", lambda: m.countdown.active),
                   ("the new year countdown", lambda: m.newyear.active), ("presets in turn", lambda: m.cycle.active),
                   ("following the wallpaper", lambda: m.wallpaper.active), ("an automatic look", lambda: m.automations.active)]
@@ -236,6 +237,17 @@ class IdleDim:
         return bool((self._call_check or calls.in_use)())
 
     def tick(self) -> None:
+        """One look (below). The window, the tray and the phone are told of a dim or its end after the manager's lock is
+        let go: they take locks of their own, and a thread holding one of those while it waits for ours would be stuck."""
+        try:
+            self._look()
+        finally:
+            with self._lock:
+                dirty, self._dirty = self._dirty, False
+            if dirty:
+                self.manager._changed()
+
+    def _look(self) -> None:
         """One look: dim when you have been idle long enough and nothing holds it, glide on, or bring the lights back."""
         now = self._clock()
         s = self.settings
@@ -302,7 +314,9 @@ class IdleDim:
 
     def _start(self, now: float, s: dict) -> None:
         m = self.manager
-        self._armed = False             # (this stretch of idle time gets its dim, whether or not a light is there to dim)
+        if self._stop.is_set():
+            return                      # (closing: a look that was already under way must not dim after the lights were given back)
+        self._armed = False           # (this stretch of idle time gets its dim, whether or not a light is there to dim)
         low = s["level"] / 100
         ids = {i: b for i, b in self._eligible(s["lights"]).items() if max(1, round(b * low)) < b}
         if not ids:
@@ -312,7 +326,7 @@ class IdleDim:
         log.info("Dim when idle: %d lights to %d%% after %d minutes", len(ids), s["level"], s["after"])
         self._send(list(ids))
         m.note(f"Dimmed: you were away from the keys for {s['after']} minutes", "Dim when idle", ids, kind="signal")
-        m._changed()
+        self._dirty = True        # (the window and the rest are told by tick, once the lock is let go)
 
     def _watch(self, now: float) -> None:
         """Lights that are dimmed: let go of the ones that changed or began to show something, and glide a step further."""
@@ -333,7 +347,14 @@ class IdleDim:
         if self._step < STEPS and now >= self._next_step:
             self._step += 1
             self._next_step = now + STEP_EVERY
-            self._send(list(self._lights))
+            # (a Wi-Fi bulb or a bridge glides by itself: it gets the last step only, one command instead of four)
+            self._send(list(self._lights) if self._step >= STEPS else [i for i in self._lights if self._steps_itself(i)])
+
+    def _steps_itself(self, dev_id: str) -> bool:
+        """A light that takes many quick updates (OpenRGB, the keyboard, DMX: `fades`) or that is drawn every frame
+        follows each step of the glide down; the others get only where it ends."""
+        dev = self.manager.devices.get(dev_id)
+        return dev is not None and bool(getattr(dev, "fades", False) or dev.streaming)
 
     def _send(self, ids: list[str]) -> None:
         """Give these lights the ceiling of now and send the lights that need it their look again: they glide where they can.
@@ -359,7 +380,7 @@ class IdleDim:
         log.info("Dim when idle: %d lights back (%s)", len(ids), why)
         if ids:
             m.note("Back at their own brightness", "Dim when idle", ids, kind="signal")
-        m._changed()
+        self._dirty = True
 
     # ---- the thread ------------------------------------------------------------------------------------
 
@@ -367,8 +388,14 @@ class IdleDim:
         threading.Thread(target=self._run, name="idle-dim", daemon=True).start()
 
     def stop(self) -> None:
+        """Glowstage is closing: lights that are dimmed get their own look back. A ceiling lives only in memory, so a
+        network light would otherwise stay as dim as it was until Glowstage runs again."""
         self._stop.set()
         self._wake.set()
+        with self._lock:
+            if self._lights:
+                self._restore("Glowstage is closing")
+            self._dirty = False
 
     def _run(self) -> None:
         while not self._stop.is_set():

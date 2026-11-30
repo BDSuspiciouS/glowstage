@@ -74,6 +74,9 @@
   .banner { display: none; position: sticky; top: max(8px, env(safe-area-inset-top)); z-index: 10; background: #2c1b1c; color: #ffb3aa;
     border: 1px solid rgba(255,107,91,.3); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; font-size: 14px; }
   .banner.show { display: block; }
+  .toast { display: none; position: fixed; left: 16px; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 11; margin: 0 auto; max-width: 420px;
+    background: #1c1e24; color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: 14px; text-align: center; }
+  .toast.show { display: block; }
   /* "Color-blind friendly signals" (Setup > App): the phone's red turns orange. Its messages are words, never color alone. */
   body.cb { --danger: #ff8a4d; }
   body.cb .banner { background: #2b1f12; color: #ffc58f; border-color: rgba(255,138,77,.35); }
@@ -158,6 +161,7 @@
     </button>
   </header>
   <div class="banner" id="banner" role="alert"></div>
+  <div class="toast" id="toast" role="status"></div>
   <div id="countdown-ring" hidden></div>
   <div class="sr-only" id="countdown-say" role="status"></div>
   <div id="notes" aria-live="polite"></div>
@@ -874,13 +878,55 @@ $("bright").oninput = e => {
   slide = setTimeout(() => act({ do: "brightness", value: Number(e.target.value) }), 120);
 };
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+
+// Quick actions from the home screen icon (Android's long press menu; iPhones ignore the shortcuts): the address
+// carries `do=` (and `name=` for a preset). It is run once and taken out of the address at the same moment, so a
+// reload, "back" or a browser that restores the tab doesn't run it again. It uses the same requests as the buttons.
+const QUICK = { alloff: "All off", allon: "All on", show: "Light show", countdown10: "Countdown 10 minutes", preset: "Preset" };
+let toastTimer = 0;
+function toast(text) {
+  setText($("toast"), text);
+  $("toast").classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").classList.remove("show"), 4000);
+}
+function takeQuick() {
+  const parts = location.search.slice(1).split("&");
+  const arg = n => { const p = parts.find(x => x.startsWith(n + "=")); try { return p ? decodeURIComponent(p.slice(n.length + 1).replace(/\+/g, " ")) : null; } catch (e) { return ""; } };
+  const what = arg("do"), name = arg("name");
+  if (what === null) return null;
+  const rest = parts.filter(p => p && !/^(do|name)(=|$)/.test(p));
+  try { history.replaceState(null, "", location.pathname + (rest.length ? "?" + rest.join("&") : "") + location.hash); } catch (e) { /* (still runs once: it is read before) */ }
+  return { what, name: name === null ? "" : name.slice(0, 100) };
+}
+async function runQuick(q) {
+  if (!Object.prototype.hasOwnProperty.call(QUICK, q.what)) { toast("That shortcut isn't known any more. Open Glowstage and add it again."); return; }
+  if (!MOCK && !key) { toast("This link doesn't work any more: scan the code in Glowstage (Setup → Phone remote) again."); return; }
+  if (q.what === "show") {                       // (a shortcut starts the show; it never stops one that runs)
+    let running;
+    try { running = (await api("/api/state", null, null, 5000)).show; } catch (e) { problem(e.message); return; }
+    if (running) { toast("The light show is already on"); return; }
+    if (await act({ do: "show" })) toast("Light show started");
+  } else if (q.what === "preset") {
+    if (!q.name) { toast("That shortcut isn't known any more. Open Glowstage and add it again."); return; }
+    if (await act({ do: "preset", name: q.name })) toast(`Preset ${q.name}`);      // (a renamed one: Glowstage answers "There's no such preset", shown at the top, and nothing changes)
+  } else {
+    const body = q.what === "countdown10" ? { do: "countdown", action: "start", minutes: 10 } : { do: "power", on: q.what === "allon" };
+    if (await act(body)) toast(q.what === "countdown10" ? "Countdown started: 10 minutes" : QUICK[q.what]);
+  }
+}
+function begin() {
+  const q = takeQuick();
+  poll();
+  if (q) runQuick(q);
+}
 if (MOCK) {                                      // (the sample backend answers the page's requests: it loads first)
   const s = document.createElement("script");
   s.src = "phone-mock.js";
-  s.onload = poll;
+  s.onload = begin;
   s.onerror = () => problem("The preview file phone-mock.js didn't load");
   document.head.append(s);
-} else poll();
+} else begin();
 
 </script>
 </body>

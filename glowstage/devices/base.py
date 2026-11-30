@@ -18,6 +18,10 @@ MAX_FLOOR = 20           # "brightness at 100%" can't go below this (percent)
 KEEP_MIN = 0.4           # white balance never takes a channel below 40% of what it was
 COLOR_ORDERS = ("RGB", "RBG", "GRB", "GBR", "BRG", "BGR")   # RGB: as it comes (the default)
 
+# Held only for the swap of Device.online, nothing is done under it: not the device's own lock, which is
+# held for as long as a send to the light takes (a thread that finds the light gone must not wait for that).
+_ONLINE_LOCK = threading.Lock()
+
 
 def order_swap(order: str = "RGB") -> tuple[int, int, int] | None:
     """For a light whose red, green and blue are wired in another order: which of Glowstage's
@@ -85,7 +89,8 @@ class Device:
     def online(self, value: bool) -> None:
         """The one place that tells a light stopped answering: from answering to not answering counts
         once as a drop (drops.py), however often it is then marked offline again or retried."""
-        was, self._online = self._online, bool(value)
+        with _ONLINE_LOCK:      # (the swap is one step: two threads marking one light offline at once count one drop)
+            was, self._online = self._online, bool(value)
         if was and not self._online and self.on_drop is not None:
             try:
                 self.on_drop(self)

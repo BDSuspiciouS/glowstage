@@ -43,6 +43,7 @@ from . import hotkeys, presetcode, schedule_dates, wallpaper as wallpaper_look
 from .wallpaper import WallpaperFollow
 from .timer import SleepTimer
 from .wake import WakeUp, wake_minutes
+from .glide import PresetGlide, CHOICES as GLIDE_CHOICES
 from .games import Games
 from . import obs
 from .mqtt import HomeAssistant
@@ -262,6 +263,7 @@ class DeviceManager:
         self.away = Away(self)
         self.sleep = SleepTimer(self)
         self.wake = WakeUp(self)
+        self.glide = PresetGlide(self)      # a schedule's slow change into a preset, and a wake-up's end (glide.py)
         self.cycle = PresetCycle(self)
         self.focus = FocusTimer(self)
         self.countdown = Countdown(self)    # kitchen timers that pulse the lights when they end (countdown.py)
@@ -321,6 +323,7 @@ class DeviceManager:
         self.automations.stop()
         self.sleep.stop()
         self.wake.stop()
+        self.glide.stop()
         self.cycle.stop()
         self.focus.stop()
         self.countdown.stop()
@@ -1505,12 +1508,18 @@ class DeviceManager:
             if action not in SCHEDULE_ACTIONS and not action.startswith("preset:"):
                 raise ValueError("Choose what should happen")
             lights = self._schedule_lights_field(s.get("lights", "all")) if action in ("on", "off") else "all"
+            over = self._schedule_over_field(s.get("over", 0), action)
+            then = self._schedule_then_field(s.get("then", ""), action)
             days = sorted({int(d) for d in s.get("days", range(7)) if 0 <= int(d) <= 6})
             item = {"time": t, "days": days, "action": action, "enabled": bool(s.get("enabled", True))}
             if t in ("sunrise", "sunset"):
                 item["offset"] = offset
             if lights != "all":
                 item["lights"] = lights       # (all lights is the default: an entry for it keeps the old shape)
+            if over:
+                item["over"] = over           # (now is the default: an entry for it keeps the old shape)
+            if then:
+                item["then"] = then
             extra = schedule_dates.clean_entry_fields(s, today.date(), known_once)
             if extra:
                 item["days"] = list(range(7))       # (a date entry has no weekdays)
@@ -1555,7 +1564,8 @@ class DeviceManager:
     @classmethod
     def _identity(cls, s: dict) -> tuple:
         """An entry as the window saw it: its moment, what it does and for which lights."""
-        return (*cls._moment_key(s), str(s.get("action", "")), str(s.get("lights", "all")))
+        return (*cls._moment_key(s), str(s.get("action", "")), str(s.get("lights", "all")),
+                str(s.get("over", 0)), str(s.get("then", "")))
 
     def schedule_moments(self, s: dict, now: datetime.datetime, started: bool = False):
         """The coming moments of one entry, in order, as (day, start, at): `day` is the day the entry
@@ -1649,6 +1659,32 @@ class DeviceManager:
         raise ValueError(bad)
 
     @staticmethod
+    def _schedule_over_field(value, action: str) -> int:
+        """The "over" of a preset entry, checked: 0 (now, the default) or the minutes the lights take to
+        glide into the preset (glide.CHOICES). Only a preset can be reached slowly."""
+        if isinstance(value, bool) or not isinstance(value, int) or value not in (0, *GLIDE_CHOICES):
+            raise ValueError("Choose now, or 5, 15, 30 or 60 minutes for a slow change")
+        if value and not action.startswith("preset:"):
+            raise ValueError("Only a preset can change slowly")
+        return value
+
+    @staticmethod
+    def _schedule_then_field(value, action: str) -> str:
+        """The "then" of a wake-up entry, checked: "" (nothing, the default) or the name of the preset the
+        lights glide into after the wake-up. A preset that is gone (any more) is accepted: the row says so
+        and the wake-up just ends, so the rest of the schedule can still be saved and the entry fixed."""
+        if value is None:
+            value = ""
+        if not isinstance(value, str):
+            raise ValueError("Choose a preset for after the wake-up, or nothing")
+        value = value.strip()
+        if value and not action.startswith("wake:"):
+            raise ValueError("Only a wake-up can end on a preset")
+        if len(value) > 200:
+            raise ValueError("That preset name is too long")
+        return value
+
+    @staticmethod
     def schedule_name(s: dict) -> str:
         """A schedule's time for the log: "23:00", "sunset-30", "sunrise+15", "sunset"; with what it
         does when that isn't plain: "23:00 fade off 30 min", "23:30 room off", "23:30 Desk on"."""
@@ -1656,6 +1692,10 @@ class DeviceManager:
         action, lights = str(s.get("action", "")), str(s.get("lights", "all"))
         if action.startswith("sleep:"):
             return f"{name} fade off {action[6:]} min"
+        if action.startswith("preset:") and s.get("over"):
+            return f"{name} over {s['over']} min"
+        if action.startswith("wake:") and s.get("then"):
+            return f"{name} then {s['then']}"
         if action in ("on", "off") and lights != "all":
             who = {"pc": "PC", "room": "room"}.get(lights) or lights[6:]
             return f"{name} {who} {action}"
@@ -1696,10 +1736,11 @@ class DeviceManager:
             log.info("Schedule %s: %s", self.schedule_name(s), s["action"])
             try:
                 with self.cause(f"Schedule {self.schedule_name(s)}"):
+                    more = {k: s[k] for k in ("over", "then") if s.get(k)}     # (a slow change, a wake-up's preset)
                     if s.get("lights", "all") == "all":
-                        self.run_action(s["action"])
+                        self.run_action(s["action"], **more)
                     else:
-                        self.run_action(s["action"], str(s["lights"]))
+                        self.run_action(s["action"], str(s["lights"]), **more)
             except Exception:
                 log.exception("Schedule %s failed", self.schedule_name(s))
 
@@ -1754,7 +1795,7 @@ class DeviceManager:
                     self._changed()
         return sorted(due, key=lambda s: bool(s.get("date")))
 
-    def run_action(self, action: str, lights: str = "all") -> None:
+    def run_action(self, action: str, lights: str = "all", over: int = 0, then: str = "") -> None:
         if action in ("off", "on"):
             self._schedule_power(action == "on", lights)
         elif action.startswith("sleep:"):
@@ -1765,9 +1806,12 @@ class DeviceManager:
         elif action == "show":
             self.start_show()
         elif action.startswith("preset:"):
-            self.apply_preset(action[len("preset:"):])
+            if over:
+                self.glide.start(action[len("preset:"):], over * 60)     # (the lights glide there: glide.py)
+            else:
+                self.apply_preset(action[len("preset:"):])
         elif action.startswith("wake:"):
-            self.wake.start(int(action[len("wake:"):]))
+            self.wake.start(int(action[len("wake:"):]), then=then)
 
     def _schedule_power(self, on: bool, lights: str) -> None:
         """A schedule's on or off for all lights, the PC's, the room's or one of your groups. Lights
@@ -2161,20 +2205,26 @@ class DeviceManager:
                         "lights": len(ids) if some else None, "ids": ids if some else None})
         return out
 
-    def apply_preset(self, name: str, save: bool = True) -> None:
-        preset = next((p for p in self.config["presets"] if p["name"] == name), None)
-        if not preset:
-            return
+    def preset_patches(self, preset: dict, ids: list[str] | None = None) -> dict[str, dict]:
+        """What a preset sets on each light (those in `ids`, default every light a change reaches):
+        the light's own entry, else its group's, else the preset's look for all. Lights it sets nothing on are left out."""
         per_device = preset.get("states", {})
         with self.lock:
-            groups = {dev_id: self.devices[dev_id].group for dev_id in self.targets()}
+            groups = {dev_id: self.devices[dev_id].group for dev_id in (self.targets() if ids is None else ids)}
         patches = {dev_id: per_device.get(dev_id) or preset.get(group) or preset.get("all")
                    for dev_id, group in groups.items()}
         # A preset that sets a look without colors of its own (one saved before they existed, or a
         # built-in one) must not show up in the colors the light was given before it.
         patches = {i: ({"my_colors": [], **p} if p and ("mode" in p or "effect" in p) else p) for i, p in patches.items()}
+        return {i: p for i, p in patches.items() if p}
+
+    def apply_preset(self, name: str, save: bool = True) -> None:
+        preset = next((p for p in self.config["presets"] if p["name"] == name), None)
+        if not preset:
+            return
+        self.glide.cancel()             # (a preset now ends a slow change into another one)
         with self.saying(f"Preset {name}"):
-            self._apply({i: p for i, p in patches.items() if p}, preset=name, save=save)
+            self._apply(self.preset_patches(preset), preset=name, save=save)
 
     def light_from_colors(self, colors: list[str], what: str = "Colors from a picture") -> int:
         """Spread the colors of a picture over the lights that are on, left to right as they stand
@@ -2274,6 +2324,8 @@ class DeviceManager:
             for item in [*(self.config.data.get("schedules") or []), *(self.config.data.get("app_looks") or [])]:
                 if item.get("action") == f"preset:{old}":
                     item["action"] = f"preset:{new}"
+                if item.get("then") == old:         # (a wake-up that ends on this preset)
+                    item["then"] = new
         self.config.save_soon()
         self._changed()
 
