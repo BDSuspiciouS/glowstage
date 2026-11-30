@@ -50,6 +50,7 @@ class Base(unittest.TestCase):
         for i, group in self.lights:
             self.m._register(FakeLight(i, group))
         self.ok = self.m.oktowake
+        self.ok.clock = lambda: at(0, 12, 0)    # (switching it on looks at the clock: midday, not the real evening)
         self.ok._thread = Alive()               # steps by hand here
         self.m.wake._thread = Alive()
 

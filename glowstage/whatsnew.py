@@ -13,12 +13,29 @@ from .paths import VERSION
 
 # go: "setup:<section>" (that part of Setup: automatic, phone, schedule, backups, games, lights, app),
 # "effect:<id>" (the effects panel, at that look), "sleep" (the sleep timer), "focus" (the focus
-# timer), "breathe" (the breathing exercise), "search" (the quick search), "presets:<button>" (the Presets page, at that button:
+# timer), "breathe" (the breathing exercise), "countdown" (a new countdown), "automatic" (What's
+# switched on), "search" (the quick search), "presets:<button>" (the Presets page, at that button:
 # picture, turns), "show:colors" (the Light show page, at its colors).
-GOES = ("sleep", "focus", "breathe", "search", "pulse", "setup:pc", "show:colors", "setup:automatic", "setup:phone", "setup:mqtt", "setup:schedule", "setup:backups",
+GOES = ("sleep", "focus", "breathe", "countdown", "automatic", "search", "pulse", "setup:pc", "show:colors", "setup:automatic", "setup:phone", "setup:mqtt", "setup:schedule", "setup:backups",
         "setup:games", "setup:lights", "setup:app", "presets:picture", "presets:turns")
 
 NOTES: dict[str, list[dict]] = {
+    "0.9.12": [
+        {"title": "A countdown in light", "go": "countdown",
+         "text": "Start a kitchen timer from Home, the tray or your phone: your lights pulse orange when the time is up."},
+        {"title": "Break reminders", "go": "setup:schedule",
+         "text": "Your lights remind you softly to look away, stand up or drink some water, counting only time at the PC."},
+        {"title": "When the internet is down", "go": "setup:automatic",
+         "text": "A light of your choice turns a dim orange-red while the internet is gone, so you know it's not the game."},
+        {"title": "Schedules on a date", "go": "setup:schedule",
+         "text": "A look for a birthday or Christmas Eve every year, or just once for a party next Saturday."},
+        {"title": "What's switched on", "go": "automatic",
+         "text": "One list of everything that can change your lights by itself, with a way to each setting."},
+        {"title": "Paste colors", "go": "show:colors",
+         "text": "Paste hex codes, rgb() or a coolors.co link, and use those colors in the light show or a look."},
+        {"title": "Color-blind friendly signals", "go": "setup:app",
+         "text": "Signals that ask you to tell red from green can use orange and blue instead, and status dots differ in shape."},
+    ],
     "0.9.11": [
         {"title": "Signed updates", "go": "setup:app",
          "text": "Glowstage installs an update only when it carries its maker's signature, so nobody else can slip one in."},

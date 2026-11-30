@@ -80,7 +80,7 @@
       { time: "20:00", days: [0, 1, 2, 3, 4, 5, 6], date: mockDay(-20), ran: mockDay(-20), action: "on", enabled: true }],
     hotkeysTaken: [],
     update: /[?&]update\b/.test(location.search)
-      ? { version: "0.9.11", url: "https://github.com/BDSuspiciouS/glowstage/releases/tag/v0.9.11" } : null,
+      ? { version: "0.9.13", url: "https://github.com/BDSuspiciouS/glowstage/releases/tag/v0.9.13" } : null,
     askSupport: /[?&]support\b/.test(location.search),
     offlineAge: OFFLINE ? 120 : 0,   // with ?offline the lights count as already gone for two minutes
     activePreset: "",
@@ -132,7 +132,7 @@
       "openrgb:QCK": { start: 0.91, end: 1, layer: "front", custom: false },
       "nanoleaf:1": { start: 0, end: 1, layer: "back", custom: false }, "hue:001788:3": { start: 0, end: 1, layer: "back", custom: false },
     },
-    about: { name: "Glowstage", version: "0.9.10", repo: "https://github.com/example/glowstage",
+    about: { name: "Glowstage", version: "0.9.12", repo: "https://github.com/example/glowstage",
       donate: [{ name: "GitHub Sponsors", url: "https://github.com/sponsors/example" }, { name: "Card or iDEAL", url: "https://buy.stripe.com/example" }, { name: "PayPal", url: "https://paypal.me/example" }],
       commandLine: { prefix: "\"C:\\Program Files\\Glowstage\\Glowstage.exe\"", rows: [
         { args: "--on", text: "Switch the lights on" }, { args: "--off", text: "Switch the lights off" },
@@ -207,15 +207,15 @@
     auto: (location.search.match(/[?&]auto=(cs2|lol|dota|rl|racing|elite|wt|call|live|game|video|music|app:[a-z0-9.]+)/) || [])[1] || null,
     // ?update=ready: downloaded and checked, waiting for a good moment; ?cantinstall: a folder it can't write to
     updating: { state: "idle", progress: 0, message: "", canInstall: !/[?&]cantinstall/.test(location.search),
-      ready: /[?&]update=ready/.test(location.search) ? "0.9.11" : "" },
-    whatsNew: /[?&]new/.test(location.search) ? { version: "0.9.10", since: "0.9.8", items: [
-      { title: "Pulse with the music", go: "pulse", text: "Any look, or a plain color, can swell gently with the beat of what your PC plays, without becoming a light show." },
-      { title: "Updates that install themselves", go: "setup:app", text: "Switch it on and a new version downloads quietly and goes in when you quit, or while your PC sits unused." },
-      { title: "Your PC's lights after a restart", go: "setup:pc", text: "When Windows keeps OpenRGB's port for itself, OpenRGB now moves to a free one, so your PC's lights stay." },
-      { title: "Rev lights for racing games", go: "setup:games", text: "Forza, F1, BeamNG.drive, Live for Speed, DiRT, iRacing, Assetto Corsa, Automobilista 2 and Gran Turismo 7 fill your room like a rev counter, and F1's start lights come on above your desk." },
-      { title: "Ctrl+K understands you", go: "search", text: "Type \"desk red\", \"30%\", \"storm\", \"sleep 45\" or \"pause 1h\" and press Enter." },
-      { title: "Someone's home, while you're away", go: "setup:schedule", text: "On holiday, your room's lights come on in the evening and go off at night, a little different every day." },
-      { title: "WiZ, Razer and SteelSeries", go: "setup:lights", text: "WiZ bulbs on your network, and Razer and SteelSeries devices through Synapse or GG when those hold them." }] } : null,
+      ready: /[?&]update=ready/.test(location.search) ? "0.9.13" : "" },
+    whatsNew: /[?&]new/.test(location.search) ? { version: "0.9.12", items: [
+      { title: "A countdown in light", go: "countdown", text: "Start a kitchen timer from Home, the tray or your phone: your lights pulse orange when the time is up." },
+      { title: "Break reminders", go: "setup:schedule", text: "Your lights remind you softly to look away, stand up or drink some water, counting only time at the PC." },
+      { title: "When the internet is down", go: "setup:automatic", text: "A light of your choice turns a dim orange-red while the internet is gone, so you know it's not the game." },
+      { title: "Schedules on a date", go: "setup:schedule", text: "A look for a birthday or Christmas Eve every year, or just once for a party next Saturday." },
+      { title: "What's switched on", go: "automatic", text: "One list of everything that can change your lights by itself, with a way to each setting." },
+      { title: "Paste colors", go: "show:colors", text: "Paste hex codes, rgb() or a coolors.co link, and use those colors in the light show or a look." },
+      { title: "Color-blind friendly signals", go: "setup:app", text: "Signals that ask you to tell red from green can use orange and blue instead, and status dots differ in shape." }] } : null,
     remote: /[?&]phone/.test(location.search) ? { on: true, url: "http://192.168.178.23:52341/?k=q7Jd0aXv3K_bS9mPwE2yTg", error: "",
       api: "http://192.168.178.23:52341/do", key: "q7Jd0aXv3K_bS9mPwE2yTg" } : { on: false, url: "", error: "", api: "", key: "" },
     sleep: /[?&]sleep/.test(location.search) ? { started: Date.now() / 1000 - 300, until: Date.now() / 1000 + 1500, lights: 7 } : null,

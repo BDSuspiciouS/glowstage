@@ -549,6 +549,8 @@ function showNew(where) {
   if (where === "sleep") return openSleepTimer();
   if (where === "focus") return openFocus();
   if (where === "breathe") return openBreathe();
+  if (where === "countdown") return openCountdown();
+  if (where === "automatic") return openAutomatic();
   if (where === "show:colors") {         // the Light show page, at its Colors choice
     go("show");
     const pick = $("#show-colors-mine");
