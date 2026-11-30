@@ -60,6 +60,7 @@ class FocusTimer:
         self.at = 0.0                       # time.time() when this phase ends
         self._before: tuple[dict, str] | None = None     # the lights and preset from before we started
         self._captured: tuple[dict, str] | None = None   # the lights and preset when the break began
+        self._taken: set[str] = set()                    # the lights a break turned green: they come back even if locked since
         self._missed = False                # a phase began while you were away: show it when you're back
         self._lock = threading.RLock()
         self._wake = threading.Event()
@@ -118,6 +119,7 @@ class FocusTimer:
                 raise ValueError("Switch some lights on first")
             self._before = (m.looks(), m.config["settings"].get("active_preset", ""))
             self._captured, self._missed = None, False
+            self._taken = set()
             self.work, self.rest, self.rounds, self.look = work, rest, rounds, look
             self.phase, self.round, self.at = "work", 1, now + work * 60
             log.info("Focus timer: %d min of work, %d min of break, %d rounds, work light %s",
@@ -199,7 +201,7 @@ class FocusTimer:
         if self.phase == "work":
             if self.round >= self.rounds:
                 if not (auto or away) and self._before:
-                    m.restore_looks(*self._before)
+                    m.restore_looks(*self._before, own=self._taken)
                 self._end("all rounds done")
                 return
             self._captured = None
@@ -222,6 +224,7 @@ class FocusTimer:
         self._captured = (m.looks(), m.config["settings"].get("active_preset", ""))
         with m.lock:
             ids = [i for i in m.targets() if i in m.states and m.states[i].on]   # (a light you leave alone doesn't go green)
+        self._taken |= set(ids)
         # (not saved: if Glowstage stops in the break, the lights come back as they were)
         m._apply({i: {"mode": "color", "color": BREAK_COLOR} for i in ids}, preset="", save=False)
 
@@ -229,7 +232,7 @@ class FocusTimer:
         """The lights as they were when the break began (if an automatic look is on, it has them)."""
         captured, self._captured = self._captured, None
         if captured and not self.manager.automations.active:
-            self.manager.restore_looks(*captured)
+            self.manager.restore_looks(*captured, own=self._taken)
 
     def tick(self, now: float) -> bool:
         """One look: did you switch everything off (then it's over), is this phase over? False
@@ -264,6 +267,7 @@ class FocusTimer:
         self.phase, self.round, self.rounds, self.work, self.rest = "", 0, 0, 0, 0
         self.look, self.at = "", 0.0
         self._before = self._captured = None
+        self._taken = set()
         self._missed = False
         self.manager._changed()
 

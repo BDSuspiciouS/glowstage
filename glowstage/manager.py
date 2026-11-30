@@ -254,15 +254,11 @@ class DeviceManager:
         self.steelseries.start()
         self.discovery.start()
         self.engine.start()
-        self.games.start()
-        self.obs.start()
-        self.mqtt.start()
-        self.automations.start()
-        self.night.start()
-        self.presence.start()
-        self.attention.start()
-        self.soundalerts.start()
-        self.newyear.start()
+        for name in ("games", "obs", "mqtt", "automations", "night", "presence", "attention", "soundalerts", "newyear"):
+            try:                    # (one part failing to start mustn't keep the rest from starting)
+                getattr(self, name).start()
+            except Exception:
+                log.exception("Couldn't start %s", name)
         threading.Thread(target=self._monitor, name="monitor", daemon=True).start()
         threading.Thread(target=self._scheduler, name="schedule", daemon=True).start()
         threading.Thread(target=self._discover_direct, name="direct-discovery", daemon=True).start()
@@ -1048,11 +1044,18 @@ class DeviceManager:
             locked = self.locked_ids()
             return {i: st.to_dict() for i, st in self.states.items() if i in self.devices and i not in locked}
 
-    def restore_looks(self, looks: dict[str, dict], preset: str) -> None:
-        """Put the looks from looks() back (on or off too), as one change."""
+    def restore_looks(self, looks: dict[str, dict], preset: str, own=()) -> None:
+        """Put the looks from looks() back (on or off too), as one change. `own`: lights the caller
+        itself changed (a focus break, a breathing exercise): they come back even when you've locked
+        them since, or they would stay in that look for good."""
         with self.lock:
             now = {i: st.to_dict() for i, st in self.states.items() if i in self.devices}
-        self._apply({i: look for i, look in looks.items() if i in now and now[i] != look}, preset=preset)
+            locked = self.locked_ids()
+        todo = {i: look for i, look in looks.items() if i in now and now[i] != look}
+        kept = {i: look for i, look in todo.items() if i not in locked or i in own}
+        if todo and not kept:
+            return
+        self._apply(kept, preset=preset, by_hand=True)    # (the locked ones are left out above, unless they're the caller's)
 
     def game_lights(self, effect: str = "game_cs2", save: bool = True) -> None:
         """The lights of the show play along with the game."""
@@ -1210,18 +1213,26 @@ class DeviceManager:
         due = []
         for s in list(self.config.data.get("schedules") or []):
             try:
-                if not s.get("enabled", True) or now.weekday() not in s.get("days", range(7)):
+                if not s.get("enabled", True):
                     continue
-                minute = self.schedule_minute(s, now)
-                if minute is None:
-                    continue
-                minute = max(0, minute - wake_minutes(s))    # a wake-up starts earlier
-                late = (now - now.replace(hour=minute // 60, minute=minute % 60, second=0, microsecond=0)).total_seconds()
+                wake = wake_minutes(s)    # a wake-up starts earlier ...
                 key = f"{self.schedule_name(s)} {s['action']}"
+                late = None
+                for ahead in (0, 1):      # ... and just after midnight that's the evening before: tomorrow's schedule
+                    day = now + datetime.timedelta(days=ahead)
+                    if day.weekday() not in s.get("days", range(7)):
+                        continue
+                    minute = self.schedule_minute(s, day)
+                    if minute is None or (minute - wake >= 0) != (ahead == 0):
+                        continue
+                    start = day.replace(hour=0, minute=0, second=0, microsecond=0) + datetime.timedelta(minutes=minute - wake)
+                    late = (now - start).total_seconds()
+                    if 0 <= late < 120:
+                        break
             except Exception:           # (one damaged entry, from a hand-edited or old file: skip it, not every schedule)
                 log.warning("Schedule skipped, it can't be read: %r", s)
                 continue
-            if 0 <= late < 120 and fired.get(key) != now.date():
+            if late is not None and 0 <= late < 120 and fired.get(key) != now.date():
                 fired[key] = now.date()
                 due.append(s)
         return due

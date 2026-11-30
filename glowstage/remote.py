@@ -17,6 +17,7 @@ import functools
 import hmac
 import json
 import logging
+import math
 import re
 import secrets
 import socket
@@ -82,6 +83,20 @@ FOCUS_ACTIONS = ("start", "skip", "stop")
 BREATHE_ACTIONS = ("start", "stop")
 FIND_COLOR = "#ff9a3c"          # "Find me": a warm amber pulse (attention.notify) to spot the PC's lights
 FIND_ROUNDS = 3
+
+
+def whole(value) -> int | None:
+    """A whole number from what the phone sent: an int, or a float or string that is one; None for
+    anything else (true/false, text, NaN, infinity), so a strange value is a plain "no", not Python's words."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if math.isfinite(value) and value == int(value) else None
+    if isinstance(value, str) and value.strip().lstrip("-").isdigit() and len(value.strip()) <= 9:
+        return int(value.strip())
+    return None
 
 
 def lan_ip() -> str:
@@ -232,6 +247,9 @@ class Remote:
                     remote.act(json.loads(body or b"{}"))
                 except (ValueError, TypeError) as e:
                     return self._json({"ok": False, "error": str(e)}, 400)
+                except Exception:           # (anything else a strange request causes: an answer, never a dropped connection)
+                    log.exception("Phone remote: a request failed")
+                    return self._json({"ok": False, "error": "That didn't work"}, 400)
                 self._json({"ok": True, "state": remote.state()})
 
             def _link(self, path: str) -> None:
@@ -370,6 +388,8 @@ class Remote:
             return self._act(req)
 
     def _act(self, req: dict) -> None:
+        if not isinstance(req, dict):
+            raise ValueError("That isn't something the remote asks")
         m, what = self.manager, str(req.get("do", ""))
         if what == "light_color":
             return self._light_color(req)
@@ -391,8 +411,8 @@ class Remote:
         if what == "power":
             m.set_power_all(bool(req.get("on")))
         elif what == "brightness":
-            value = int(req.get("value"))
-            if not 1 <= value <= 100:
+            value = whole(req.get("value"))
+            if value is None or not 1 <= value <= 100:
                 raise ValueError("Brightness goes from 1 to 100")
             m.update(None, {"brightness": value})
         elif what == "preset":
@@ -403,7 +423,9 @@ class Remote:
         elif what == "show":
             m.toggle_show()
         elif what == "sleep":
-            minutes = int(req.get("minutes") or 0)
+            minutes = whole(req.get("minutes") or 0)
+            if minutes is None or not 0 <= minutes <= 24 * 60:
+                raise ValueError("Minutes must be a number")
             m.sleep.start(minutes) if minutes else m.sleep.cancel()
         elif what == "note":         # the way out of a line at the top of the page
             which = req.get("id")

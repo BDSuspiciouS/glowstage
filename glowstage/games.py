@@ -173,6 +173,11 @@ def dota_cfg_text(port: int, token: str) -> str:
 '''
 
 
+def _keep(v, old: int) -> int:
+    n = _count(v)
+    return old if n is None else n
+
+
 # ---- what happens in the match ------------------------------------------------------------------
 
 class CS2State:
@@ -201,27 +206,30 @@ class CS2State:
     def feed(self, data: dict, now: float) -> None:
         with self.lock:
             self.last = now
-            provider = data.get("provider") or {}
-            player = data.get("player") or {}
-            st = player.get("state") or {}
-            rnd = data.get("round") or {}
+            data = _d(data)
+            provider = _d(data.get("provider"))
+            player = _d(data.get("player"))
+            st = _d(player.get("state"))
+            rnd = _d(data.get("round"))
             self.in_match = bool(data.get("map")) and player.get("activity") != "menu"
             me = not provider.get("steamid") or player.get("steamid") == provider.get("steamid")
             if me and st:
-                kills, hs = int(st.get("round_kills", 0) or 0), int(st.get("round_killhs", 0) or 0)
-                if self.me and kills > self.kills:
-                    self.events["headshot" if hs > self.headshots else "kill"] = now
-                self.kills, self.headshots = kills, hs
+                kills, hs = _count(st.get("round_kills", 0) or 0), _count(st.get("round_killhs", 0) or 0)
+                if kills is not None and hs is not None:      # (a field of the wrong type is ignored)
+                    if self.me and kills > self.kills:
+                        self.events["headshot" if hs > self.headshots else "kill"] = now
+                    self.kills, self.headshots = kills, hs
             self.me = me
             if player.get("team") in ("CT", "T") and me:
                 self.team = player["team"]
             if st:
-                self.health = int(st.get("health", self.health) or 0)
-                self.armor = int(st.get("armor", self.armor) or 0)
-                self.flashed = int(st.get("flashed", 0) or 0)
-                self.smoked = int(st.get("smoked", 0) or 0)
-                self.burning = int(st.get("burning", 0) or 0)
+                self.health = _keep(st.get("health"), self.health)
+                self.armor = _keep(st.get("armor"), self.armor)
+                self.flashed = _count(st.get("flashed", 0) or 0) or 0
+                self.smoked = _count(st.get("smoked", 0) or 0) or 0
+                self.burning = _count(st.get("burning", 0) or 0) or 0
             bomb = rnd.get("bomb")
+            bomb = bomb if isinstance(bomb, str) else None
             if bomb != self.bomb:
                 if bomb == "planted":
                     self.bomb_at = now
@@ -229,10 +237,12 @@ class CS2State:
                     self.events[bomb] = now
                 self.bomb = bomb
             phase = rnd.get("phase")
+            phase = phase if isinstance(phase, str) else None
             if phase != self.phase:
                 if phase == "over":
                     self.events["round_over"] = now
-                    self.win_team = rnd.get("win_team")
+                    win = rnd.get("win_team")
+                    self.win_team = win if isinstance(win, str) else None
                 if phase == "freezetime":   # a new round
                     self.kills = self.headshots = 0
                 self.phase = phase
@@ -268,7 +278,7 @@ def _num(v, default: float = 0.0) -> float:
 def _count(v) -> int | None:
     try:
         return int(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -565,7 +575,11 @@ class Games:
                     self.send_response(400)
                     self.end_headers()
                     return
-                if (data.get("auth") or {}).get("token") != token:
+                if not isinstance(data, dict):      # (valid JSON, but not a message)
+                    self.send_response(400)
+                    self.end_headers()
+                    return
+                if _d(data.get("auth")).get("token") != token:
                     self.send_response(403)
                     self.end_headers()
                     return
@@ -578,7 +592,8 @@ class Games:
                 pass
 
         server = None
-        for port in (int(self.settings.get("port") or 0), 0):
+        saved = _count(self.settings.get("port"))      # (a damaged setting is just "no saved port")
+        for port in (saved if saved and 0 < saved < 65536 else 0, 0):
             try:
                 server = QuickHTTPServer(("127.0.0.1", port), Handler)
                 break
@@ -588,19 +603,22 @@ class Games:
             log.warning("Game lighting: no port to listen on")
             return
         server.daemon_threads = True
-        self._server = server
+        threading.Thread(target=server.serve_forever, name="game-listen", daemon=True).start()
+        self._server = server       # (set once it's being served: _unlisten's shutdown would wait forever otherwise)
         port = server.server_address[1]
         if port != self.settings.get("port") or token != self.settings.get("token"):
             self.settings.update(port=port, token=token)
             self.config.save_soon()
             if self.settings.get("cs2"):
-                self._write_cfg()
+                try:
+                    self._write_cfg()
+                except (ValueError, OSError) as e:
+                    log.warning("Couldn't update the CS2 file: %s", e)
             if self.settings.get("dota"):
                 try:
                     self._write_cfg("dota")
                 except (ValueError, OSError) as e:
                     log.warning("Couldn't update the Dota 2 file: %s", e)
-        threading.Thread(target=server.serve_forever, name="game-listen", daemon=True).start()
         log.info("Game lighting: listening for CS2 and Dota 2 on 127.0.0.1:%d", port)
 
     def _route(self, data: dict) -> None:
@@ -631,14 +649,14 @@ class Games:
                 raise ValueError("Dota 2 isn't installed on this PC (or Steam can't say where)")
             folder.mkdir(parents=True, exist_ok=True)      # Dota doesn't ship this folder
             path = folder / CFG_NAME
-            path.write_text(dota_cfg_text(self.settings["port"], self.settings["token"]), encoding="utf-8")
+            rocket_league.write_atomic(path, dota_cfg_text(self.settings["port"], self.settings["token"]).encode("utf-8"))
             self._dota_file_there = True
             return path
         folder = self.folder(fresh=True)
         if folder is None:
             raise ValueError("Counter-Strike 2 isn't installed on this PC (or Steam can't say where)")
         path = folder / CFG_NAME
-        path.write_text(cfg_text(self.settings["port"], self.settings["token"]), encoding="utf-8")
+        rocket_league.write_atomic(path, cfg_text(self.settings["port"], self.settings["token"]).encode("utf-8"))
         self._file_there = True
         return path
 

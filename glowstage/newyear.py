@@ -234,7 +234,7 @@ class NewYearCountdown:
         if looks:
             # (the preset that was showing is only showing again when every light is back to it)
             same = len(looks) == self._count
-            m.restore_looks(looks, self._preset if same else m.config["settings"].get("active_preset", ""))
+            m.restore_looks(looks, self._preset if same else m.config["settings"].get("active_preset", ""), own=set(looks))
         self._lights = {}
 
     def _maybe_start(self, now: datetime.datetime) -> None:

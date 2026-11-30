@@ -163,6 +163,9 @@ DEFAULTS = {
 }
 
 
+READ_TRIES, READ_WAIT = 4, 0.25     # opening config.json: tries, and seconds between them
+
+
 def _merge(defaults: dict, data: dict) -> dict:
     out = copy.deepcopy(defaults)
     for k, v in data.items():
@@ -182,29 +185,72 @@ class Config:
         self.closed = False     # replaced by a copy or a file: saves nothing more until the restart
         data = {}
         if path.is_file():
+            data = self._read(path)
+        try:
+            self._build(data)
+        except (TypeError, AttributeError, KeyError) as e:     # (a file of the wrong shape counts as damaged too)
+            data = self._damaged(path, e) if data else {}
             try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-                if not backups.valid(data, loose=True):
-                    raise ValueError("not Glowstage's settings")
-            except (OSError, ValueError) as e:
-                path.replace(path.with_suffix(".broken.json"))
-                found = backups.newest_good(path)
-                data = found[1] if found else {}
-                if found:
-                    self.recovered = backups.describe(*found)["saved"][:10]
-                    log.warning("Could not read %s (%s); brought back the copy %s", path, e, found[0].name)
-                else:
-                    log.warning("Could not read %s (%s); starting fresh", path, e)
+                self._build(data)
+            except (TypeError, AttributeError, KeyError):
+                self._build({})
+
+    def _read(self, path: Path) -> dict:
+        """The settings in the file. A file that can't be understood is moved aside (a copy
+        takes its place); one that can't be opened right now (a virus scanner has it) is tried
+        again for a moment and then reported, but never moved: today's changes are in it."""
+        text = ""
+        for attempt in range(READ_TRIES):
+            try:
+                text = path.read_text(encoding="utf-8")
+                break
+            except OSError as e:
+                if attempt == READ_TRIES - 1:
+                    raise OSError(f"Could not open {path} ({e}); it was left as it is") from e
+                time.sleep(READ_WAIT)
+            except ValueError as e:     # (not text)
+                return self._damaged(path, e)
+        try:
+            data = json.loads(text)
+            if not backups.valid(data, loose=True):
+                raise ValueError("not Glowstage's settings")
+        except ValueError as e:
+            return self._damaged(path, e)
+        return data
+
+    def _damaged(self, path: Path, why) -> dict:
+        """This file can't be used: it's kept aside under its own name, and the newest good copy (or nothing) is used."""
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        aside = path.with_suffix(f".broken-{stamp}.json")
+        n = 1
+        while aside.exists():
+            n += 1
+            aside = path.with_suffix(f".broken-{stamp}-{n}.json")
+        try:
+            path.replace(aside)
+        except OSError as e:
+            log.warning("Could not move %s aside (%s)", path, e)
+        found = backups.newest_good(path)
+        if found:
+            self.recovered = backups.describe(*found)["saved"][:10]
+            log.warning("Could not read %s (%s); brought back the copy %s", path, why, found[0].name)
+            return found[1]
+        log.warning("Could not read %s (%s); starting fresh", path, why)
+        return {}
+
+    def _build(self, data: dict) -> None:
         if data and "setup_done" not in data.get("settings", {}):
             # Someone who already used the app (or the older RGB Control) doesn't need the welcome tour.
             data.setdefault("settings", {})["setup_done"] = True
         old_presets = bool(data) and data.get("settings", {}).get("presets_version", 1) < PRESETS_VERSION
-        self.data = _merge(DEFAULTS, data)
-        self.data["settings"]["obs_scenes"] = obs.clean_scenes(
-            self.data["settings"].get("obs_scenes"), [p.get("name") for p in self.data.get("presets") or [] if isinstance(p, dict)])
+        merged = _merge(DEFAULTS, data)
+        merged["settings"]["obs_scenes"] = obs.clean_scenes(
+            merged["settings"].get("obs_scenes"), [p.get("name") for p in merged.get("presets") or [] if isinstance(p, dict)])
         if old_presets:
-            self.data["presets"] = upgrade_presets(self.data["presets"])
-            self.data["settings"]["presets_version"] = PRESETS_VERSION
+            merged["presets"] = upgrade_presets(merged["presets"])
+            merged["settings"]["presets_version"] = PRESETS_VERSION
+        self.data = merged
+        if old_presets:
             self.save_soon()
 
     def __getitem__(self, key):

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+import math
 import re
 import threading
 import time
@@ -61,8 +62,26 @@ class NightLimit:
 
     @property
     def settings(self) -> dict:
+        """The saved setting. The file can be edited by hand: anything that isn't right is the default."""
         s = self.manager.config["settings"].get("night_limit")
-        return {**DEFAULT, **s} if isinstance(s, dict) else dict(DEFAULT)
+        s = {**DEFAULT, **s} if isinstance(s, dict) else dict(DEFAULT)
+        for key in ("from", "to"):
+            if not (isinstance(s[key], str) and TIME.fullmatch(s[key])):
+                s[key] = DEFAULT[key]
+        if s["from"] == s["to"]:
+            s["from"], s["to"] = DEFAULT["from"], DEFAULT["to"]
+        top = s["max"]
+        s["max"] = top if isinstance(top, int) and not isinstance(top, bool) and 1 <= top <= 100 else DEFAULT["max"]
+        s["on"] = s["on"] is True
+        return s
+
+    def skipped_until(self) -> float:
+        """When "Not tonight" ends (0: it isn't on), whatever the file says."""
+        try:
+            until = float(self.manager.config["settings"].get("night_skip_until") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+        return until if math.isfinite(until) else 0.0
 
     def configure(self, on, start, end, top) -> None:
         """Save the limit (checked first) and use it right away."""
@@ -96,7 +115,7 @@ class NightLimit:
         """The brightness no light goes above right now, None when there's no limit now."""
         now = time.time() if now is None else now
         s = self.settings
-        if not s["on"] or now < float(self.manager.config["settings"].get("night_skip_until") or 0):
+        if not s["on"] or now < self.skipped_until():
             return None
         if not in_window(s["from"], s["to"], datetime.datetime.fromtimestamp(now)):
             return None

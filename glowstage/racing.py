@@ -631,7 +631,12 @@ class RacingListener:
               gt7_address: str = "") -> None:
         """Opens the three ports and starts looking for the sims' shared memory (again, with these numbers, when it was
         running). With a console's address, also asks that Gran Turismo 7 console for its telemetry."""
+        old = list(self._threads)
         self.stop()
+        deadline = time.monotonic() + READ_WAIT + 0.5
+        for t in old:                           # (an old thread still sits in recvfrom, with the port: wait for it to let go, or the bind below fails)
+            if t is not threading.current_thread():
+                t.join(max(0.0, deadline - time.monotonic()))
         self.ports = {"forza": int(forza_port), "f1": int(f1_port), "outgauge": int(outgauge_port)}
         self._stop = stop = threading.Event()
         self._threads = [threading.Thread(target=self._run, args=(kind, port, stop), name=f"racing-{kind}", daemon=True)

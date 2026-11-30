@@ -15,6 +15,7 @@ import codecs
 import colorsys
 import json
 import logging
+import math
 import os
 import re
 import socket
@@ -118,10 +119,25 @@ def _read_ini(path: Path) -> tuple[str, str, str]:
     return text, enc, "\r\n" if "\r\n" in text else ("\n" if "\n" in text else "\r\n")
 
 
+def write_atomic(path: Path, data: bytes) -> None:
+    """Writes the file whole or not at all: to a temp file in the same folder, then swapped in
+    (a crash halfway leaves the old file, not a cut-off one)."""
+    tmp = path.with_name(path.name + ".glowstage-tmp")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
 def _write_ini(path: Path, text: str, enc: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)       # (inside TAGame/Config only)
     data = text.encode(enc, errors="surrogateescape") if enc != "utf-16" else text.encode(enc)
-    path.write_bytes(data)
+    write_atomic(path, data)
 
 
 def _section_bounds(lines: list[str]) -> tuple[int, int] | None:
@@ -177,10 +193,11 @@ def write_stats_api(path: Path, values: dict[str, str | int]) -> None:
         todo = dict(values)
         for i in range(start + 1, end):
             k = _key_of(lines[i])
-            for name in list(todo):
-                if k == name.lower():
+            for name in values:
+                if k == name.lower():      # (every line of the key: read_stats_api takes the last one)
                     ending = lines[i][len(lines[i].rstrip("\r\n")):] or eol
-                    lines[i] = f"{name}={todo.pop(name)}{ending}"
+                    lines[i] = f"{name}={values[name]}{ending}"
+                    todo.pop(name, None)
         if todo:
             at = end
             while at > start + 1 and not lines[at - 1].strip():
@@ -203,8 +220,11 @@ def switch_on(path: Path) -> tuple[dict[str, str | None], int]:
 
 
 def switch_off(path: Path, original: dict | None) -> None:
-    """Puts the send rate back the way it was (0, off, when it wasn't there)."""
-    was = (original or {}).get("PacketSendRate")
+    """Puts the send rate back the way it was (0, off, when it wasn't there). Without a note of how
+    it was, the line stays as it is: writing a 0 could switch off somebody else's use of the Stats API."""
+    if not isinstance(original, dict):
+        return
+    was = original.get("PacketSendRate")
     write_stats_api(path, {"PacketSendRate": was if was not in (None, "") else 0})
 
 
@@ -325,9 +345,10 @@ def _d(v) -> dict:
 
 def _num(v, default: float = 0.0) -> float:
     try:
-        return float(v)
+        n = float(v)
     except (TypeError, ValueError):
         return default
+    return n if math.isfinite(n) else default     # ("nan" and "inf" aren't scores)
 
 
 def _team(v) -> int | None:

@@ -25,6 +25,7 @@ FIRST = (255, 58, 0)          # where the sunrise starts: a deep red-orange, at 
 AMBER = 1800                  # K, where the red has turned to amber
 WARM = 3000                   # K, the warm white the lights end in
 RED_PART = 0.15               # the first part of the time: from FIRST to amber
+LATE = 120.0                  # seconds past the end after which the wake-up is over, not finished (the PC slept through it)
 FINAL = rgb_to_hex(kelvin_to_rgb(WARM))
 
 
@@ -137,6 +138,9 @@ class WakeUp:
             self._lights = {i: n for i, n in self._lights.items() if i in m.states and m.touches(i) == n}
             if not self._lights:
                 self._end("every light was changed by hand")
+                return False
+            if now - self.until > LATE:
+                self.cancel()           # (the PC slept through the wake-up: a full white hours late helps nobody)
                 return False
             if now >= self.until:
                 done = {"on": True, "mode": "color", "color": FINAL, "brightness": 100}

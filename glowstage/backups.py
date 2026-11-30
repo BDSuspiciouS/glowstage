@@ -71,14 +71,26 @@ def prune(folder: Path) -> None:
             pass
 
 
+def _shaped(data: dict) -> bool:
+    """The parts that are there have the shape the app reads: settings a dict (with a whole number
+    as presets_version), presets a list of dicts with names, states a dict."""
+    settings = data.get("settings", {})
+    if not isinstance(settings, dict) or not isinstance(data.get("states", {}), dict):
+        return False
+    version = settings.get("presets_version", 1)
+    if isinstance(version, bool) or not isinstance(version, int):
+        return False
+    presets = data.get("presets", [])
+    return isinstance(presets, list) and all(isinstance(p, dict) and isinstance(p.get("name"), str) for p in presets)
+
+
 def valid(data, loose: bool = False) -> bool:
     """Glowstage's settings: a dict with a list of presets that have names, settings a dict.
-    Loose: only a dict (the app's own config.json, which fills in what's missing)."""
+    Loose: a dict (the app's own config.json, which fills in what's missing) whose parts that are
+    there have the right shape."""
     if not isinstance(data, dict):
         return False
-    return loose or (isinstance(data.get("presets"), list)
-                     and all(isinstance(p, dict) and isinstance(p.get("name"), str) for p in data["presets"])
-                     and isinstance(data.get("settings", {}), dict) and isinstance(data.get("states", {}), dict))
+    return _shaped(data) if loose else ("presets" in data and _shaped(data))
 
 
 # What a settings file from elsewhere never brings with it: what starts programs on this PC or lets

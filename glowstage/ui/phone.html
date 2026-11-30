@@ -39,10 +39,10 @@
   .num { font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: right; color: var(--muted); }
   .presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .preset {
-    position: relative; height: 78px; border-radius: 14px; border: 0; padding: 10px 12px; overflow: hidden; cursor: pointer;
+    position: relative; min-height: 78px; border-radius: 14px; border: 0; padding: 10px 12px; overflow: hidden; cursor: pointer;
     display: flex; align-items: flex-end; color: #fff; font: 600 14px var(--f); text-align: left; background: #26272d;
   }
-  .preset span { position: relative; text-shadow: 0 1px 6px rgba(0,0,0,.55); }
+  .preset span { position: relative; min-width: 0; overflow-wrap: anywhere; text-shadow: 0 1px 6px rgba(0,0,0,.55); }
   .preset::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 40%, rgba(0,0,0,.45)); }
   .preset.is-active { outline: 2px solid var(--text); outline-offset: 2px; }
   .btn {
@@ -53,17 +53,19 @@
   .chips { display: flex; gap: 8px; flex-wrap: wrap; }
   .chip[aria-pressed=true] { background: var(--primary); color: var(--primary-ink); border-color: transparent; }
   .chip { flex: 1 1 0; min-height: 44px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--card-2); color: var(--text); font: 500 14px var(--f); cursor: pointer; }
-  .sleep-on { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .banner { display: none; background: rgba(255,107,91,.12); color: #ffb3aa; border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; font-size: 14px; }
+  .sleep-on { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+  .banner { display: none; position: sticky; top: max(8px, env(safe-area-inset-top)); z-index: 10; background: #2c1b1c; color: #ffb3aa;
+    border: 1px solid rgba(255,107,91,.3); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; font-size: 14px; }
   .banner.show { display: block; }
   .item { padding: 10px 0; border-top: 1px solid var(--line); }
   .item:first-child { border-top: 0; padding-top: 0; }
   .item:last-child { padding-bottom: 0; }
-  .item-top { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+  .item-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 48px; }
+  .item-top .switch { margin-left: auto; }
   .dot { flex: none; width: 18px; height: 18px; border-radius: 50%; background: #3a3b44; border: 1px solid var(--line-2); }
   .dot-btn { flex: none; width: 44px; height: 44px; margin: 0 -13px; border: 0; padding: 0; background: none; display: grid; place-items: center; cursor: pointer; }
   .dot-btn:disabled { cursor: default; }
-  .name { flex: 1; min-width: 0; font-weight: 600; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name { flex: 1 1 6em; min-width: 6em; font-weight: 600; font-size: 16px; overflow-wrap: anywhere; }
   .note { color: var(--danger); font-size: 13.5px; font-weight: 500; }
   .keep { color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
   .switch {
@@ -96,7 +98,7 @@
   .more .dot { width: 16px; height: 16px; }
   .pick { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
   .looks { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .looks .preset { height: 64px; padding: 8px 10px; font-size: 13px; line-height: 1.2; }
+  .looks .preset { min-height: 64px; padding: 8px 10px; font-size: 13px; line-height: 1.2; }
   .focus-label { font-weight: 600; font-size: 16px; margin-bottom: 4px; }
   .save-row { display: flex; flex-wrap: wrap; gap: 8px; }
   .save-row input {
@@ -219,7 +221,11 @@ const key = new URLSearchParams(location.search).get("k") || "";
 for (const [id, href] of [["manifest", "/manifest.webmanifest"], ["touch-icon", "/icon.png?s=180"], ["favicon", "/icon.png?s=192"]])
   document.getElementById(id).href = href + (href.includes("?") ? "&" : "?") + "k=" + encodeURIComponent(key);
 const $ = id => document.getElementById(id);
-let state = null, busyUntil = 0, dragging = false, breatheMinutes = 0;
+let state = null, busyUntil = 0, breatheMinutes = 0;
+let seq = 0, pollBusy = false, pollCtl = null, pollTimer = 0, fails = 0;   // (seq: bumped by every action, so a slow poll can't overwrite it)
+const pending = new Set();                        // (the actions that are on their way: a second tap is ignored)
+const ONCE = new Set(["show", "undo", "focus", "findme", "power", "soundalerts", "breathe", "sleep", "save", "note"]);
+const NETDOWN = "Can't reach Glowstage. Is the PC on, and your phone on the same Wi-Fi?";
 const rows = {};                                  // the group and light rows, by "group:pc" / "light:id"
 
 const PALETTES = {
@@ -244,30 +250,70 @@ const COLORS = [
 ];
 const clock = s => new Date(s * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-async function api(path, body) {
-  const r = await fetch(`${path}?k=${encodeURIComponent(key)}`, body
-    ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
-  const data = await r.json().catch(() => ({}));
-  if (r.status === 403) throw new Error("This link doesn't work any more: scan the code in Glowstage (Setup → Phone remote) again.");
-  if (!r.ok || data.ok === false) throw new Error(data.error || "Glowstage didn't answer");
-  return data;
+// One request, with a time limit. A network failure (or the limit) becomes plain text, not the browser's.
+async function call(path, init, ms, ctl) {
+  ctl = ctl || new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);   // (AbortSignal.timeout isn't in older browsers)
+  try {
+    const r = await fetch(`${path}?k=${encodeURIComponent(key)}`, Object.assign({ signal: ctl.signal }, init));
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 403) throw new Error("This link doesn't work any more: scan the code in Glowstage (Setup → Phone remote) again.");
+    if (!r.ok || data.ok === false) throw new Error(data.error || "Glowstage didn't answer");
+    return data;
+  } catch (e) {
+    if (e && e.name === "AbortError") { const x = new Error(NETDOWN); x.aborted = true; throw x; }
+    if (e instanceof TypeError) throw new Error(NETDOWN);       // (fetch itself failed: "Failed to fetch", "Load failed")
+    throw e;
+  } finally { clearTimeout(timer); }
 }
+const api = (path, body, ctl, ms = 8000) => call(path, body
+  ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}, ms, ctl);
 function problem(text) {
   $("banner").textContent = text || "";
   $("banner").classList.toggle("show", !!text);
 }
+// Returns true when Glowstage took the action.
 async function act(body) {
+  const once = ONCE.has(body.do);
+  if (once && pending.has(body.do)) return false;    // (a double tap)
+  if (once) pending.add(body.do);
+  const mine = ++seq;                                // (a poll that started before this is now out of date)
+  if (pollCtl) pollCtl.abort();
   busyUntil = Date.now() + 1500;
-  try { const r = await api("/api/do", body); problem(""); render(r.state); } catch (e) { problem(e.message); }
+  try { const r = await api("/api/do", body); problem(""); fails = 0; if (mine === seq) render(r.state); return true; }
+  catch (e) { problem(e.message); return false; }
+  finally { if (once) pending.delete(body.do); }
+}
+function schedule() {
+  clearTimeout(pollTimer);
+  // 2.5 s, then 5, 10, 20 and at most 30 s after failures; a good answer starts over
+  pollTimer = setTimeout(poll, Math.min(30000, 2500 * 2 ** fails));
 }
 async function poll() {
-  if (document.hidden || Date.now() < busyUntil) return;
-  try { render(await api("/api/state")); problem(""); }
-  catch (e) { problem(e.message.includes("link") ? e.message : "Can't reach Glowstage. Is the PC on, and your phone on the same Wi-Fi?"); }
+  clearTimeout(pollTimer);
+  if (pollBusy) return;                              // (only one at a time; it plans the next one itself)
+  if (document.hidden || Date.now() < busyUntil) { schedule(); return; }
+  pollBusy = true;
+  const mine = seq, ctl = pollCtl = new AbortController();
+  try {
+    const data = await api("/api/state", null, ctl, 5000);
+    fails = 0;
+    if (mine === seq) { render(data); problem(""); }
+  } catch (e) {
+    if (!(e.aborted && mine !== seq)) {               // (cut off by an action: not a failure)
+      fails = Math.min(fails + 1, 4);
+      problem(e.message.includes("link") ? e.message : NETDOWN);
+    }
+  } finally { pollBusy = false; pollCtl = null; schedule(); }
 }
 
 // One row: a name, a switch and a brightness slider. Built once, then only updated, so a slider
 // you are dragging never jumps.
+// A slider you are holding is never rewritten (the focus alone isn't reliable on a touch screen).
+function trackDrag(range) {
+  for (const ev of ["pointerdown", "touchstart"]) range.addEventListener(ev, () => { range.dataset.drag = "1"; }, { passive: true });
+  for (const ev of ["pointerup", "pointercancel", "touchend", "touchcancel", "change", "blur"]) range.addEventListener(ev, () => { delete range.dataset.drag; });
+}
 function makeRow(kind, item, label, dot) {
   const id = `${kind}:${item.id}`;
   const el = document.createElement("div");
@@ -283,7 +329,7 @@ function makeRow(kind, item, label, dot) {
     dotBtn = document.createElement("button");
     dotBtn.type = "button"; dotBtn.className = "dot-btn"; dotBtn.setAttribute("aria-label", `Color of ${label}`);
     const pick = document.createElement("input");
-    pick.type = "color"; pick.hidden = true; pick.setAttribute("aria-hidden", "true");
+    pick.type = "color"; pick.className = "pick"; pick.tabIndex = -1; pick.setAttribute("aria-hidden", "true");
     pick.onchange = () => act({ do: "light_color", id: item.id, color: pick.value });
     dotBtn.onclick = () => { const r = rows[`${kind}:${item.id}`]; if (r && /^#[0-9a-f]{6}$/i.test(r.color || "")) pick.value = r.color; pick.click(); };
     dotBtn.append(dotEl);
@@ -327,8 +373,7 @@ function makeRow(kind, item, label, dot) {
     slide = setTimeout(() => act(kind === "group"
       ? { do: "group_brightness", group: item.id, value } : { do: "light_brightness", id: item.id, value }), 120);
   };
-  for (const ev of ["pointerdown", "touchstart"]) range.addEventListener(ev, () => { dragging = true; }, { passive: true });
-  for (const ev of ["pointerup", "pointercancel", "touchend", "touchcancel", "change", "blur"]) range.addEventListener(ev, () => { dragging = false; });
+  trackDrag(range);
   rows[id] = r;
   return r;
 }
@@ -342,8 +387,10 @@ function updateRow(r, item) {
   if (r.dotEl) r.dotEl.style.background = online && item.on ? item.color : "";
   if (r.dotBtn) r.dotBtn.disabled = !online;
   r.color = item.color;
-  if (document.activeElement !== r.range && !dragging) r.range.value = item.brightness || 1;
-  r.val.textContent = !online ? "" : item.on ? `${Math.round(item.brightness)}%` : "off";
+  if (!r.range.dataset.drag) {
+    r.range.value = item.brightness || 1;
+    r.val.textContent = !online ? "" : item.on ? `${Math.round(item.brightness)}%` : "off";
+  }
 }
 function syncRows(box, kind, items, labelOf, dot) {
   const sig = JSON.stringify(items.map(i => [i.id, i.name]));
@@ -392,8 +439,10 @@ function render(s) {
   const reach = s.free === undefined ? s.on : s.free;
   $("power").classList.toggle("is-on", reach > 0);
   $("power").setAttribute("aria-pressed", String(reach > 0));
-  if (document.activeElement !== $("bright")) $("bright").value = s.brightness || 1;
-  $("bright-val").textContent = s.on ? `${s.brightness}%` : "off";
+  if (!$("bright").dataset.drag) {
+    $("bright").value = s.brightness || 1;
+    $("bright-val").textContent = s.on ? `${s.brightness}%` : "off";
+  }
   // The looks come from Glowstage with the colors of their tile; presets that use one are drawn in them too.
   for (const l of s.looks) if (!PALETTES[l.id]) PALETTES[l.id] = l.colors;
   const lookSig = JSON.stringify([s.looks, s.current.effect]);
@@ -476,6 +525,9 @@ function render(s) {
     }
   }
   const sleep = $("sleep");
+  const sleepSig = s.sleep ? `on:${s.sleep.until}` : "off";    // (rebuilt only when it changes, so a tap on Cancel lands)
+  if (sleep.dataset.sig === sleepSig) return;
+  sleep.dataset.sig = sleepSig;
   if (s.sleep) {
     sleep.innerHTML = "";
     const row = document.createElement("div");
@@ -488,7 +540,7 @@ function render(s) {
     c.onclick = () => act({ do: "sleep", minutes: 0 });
     row.append(t, c);
     sleep.append(row);
-  } else if (!sleep.querySelector(".chips")) {
+  } else {
     sleep.innerHTML = "";
     const chips = document.createElement("div");
     chips.className = "chips";
@@ -538,14 +590,12 @@ $("photo").onchange = async e => {
     let blob;
     try { blob = await shrink(file); }
     catch { throw new Error("Your phone couldn't open that photo. Try another one."); }
-    const r = await fetch(`/api/picture?k=${encodeURIComponent(key)}`, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob });
-    const data = await r.json().catch(() => ({}));
-    if (r.status === 403) throw new Error("This link doesn't work any more: scan the code in Glowstage (Setup → Phone remote) again.");
-    if (!r.ok || data.ok === false) throw new Error(data.error || "Glowstage didn't answer");
+    const data = await call("/api/picture", { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob }, 20000);
     problem("");
     render(data.state);
     $("swatches").replaceChildren(...data.colors.map(c => { const s = document.createElement("span"); s.style.background = c; return s; }));
     $("photo-name").value = freeName("Phone photo");
+    $("photo-save").disabled = false;
     $("photo-note").textContent = "Your lights have the photo's colors.";
     $("photo-done").hidden = false;
   } catch (err) {
@@ -557,16 +607,14 @@ $("photo").onchange = async e => {
 };
 $("photo-save").onclick = async () => {
   const name = $("photo-name").value.trim();
-  busyUntil = Date.now() + 1500;
-  try {
-    render((await api("/api/do", { do: "save", name })).state);
-    problem("");
-    $("photo-note").textContent = `Saved as ${name}.`;
-  } catch (e) { problem(e.message); }
+  if ($("photo-save").disabled) return;
+  $("photo-save").disabled = true;                    // (until the name changes, so it isn't saved twice)
+  if (await act({ do: "save", name })) $("photo-note").textContent = `Saved as ${name}.`;
+  else $("photo-save").disabled = false;
 };
+$("photo-name").oninput = () => { $("photo-save").disabled = false; };
 $("photo-undo").onclick = async () => {
-  await act({ do: "undo" });
-  if (!$("banner").classList.contains("show")) { $("photo-done").hidden = true; }
+  if (await act({ do: "undo" })) $("photo-done").hidden = true;
 };
 $("power").onclick = () => state && act({ do: "power", on: !((state.free === undefined ? state.on : state.free) > 0) });
 $("show").onclick = () => act({ do: "show" });
@@ -592,15 +640,16 @@ $("more-colors").onclick = () => {
   $("pick").click();
 };
 $("pick").onchange = e => act({ do: "color", color: e.target.value });
+trackDrag($("bright"));
 let slide;
 $("bright").oninput = e => {
   $("bright-val").textContent = `${e.target.value}%`;
   clearTimeout(slide);
   slide = setTimeout(() => act({ do: "brightness", value: Number(e.target.value) }), 120);
 };
-document.addEventListener("visibilitychange", poll);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 poll();
-setInterval(poll, 2500);
+
 </script>
 </body>
 </html>

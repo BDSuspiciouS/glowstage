@@ -183,9 +183,10 @@ class WakeSchedule(Base):
         self.m.set_schedules([{"time": "07:00", "action": "wake:45"}])
         self.assertEqual(self.due(at(6, 15, 0) + datetime.timedelta(minutes=3)), [])
 
-    def test_stays_within_the_day(self):
+    def test_just_after_midnight_starts_the_evening_before(self):
         self.m.set_schedules([{"time": "00:10", "action": "wake:30"}])
-        self.assertEqual(self.due(at(0, 0, 10)), ["wake:30"])
+        self.assertEqual(self.due(at(0, 0, 10)), [])
+        self.assertEqual(self.due(datetime.datetime(2026, 6, 9, 23, 40, 5)), ["wake:30"])    # (its full 30 minutes)
 
     def test_follows_the_sun(self):
         self.m.set_schedules([{"time": "sunrise", "offset": 0, "action": "wake:15"}])

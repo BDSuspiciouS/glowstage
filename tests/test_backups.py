@@ -80,7 +80,7 @@ class Broken(Base):
         again = Config(self.path)
         self.assertIn("Mine", [p["name"] for p in again["presets"]])
         self.assertRegex(again.recovered, r"^\d{4}-\d\d-\d\d$")
-        self.assertTrue(self.path.with_suffix(".broken.json").is_file())
+        self.assertEqual(len(list(self.path.parent.glob("config.broken*.json"))), 1)
 
     def test_without_copies_it_starts_fresh(self):
         self.path.write_text("[1, 2]", encoding="utf-8")
