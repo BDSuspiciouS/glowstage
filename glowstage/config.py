@@ -110,6 +110,7 @@ DEFAULTS = {
                  "show_colors": [],      # the light show in your own colors: 2-5 as #rrggbb, [] = the colors follow the music
                  "show_input": "",       # what the light show listens to: "" = what the PC plays, "default" = Windows' default microphone, or a microphone's id (audio.py)
                  "soft_flashes": False,  # no light jumps: every look brightens and dims softly (soft.py)
+                 "newyear_countdown": False,   # on New Year's Eve the lights count down from 23:59:50 and burst into fireworks at midnight (newyear.py)
                  "lock_keys": False,     # Caps Lock, Num Lock and Scroll Lock shown on per-key keyboards (lockkeys.py)
                  "lock_keys_which": ["caps", "num", "scroll"],   # ... which of them
                  "lock_keys_color": "",  # ... in what color ("" = white)
@@ -235,7 +236,15 @@ class Config:
                 self._timer = None
             if self.closed:
                 return
-            self._write(self.text())
+            try:
+                self._write(self.text())
+            except OSError as e:
+                # (the file held for a moment, by a virus scanner or a backup program: try again shortly,
+                # rather than keep nothing until some later change asks for a save)
+                log.warning("Settings couldn't be saved (%s); trying again in a moment", e)
+                self._timer = threading.Timer(5.0, self.save_now)
+                self._timer.daemon = True
+                self._timer.start()
 
     def _write(self, text: str) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

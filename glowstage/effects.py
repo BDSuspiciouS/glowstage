@@ -671,6 +671,191 @@ class CandyCane(Effect):
         return _rgb(a + (b - a) * edge[:, None])
 
 
+# ---- Fireworks, and the countdown that leads up to them (newyear.py) ------------------------------
+
+FW_NIGHT = np.array((3.0, 5.0, 16.0))          # the sky between the rockets: a deep night blue
+FW_ROCKET = np.array((255.0, 190.0, 100.0))    # a rising rocket: a warm spark
+FW_HOT = np.array((255.0, 244.0, 226.0))       # the heart of a burst
+FW_EMBER = np.array((255.0, 168.0, 58.0))      # an ember is warm gold, mixed with the burst's own color
+FW_COLORS = (np.array((255.0, 48.0, 40.0)), np.array((255.0, 188.0, 40.0)), np.array((48.0, 230.0, 96.0)),
+             np.array((56.0, 116.0, 255.0)), np.array((255.0, 52.0, 200.0)), np.array((60.0, 220.0, 255.0)))   # red, gold, green, blue, pink, cyan
+FW_RISE = 0.9           # seconds a rocket takes to rise
+FW_LIFE = 3.4           # seconds a burst lasts: its bloom fades and its last embers go out
+FW_REACH = 0.35         # how far along the light (or the stage) a rocket rises
+FW_OFFSETS = (0.0, 0.65, 1.3)   # seconds between the bursts of one volley (two or three together)
+FW_GAP = 0.6            # the least time between two bursts; the schedule below keeps to it
+FW_EMBERS = 7           # embers in one burst
+FW_MIN_PERIOD = 2.0     # the quickest a volley follows the one before
+FW_SLOW_PERIOD = 3.6    # ... and on slow lights
+
+
+def _fw_period(speed: int, slow: bool) -> float:
+    """Seconds from one volley to the next: about 5.6 at speed 1, 3.2 at 50, 2 at 100 (slow lights: never under 3.6)."""
+    period = max(FW_MIN_PERIOD, 3.2 / (rate(speed) / 0.3) ** 0.25)
+    return max(period, FW_SLOW_PERIOD) if slow else period
+
+
+def _s1(lo: float, hi: float, x: float) -> float:
+    """A smoothstep of one number."""
+    k = min(max((x - lo) / (hi - lo), 0.0), 1.0)
+    return k * k * (3 - 2 * k)
+
+
+def _fw_volley(s: int, speed: int, seed: int, slow: bool) -> list[dict]:
+    """The bursts of volley number s: one, or two or three FW_OFFSETS apart."""
+    period = _fw_period(speed, slow)
+    start = s * period + FW_RISE + (period - 1.95) * _hash01(s, seed + 11)
+    pick = _hash01(s, seed + 12)
+    size = 1 if slow or pick < 0.55 else 2 if (pick < 0.88 or period < 3.0) else 3
+    return [{"at": start + FW_OFFSETS[j], "k": s * 3 + j, "place": 0.3 + 0.6 * _hash01(s * 3 + j, seed + 13),
+             "pick": _hash01(s * 3 + j, seed + 14)} for j in range(size)]
+
+
+def fireworks_bursts(t: float, speed: int, seed: int, slow: bool = False) -> list[dict]:
+    """The bursts a light may be showing at time t (a rocket on its way, a bloom, embers), from a fixed
+    schedule that is a plain function of t and the seed (no state), so every light sees the same ones.
+
+    The flash rule (the same limit as Thunderstorm keeps): a volley is one burst, or two or three
+    FW_OFFSETS apart, and a volley sits in a slot of its own of `period` seconds, shifted inside it by
+    at most period - 1.95 s. So between the last burst of one volley and the first of the next there
+    are always at least FW_GAP (0.6) s, and two bursts are never closer than that: never more than two
+    bursts begin in any second, never mind three. A slow light shows only the first burst of a volley,
+    at least 1.9 s after the one before, as a soft swell."""
+    period = _fw_period(speed, slow)
+    first = max(0, math.floor((t - FW_RISE - (period - 1.95) - FW_OFFSETS[-1] - FW_LIFE) / period))
+    return [b for s in range(first, math.floor(t / period) + 1) for b in _fw_volley(s, speed, seed, slow)
+            if b["at"] - FW_RISE <= t <= b["at"] + FW_LIFE]
+
+
+def fireworks_schedule(seconds: float, speed: int = 50, seed: int = HOLIDAY_SEED, slow: bool = False) -> list[float]:
+    """When every burst begins in the first `seconds` seconds (the tests count them)."""
+    period = _fw_period(speed, slow)
+    return sorted(b["at"] for s in range(math.ceil(seconds / period) + 1)
+                  for b in _fw_volley(s, speed, seed, slow) if b["at"] <= seconds)
+
+
+class Fireworks(Effect):
+    """Fireworks: a dark night-blue room where rockets rise along the light (or the whole stage) as a
+    warm spark with a short tail, then burst: a soft bloom of color grows from where they stopped,
+    spreads to the lights around it and fades over a few seconds, with a handful of embers that
+    glow and go out slowly. The colors are festive (red, gold, green, blue, pink, cyan), or your own
+    colors one burst after the other with "My colors". A light on its own (a bulb, or one of under ten
+    LEDs without Flow) swells softly as the rocket rises, glows in the burst's color and fades. Speed: how often rockets go up.
+
+    Safety: never more than three flashes a second, in fact never more than two bursts begin in any
+    second (fireworks_bursts keeps 0.6 s between any two), and a burst grows over 0.14 s and an ember
+    over at least 0.45 s, so nothing strobes. "Soften flashes" (soft.py) turns every burst into a
+    swell of 0.3 s on top of that. Slow lights (ctx["fps"] <= SLOW_FPS) get no rockets and a single burst
+    at a time that swells over half a second, holds a moment and fades slowly. Nothing is random per
+    run except the seed shared by every light, so with Flow the rockets cross from light to light."""
+    id, name = "fireworks", "Fireworks"
+    uses = ("speed", "palette")
+    flows = True
+
+    def render(self, t, n, st, mem, ctx):
+        if n == 0:
+            return []
+        seed = mem.setdefault("seed", HOLIDAY_SEED)
+        slow = (ctx.get("fps") or 100) <= show.SLOW_FPS
+        own = own_colors(st)
+        colors = [np.array(c, float) for c in own] if own else list(FW_COLORS)
+        u = _places_mid(n, ctx)
+        bulb = n == 1 and not ctx.get("flow")
+        few = n < 10 and not ctx.get("flow")        # (a short light: no rocket to follow, it swells as one climbs)
+        space = _spacing(n, ctx)
+        out = FW_NIGHT * (0.8 + 0.4 * _noise_np(u * 2.4 + t * 0.02, 71))[:, None]
+        for b in fireworks_bursts(t, st.speed, seed, slow):
+            age = t - b["at"]
+            color = colors[(b["k"] + seed) % len(colors)] if own else colors[int(b["pick"] * len(colors)) % len(colors)]
+            out = out + (self._swell if slow else self._burst)(age, b, color, u, space, bulb, few, seed)
+        return _rgb(out)
+
+    @staticmethod
+    def _burst(age, b, color, u, space, bulb, few, seed) -> np.ndarray:
+        """What one burst adds to the light at `age` seconds from its bang (negative: the rocket on its way)."""
+        n = len(u)
+        add = np.zeros((n, 3))
+        if age < 0:
+            p = (age + FW_RISE) / FW_RISE
+            fade = (1.0 - _s1(0.9, 1.0, p)) * _s1(0.0, 0.15, p)    # (a soft launch, gone as it bursts)
+            if few:     # a bulb or a short light brightens softly as the rocket climbs
+                return add + FW_ROCKET * (0.35 * p * p * fade)
+            head = b["place"] - FW_REACH * (1.0 - p) ** 2        # (it slows as it climbs)
+            d = u - head
+            tail = max(0.06, 3 * space)
+            spot = np.where(d <= 0, np.exp(d / tail), np.exp(-0.5 * (d / max(0.015, 1.2 * space)) ** 2))
+            return add + FW_ROCKET * (0.85 * fade * spot)[:, None]
+        env = _s1(0.0, 0.14, age) * math.exp(-age / 0.9)     # (it grows in 0.14 s, then fades)
+        shade = FW_HOT + (color - FW_HOT) * _s1(0.0, 0.5, age)     # white-hot, then its own color
+        shade = shade * (1.0 - 0.3 * _s1(0.6, 3.0, age))
+        if bulb:
+            core = np.ones(n)
+        else:
+            reach = 0.035 + 0.24 * (1.0 - math.exp(-age / 0.45))        # it spreads to the lights around it
+            core = np.exp(-0.5 * ((u - b["place"]) / max(reach, 0.8 * space)) ** 2)
+        add = add + shade * (env * core)[:, None]
+        if not few and age < 0.12:     # (the spark stays a moment into the bloom, so there is no dark beat at the bang)
+            d = u - b["place"]
+            add = add + FW_ROCKET * (0.85 * (1.0 - _s1(0.0, 0.12, age)) * np.exp(-0.5 * (d / max(0.015, 1.2 * space)) ** 2))[:, None]
+        ember = FW_EMBER * 0.55 + color * 0.45
+        k = b["k"] * 31 + np.arange(FW_EMBERS)
+        delay = 0.15 + 0.7 * _hash_np(k, seed + 21)
+        life = 0.9 + 1.4 * _hash_np(k, seed + 22)
+        q = np.clip((age - delay) / life, 0.0, 1.0)
+        glow = np.sin(np.pi * q) ** 2 * (0.65 + 0.35 * np.sin(2 * math.pi * (age * 2.0 + _hash_np(k, seed + 23))))
+        if bulb:
+            return add + ember * min(0.3, 0.06 * float(glow.sum()))
+        pos = b["place"] + (_hash_np(k, seed + 24) - 0.5) * 0.5 - 0.04 * (age - delay)
+        sigma = np.maximum(0.006 + 0.006 * _hash_np(k, seed + 25), 0.7 * space)
+        spot = np.exp(-0.5 * ((u[:, None] - pos[None, :]) / sigma[None, :]) ** 2) * glow[None, :]
+        gentle = 0.8 - 0.45 * min(max((space - 0.02) / 0.08, 0.0), 1.0)      # (an ember on a short light is a big share of it: softer)
+        return add + ember * (gentle * np.minimum(spot.sum(axis=1), 1.0))[:, None]
+
+    @staticmethod
+    def _swell(age, b, color, u, space, bulb, few, seed) -> np.ndarray:
+        """The calm version for slow lights: no rocket, a bloom that swells over 0.5 s, holds and fades slowly."""
+        n = len(u)
+        if age < 0:
+            return np.zeros((n, 3))
+        env = _s1(0.0, 0.5, age) * (1.0 if age < 0.6 else math.exp(-(age - 0.6) / 1.2))
+        core = np.ones(n) if bulb else np.exp(-0.5 * ((u - b["place"]) / max(0.25, 0.8 * space)) ** 2)
+        return color * (0.9 * env * core)[:, None]
+
+
+class Countdown(Effect):
+    """The last ten seconds before the new year (newyear.py draws it with ctx["newyear"]["left"], the
+    seconds to midnight): a sweep of warm light that shrinks along every light, a tenth every second (the
+    whole light at ten, a tenth of it at one), from cool white to amber. It glides from one step to the
+    next in 0.3 s and never flashes. A bulb dims in the same ten steps. Not in the picker: it only runs from the countdown."""
+    id, name = "countdown", "New year countdown"
+    group = "timer"
+    uses = ()
+    STEPS = 10
+    COOL, WARM = np.array((200.0, 224.0, 255.0)), np.array((255.0, 150.0, 40.0))
+
+    @classmethod
+    def lit(cls, left: float) -> float:
+        """The share of the light that is lit (0..1) with `left` seconds to go: whole tenths, gliding down."""
+        left = min(max(left, 0.0), float(cls.STEPS))
+        k = math.ceil(left)
+        if k == 0:
+            return 0.0
+        return min(1.0, k / cls.STEPS + (1.0 / cls.STEPS) * (1.0 - _s1(0.0, 0.3, k - left)))
+
+    def render(self, t, n, st, mem, ctx):
+        if n == 0:
+            return []
+        left = float((ctx.get("newyear") or {}).get("left", self.STEPS))
+        share = self.lit(left)
+        color = self.COOL + (self.WARM - self.COOL) * (1.0 - min(max(math.ceil(left), 1), self.STEPS) / self.STEPS)
+        if n == 1:      # a bulb: ten steps of brightness
+            return _rgb((FW_NIGHT + (color - FW_NIGHT) * (0.12 + 0.88 * share if left > 0 else 0.0))[None, :])
+        u = (np.arange(n) + 0.5) / n
+        edge = max(0.02, 1.5 / n)
+        lit = np.clip((share - u) / edge + 0.5, 0.0, 1.0) * min(1.0, share / edge)     # (nothing left lit at zero)
+        return _rgb(FW_NIGHT + (color - FW_NIGHT) * lit[:, None])
+
+
 # ---- more everyday looks: a summer night, rain, plasma and a sunset -----------------------------
 
 NIGHT_SEED = random.getrandbits(24)    # one per run, shared by every light: the whole room sees the same fireflies and rain
@@ -2044,7 +2229,7 @@ class AppYoureIn(Effect):
 
 
 EFFECTS: dict[str, Effect] = {e.id: e for e in (
-    Rainbow(), Spectrum(), Breathing(), Breathe(), Wave(), Gradient(), Comet(), Twinkle(), Fire(), Aurora(), Candle(), Ocean(), Lava(), Storm(), Snow(), StringLights(), CandyCane(), Fireflies(), Rain(), Plasma(), Sunset(), Typing(), PcLoad(), Daylight(), WeatherOutside(), AppYoureIn(),
+    Rainbow(), Spectrum(), Breathing(), Breathe(), Wave(), Gradient(), Comet(), Twinkle(), Fire(), Aurora(), Candle(), Ocean(), Lava(), Storm(), Snow(), StringLights(), CandyCane(), Fireworks(), Fireflies(), Rain(), Plasma(), Sunset(), Typing(), PcLoad(), Daylight(), WeatherOutside(), AppYoureIn(), Countdown(),
     Screen(), ScreenSound(),
     LightShow(), Party(), BassRipple(), MusicSpectrum(), BeatPulse(), VuMeter(), Romantic(),
     ColorOrgan(), CenterBloom(), Sparkle(), Meteor(), MusicFire(), NorthernLights(), Heartbeat(), CS2(), LeagueOfLegends(), Dota2(), RocketLeague(), Racing(), EliteDangerous(), WarThunder(),

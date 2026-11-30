@@ -689,27 +689,30 @@ class Automations:
             self._music, self._checks = True, 0
 
     def _do(self, action: str) -> bool:
+        # Not saved as the lights' own state (save=False): the look you had stays the saved one, so a
+        # quit, a crash or Windows shutting down while a game or video runs brings yours back next
+        # time, not the automatic one. restore_looks saves again when it puts yours back.
         m = self.manager
         if action == "show":
-            m.start_show()
+            m.start_show(save=False)
         elif action == "game:lol":
-            m.game_lights("game_lol")
+            m.game_lights("game_lol", save=False)
         elif action == "game:dota":
-            m.game_lights("game_dota")
+            m.game_lights("game_dota", save=False)
         elif action == "game:rl":
-            m.game_lights("game_rl")
+            m.game_lights("game_rl", save=False)
         elif action == "game:wt":
-            m.game_lights("game_wt")
+            m.game_lights("game_wt", save=False)
         elif action == "game:racing":
-            m.game_lights("game_racing")
+            m.game_lights("game_racing", save=False)
         elif action == "game:elite":
-            m.game_lights("game_elite")
+            m.game_lights("game_elite", save=False)
         elif action == "game:cs2":
-            m.game_lights("game_cs2")
+            m.game_lights("game_cs2", save=False)
         elif action in ("screen", "screen_sound"):
-            m.screen_sync(action)
+            m.screen_sync(action, save=False)
         elif action.startswith("preset:") and action[7:] in m.preset_names():
-            m.apply_preset(action[7:])
+            m.apply_preset(action[7:], save=False)
         else:
             return False   # e.g. a preset that has been deleted since
         return True

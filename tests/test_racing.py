@@ -933,7 +933,7 @@ class Manager(FakeManager):
         super().__init__()
         self.games.settings["racing"] = {"on": True, "forza_port": 5300, "f1_port": 20777}
 
-    def game_lights(self, effect="game_cs2"):
+    def game_lights(self, effect="game_cs2", save=True):
         self.look = {"lamp": {"on": True, "mode": "effect", "effect": effect}}
 
 

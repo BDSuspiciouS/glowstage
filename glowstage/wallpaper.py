@@ -160,6 +160,7 @@ class WallpaperFollow:
         m.cycle.cancel()                # these don't both decide what the lights look like
         m.focus.cancel()
         m.breathe.cancel()
+        m.newyear.cancel()             # nor does the countdown to the new year
         with self._lock:
             self.since, self.next_look = now, now + LOOK_EVERY
             self._stamp = stamp()

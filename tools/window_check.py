@@ -229,7 +229,13 @@ VIEWS = {
     "effects": "(async () => { document.querySelector('#all-color').click(); await new Promise(r => setTimeout(r, 300)); switchTab('effects'); })()",
     "color": "switchTab('color')",
     "setup": "(async () => { closeSheet(); go('setup'); })()",
+    # the dialogs: opened to be looked at, closed again without starting anything
+    "focus timer": "(async () => { go('home'); openFocus(); })()",
+    "breathe": "(async () => { closeModal(); openBreathe(); })()",
+    "sleep timer": "(async () => { closeModal(); openSleepTimer(); })()",
+    "search": "(async () => { closeModal(); openSearch(); })()",
 }
+CLOSE = "(async () => { try { closeSearch(); } catch (e) {} try { closeModal(); } catch (e) {} closeSheet(); go('home'); })()"
 
 
 def main() -> int:
@@ -272,7 +278,7 @@ def main() -> int:
                 problems.append(f"markup ({view}) {line}")
             for name in focus_walk(d):
                 problems.append(f"no focus ring ({view}) {name}")
-        d.js("(async () => { closeSheet(); go('home'); })()")
+        d.js(CLOSE)
     if shot:
         try:
             png = d.call("Page.captureScreenshot", format="png").get("data", "")

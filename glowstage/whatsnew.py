@@ -32,8 +32,8 @@ NOTES: dict[str, list[dict]] = {
          "text": "Your cockpit in your room, rev lights from your PlayStation, and a look for each OBS scene while you stream."},
         {"title": "Mute, volume and timers on your keyboard", "go": "setup:app",
          "text": "One key mutes your microphone, 1 to 0 show the volume as you change it, and F1 to F12 count down your timers."},
-        {"title": "Home Assistant and Stream Deck", "go": "setup:mqtt",
-         "text": "Your lights, the RGB in your PC too, as lights of their own in Home Assistant, and presets on a Stream Deck."},
+        {"title": "Fireworks for New Year's Eve", "go": "setup:schedule",
+         "text": "A Fireworks look, and if you like your lights count down the last ten seconds of the year and burst at midnight."},
     ],
     "0.9.9": [
         {"title": "Rev lights for racing games", "go": "setup:games",

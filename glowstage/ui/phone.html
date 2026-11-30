@@ -31,7 +31,8 @@
   }
   .power svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
   .power.is-on { background: var(--primary); color: var(--primary-ink); border-color: transparent; }
-  .power:active, .btn:active, .preset:active, .chip:active { transform: scale(.97); }  section { background: var(--card); border-radius: 18px; padding: 16px; margin-bottom: 12px; }
+  .power:active, .btn:active, .preset:active, .chip:active { transform: scale(.97); }
+  section { background: var(--card); border-radius: 18px; padding: 16px; margin-bottom: 12px; }
   h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 12px; letter-spacing: .02em; }
   .row { display: flex; align-items: center; gap: 14px; }
   input[type=range] { flex: 1; accent-color: var(--text); height: 32px; }
@@ -50,6 +51,7 @@
   }
   .btn.is-on { background: var(--primary); color: var(--primary-ink); border-color: transparent; }
   .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip[aria-pressed=true] { background: var(--primary); color: var(--primary-ink); border-color: transparent; }
   .chip { flex: 1 1 0; min-height: 44px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--card-2); color: var(--text); font: 500 14px var(--f); cursor: pointer; }
   .sleep-on { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .banner { display: none; background: rgba(255,107,91,.12); color: #ffb3aa; border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; font-size: 14px; }
@@ -102,6 +104,10 @@
     color: var(--text); font: 15px var(--f); padding: 0 12px;
   }
   .done { color: var(--muted); font-size: 14px; margin-top: 10px; min-height: 1.4em; }
+  .sound-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
+  .sound-row .name { font-size: 16px; }
+  .sub-title { font-size: 13px; color: var(--muted); margin: 12px 0 8px; }
+  .problem { color: var(--danger); }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 </style>
 </head>
@@ -152,6 +158,19 @@
     <button class="btn" id="show" type="button">Start the light show</button>
   </section>
   <section>
+    <h2>Sound alerts</h2>
+    <div class="sound-row">
+      <span class="name" id="sound-name">Sound alerts</span>
+      <button class="switch" id="sound" type="button" role="switch" aria-checked="false" aria-labelledby="sound-name"></button>
+    </div>
+    <p class="hint" id="sound-note" aria-live="polite"></p>
+  </section>
+  <section>
+    <h2>Find my lights</h2>
+    <p class="hint">Pulses all the lights in a warm color, to see which ones are your PC's from another room.</p>
+    <button class="btn" id="find" type="button">Find me</button>
+  </section>
+  <section>
     <h2>Focus timer</h2>
     <div id="focus-off">
       <p class="hint" id="focus-last"></p>
@@ -170,6 +189,9 @@
     <h2>Breathe</h2>
     <div id="breathe-off">
       <p class="hint" id="breathe-last"></p>
+      <div class="sub-title" id="breathe-len-title">How long</div>
+      <div class="chips" id="breathe-lengths" role="group" aria-labelledby="breathe-len-title"></div>
+      <div class="sub-title">Start with</div>
       <div class="chips" id="breathe-patterns"></div>
     </div>
     <div id="breathe-on" hidden>
@@ -197,7 +219,7 @@ const key = new URLSearchParams(location.search).get("k") || "";
 for (const [id, href] of [["manifest", "/manifest.webmanifest"], ["touch-icon", "/icon.png?s=180"], ["favicon", "/icon.png?s=192"]])
   document.getElementById(id).href = href + (href.includes("?") ? "&" : "?") + "k=" + encodeURIComponent(key);
 const $ = id => document.getElementById(id);
-let state = null, busyUntil = 0, dragging = false;
+let state = null, busyUntil = 0, dragging = false, breatheMinutes = 0;
 const rows = {};                                  // the group and light rows, by "group:pc" / "light:id"
 
 const PALETTES = {
@@ -353,6 +375,10 @@ function renderNotes(notes) {
   }));
 }
 
+function markLengths() {
+  for (const c of $("breathe-lengths").children) c.setAttribute("aria-pressed", String(Number(c.dataset.minutes) === breatheMinutes));
+}
+
 function render(s) {
   state = s;
   renderNotes(s.notes);
@@ -407,6 +433,12 @@ function render(s) {
       return b;
     }));
   }
+  $("sound").setAttribute("aria-checked", String(s.sound.on));
+  const heard = s.sound.last ? `Last heard: ${s.sound.last}.` : "";
+  const idle = s.sound.on ? "Listening. Your lights pulse for a doorbell, a smoke alarm and more."
+    : "Off. Which sounds, which microphone and which lights: Setup on the PC.";
+  $("sound-note").textContent = s.sound.problem ? `${s.sound.problem}. ${heard}`.trim() : (heard || idle);
+  $("sound-note").classList.toggle("problem", !!s.sound.problem);
   $("show").textContent = s.show ? "Stop the light show" : "Start the light show";
   $("show").classList.toggle("is-on", s.show);
   const running = !!s.focus.phase;
@@ -422,12 +454,24 @@ function render(s) {
   $("breathe-label").textContent = s.breathe.label;
   $("breathe-text").textContent = s.breathe.text;
   $("breathe-stop").hidden = s.breathe.phase === "done";
+  const lengths = $("breathe-lengths");
+  if (!breatheMinutes) breatheMinutes = s.breathe.minutes;      // (the last length, until you pick one here)
+  if (!lengths.children.length) {            // (built once: 1, 3, 5 and 10 minutes)
+    for (const n of s.breathe.lengths) {
+      const c = document.createElement("button");
+      c.className = "chip"; c.type = "button"; c.dataset.minutes = String(n);
+      c.textContent = `${n} min`;
+      c.onclick = () => { breatheMinutes = n; markLengths(); };
+      lengths.append(c);
+    }
+  }
+  markLengths();
   const patterns = $("breathe-patterns");
   if (!patterns.children.length) {           // (built once: the three patterns)
     for (const p of s.breathe.patterns) {
       const c = document.createElement("button");
       c.className = "chip"; c.type = "button"; c.textContent = p.name;
-      c.onclick = () => act({ do: "breathe", action: "start", pattern: p.id });
+      c.onclick = () => act({ do: "breathe", action: "start", pattern: p.id, minutes: breatheMinutes });
       patterns.append(c);
     }
   }
@@ -526,6 +570,8 @@ $("photo-undo").onclick = async () => {
 };
 $("power").onclick = () => state && act({ do: "power", on: !((state.free === undefined ? state.on : state.free) > 0) });
 $("show").onclick = () => act({ do: "show" });
+$("sound").onclick = () => act({ do: "soundalerts", on: $("sound").getAttribute("aria-checked") !== "true" });
+$("find").onclick = () => act({ do: "findme" });
 $("focus-start").onclick = () => act({ do: "focus", action: "start" });
 $("focus-skip").onclick = () => act({ do: "focus", action: "skip" });
 $("focus-stop").onclick = () => act({ do: "focus", action: "stop" });

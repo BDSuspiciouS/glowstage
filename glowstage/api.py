@@ -87,6 +87,7 @@ class Api:
                  "cycle": self._m.cycle.describe(),
                  "focus": self._m.focus.describe(),
                  "breathe": self._m.breathe.describe(),
+                 "newYear": self._m.newyear.describe(),
                  "night": self._m.night.describe(),
                  "presence": self._m.presence.describe(),
                  "lockKeys": self._m.locks.describe(),
@@ -154,6 +155,16 @@ class Api:
     @_safe
     def stop_breathe(self):
         self._m.breathe.cancel()
+
+    @_safe
+    def try_newyear(self):
+        """Count down ten seconds and see 30 seconds of fireworks right now (newyear.py)."""
+        self._m.remember()      # (the countdown is a change by hand: Undo goes back to before it)
+        self._m.newyear.try_now()
+
+    @_safe
+    def stop_newyear(self):
+        self._m.newyear.cancel()
 
     @_safe
     def pause_automatic(self, minutes):
@@ -715,7 +726,7 @@ class Api:
             value = str(value or "").strip().lower()
             if not re.fullmatch(r"#[0-9a-f]{6}", value):
                 raise ValueError("Choose a color from the list")
-        if key in ("lock_keys", "auto_update", "mic_mute_call", "volume_keys", "timer_keys", "attention", "attention_glow", "attention_full_screen"):
+        if key in ("lock_keys", "auto_update", "mic_mute_call", "volume_keys", "timer_keys", "attention", "attention_glow", "attention_full_screen", "newyear_countdown"):
             value = bool(value)
         if key == "attention_lights":   # "" (all), "group:<name>" or "light:<id>"
             value = attention.clean_lights(value, [g["name"] for g in self._m.my_groups()], self._m.devices)
@@ -743,6 +754,8 @@ class Api:
             self._m.micmute.changed()
         if key.startswith("volume_"):
             self._m.volume.changed()
+        if key == "newyear_countdown":
+            self._m.newyear.set_enabled(bool(value))
         if key == "timer_keys":
             self._m.timerkeys.changed()
         if key.startswith("attention"):

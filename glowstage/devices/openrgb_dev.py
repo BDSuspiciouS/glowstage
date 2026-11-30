@@ -511,23 +511,28 @@ class OpenRGBProvider:
     def _run(self) -> None:
         launch_deadline = 0.0
         while not self._stop.is_set():
-            if self.client is None:
-                if self._try_connect():
-                    launch_deadline = 0.0
-                elif self.settings.get("auto_launch", True) and not self.launched and self.exe_path():
-                    try:
-                        self.launch(bool(self.settings.get("elevated")))
-                    except Exception as e:
-                        self.status, self.message = "error", str(e)
-                        self.launched = True  # don't retry a cancelled UAC prompt in a loop
-                    launch_deadline = time.monotonic() + 45
-                elif not launch_deadline or time.monotonic() > launch_deadline:
-                    if self.status != "error":
-                        self.status = "offline"
-                        self.message = ("OpenRGB isn't running." if self.exe_path()
-                                        else "OpenRGB not found. Set its path in Settings.")
-            else:
-                self._health_check()
+            try:
+                if self.client is None:
+                    if self._try_connect():
+                        launch_deadline = 0.0
+                    elif self.settings.get("auto_launch", True) and not self.launched and self.exe_path():
+                        try:
+                            self.launch(bool(self.settings.get("elevated")))
+                        except Exception as e:
+                            self.status, self.message = "error", str(e)
+                            self.launched = True  # don't retry a cancelled UAC prompt in a loop
+                        launch_deadline = time.monotonic() + 45
+                    elif not launch_deadline or time.monotonic() > launch_deadline:
+                        if self.status != "error":
+                            self.status = "offline"
+                            self.message = ("OpenRGB isn't running." if self.exe_path()
+                                            else "OpenRGB not found. Set its path in Settings.")
+                else:
+                    self._health_check()
+            except Exception:
+                # (anything unexpected, while building the devices or in the manager's callback: never the end
+                # of this thread, which is what keeps the PC's lights connected. The next round tries again.)
+                log.exception("OpenRGB: a round of the connection failed")
             # OpenRGB opens its server before detection finishes, so poll quickly until devices show up.
             self._wake.wait(2.0 if self.client is None else 1.0 if not self.devices else 5.0)
             self._wake.clear()

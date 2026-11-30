@@ -260,6 +260,7 @@ class BreatheTimer:
         m.focus.cancel()
         m.sleep.cancel()
         m.wake.cancel()
+        m.newyear.cancel()
         with self._lock:
             if self.active:             # a new start begins again (from the lights as they were)
                 self.cancel()

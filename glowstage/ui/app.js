@@ -769,6 +769,7 @@ const FX_LOOK = {
   snow: "linear-gradient(90deg, #07103a, #07103a 20%, #dbe8ff 26%, #07103a 33%, #101e50 55%, #c4d6ff 62%, #07103a 70%, #07103a)",
   string_lights: "linear-gradient(90deg, #f01810, #f01810 12%, #0b0b0b 17%, #18be34 22%, #18be34 33%, #0b0b0b 38%, #ffa018 43%, #ffa018 54%, #0b0b0b 59%, #1846ff 64%, #1846ff 75%, #0b0b0b 80%, #f01810 85%)",
   candy_cane: "repeating-linear-gradient(115deg, #de1224 0 10px, #fff6ee 10px 20px)",
+  fireworks: "linear-gradient(90deg, #030510, #030510 14%, #ffbe64 20%, #030510 26%, #030510 36%, #fff4e2 42%, #ff3828 50%, #ffbc28 58%, #38e660 66%, #030510 76%, #030510 84%, #3874ff 90%, #030510)",
   fireflies: "linear-gradient(90deg, #031a20, #031a20 18%, #4a6a1e 24%, #b0dc34 28%, #4a6a1e 33%, #031a20 40%, #052630 58%, #7a9a28 66%, #031a20 74%, #031a20)",
   rain: "linear-gradient(90deg, #0d1526, #0d1526 15%, #324a78 30%, #96beff 34%, #0d1526 40%, #0d1526 58%, #2a4068 72%, #96beff 76%, #0d1526 84%, #0d1526)",
   plasma: "linear-gradient(90deg, #ff1ea8, #6a3cff 32%, #00d7ff 55%, #8a40ff 78%, #ff1ea8)",
@@ -2097,6 +2098,51 @@ const PREVIEW = {
       return lerp(a, b, m);
     });
   },
+  fireworks: (t, n, st) => {   /* the same rockets and bursts as effects.py's Fireworks, from a fixed seed */
+    const seed = 7, night = [3, 5, 16], rocket = [255, 190, 100], hot = [255, 244, 226], emberRgb = [255, 168, 58];
+    const festive = [[255, 48, 40], [255, 188, 40], [48, 230, 96], [56, 116, 255], [255, 52, 200], [60, 220, 255]];
+    const own = ownColors(st), colors = own || festive, space = n > 1 ? 1 / n : 0.1;
+    const period = Math.max(2, 3.2 / Math.pow(rate(st.speed) / 0.3, 0.25)), jitter = period - 1.95, offs = [0, 0.65, 1.3];
+    const bursts = [];
+    for (let s = Math.max(0, Math.floor((t - 0.9 - jitter - 1.3 - 3.4) / period)); s <= Math.floor(t / period); s++) {
+      const start = s * period + 0.9 + jitter * hash01(s, seed + 11), pick = hash01(s, seed + 12);
+      const size = pick < 0.55 ? 1 : (pick < 0.88 || period < 3) ? 2 : 3;
+      for (let j = 0; j < size; j++) {
+        const k = s * 3 + j, at = start + offs[j];
+        if (at - 0.9 <= t && t <= at + 3.4) bursts.push({ k, at, place: 0.3 + 0.6 * hash01(k, seed + 13), pick: hash01(k, seed + 14) });
+      }
+    }
+    const out = Array.from({ length: n }, (_, i) => scaleRgb(night, 0.8 + 0.4 * noise((i + 0.5) / n * 2.4 + t * 0.02, 71)));
+    for (const b of bursts) {
+      const age = t - b.at, color = own ? colors[(b.k + seed) % colors.length] : colors[Math.floor(b.pick * colors.length) % colors.length];
+      if (age < 0) {   /* the rocket: a warm spark climbing, with a short tail */
+        const p = (age + 0.9) / 0.9, fade = (1 - smoothStep(0.9, 1, p)) * smoothStep(0, 0.15, p);
+        const head = b.place - 0.35 * (1 - p) ** 2, tail = Math.max(0.06, 3 * space), sig = Math.max(0.015, 1.2 * space);
+        for (let i = 0; i < n; i++) {
+          const d = (i + 0.5) / n - head;
+          out[i] = out[i].map((v, c) => v + rocket[c] * 0.85 * fade * (d <= 0 ? Math.exp(d / tail) : Math.exp(-0.5 * (d / sig) ** 2)));
+        }
+        continue;
+      }
+      const env = smoothStep(0, 0.14, age) * Math.exp(-age / 0.9), reach = 0.035 + 0.24 * (1 - Math.exp(-age / 0.45));
+      const shade = scaleRgb(lerp(hot, color, smoothStep(0, 0.5, age)), 1 - 0.3 * smoothStep(0.6, 3, age));
+      const ember = emberRgb.map((v, c) => v * 0.55 + color[c] * 0.45), gentle = 0.8 - 0.45 * clamp((space - 0.02) / 0.08, 0, 1);
+      for (let i = 0; i < n; i++) {
+        const u = (i + 0.5) / n;
+        let add = shade.map(v => v * env * Math.exp(-0.5 * ((u - b.place) / Math.max(reach, 0.8 * space)) ** 2));
+        let glow = 0;
+        for (let e = 0; e < 7; e++) {
+          const ke = b.k * 31 + e, delay = 0.15 + 0.7 * hash01(ke, seed + 21), life = 0.9 + 1.4 * hash01(ke, seed + 22);
+          const q = clamp((age - delay) / life, 0, 1), lit = Math.sin(Math.PI * q) ** 2 * (0.65 + 0.35 * Math.sin(2 * Math.PI * (age * 2 + hash01(ke, seed + 23))));
+          const pos = b.place + (hash01(ke, seed + 24) - 0.5) * 0.5 - 0.04 * (age - delay), sig = Math.max(0.006 + 0.006 * hash01(ke, seed + 25), 0.7 * space);
+          glow += lit * Math.exp(-0.5 * ((u - pos) / sig) ** 2);
+        }
+        add = add.map((v, c) => v + ember[c] * gentle * Math.min(glow, 1));
+        out[i] = out[i].map((v, c) => v + add[c]);
+      }
+    }
+    return out.map(c => c.map(v => Math.max(0, Math.min(255, v))));
+  },
   fireflies: (t, n, st) => {   /* the same fireflies as effects.py's Fireflies, from a fixed seed */
     const seed = 7, dusk = [3, 20, 27], glow = [176, 220, 52], pace = Math.pow(rate(st.speed) / 0.3, 0.35);
     const bulb = n === 1, space = n > 1 ? 1 / n : 0.1;
@@ -2394,6 +2440,7 @@ const FX_MINE_NOTE = {
   twinkle: "Every star twinkles in one of your colors, a new pick each time.",
   string_lights: "Your colors take the place of red, green, gold and blue: a bulb for each, in turn.",
   candy_cane: "One stripe for each of your colors, in order.",
+  fireworks: "Each burst takes the next of your colors.",
   plasma: "The fields blend through all your colors, from the first to the last.",
 };
 /** The colors a light in "My colors" shows on its card, or null when it isn't. */
@@ -2494,6 +2541,7 @@ function renderEffects() {
     : fx.id === "snow" ? "Soft white flakes drift down through a winter-night blue, now and then one catching the light. Flakes move towards the start of a strip, and a bulb brightens softly as one passes. Speed sets how fast it snows. With Flow on, the flakes drift across your whole setup."
     : fx.id === "string_lights" ? "A string of red, green, gold and blue bulbs, each one dimming and brightening slowly on its own, with a dark gap between them. A bulb takes the four colors in turn. Speed sets how lively the twinkle is. With Flow on, the string runs on across your whole setup."
     : fx.id === "candy_cane" ? "Red and white stripes with soft edges move slowly along your lights, like a candy cane. Pick two other colors for green and white, or anything you like. A bulb fades between the two. With Flow on, the stripes run across your whole setup."
+    : fx.id === "fireworks" ? "Rockets climb along your lights as a warm spark, then burst: a soft bloom of color spreads to the lights around it and fades, with a few embers that glow and go out. With My colors on, each burst takes the next of your colors. Never more than two bursts a second, and Soften flashes makes each one a soft swell. Lights that update slowly get one calm swell at a time. Speed sets how often rockets go up. With Flow on, the rockets cross your whole setup. To see it at midnight on New Year's Eve, switch on the countdown under Setup, Schedule."
     : fx.id === "fireflies" ? "A deep summer-night green-blue with a handful of soft yellow-green glows that slowly light up, drift a little and fade, each on its own rhythm. A bulb glows softly now and then. Speed sets how quick the rhythms are. With Flow on, the fireflies roam across your whole setup."
     : fx.id === "rain" ? "Thin drops run down through a dark slate-blue, each with a bright head and a fading tail, and some end in a splash. Drops run towards the start of a strip, like Snowfall, and a bulb brightens softly as one passes. Speed sets how hard it rains. With Flow on, the drops run across your whole setup."
     : fx.id === "plasma" ? "Smooth flowing fields of color, like an old plasma screensaver: vivid but slow. It uses the two colors you pick, magenta, violet and cyan while they are still the usual violet and cyan. Speed sets how fast the fields move. With Flow on, one plasma covers your whole setup."

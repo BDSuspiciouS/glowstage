@@ -343,7 +343,7 @@ class HueBridge(Hub):
                 self._pending.pop(dev_id, None)
                 return
             self._pending[dev_id] = (light_id, body)
-            if self._thread is None:
+            if self._thread is None or not self._thread.is_alive():     # (one that died for any reason: a new one)
                 self._thread = threading.Thread(target=self._run, name=f"hue-{self.bridge_id}", daemon=True)
                 self._thread.start()
             self._cond.notify()
@@ -373,7 +373,12 @@ class HueBridge(Hub):
                 dev_id = next(iter(self._pending))      # oldest pending light = round-robin
                 light_id, body = self._pending.pop(dev_id)
                 epoch = self._epoch.get(dev_id, 0)
-            ok = self._send(light_id, body)
+            try:
+                ok = self._send(light_id, body)
+            except Exception:                   # (nothing must end the sender: every Hue look on this bridge rides on it)
+                log.exception("Hue bridge %s: sending failed", self.bridge_id)
+                self._close_conn()
+                ok = False
             next_at = time.monotonic() + self.min_interval
             if ok:
                 with self._cond:
@@ -394,7 +399,7 @@ class HueBridge(Hub):
                 except NotPairedError:
                     log.warning("Hue bridge %s no longer accepts this PC's token", self.bridge_id)
                     return False
-                except RuntimeError as e:
+                except (RuntimeError, ValueError) as e:     # (ValueError: an answer that isn't JSON, a proxy's page)
                     log.debug("%s", e)
                     return False
                 return True

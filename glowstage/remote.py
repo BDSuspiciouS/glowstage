@@ -1,6 +1,7 @@
 """Phone remote: a small page on your phone (same Wi-Fi) to switch the lights on and off, set the
 brightness, pick a preset, a color or a look, start the light show, the focus timer, a breathing
-exercise or the sleep timer, or light the room in the colors of a photo you take there and then
+exercise or the sleep timer, switch the sound alerts on or off, find the PC's lights with a warm pulse, or
+light the room in the colors of a photo you take there and then
 (Setup → Phone remote).
 
 Off until you switch it on. Then Glowstage listens on your home network, on a port it keeps
@@ -25,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import effects
-from .breathe import PATTERNS, pattern_id
+from .breathe import LENGTHS, PATTERNS, pattern_id
 from .paths import UI_DIR
 from .devices.net import QuickHTTPServer, body_size
 
@@ -41,35 +42,42 @@ ICON_SIZES = ("180", "192", "512")   # the home screen icon: iPhone, Android, an
 MINE = "g:"                     # the key of one of your own groups on the phone: "g:" and its name
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
 
-# The looks the phone offers: the everyday animations, the calm ones and Screen sync, with the colors
-# the tile is drawn in. Not the game looks, typing ripples or the music looks: those follow
-# something else (a game, the keyboard, sound) and make no sense as a tap on a phone (the light
-# show button covers music). The names come from effects.py, so a rename there shows here.
+# The looks the phone offers: the everyday animations, the calm ones, the two that follow the world
+# outside (the weather, the app you're in) and Screen sync, with the colors the tile is drawn in.
+# Not the game looks, typing ripples or the music looks: those follow something else (a game, the
+# keyboard, sound) and make no sense as a tap on a phone (the light show button covers music). In the
+# order the page shows them: colorful, calm, seasonal, then the ones that follow something. The names
+# come from effects.py, so a rename there shows here.
 LOOKS = (
     ("rainbow", ("#ff3b5c", "#ffb03b", "#3bff8a", "#3bc8ff", "#8a5bff")),
     ("wave", ("#00e5ff", "#7c4dff", "#ff3bd2")),
     ("comet", ("#101426", "#00e5ff", "#ffffff")),
     ("gradient", ("#7c4dff", "#00e5ff")),
+    ("plasma", ("#ff1ea8", "#6a3cff", "#00d7ff")),
     ("breathing", ("#7c4dff", "#1d1530")),
     ("twinkle", ("#0b1030", "#bcd4ff", "#7c4dff")),
-    ("fire", ("#ffd25a", "#ff5a00", "#8a1500")),
-    ("candle", ("#ffbe3c", "#eb6406", "#3c0c00")),
     ("aurora", ("#2bff9a", "#2bd3ff", "#8a4bff")),
     ("ocean", ("#001255", "#0046a0", "#0096a5")),
     ("lava", ("#ff6908", "#aa0818", "#e11478")),
+    ("fire", ("#ffd25a", "#ff5a00", "#8a1500")),
+    ("candle", ("#ffbe3c", "#eb6406", "#3c0c00")),
+    ("sunset", ("#e84604", "#ee388a", "#3e2ed0")),
+    ("fireflies", ("#031a20", "#b0dc34", "#052630")),
     ("storm", ("#1a2236", "#3a4a70", "#e1ebff")),
     ("snow", ("#07103a", "#4a6aa8", "#e6f0ff")),
+    ("rain", ("#0d1526", "#324a78", "#96beff")),
     ("string_lights", ("#f01810", "#18be34", "#ffa018", "#1846ff")),
     ("candy_cane", ("#de1224", "#fff6ee", "#de1224")),
-    ("fireflies", ("#031a20", "#b0dc34", "#052630")),
-    ("rain", ("#0d1526", "#324a78", "#96beff")),
-    ("plasma", ("#ff1ea8", "#6a3cff", "#00d7ff")),
-    ("sunset", ("#e84604", "#ee388a", "#3e2ed0")),
+    ("fireworks", ("#05051a", "#ff3c5a", "#ffd24a", "#3cb4ff")),
     ("daylight", ("#ffe6cc", "#ff8a3a", "#ffc27a")),
+    ("weather", ("#ffd98a", "#7fa6d6", "#5b6d8c")),
+    ("app_color", ("#5865f2", "#1db954", "#0078d4")),
     ("screen", ("#3a6bff", "#ff8a3a", "#2bd3c4")),
 )
 FOCUS_ACTIONS = ("start", "skip", "stop")
 BREATHE_ACTIONS = ("start", "stop")
+FIND_COLOR = "#ff9a3c"          # "Find me": a warm amber pulse (attention.notify) to spot the PC's lights
+FIND_ROUNDS = 3
 
 
 def lan_ip() -> str:
@@ -316,12 +324,24 @@ class Remote:
                       "text": focus.get("text", ""), "last": self._focus_line()},
             "breathe": {"phase": breathe.get("phase", ""), "label": breathe.get("label", ""),
                         "text": breathe.get("text", ""), "last": self._breathe_line(),
-                        "patterns": [{"id": k, "name": p.name} for k, p in PATTERNS.items()]},
+                        "patterns": [{"id": k, "name": p.name} for k, p in PATTERNS.items()],
+                        "lengths": list(LENGTHS), "minutes": m.breathe.last()["minutes"]},
+            "sound": self._sound(),
             "sleep": m.sleep.describe(),
             "canUndo": m.can_undo(),
             "notes": self._notes(),
             "now": time.time(),
         }
+
+    def _sound(self) -> dict:
+        """Sound alerts for the phone: the switch, the last alert heard ("Doorbell, 21:04" or ""), and
+        what is wrong when it is on but can't listen ("" when nothing is)."""
+        d = self.manager.soundalerts.describe()
+        last = d["last"]
+        problem = ""
+        if d["on"]:
+            problem = "The microphone isn't there" if d["missing"] else str(d["error"] or "")[:120]
+        return {"on": bool(d["on"]), "last": f"{last['label']}, {last['at']}" if last else "", "problem": problem}
 
     def _notes(self) -> list[dict]:
         """What's holding the lights back right now, for a line at the top of the phone page with a
@@ -353,6 +373,10 @@ class Remote:
             return self._act_focus(req)
         if what == "breathe":
             return self._act_breathe(req)
+        if what == "soundalerts":
+            return self._act_sound(req)
+        if what == "findme":
+            return self._find_me()
         if what in ("power", "preset", "show"):
             m.remember()                      # (undo works for the phone's changes too)
         if what == "power":
@@ -474,11 +498,26 @@ class Remote:
         if what == "stop":
             return m.breathe.cancel()
         c = m.breathe.last()
-        pattern = req.get("pattern")
+        pattern, minutes = req.get("pattern"), req.get("minutes", c["minutes"])
         if pattern not in (None, "") and pattern_id(pattern) is None:
             raise ValueError("There's no such pattern")
+        if isinstance(minutes, bool) or minutes not in LENGTHS:
+            raise ValueError("Choose 1, 3, 5 or 10 minutes")
         m.remember()                      # (the calm look is a change by hand: Undo brings the lights back)
-        m.breathe.start(pattern_id(pattern) or c["pattern"], c["minutes"], c["color"], c["group"])
+        m.breathe.start(pattern_id(pattern) or c["pattern"], minutes, c["color"], c["group"])
+
+    def _act_sound(self, req: dict) -> None:
+        """Sound alerts on or off from the phone. Which microphone, which sounds and which lights
+        stay in Setup."""
+        on = req.get("on")
+        if not isinstance(on, bool):
+            raise ValueError("on must be true or false")
+        self.manager.soundalerts.configure({"on": on})
+
+    def _find_me(self) -> None:
+        """"Find me": a warm pulse on every light, to see which lights are the PC's from another
+        room. Changes nothing, so it isn't an Undo step. ValueError when no light can show it."""
+        self.manager.attention.notify(FIND_COLOR, None, FIND_ROUNDS)
 
     def _breathe_line(self) -> str:
         """What Start will do, in words: "Calm, 3 minutes"."""
@@ -569,6 +608,8 @@ class Remote:
                     m.sleep.start(minutes)
                 except ValueError as e:
                     return fail(400, str(e))
+        elif action == "soundalerts" and len(args) == 1 and args[0] in ("on", "off"):
+            m.soundalerts.configure({"on": args[0] == "on"})
         elif action == "flash" and len(args) in (1, 2):
             # A soft pulse in a color and back (attention.notify): Home Assistant's doorbell, a finished
             # download. /do/flash/<color>[/<1-5 times>]. Changes nothing, so it isn't an Undo step.

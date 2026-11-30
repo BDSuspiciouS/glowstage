@@ -77,6 +77,7 @@ class WakeUp:
         m.cycle.cancel()                # nor do presets in turn (they would undo the sunrise)
         m.focus.cancel()                # nor does a focus timer (its break would undo it too)
         m.breathe.cancel()              # nor does a breathing exercise
+        m.newyear.cancel()             # nor does the countdown to the new year
         m.wallpaper.cancel()            # nor does following the wallpaper
         with self._lock:
             with m.lock:

@@ -32,6 +32,7 @@ class FakeBridge:
     def __init__(self):
         self.lights = json.loads(json.dumps(LIGHTS))
         self.link_button = True
+        self.html_once = False      # the next PUT gets a web page instead of JSON (a proxy, a bridge in trouble)
         self.requests: list[tuple[str, str, object, float]] = []
         self.connections = 0
         self.lock = threading.Lock()
@@ -64,6 +65,15 @@ class FakeBridge:
                 payload = self._body()
                 with bridge.lock:
                     bridge.requests.append((method, self.path, payload, time.monotonic()))
+                    html, bridge.html_once = method == "PUT" and bridge.html_once, False if method == "PUT" else bridge.html_once
+                if html:
+                    body = b"<html><body>Bad gateway</body></html>"
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 parts = self.path.strip("/").split("/")          # api, <user>, lights, <id>, state
                 if method == "GET" and self.path == "/api/config":
                     return self._reply({"name": "Hue Test", "bridgeid": "001788FFFE123456",
@@ -461,6 +471,20 @@ class StreamTests(BridgeCase):
         self.light(hub, "1").send_frame([(9, 9, 9)])         # ignored after close
         time.sleep(0.1)
         self.assertEqual(len(self.fake.puts("1")), 1)
+
+    def test_sender_survives_an_answer_that_isnt_json(self):
+        hub = self.connected()
+        desk = self.light(hub, "1")
+        self.fake.html_once = True
+        desk.send_frame([(5, 5, 5)])
+        time.sleep(0.3)
+        self.assertTrue(hub._thread.is_alive())
+        before = len(self.fake.requests)
+        desk.send_frame([(200, 10, 10)])
+        deadline = time.monotonic() + 3
+        while len(self.fake.requests) == before and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertGreater(len(self.fake.requests), before)        # (the next frame still goes out)
 
     def test_sender_survives_unreachable_bridge(self):
         hub = self.connected()

@@ -24,6 +24,7 @@ from .attention import Attention
 from .sound_alerts import SoundAlerts
 from .cycle import PresetCycle
 from .breathe import BreatheTimer
+from .newyear import NewYearCountdown
 from .focus import FocusTimer
 from .night import NightLimit
 from .presence import Presence
@@ -91,8 +92,17 @@ class DeviceWorker:
         self._last_submit = float("-inf")
         self._shown: RGB | None = None      # what a solid light shows now (None: an effect, or not known)
         self._working = False
+        self._stopped = False
         self._cv = threading.Condition()
         threading.Thread(target=self._run, name=f"worker:{device.id}", daemon=True).start()
+
+    def stop(self) -> None:
+        """The light is gone (forgotten, or its fixture patched anew): let the thread end, instead of
+        waiting forever for a state that never comes. What's being applied now still finishes."""
+        with self._cv:
+            self._stopped = True
+            self._pending = None
+            self._cv.notify()
 
     def submit(self, state: LightState, instant: bool = False) -> None:
         with self._cv:
@@ -111,6 +121,8 @@ class DeviceWorker:
         while True:
             with self._cv:
                 while self._pending is None:
+                    if self._stopped:
+                        return
                     self._cv.wait()
                 self._working = True
                 state, self._pending, instant = self._pending, None, self._instant
@@ -208,6 +220,7 @@ class DeviceManager:
         self.cycle = PresetCycle(self)
         self.focus = FocusTimer(self)
         self.breathe = BreatheTimer(self)
+        self.newyear = NewYearCountdown(self)   # the countdown to the new year and the fireworks (newyear.py)
         self.wallpaper = WallpaperFollow(self)
         self.night = NightLimit(self)
         self.presence = Presence(self)
@@ -230,6 +243,7 @@ class DeviceManager:
         self.presence.start()
         self.attention.start()
         self.soundalerts.start()
+        self.newyear.start()
         threading.Thread(target=self._monitor, name="monitor", daemon=True).start()
         threading.Thread(target=self._scheduler, name="schedule", daemon=True).start()
         threading.Thread(target=self._discover_direct, name="direct-discovery", daemon=True).start()
@@ -260,6 +274,7 @@ class DeviceManager:
         self.cycle.stop()
         self.focus.stop()
         self.breathe.stop()
+        self.newyear.stop()
         self.wallpaper.stop()
         self.night.stop()
         self.presence.stop()
@@ -387,6 +402,8 @@ class DeviceManager:
     def _came_online(self, dev: Device) -> None:
         dev.name = self.config["names"].get(dev.id) or getattr(dev, "reported_name", dev.name)
         with self.lock:
+            if dev.id not in self.workers or dev.id not in self.states:
+                return      # (forgotten while it was connecting: nothing to show it on, and it stays forgotten)
             has_saved = dev.id in self.config["states"]
             if (self.force_on and has_saved and dev.id not in self._forced and dev.id not in self.config["hidden"]
                     and dev.id not in self.locked_ids()):   # (a light you leave alone isn't switched on for you)
@@ -860,9 +877,11 @@ class DeviceManager:
             return any(st.on and st.mode == "effect" and st.effect == "music_show"
                        for i, st in self.states.items() if i in self.devices and i not in locked)
 
-    def start_show(self) -> None:
+    def start_show(self, save: bool = True) -> None:
+        """(save=False: an automatic look, automations.py: for now only, so that quitting or a crash
+        while it runs brings your own look back next time, not the automatic one.)"""
         self._apply({i: {"on": True, "mode": "effect", "effect": "music_show"} for i in self.show_lights()},
-                    preset="")
+                    preset="", save=save)
 
     def stop_show(self) -> None:
         with self.lock:
@@ -888,14 +907,14 @@ class DeviceManager:
             now = {i: st.to_dict() for i, st in self.states.items() if i in self.devices}
         self._apply({i: look for i, look in looks.items() if i in now and now[i] != look}, preset=preset)
 
-    def game_lights(self, effect: str = "game_cs2") -> None:
+    def game_lights(self, effect: str = "game_cs2", save: bool = True) -> None:
         """The lights of the show play along with the game."""
-        self._apply({i: {"mode": "effect", "effect": effect} for i in self.show_lights()}, preset="")
+        self._apply({i: {"mode": "effect", "effect": effect} for i in self.show_lights()}, preset="", save=save)
 
-    def screen_sync(self, effect: str = "screen") -> None:
+    def screen_sync(self, effect: str = "screen", save: bool = True) -> None:
         """The lights of the show follow the screen (each the part where it sits on the stage);
         "screen_sound": and flash with the game's shots and explosions."""
-        self._apply({i: {"mode": "effect", "effect": effect} for i in self.show_lights()}, preset="")
+        self._apply({i: {"mode": "effect", "effect": effect} for i in self.show_lights()}, preset="", save=save)
 
     # ---- away: lights off while you're away (away.py) -----------------------------------------
 
@@ -917,6 +936,7 @@ class DeviceManager:
             # Lights the sleep timer was fading go off at their own brightness: back as they were.
             own = self.sleep.release(ids)
             looks = self.breathe.release(ids)       # (lights that were breathing go off in the look they had before it)
+            looks.update(self.newyear.release(ids))   # (and the ones that counted down to the new year)
             self._apply({i: {**looks.get(i, {}), "on": False, **({"brightness": own[i]} if i in own else {})} for i in ids},
                         preset=preset, save=False)
         with self.lock:
@@ -1019,7 +1039,10 @@ class DeviceManager:
         is skipped rather than run late."""
         fired: dict[str, datetime.date] = {}
         while not self._stop.wait(15):
-            self.run_schedules(datetime.datetime.now(), fired)
+            try:
+                self.run_schedules(datetime.datetime.now(), fired)
+            except Exception:           # (never the end of every schedule: the next round tries again)
+                log.exception("Schedules: a round failed")
 
     def run_schedules(self, now: datetime.datetime, fired: dict) -> None:
         """Run what's due at `now`. While Someone's home mode is on they are skipped (still marked
@@ -1039,14 +1062,18 @@ class DeviceManager:
         """The schedules to run at `now` (each once a day; `fired` remembers which ran when)."""
         due = []
         for s in list(self.config.data.get("schedules") or []):
-            if not s.get("enabled", True) or now.weekday() not in s.get("days", range(7)):
+            try:
+                if not s.get("enabled", True) or now.weekday() not in s.get("days", range(7)):
+                    continue
+                minute = self.schedule_minute(s, now)
+                if minute is None:
+                    continue
+                minute = max(0, minute - wake_minutes(s))    # a wake-up starts earlier
+                late = (now - now.replace(hour=minute // 60, minute=minute % 60, second=0, microsecond=0)).total_seconds()
+                key = f"{self.schedule_name(s)} {s['action']}"
+            except Exception:           # (one damaged entry, from a hand-edited or old file: skip it, not every schedule)
+                log.warning("Schedule skipped, it can't be read: %r", s)
                 continue
-            minute = self.schedule_minute(s, now)
-            if minute is None:
-                continue
-            minute = max(0, minute - wake_minutes(s))    # a wake-up starts earlier
-            late = (now - now.replace(hour=minute // 60, minute=minute % 60, second=0, microsecond=0)).total_seconds()
-            key = f"{self.schedule_name(s)} {s['action']}"
             if 0 <= late < 120 and fired.get(key) != now.date():
                 fired[key] = now.date()
                 due.append(s)
@@ -1335,7 +1362,9 @@ class DeviceManager:
                 dev = self.devices.pop(i, None)
                 if dev is not None:
                     dev.streaming = dev.online = False
-                self.workers.pop(i, None)
+                worker = self.workers.pop(i, None)
+                if worker is not None:
+                    worker.stop()
                 self.config["states"].pop(i, None)
                 self.config.data["locked"] = [x for x in self.config.data.get("locked") or [] if x != i]
             self.config["devices"].pop(dev_id, None)
@@ -1415,7 +1444,7 @@ class DeviceManager:
                         "lights": len(ids) if some else None, "ids": ids if some else None})
         return out
 
-    def apply_preset(self, name: str) -> None:
+    def apply_preset(self, name: str, save: bool = True) -> None:
         preset = next((p for p in self.config["presets"] if p["name"] == name), None)
         if not preset:
             return
@@ -1427,7 +1456,7 @@ class DeviceManager:
         # A preset that sets a look without colors of its own (one saved before they existed, or a
         # built-in one) must not show up in the colors the light was given before it.
         patches = {i: ({"my_colors": [], **p} if p and ("mode" in p or "effect" in p) else p) for i, p in patches.items()}
-        self._apply({i: p for i, p in patches.items() if p}, preset=name)
+        self._apply({i: p for i, p in patches.items() if p}, preset=name, save=save)
 
     def light_from_colors(self, colors: list[str]) -> int:
         """Spread the colors of a picture over the lights that are on, left to right as they stand
@@ -1808,7 +1837,9 @@ class DeviceManager:
         with self.lock:
             for old in list(hub.devices):
                 self.devices.pop(old, None)
-                self.workers.pop(old, None)
+                worker = self.workers.pop(old, None)
+                if worker is not None:
+                    worker.stop()
         for dev in hub.set_fixtures(fixtures):
             self._register(dev)
             self._connect_async(dev)

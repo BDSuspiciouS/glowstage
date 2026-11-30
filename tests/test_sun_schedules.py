@@ -28,6 +28,14 @@ class SunSchedules(unittest.TestCase):
     def due(self, now):
         return [s["action"] for s in self.m.due_schedules(now, self.fired)]
 
+    def test_a_damaged_entry_is_skipped_and_the_others_still_run(self):
+        """A hand-edited or old settings file may hold an entry that can't be read: that one is
+        left out, the rest of the day's schedules still run (and the scheduler keeps going)."""
+        self.m.config.data["schedules"] = [{"time": "", "action": "on"}, "junk", {"action": "off"},
+                                           {"time": "23:00", "action": "off"}]
+        self.assertEqual(self.due(datetime.datetime(2026, 12, 1, 23, 0, 20)), ["off"])
+        self.m.run_schedules(datetime.datetime(2026, 12, 2, 23, 0, 20), {})       # (no exception)
+
     def test_clock_entries_fire_as_before(self):
         self.m.set_schedules([{"time": "23:00", "action": "off"}])
         self.assertEqual(self.due(at(22, 59, 59)), [])

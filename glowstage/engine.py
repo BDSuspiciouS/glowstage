@@ -55,6 +55,7 @@ class EffectEngine:
         self._mem: dict[tuple[str, str], dict] = {}
         self._last: dict[str, float] = {}
         self._live: dict[str, tuple[float, list]] = {}   # id -> (time, last frame), for the stage view
+        self._failed: set[tuple[str, str]] = set()      # (light, look) that failed to draw once: logged once
         self._soft = Softener()                          # "Soften flashes" (soft.py)
         self._heard: collections.deque[tuple[float, dict]] = collections.deque(maxlen=40)  # for the sync delay
         self._stop = threading.Event()
@@ -144,6 +145,8 @@ class EffectEngine:
             ctx["elite"] = self.manager.games.elite.snapshot(now)
         if any(st.effect == "breathe" for _, st in targets):
             ctx["breathe"] = self.manager.breathe.snapshot(now)        # (when it began and which pattern: breathe.py)
+        if any(st.effect == "countdown" for _, st in targets):
+            ctx["newyear"] = self.manager.newyear.snapshot(now)        # (the seconds left to the new year: newyear.py)
         if any(st.effect == "typing" for _, st in targets):
             ctx["keys"] = self.keys.recent(now)
         if any(st.effect == "pc_load" for _, st in targets):
@@ -181,25 +184,33 @@ class EffectEngine:
             ctx["slow"] = slow
             ctx["fps"] = dev.max_fps    # for looks that hold a flash longer on slow lights (Thunderstorm)
             effect = PLAIN if st.effect == PLAIN.id else EFFECTS.get(st.effect) or EFFECTS["rainbow"]
-            colors = effect.render(t, dev.pixel_count, st, self._mem.setdefault((dev.id, effect.id), {}), ctx)
-            if pulses(st):
-                # Gently with the beat: a light that updates about ten times a second (Hue and the like)
-                # can't follow each beat, so it gets a shallower, slower swell (pulse.py).
-                f = pulse.level(self._mem.setdefault((dev.id, "pulse"), {}), now, ctx.get("audio") or {},
-                                st.pulse, soft, dev.max_fps <= SLOW_FPS)
-                colors = [scale(c, f) for c in colors]
-            brightness = st.brightness if dev.cap is None else min(st.brightness, dev.cap)   # (the night limit)
-            if not dev.hardware_brightness and brightness < 100:
-                f = brightness / 100
-                colors = [scale(c, f) for c in colors]
-            paint = self.manager.overlay(dev, brightness)    # (Caps Lock and the like, the muted microphone, on a per-key keyboard: lockkeys.py, micmute.py)
-            if paint:
-                colors = list(colors)
-                for i, lit in paint.items():
-                    if i < len(colors):
-                        colors[i] = lit
-            if soft:
-                colors = self._soft.apply(dev.id, colors, now)
+            try:
+                colors = effect.render(t, dev.pixel_count, st, self._mem.setdefault((dev.id, effect.id), {}), ctx)
+                if pulses(st):
+                    # Gently with the beat: a light that updates about ten times a second (Hue and the like)
+                    # can't follow each beat, so it gets a shallower, slower swell (pulse.py).
+                    f = pulse.level(self._mem.setdefault((dev.id, "pulse"), {}), now, ctx.get("audio") or {},
+                                    st.pulse, soft, dev.max_fps <= SLOW_FPS)
+                    colors = [scale(c, f) for c in colors]
+                brightness = st.brightness if dev.cap is None else min(st.brightness, dev.cap)   # (the night limit)
+                if not dev.hardware_brightness and brightness < 100:
+                    f = brightness / 100
+                    colors = [scale(c, f) for c in colors]
+                paint = self.manager.overlay(dev, brightness)    # (Caps Lock and the like, the muted microphone, on a per-key keyboard: lockkeys.py, micmute.py)
+                if paint:
+                    colors = list(colors)
+                    for i, lit in paint.items():
+                        if i < len(colors):
+                            colors[i] = lit
+                if soft:
+                    colors = self._soft.apply(dev.id, colors, now)
+            except Exception:
+                # (one look that fails on one light: that light skips this frame, the others are drawn.
+                # Logged once per light and look, not thirty times a second.)
+                if (dev.id, effect.id) not in self._failed:
+                    self._failed.add((dev.id, effect.id))
+                    log.exception("Drawing %s on %s failed", effect.id, dev.name)
+                continue
             self._live[dev.id] = (now, colors)
             if not due:
                 continue

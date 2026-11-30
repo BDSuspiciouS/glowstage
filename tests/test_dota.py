@@ -699,7 +699,7 @@ class Manager(FakeManager):
         super().__init__()
         self.games.settings["dota"] = True
 
-    def game_lights(self, effect="game_cs2"):
+    def game_lights(self, effect="game_cs2", save=True):
         self.look = {"lamp": {"on": True, "mode": "effect", "effect": effect}}
 
 

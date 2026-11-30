@@ -62,7 +62,7 @@ class App:
         """Something the lights are doing that a restart would cut short: the light show, a game, app or
         call look (or any other automatic look), a focus timer, a breathing exercise or a sleep timer."""
         m = self.manager
-        return bool(m.show_running() or m.automations.active or m.focus.active or m.breathe.active or m.sleep.until)
+        return bool(m.show_running() or m.automations.active or m.focus.active or m.breathe.active or m.newyear.active or m.sleep.until)
 
     def run(self) -> None:
         # A new version that was waiting when Windows shut down goes in before anything else starts.

@@ -425,6 +425,8 @@ const Commands = (() => {
       words: "shutdown shut down turn off room lights power off" },
     { name: "Strobe flashes in the light show", where: "Setup · App", go: "show_strobe",
       words: "strobe flash flashing flicker epilepsy seizure music" },
+    { name: "Count down to the new year", where: "Setup · Schedule", go: "newyear",
+      words: "new year years eve countdown count down fireworks midnight 31 december silvester nye celebrate party try" },
     { name: "Soften flashes", where: "Setup · App", go: "soft_flashes",
       words: "soft softer gentle calm flash flashing flicker sensitive epilepsy photosensitive seizure lightning" },
     { name: "Check once a day for a new version", where: "Setup · App", go: "check_updates",

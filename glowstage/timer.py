@@ -50,6 +50,7 @@ class SleepTimer:
         m.cycle.cancel()                # nor does it go on switching presets under the fade
         m.focus.cancel()                # nor a focus timer (a green break would fight the fade)
         m.breathe.cancel()              # nor a breathing exercise
+        m.newyear.cancel()             # nor does the countdown to the new year
         m.wallpaper.cancel()            # nor follow the wallpaper
         with self._lock:
             if self.active:             # a new time: begin again from the lights as they were

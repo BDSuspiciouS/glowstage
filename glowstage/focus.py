@@ -110,6 +110,7 @@ class FocusTimer:
         m.cycle.cancel()                # presets in turn would change the lights under the timer
         m.wallpaper.cancel()            # ... and so would following the wallpaper
         m.breathe.cancel()              # ... and a breathing exercise
+        m.newyear.cancel()             # nor does the countdown to the new year
         with self._lock:
             if self.active:             # a new start begins again (from the work look, not a green room)
                 self.cancel()

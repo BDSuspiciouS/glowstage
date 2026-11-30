@@ -36,7 +36,7 @@ function settingsSignature() {
   const d = S.data;
   return JSON.stringify([d.devices.map(x => [x.id, x.name, x.online, x.error, x.paired, x.hidden, x.zones, x.label, x.balance]), d.locked,
     d.hubs, d.openrgb, d.razer, d.steelseries, d.genreAi, d.settings, d.games, d.obs, d.mqtt, (d.drivers || []).length, d.stage, d.schedules,
-    (d.presets || []).map(p => p.name), d.hotkeysTaken, d.hotkeyKeys, d.remote, d.appLooks, d.groups, d.soundAlerts]);
+    (d.presets || []).map(p => p.name), d.hotkeysTaken, d.hotkeyKeys, d.remote, d.appLooks, d.groups, d.soundAlerts, d.newYear]);
 }
 
 function renderSettings(force = false) {
@@ -1146,7 +1146,32 @@ function scheduleSection() {
           save();
         } })),
     nightPart(),
-    awayPart());
+    awayPart(),
+    newYearPart());
+}
+
+/* Setup → Schedule → New Year's Eve: the lights count down the last ten seconds and burst into Fireworks at midnight
+   (newyear.py). "Try it now" runs the same thing, with 30 seconds of fireworks. */
+function newYearPart() {
+  const ny = S.data.newYear || { on: false, phase: "", trial: false, text: "" };
+  const go = async (call, ...args) => {
+    const r = await callRaw(call, ...args);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't do that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  return h("div", { class: "night-part newyear-part" },
+    h("h4", { text: "New Year's Eve" }),
+    h("label", { class: "toggle-row", "data-find": "newyear" }, h("span", { text: "Count down to the new year" }),
+      h("input", { type: "checkbox", checked: !!(S.data.settings || {}).newyear_countdown,
+        onchange: e => go("set_setting", "newyear_countdown", e.target.checked) })),
+    h("p", { class: "hint", text: "From 23:59:50 on 31 December your lights count down the last ten seconds: a sweep of light that shrinks by a tenth every second, nothing that flashes. At midnight they burst into the Fireworks look for 10 minutes, and then they go back to how they were. Lights you leave alone stay as they are, and a light you change yourself is left alone too. It uses your PC's clock and only works while this PC is on and Glowstage runs: a PC that is asleep at midnight starts nothing late." }),
+    ny.text ? h("p", { class: "hint", text: ny.text }) : null,
+    h("div", { class: "form-actions" },
+      ny.phase
+        ? h("button", { class: "btn", type: "button", text: "Stop", onclick: () => go("stop_newyear") })
+        : h("button", { class: "btn", type: "button", text: "Try it now", title: "Ten seconds of countdown, then 30 seconds of fireworks",
+          onclick: () => go("try_newyear") })));
 }
 
 /* Setup → Schedule → While you're away: the room looks lived in, with lights that come on and go off at a

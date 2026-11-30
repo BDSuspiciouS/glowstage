@@ -200,6 +200,7 @@ class Presence:
         m.wallpaper.cancel()
         m.focus.cancel()
         m.breathe.cancel()
+        m.newyear.cancel()             # nor does the countdown to the new year
         m.sleep.cancel()
         m.wake.cancel()
         with self._lock:

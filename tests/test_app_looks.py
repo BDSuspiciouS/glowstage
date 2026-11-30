@@ -31,11 +31,11 @@ class FakeManager:
     def preset_names(self):
         return self.presets
 
-    def apply_preset(self, name):
+    def apply_preset(self, name, save=True):
         self.look = {"lamp": {"on": True, "mode": "color", "color": {"Focus": "#eaf1ff", "Gaming": "#3a00ff"}[name]}}
         self.config.data["settings"]["active_preset"] = name
 
-    def screen_sync(self):
+    def screen_sync(self, effect="screen", save=True):
         self.look = {"lamp": {"on": True, "mode": "effect", "effect": "screen"}}
 
 
