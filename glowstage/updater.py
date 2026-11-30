@@ -1,8 +1,11 @@
 """Updating with one click: Glowstage gets the new version from its GitHub release, checks it and
 puts it in place of itself.
 
-1. Download the release's zip from github.com (only this project's releases), and check it
-   against the SHA-256 that GitHub lists for it, or at least its size.
+1. Download the release's signature file and check it against the maker's key written into the
+   app (signing.py): it names the version, the zip and its SHA-256. Then download the zip from
+   github.com (only this project's releases) and check it against that SHA-256 and size, and
+   against what GitHub lists for it. Nothing unsigned is installed, so a GitHub account in the
+   wrong hands can't push an update.
 2. Unpack it into %LOCALAPPDATA%\\Glowstage\\update\\<version>.
 3. Start the NEW Glowstage.exe from there with --install-update <folder> --after <pid>, and close.
 4. That copy waits for the old one to close, moves the old files aside (into _old), copies itself
@@ -32,6 +35,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from . import signing
 from .paths import DATA_DIR, FROZEN, INSTALL_DIR, REPO, VERSION
 
 log = logging.getLogger(__name__)
@@ -197,20 +201,28 @@ class Updater:
         asset = next((a for a in rel.get("assets", []) if a.get("name") == name), None)
         if not asset:
             raise ValueError(f"the release has no {name}")
-        url = str(asset.get("browser_download_url", ""))
-        if not url.startswith(DOWNLOADS) and not latest_url.startswith("http://127.0.0.1"):
+        sig_asset = next((a for a in rel.get("assets", []) if a.get("name") == name + ".sig"), None)
+        if not sig_asset:
+            raise ValueError("the release isn't signed, so it can't be trusted")
+        local = latest_url.startswith("http://127.0.0.1")
+        url, sig_url = str(asset.get("browser_download_url", "")), str(sig_asset.get("browser_download_url", ""))
+        if not (url.startswith(DOWNLOADS) and sig_url.startswith(DOWNLOADS)) and not local:
             raise ValueError("the download isn't on Glowstage's GitHub page")
-        size, digest = int(asset.get("size") or 0), str(asset.get("digest") or "")
-        if not digest.startswith("sha256:") or not size:
-            # (GitHub lists a checksum and a size for every file of a release: without them there's
-            # nothing to check the download against, and nothing unchecked is ever installed)
-            raise ValueError("GitHub doesn't list a checksum for this download, so it can't be checked")
+        # The signature says what the zip is: its version, name, size and SHA-256. GitHub's own listing
+        # has to agree with it (a listing from somewhere else could say anything).
+        signed = self._signature(sig_url)
+        if signed["version"] != version or signed["file"] != name:
+            raise ValueError("the signature is for another download")
+        size, sha = signed["size"], signed["sha256"]
+        listed_size, digest = int(asset.get("size") or 0), str(asset.get("digest") or "")
+        if listed_size != size or (digest and digest.lower() != "sha256:" + sha):
+            raise ValueError("the download doesn't match its signature")
 
         UPDATE_DIR.mkdir(parents=True, exist_ok=True)
         zip_path = UPDATE_DIR / name
         target = UPDATE_DIR / version
         try:
-            self._fetch(url, zip_path, size, digest, quiet)
+            self._fetch(url, zip_path, size, "sha256:" + sha, quiet)
             shutil.rmtree(target, ignore_errors=True)
             with zipfile.ZipFile(zip_path) as z:
                 root = target.resolve()
@@ -233,8 +245,15 @@ class Updater:
         return exe
 
 
+    def _signature(self, url: str) -> dict:
+        """The release's signature file, checked against the maker's key (signing.check)."""
+        req = urllib.request.Request(url, headers={"User-Agent": f"Glowstage/{VERSION}"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            data = r.read(signing.MAX_SIG_FILE + 1)
+        return signing.check(data)
+
     def _fetch(self, url: str, zip_path: Path, size: int, digest: str, quiet: bool) -> None:
-        """Download the zip and check it against the size and SHA-256 GitHub lists for it."""
+        """Download the zip and check it against the size and SHA-256 its signature names."""
         sha = hashlib.sha256()
         got = 0
         req = urllib.request.Request(url, headers={"User-Agent": f"Glowstage/{VERSION}"})
@@ -250,9 +269,9 @@ class Updater:
                     self.message = f"Getting the new version… {got / 1e6:.0f} of {size / 1e6:.0f} MB"
         if not quiet:
             self._set("checking", 1.0, "Checking the download…")
-        problem = ("the download isn't the size GitHub lists" if got != size
-                   else "the download doesn't match what GitHub lists for it"
-                   if digest.startswith("sha256:") and sha.hexdigest() != digest[7:].lower() else "")
+        problem = ("the download isn't the size it should be" if got != size
+                   else "the download doesn't match its signature"
+                   if sha.hexdigest() != digest.removeprefix("sha256:").lower() else "")
         if problem:
             raise ValueError(problem)
 

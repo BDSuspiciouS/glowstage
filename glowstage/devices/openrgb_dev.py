@@ -419,28 +419,25 @@ class OpenRGBProvider:
                           if port_state(home) == "blocked" else
                           f"Another program uses port {home}, so OpenRGB uses port {port} for now.")
 
+    TASK_ARGS = ["--server", "--server-port", winutil.PORT_ARG, "--localconfig"]
+
     def _launch_elevated(self, exe: Path, args: list[str], port: int) -> None:
         """Start OpenRGB as administrator through the scheduled task, registering it first if
         needed (the only time Windows asks). Falls back to a plain UAC prompt.
 
-        A task registered now gets the port as PORT_ARG, filled in at each start. One from before
-        has the port written into it: it is used as it is while that port fits, and registered
-        again (one prompt) only when OpenRGB has to move to another port."""
-        action = winutil.openrgb_task_action()
-        mine = action is not None and action[0] == str(exe)
-        if mine and winutil.PORT_ARG in action[1]:
+        The task runs a copy of this OpenRGB in Program Files, out of reach of other programs (see
+        winutil.create_openrgb_task), with its settings next to it and the port filled in at each
+        start. A task from before ran OpenRGB where any program could change it, and a copy older than
+        the OpenRGB here is out of date: either is registered again, which is one prompt."""
+        if winutil.openrgb_task_current(exe):
             if winutil.run_openrgb_task(port):
-                return
-        elif mine and action[1] == winutil.task_arguments(args):
-            if winutil.run_openrgb_task():
                 return
         else:
             self._asking()
-            made = winutil.create_openrgb_task(exe, self._args(exe, winutil.PORT_ARG))
+            made = winutil.create_openrgb_task(exe, self.TASK_ARGS)
             if made is None:
                 raise PermissionError(DECLINED)    # (one "No" is enough: no second prompt right after it)
-            action = winutil.openrgb_task_action()
-            if made and action and action[0] == str(exe) and winutil.run_openrgb_task(port):
+            if made and winutil.run_openrgb_task(port):
                 return
         self._asking()
         params = winutil.task_arguments(args)

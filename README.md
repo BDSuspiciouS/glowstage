@@ -109,7 +109,7 @@ Lights marked *beta* are new and haven't been tested on every model. If yours mi
 2. Unzip it anywhere (your Documents is fine) and run `Glowstage.exe`. It adds itself to the Start menu.
 3. The welcome tour finds your lights. Open **Light show**, press **Start the show** and play some music.
 
-Windows 10 or 11, 64-bit. Windows may say the app is from an unknown publisher, because it isn't code-signed (that costs money every year): choose *More info → Run anyway*. When a new version is out, Glowstage tells you and updates itself with one click: it gets the new version from this page, checks it against the checksum GitHub lists, and restarts. Or let it install updates by themselves (Setup → App): a new version is then downloaded and checked in the background, and goes in when you quit Glowstage or while your PC sits unused.
+Windows 10 or 11, 64-bit. Windows may say the app is from an unknown publisher, because it isn't code-signed (that costs money every year): choose *More info → Run anyway*. When a new version is out, Glowstage tells you and updates itself with one click: it gets the new version from this page, checks its signature against the maker's key built into Glowstage (so nobody else can slip in an update, even with the GitHub account) and the checksum, and restarts. Or let it install updates by themselves (Setup → App): a new version is then downloaded and checked in the background, and goes in when you quit Glowstage or while your PC sits unused.
 
 ## Support Glowstage
 
@@ -138,7 +138,7 @@ Glowstage listens to the sound your PC plays on its default output (no microphon
 <details>
 <summary><b>My PC's RGB doesn't show up</b></summary>
 
-The RGB inside your PC goes through OpenRGB. Setup → PC lighting can download it and start it for you; some motherboards and RAM only show up when OpenRGB runs as administrator (a switch in the same place). See the [hardware notes](docs/HARDWARE.md).
+The RGB inside your PC goes through OpenRGB. Setup → PC lighting can download it and start it for you; some motherboards and RAM only show up when OpenRGB runs as administrator (a switch in the same place). Windows asks once: Glowstage then copies OpenRGB into *Program Files\Glowstage OpenRGB*, where other programs can't change it, and starts that copy without asking again. Remove that folder with administrator rights if you stop using Glowstage. See the [hardware notes](docs/HARDWARE.md).
 </details>
 
 <details>

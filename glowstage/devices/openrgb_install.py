@@ -9,6 +9,7 @@ Glowstage doesn't ship OpenRGB itself: the user gets it from its makers, under i
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import shutil
@@ -24,9 +25,11 @@ log = logging.getLogger(__name__)
 OPENRGB_VERSION = "1.1"
 OPENRGB_URL = ("https://codeberg.org/OpenRGB/OpenRGB/releases/download/release_1.1/"
                "OpenRGB_1.1_Windows_64_8e16de2.zip")
+# The zip exactly as the OpenRGB project published it (codeberg lists no checksum of its own, so this
+# one was taken from the official download once): any other file, however it got here, is refused.
+OPENRGB_SIZE = 22_019_605
+OPENRGB_SHA256 = "63291726c6fc84eb479ef2ee752e97e1187f6ce9c49fd27eee40ded588a8172a"
 TARGET = DATA_DIR / "OpenRGB"
-MIN_SIZE = 5_000_000              # anything smaller than this is an error page, not OpenRGB
-MAX_SIZE = 300_000_000            # ...and anything bigger than this is not OpenRGB either
 MAX_UNPACKED = 1_500_000_000      # what the zip may unpack to (a zip bomb stays far above the real thing)
 
 _lock = threading.Lock()
@@ -34,7 +37,7 @@ _lock = threading.Lock()
 
 class _SecureRedirects(urllib.request.HTTPRedirectHandler):
     """Codeberg sends the download on to where the file is kept: only ever to another https address
-    (there is no checksum to catch a copy that was swapped on its way)."""
+    (the checksum below catches a swapped copy too, but nothing travels in the clear)."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if not newurl.lower().startswith("https://"):
@@ -72,21 +75,22 @@ def _run(on_done) -> None:
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         req = urllib.request.Request(OPENRGB_URL, headers={"User-Agent": f"{APP_NAME}/{VERSION}"})
+        sha = hashlib.sha256()
         with _opener.open(req, timeout=30) as resp, open(tmp, "wb") as out:
             total = int(resp.headers.get("Content-Length") or 0)
             done = 0
             while chunk := resp.read(256 * 1024):
                 out.write(chunk)
+                sha.update(chunk)
                 done += len(chunk)
-                if done > MAX_SIZE:     # (the real one is a few tens of MB: stop before it fills the disk)
-                    raise ValueError("the download is far bigger than OpenRGB")
-                if total:
-                    _set(progress=min(0.99, done / total),
-                         message=f"Downloading OpenRGB… {done / 1e6:.0f} of {total / 1e6:.0f} MB")
+                if done > OPENRGB_SIZE:     # (stop right there, before it fills the disk)
+                    raise ValueError("the download is bigger than OpenRGB")
+                _set(progress=min(0.99, done / OPENRGB_SIZE),
+                     message=f"Downloading OpenRGB… {done / 1e6:.0f} of {OPENRGB_SIZE / 1e6:.0f} MB")
         if total and done != total:     # (a dropped connection can end a read quietly, with part of the file)
             raise ValueError("the download stopped halfway")
-        if tmp.stat().st_size < MIN_SIZE or not zipfile.is_zipfile(tmp):
-            raise ValueError("the download isn't the OpenRGB zip")
+        if done != OPENRGB_SIZE or sha.hexdigest() != OPENRGB_SHA256 or not zipfile.is_zipfile(tmp):
+            raise ValueError("the download isn't the OpenRGB zip its makers published")
         _set(state="unpacking", progress=1.0, message="Unpacking OpenRGB…")
         shutil.rmtree(fresh, ignore_errors=True)
         with zipfile.ZipFile(tmp) as z:

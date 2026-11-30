@@ -19,6 +19,12 @@ GOES = ("sleep", "focus", "breathe", "search", "pulse", "setup:pc", "show:colors
         "setup:games", "setup:lights", "setup:app", "presets:picture", "presets:turns")
 
 NOTES: dict[str, list[dict]] = {
+    "0.9.11": [
+        {"title": "Signed updates", "go": "setup:app",
+         "text": "Glowstage installs an update only when it carries its maker's signature, so nobody else can slip one in."},
+        {"title": "OpenRGB out of reach", "go": "setup:pc",
+         "text": "Running as administrator, OpenRGB now starts from Program Files, where other programs can't change it."},
+    ],
     "0.9.10": [
         {"title": "Pulse with the music", "go": "pulse",
          "text": "Any look can swell gently with the beat, and the light show can listen to one program: Spotify, not Discord."},

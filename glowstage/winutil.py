@@ -3,20 +3,19 @@ OpenRGB as administrator without a prompt, and reacting to shutdown."""
 
 from __future__ import annotations
 
-import contextlib
 import ctypes
+import hashlib
 import logging
 import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import winreg
 from ctypes import wintypes as wt
 from pathlib import Path
-from xml.sax.saxutils import escape, unescape
+from xml.sax.saxutils import unescape
 
 from .paths import APP_DIR, APP_ID, APP_NAME, FROZEN, INSTALL_DIR, LEGACY_APP_DIR, RES_DIR, launch_command
 
@@ -231,8 +230,21 @@ def make_command_shortcut(label: str, args: list[str], folder: Path | None = Non
 # ---- OpenRGB as administrator, without a UAC prompt every time ------------------------------
 # A scheduled task with "run with highest privileges" is registered once (one UAC approval).
 # The signed-in user can then start and stop it from a normal process, no prompt needed.
+#
+# What that task runs must be out of the user's reach: an OpenRGB.exe that any program could swap
+# would let every program become administrator without a prompt. So in that same approval OpenRGB
+# is copied into a folder of its own under Program Files, which only administrators may change, the
+# copy is checked against the folder it came from, and the task runs the copy, with its settings
+# kept in that folder too (--localconfig: OpenRGB loads plugins from its settings folder, and the
+# user's own one is open to every program).
 
 _TASK_NAMES = (rf"{APP_NAME}\OpenRGB", r"RGB Control\OpenRGB")   # (new, from before the rename)
+SECURE_OPENRGB_DIR = Path(os.environ.get("ProgramFiles") or r"C:\Program Files") / f"{APP_NAME} OpenRGB"
+MAX_COPY_FILES, MAX_COPY_BYTES = 2000, 500_000_000   # OpenRGB is a few dozen files, 50 MB: not a whole Downloads folder
+# The elevated command line is about 1,700 characters. Windows passes far longer ones on, and one that
+# came through cut short fails safely: PowerShell reads all of it before it runs any of it, and the
+# task is looked at afterwards.
+MAX_ELEVATED_COMMAND = 8000
 
 
 def _task_xml(name: str) -> str | None:
@@ -260,7 +272,7 @@ def openrgb_task_action() -> tuple[str, str] | None:
     xml = _task_xml(openrgb_task())
     if xml is None:
         return None
-    return _element(xml, "Command"), _element(xml, "Arguments")
+    return _element(xml, "Command").strip('"'), _element(xml, "Arguments")
 
 
 def openrgb_task_command() -> str | None:
@@ -279,68 +291,153 @@ def task_arguments(args: list[str]) -> str:
     return " ".join(f'"{a}"' if " " in a else a for a in args)
 
 
-def create_openrgb_task(exe: Path, args: list[str], timeout: float = 90.0) -> bool | None:
-    """Register the task (Windows asks for approval once). True when it runs what was asked
-    afterwards: a task from before may exist already, so "it exists" isn't enough, the
-    registration that was just approved may not have replaced it yet. None when the prompt got
-    a No, False when the task still wasn't there after `timeout` seconds."""
-    xml = write_openrgb_task_xml(exe, args)
+def secure_openrgb_exe(exe: Path) -> Path:
+    """Where the task's copy of this OpenRGB.exe lives."""
+    return SECURE_OPENRGB_DIR / exe.name
+
+
+def _same_file(a: Path, b: Path) -> bool:
     try:
-        params = f'/Create /TN "{openrgb_task()}" /XML "{xml}" /F'
-        rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", "schtasks.exe", params, None, 0)
-        if rc <= 32:
-            return None   # approval was declined
-        want = (str(exe), task_arguments(args))
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if openrgb_task_action() == want:
-                return True
-            time.sleep(0.5)
+        if a.stat().st_size != b.stat().st_size:
+            return False
+        return _sha256(a) == _sha256(b)
+    except OSError:
         return False
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def openrgb_task_current(exe: Path) -> bool:
+    """The registered task runs the Program Files copy of this very OpenRGB, with the port filled in
+    at each start. Not so for a task from before (it ran OpenRGB where any program may change it),
+    nor after a new OpenRGB came: then it is registered again."""
+    action = openrgb_task_action()
+    secure = secure_openrgb_exe(exe)
+    return (action is not None and action[0] == str(secure) and PORT_ARG in action[1]
+            and _same_file(exe, secure))
+
+
+def tree_hash(folder: Path) -> str | None:
+    """One SHA-256 over every file in a folder and its name in it; None when the folder is far too big
+    for OpenRGB. The copy in Program Files is checked against this (see openrgb_task_script, which
+    works it out the same way, to the letter)."""
+    files, total = [], 0
+    try:
+        for p in folder.rglob("*"):     # (stops at the limit: an OpenRGB.exe picked from C:\ itself mustn't walk the disk)
+            if p.is_file():
+                files.append(p)
+                total += p.stat().st_size
+                if len(files) > MAX_COPY_FILES or total > MAX_COPY_BYTES:
+                    return None
+        entries = [f"{p.relative_to(folder).as_posix()}|{_sha256(p)}/" for p in files]
+    except OSError:
+        return None
+    entries.sort(key=lambda e: e.encode("utf-16-be"))       # (the order .NET's ordinal sort gives)
+    return hashlib.sha256("".join(entries).encode("utf-8")).hexdigest()
+
+
+def _ps(text: str) -> str:
+    """A PowerShell string that is taken as it is."""
+    return "'" + text.replace("'", "''") + "'"
+
+
+def openrgb_task_script(source: Path, exe_name: str, arguments: str, user: str, task: str, expect: str,
+                        copy: bool = True, register: bool = True) -> str:
+    """What the elevated PowerShell does, on one line and with every value in it (a file to read it
+    from could be changed while the prompt waits, maybe for hours). Copy OpenRGB's folder into
+    Program Files, check the copy against `expect` (tree_hash of the folder it came from) and remove it
+    when it doesn't match, then register the task that runs the copy. Exit codes: 2 the copy failed,
+    3 the copy doesn't match; 1 anything else."""
+    folder, _, leaf = task.rpartition("\\")
+    parts = ["$ErrorActionPreference='Stop'", f"$s={_ps(str(source))}", f"$d={_ps(str(SECURE_OPENRGB_DIR))}"]
+    if copy:
+        parts += ["if(Test-Path -LiteralPath $d){Remove-Item -LiteralPath $d -Recurse -Force}",
+                  "robocopy $s $d /E /COPY:DT /R:2 /W:1 /NFL /NDL /NJH /NJS /NP|Out-Null",
+                  "if($LASTEXITCODE -ge 8){exit 2}"]
+    parts += [
+        "$n=(Get-Item -LiteralPath $d).FullName.Length+1",     # (the folder's name as Windows spells it out)
+        "[string[]]$f=Get-ChildItem -LiteralPath $d -Recurse -Force -File|ForEach-Object{$_.FullName.Substring($n)"
+        ".Replace('\\','/')+'|'+(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower()+'/'}",
+        "[Array]::Sort($f,[StringComparer]::Ordinal)",
+        "$h=-join([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes(-join $f))"
+        "|ForEach-Object{$_.ToString('x2')})",
+        f"if($h -ne {_ps(expect)}){{{'Remove-Item -LiteralPath $d -Recurse -Force;' if copy else ''}exit 3}}",
+        "$c=New-Object -ComObject Schedule.Service", "$c.Connect()", "$t=$c.NewTask(0)",
+        f"$t.RegistrationInfo.Description={_ps(f'Starts OpenRGB with administrator rights for {APP_NAME}.')}",
+        f"$t.Principal.UserId={_ps(user)}", "$t.Principal.LogonType=3", "$t.Principal.RunLevel=1",
+        "$o=$t.Settings", "$o.DisallowStartIfOnBatteries=$false", "$o.StopIfGoingOnBatteries=$false",
+        "$o.ExecutionTimeLimit='PT0S'", "$o.MultipleInstances=2", "$o.Priority=5",
+        "$a=$t.Actions.Create(0)", f"$a.Path=(Join-Path $d {_ps(exe_name)})", f"$a.Arguments={_ps(arguments)}",
+        "$a.WorkingDirectory=$d",
+    ]
+    if register:
+        parts += [f"try{{$g=$c.GetFolder({_ps(chr(92) + folder)})}}catch{{$g=$c.GetFolder('\\').CreateFolder({_ps(folder)})}}",
+                  f"[void]$g.RegisterTaskDefinition({_ps(leaf)},$t,6,{_ps(user)},$null,3)"]
+    else:       # (for the tests: everything but the registration, and what it would register)
+        parts += ["$t.XmlText"]
+    return ";".join(parts)
+
+
+def _run_elevated(program: str, params: str, timeout: float) -> int | None:
+    """Start a program as administrator (Windows asks) and wait for it. Its exit code; None when the
+    prompt got a No; -1 when it didn't start or didn't finish in time."""
+    class SHELLEXECUTEINFOW(ctypes.Structure):
+        _fields_ = [("cbSize", wt.DWORD), ("fMask", ctypes.c_ulong), ("hwnd", wt.HWND), ("lpVerb", wt.LPCWSTR),
+                    ("lpFile", wt.LPCWSTR), ("lpParameters", wt.LPCWSTR), ("lpDirectory", wt.LPCWSTR),
+                    ("nShow", ctypes.c_int), ("hInstApp", wt.HINSTANCE), ("lpIDList", ctypes.c_void_p),
+                    ("lpClass", wt.LPCWSTR), ("hkeyClass", wt.HKEY), ("dwHotKey", wt.DWORD),
+                    ("hIconOrMonitor", wt.HANDLE), ("hProcess", wt.HANDLE)]
+
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(SHELLEXECUTEINFOW)]
+    k32.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
+    k32.GetExitCodeProcess.argtypes = [wt.HANDLE, ctypes.POINTER(wt.DWORD)]
+    k32.CloseHandle.argtypes = [wt.HANDLE]
+    info = SHELLEXECUTEINFOW(cbSize=ctypes.sizeof(SHELLEXECUTEINFOW), fMask=0x40 | 0x100,   # NOCLOSEPROCESS, NOASYNC
+                             lpVerb="runas", lpFile=program, lpParameters=params, nShow=0)
+    if not shell32.ShellExecuteExW(ctypes.byref(info)):
+        return None if ctypes.get_last_error() == 1223 else -1     # ERROR_CANCELLED: the prompt got a No
+    if not info.hProcess:
+        return -1
+    try:
+        if k32.WaitForSingleObject(info.hProcess, int(timeout * 1000)) != 0:
+            return -1
+        code = wt.DWORD()
+        return int(code.value) if k32.GetExitCodeProcess(info.hProcess, ctypes.byref(code)) else -1
     finally:
-        with contextlib.suppress(OSError):
-            xml.unlink()
+        k32.CloseHandle(info.hProcess)
 
 
-def write_openrgb_task_xml(exe: Path, args: list[str], folder: Path | None = None) -> Path:
-    """The task as a file for schtasks, under a name of its own: Windows reads it only once the prompt
-    gets its Yes, which can be hours later, and by then nothing else may have written over it."""
+def create_openrgb_task(exe: Path, args: list[str], timeout: float = 120.0) -> bool | None:
+    """Copy OpenRGB into Program Files and register the task that runs the copy, in one Windows
+    approval. True when the task runs the copy afterwards; None when the prompt got a No; False when
+    it didn't work (a folder far too big to be OpenRGB's, a copy that doesn't match, no task)."""
+    expect = tree_hash(exe.parent)
+    if expect is None:
+        log.warning("OpenRGB's folder %s is far too big to copy into Program Files", exe.parent)
+        return False
     user = f"{os.environ.get('USERDOMAIN', '')}\\{os.environ.get('USERNAME', '')}".lstrip("\\")
     arguments = task_arguments(args)
-    xml = f"""<?xml version="1.0" encoding="UTF-16"?>
-<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo>
-    <Description>Starts OpenRGB with administrator rights for {APP_NAME} (needed for RAM lighting).</Description>
-  </RegistrationInfo>
-  <Principals>
-    <Principal id="Author">
-      <UserId>{escape(user)}</UserId>
-      <LogonType>InteractiveToken</LogonType>
-      <RunLevel>HighestAvailable</RunLevel>
-    </Principal>
-  </Principals>
-  <Settings>
-    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
-    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
-    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
-    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
-    <AllowStartOnDemand>true</AllowStartOnDemand>
-    <Priority>5</Priority>
-  </Settings>
-  <Actions Context="Author">
-    <Exec>
-      <Command>{escape(str(exe))}</Command>
-      <Arguments>{escape(arguments)}</Arguments>
-      <WorkingDirectory>{escape(str(exe.parent))}</WorkingDirectory>
-    </Exec>
-  </Actions>
-</Task>
-"""
-    handle, name = tempfile.mkstemp(prefix="glowstage_openrgb_task_", suffix=".xml", dir=folder)
-    os.close(handle)
-    path = Path(name)
-    path.write_text(xml, encoding="utf-16")
-    return path
+    copy = exe.parent.resolve() != SECURE_OPENRGB_DIR.resolve()     # (already the copy: nothing to copy)
+    script = openrgb_task_script(exe.parent, exe.name, arguments, user, openrgb_task(), expect, copy=copy)
+    params = f'-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "{script}"'
+    if len(params) > MAX_ELEVATED_COMMAND:
+        log.warning("OpenRGB's path is too long to register the task with")
+        return False
+    code = _run_elevated("powershell.exe", params, timeout)
+    if code is None:
+        return None
+    if code != 0:
+        log.warning("Copying OpenRGB into Program Files and registering its task didn't work (code %s)", code)
+        return False
+    return openrgb_task_action() == (str(secure_openrgb_exe(exe)), arguments)
 
 
 def run_openrgb_task(port: int | None = None) -> bool:

@@ -2,6 +2,7 @@
 be: an odd version name, a zip bomb, a cut-off download, a full disk, an OpenRGB that is still
 running. Nothing half-written stays behind, and a working install is never traded for a broken one."""
 
+import hashlib
 import io
 import tempfile
 import unittest
@@ -61,7 +62,7 @@ class UpdateDownload(Base):
 
         def urlopen(req, timeout=None):
             resp = real(req, timeout)
-            if req.full_url != updater.LATEST_URL:
+            if req.full_url.endswith(".zip"):
                 resp = Drops(self.net.zip)
                 resp.__enter__ = lambda: resp
                 resp.__exit__ = lambda *a: None
@@ -108,10 +109,18 @@ class OpenRgbInstall(unittest.TestCase):
         self.data = openrgb_zip()
         self.length = None
         for p in (mock.patch.object(ori, "DATA_DIR", self.root), mock.patch.object(ori, "TARGET", self.target),
-                  mock.patch.object(ori, "MIN_SIZE", 10), mock.patch.object(ori._opener, "open", self.open)):
+                  mock.patch.object(ori._opener, "open", self.open)):
             p.start()
             self.addCleanup(p.stop)
+        self.pin()
         ori._status.update(state="idle", progress=0.0, message="")
+
+    def pin(self):
+        """The download this test serves is the one OpenRGB's makers "published" (call again when self.data changes)."""
+        for name, value in (("OPENRGB_SIZE", len(self.data)), ("OPENRGB_SHA256", hashlib.sha256(self.data).hexdigest())):
+            p = mock.patch.object(ori, name, value)
+            p.start()
+            self.addCleanup(p.stop)
 
     def open(self, req, timeout=None):
         return FakeResponse(self.data, self.length)
@@ -173,8 +182,33 @@ class OpenRgbInstall(unittest.TestCase):
         self.assertEqual(list(self.root.iterdir()), [])
 
     def test_a_download_bigger_than_openrgb_is_cut_off(self):
-        with mock.patch.object(ori, "MAX_SIZE", 20):
+        with mock.patch.object(ori, "OPENRGB_SIZE", 20):
             self.assertEqual(self.install(), "failed")
+        self.assertIn("bigger than OpenRGB", ori.describe()["message"])
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_a_zip_of_the_right_size_but_other_bytes_is_refused(self):
+        """Pinned to the zip as published: one changed byte is another file, however it got here."""
+        self.old_install()
+        data = bytearray(self.data)
+        data[-30] ^= 1
+        self.data = bytes(data)
+        self.assertEqual(len(self.data), ori.OPENRGB_SIZE)
+        self.assertEqual(self.install(), "failed")
+        self.assertIn("isn't the OpenRGB zip its makers published", ori.describe()["message"])
+        self.assertEqual((self.target / "OpenRGB.exe").read_bytes(), b"MZ old")   # (the working copy stays)
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["OpenRGB"])
+
+    def test_a_zip_smaller_than_the_published_one_is_refused(self):
+        self.data = self.data[:-1]
+        self.assertEqual(self.install(), "failed")
+        self.assertIn("isn't the OpenRGB zip its makers published", ori.describe()["message"])
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_an_error_page_is_refused(self):
+        self.data = b"<html>404 Not Found</html>"
+        self.assertEqual(self.install(), "failed")
+        self.assertFalse(self.target.exists())
         self.assertEqual(list(self.root.iterdir()), [])
 
     def test_a_download_that_stops_halfway_is_refused(self):
@@ -191,9 +225,18 @@ class OpenRgbInstall(unittest.TestCase):
 
     def test_a_zip_with_a_path_out_of_the_folder_is_refused(self):
         self.data = openrgb_zip({"../evil.txt": b"x"})
+        self.pin()
         self.assertEqual(self.install(), "failed")
         self.assertFalse((self.root.parent / "evil.txt").exists())
         self.assertFalse(self.target.exists())
+
+
+class PinnedDownload(unittest.TestCase):
+    def test_the_pinned_download_is_really_pinned(self):
+        """The constants in the module itself (the tests above patch them): nobody blanks them by accident."""
+        self.assertEqual(ori.OPENRGB_SIZE, 22_019_605)
+        self.assertRegex(ori.OPENRGB_SHA256, r"^[0-9a-f]{64}$")
+        self.assertFalse(hasattr(ori, "MIN_SIZE") or hasattr(ori, "MAX_SIZE"))
 
 
 if __name__ == "__main__":

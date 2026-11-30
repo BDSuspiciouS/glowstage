@@ -217,6 +217,7 @@ class NoLoop(Base):
         mock.patch.object(updater, "can_install", lambda folder=None: True).start()
         mock.patch.object(updater, "UPDATE_DIR", self.root / "update").start()
         mock.patch.object(updater, "VERSION", "0.9.9").start()
+        mock.patch.object(online, "VERSION", "0.9.9").start()     # (the app itself may be 0.9.11 by now)
         self.auto = AutoUpdate(self.config, self.online, Updater(lambda: None, lambda: None), lambda: False,
                                idle=lambda: updater.IDLE_AFTER + 60, now=lambda: self.clock[0])
         exe = self.root / "update" / "0.9.11" / "Glowstage" / "Glowstage.exe"

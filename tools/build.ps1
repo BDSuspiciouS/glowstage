@@ -1,7 +1,8 @@
 # Builds Glowstage on this PC (no paid build service needed):
 #   dist\Glowstage\Glowstage.exe              the app
 #   dist\Glowstage-<version>-windows.zip      what goes on the GitHub release
-# Needs once: python -m pip install pyinstaller
+#   dist\Glowstage-<version>-windows.zip.sig  its signature, which goes on the release too
+# Needs once: python -m pip install pyinstaller, and the update key (python tools\sign_update.py new-key)
 # -Release also creates a draft GitHub release with the zip (publish it on github.com when ready).
 
 param([switch]$Release)
@@ -37,6 +38,12 @@ $zip = "dist\Glowstage-$version-windows.zip"
 Compress-Archive -Path dist\Glowstage -DestinationPath $zip -Force
 "Built $zip ({0:N1} MB)" -f ((Get-Item $zip).Length / 1MB)
 
+# The signature Glowstage checks before it installs an update (the key: tools\sign_update.py).
+# No signature, no release: an unsigned zip would be refused by every Glowstage out there.
+python tools\sign_update.py sign $zip $version
+if ($LASTEXITCODE -ne 0) { throw "Signing the update failed" }
+$sig = "$zip.sig"
+
 if ($Release) {
-    gh release create "v$version" $zip --draft --title "Glowstage $version" --notes-file docs\RELEASE-NOTES.md
+    gh release create "v$version" $zip $sig --draft --title "Glowstage $version" --notes-file docs\RELEASE-NOTES.md
 }
