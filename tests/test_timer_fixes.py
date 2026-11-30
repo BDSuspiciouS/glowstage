@@ -102,6 +102,19 @@ class ARefusedStartKeepsTheHistory(FocusBase):
         self.assertEqual(self.m._steps[-1].what, "Focus timer")
 
 
+class ARefusedFocusStopsNothing(FocusBase):
+    def test_presets_in_turn_go_on_when_a_focus_timer_cant_start(self):
+        self.m.update(None, {"on": False})
+        self.m.save_preset("Dark one")
+        self.m.save_preset("Dark two")
+        self.m.cycle.start(["Dark one", "Dark two"], 5, now=T0)
+        self.assertTrue(self.m.cycle.active)
+        with self.assertRaises(ValueError):
+            self.f.start(25, 5, 3, "", now=T0)         # (every light is off: refused)
+        self.assertTrue(self.m.cycle.active)            # (and what ran goes on)
+        self.assertFalse(self.f.active)
+
+
 class FocusClockAndLocks(FocusBase):
     def test_a_clock_set_back_doesnt_make_the_phase_longer(self):
         self.f.start(25, 5, 3, "", now=T0)

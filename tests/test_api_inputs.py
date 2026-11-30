@@ -127,6 +127,7 @@ def table(m):
         "group_power": ["Mine", True],
         "group_brightness": ["Mine", 40],
         "group_look": ["Mine", {"color": "#336699", "mode": "color"}],
+        "use_look_on": ["desk", {"kind": "lights", "ids": ["case"]}, False],
         "nudge_brightness": [10],
         "delete_preset": [preset],
         "pair": ["desk"],

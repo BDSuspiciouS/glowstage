@@ -133,5 +133,74 @@ class ArrangeGuard(unittest.TestCase):
         self.assertIsNone(r["afterSecond"])
 
 
+@unittest.skipUnless(shutil.which("node"), "Node is needed")
+class DialogFocusAndNesting(unittest.TestCase):
+    def test_focus_goes_back_to_the_control_that_opened_it(self):
+        self.assertEqual(run({"case": "modal"})["log"], ["focus:opener"])
+
+    def test_focus_finds_the_same_control_in_a_redrawn_setup(self):
+        # (Setup drew the page anew behind the window: the old button is gone, the same control is found again)
+        log = run({"case": "modal", "redrawn": True, "inSettings": True, "found": True})["log"]
+        self.assertEqual(log, ["focus:redrawn-opener"])
+
+    def test_focus_never_goes_to_nothing_after_a_redraw(self):
+        log = run({"case": "modal", "redrawn": True, "inSettings": True, "found": False})["log"]
+        self.assertEqual(log, ["focus:h1"])                 # (the page's title takes it)
+        log = run({"case": "modal", "redrawn": True, "inSettings": False})["log"]
+        self.assertEqual(log, ["focus:h1"])
+
+    def test_a_second_window_closes_the_first_properly(self):
+        log = run({"case": "modal", "nested": True})["log"]
+        self.assertEqual(log.count("closeA"), 1)
+        self.assertEqual(log.count("closeB"), 1)
+        self.assertLess(log.index("closeA"), log.index("title:B"))
+        self.assertEqual(log[-1], "focus:opener")           # (what opened the first, not a button inside it)
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is needed")
+class ColorsPageAccessibility(unittest.TestCase):
+    def held(self, pressed, before, after):
+        return run({"case": "holdFocus", "pressed": {"id": pressed[0], "cls": pressed[1]}, "before": before, "after": after})["log"]
+
+    def test_add_a_color_keeps_the_focus_on_the_add_button(self):
+        log = self.held(("add", "chip-add"), [("x0", "chip-x"), ("x1", "chip-x"), ("add", "chip-add")],
+                        [("x0", "chip-x"), ("x1", "chip-x"), ("add2", "chip-add")])
+        self.assertEqual(log, ["add2"])
+
+    def test_removing_a_color_moves_to_the_next_remove_button(self):
+        log = self.held(("x1", "chip-x"), [("x0", "chip-x"), ("x1", "chip-x"), ("x2", "chip-x"), ("add", "chip-add")],
+                        [("n0", "chip-x"), ("n1", "chip-x"), ("add2", "chip-add")])
+        self.assertEqual(log, ["n1"])
+        log = self.held(("x2", "chip-x"), [("x0", "chip-x"), ("x1", "chip-x"), ("x2", "chip-x")], [("n0", "chip-x"), ("n1", "chip-x")])
+        self.assertEqual(log, ["n1"])               # (the last one went: the new last one)
+
+    def test_focus_is_never_left_on_nothing(self):
+        log = self.held(("sw", "swatch"), [("sw", "swatch")], [])
+        self.assertEqual(log, ["radio"])            # (the choice of colors above the row)
+
+    def test_a_focus_outside_the_row_is_left_alone(self):
+        r = run({"case": "holdFocus", "pressed": {"id": "elsewhere", "cls": "btn"}, "before": [("x0", "chip-x")], "after": []})
+        self.assertEqual(r["log"], [])
+
+    def test_sliders_say_their_unit(self):
+        self.assertEqual(run({"case": "setSlider"})["attrs"]["aria-valuetext"], "60 percent")
+        self.assertNotIn("aria-valuetext", run({"case": "setSlider", "own": True})["attrs"])    # (the Sync slider has its own words)
+
+    def test_a_live_text_is_written_only_when_it_changes(self):
+        self.assertEqual(run({"case": "setText", "texts": ["Now: Discord", "Now: Discord", "Now: Discord", "Now: Spotify"]})["writes"], 2)
+
+    def test_static_names_and_state(self):
+        index = (ROOT / "glowstage" / "ui" / "index.html").read_text(encoding="utf-8")
+        for ident in ("fx-c1", "fx-c2", "show-colors-pick", "fx-mine-pick"):
+            self.assertRegex(index, rf'<input type="color" id="{ident}"[^>]*aria-label="')
+        self.assertIn("data-own-valuetext", index)
+        app = (ROOT / "glowstage" / "ui" / "app.js").read_text(encoding="utf-8")
+        for ident in ("fx-speed", "native-speed", "pulse-range"):
+            self.assertIn(ident, app[app.index("rangeText(r)") - 120:app.index("rangeText(r)") + 20])
+        self.assertIn('power.setAttribute("aria-label", `Turn ', app)
+        stage = (ROOT / "glowstage" / "ui" / "stage.js").read_text(encoding="utf-8")
+        self.assertIn("Plus and Minus", stage)
+
+
 if __name__ == "__main__":
     unittest.main()

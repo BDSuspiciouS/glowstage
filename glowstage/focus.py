@@ -117,6 +117,8 @@ class FocusTimer:
         if look and look not in m.preset_names():
             raise ValueError("That preset is gone")
         now = time.time() if now is None else now
+        if not look and not self.active and not self._any_on():
+            raise ValueError("Switch some lights on first")     # (before anything is stopped: a start that is refused changes nothing)
         m.cycle.cancel()                # presets in turn would change the lights under the timer
         m.wallpaper.cancel()            # ... and so would following the wallpaper
         m.breathe.cancel()              # ... and a breathing exercise

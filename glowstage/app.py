@@ -131,7 +131,7 @@ class App:
         sig = (self.manager.preset_names(), self.config["settings"].get("active_preset", ""),
                self.manager.show_running(), self.manager.sleep.until, self.manager.cycle.active, self.manager.focus.active, self.manager.breathe.active, self.manager.wallpaper.active, self.manager.automations.paused_until(), self.manager.can_undo(),
                self.manager.brightness_on(), self.manager.groups_present(), self.manager.can_redo(),
-               tuple(g.get("name", "") for g in self.manager.my_groups()), repr(self.manager.breathe.last()))
+               tuple((g["name"], g["lights"] > 0) for g in self.manager.groups_info()), repr(self.manager.breathe.last()))
         if sig != self._preset_names:
             self._preset_names = sig
             self.tray.refresh()

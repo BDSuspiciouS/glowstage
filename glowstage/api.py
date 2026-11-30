@@ -743,6 +743,28 @@ class Api:
         return self._m.set_group_look(name, _look(patch))
 
     @_safe
+    def use_look_on(self, dev_id, where, with_brightness):
+        """One light's look on other lights, as one change that Undo takes back: where is
+        {"kind": "all" | "pc" | "room"}, {"kind": "group", "name"} or {"kind": "lights", "ids"}.
+        Says how many took it, what the log says, and which were left out or got the nearest look."""
+        if not isinstance(dev_id, str) or dev_id not in self._m.devices:
+            raise ValueError("That light isn't there any more")
+        if not isinstance(where, dict) or where.get("kind") not in ("all", "pc", "room", "group", "lights"):
+            raise ValueError("Choose where to put the look")
+        clean = {"kind": where["kind"]}
+        if clean["kind"] == "group":
+            name = where.get("name")
+            if not isinstance(name, str) or len(name) > 200:
+                raise ValueError("There's no such group")
+            clean["name"] = name
+        elif clean["kind"] == "lights":
+            ids = where.get("ids")
+            if not isinstance(ids, list) or not ids or len(ids) > 500 or not all(isinstance(i, str) for i in ids):
+                raise ValueError("Choose at least one light")
+            clean["ids"] = ids
+        return self._m.use_look_on(dev_id, clean, _flag(with_brightness))
+
+    @_safe
     def nudge_brightness(self, delta):
         """Every light that is on a bit brighter or darker (the + and - keys in the window)."""
         self._m.nudge_brightness(_number(delta, -100, 100, "The step"))

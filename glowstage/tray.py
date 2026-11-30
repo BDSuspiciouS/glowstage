@@ -141,11 +141,28 @@ def tray_lines(m, ids=None) -> list[str]:
     return out
 
 
+def _units(text: str) -> int:
+    """How long Windows counts a text: in UTF-16 units (an emoji is two, so 127 characters can be too long)."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def _cut(text: str, room: int) -> str:
+    """The start of the text that fits in `room` units, never half an emoji."""
+    out, used = [], 0
+    for ch in text:
+        width = 2 if ord(ch) > 0xFFFF else 1
+        if used + width > room:
+            break
+        out.append(ch)
+        used += width
+    return "".join(out)
+
+
 def tooltip(title: str, lines) -> str:
     """The first line and as many of the others as fit in what Windows shows."""
-    out = title[:TIP_MAX]
+    out = _cut(title, TIP_MAX)
     for line in lines:
-        if len(out) + 1 + len(line) > TIP_MAX:
+        if _units(out) + 1 + _units(line) > TIP_MAX:
             break
         out += "\n" + line
     return out

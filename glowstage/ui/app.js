@@ -21,6 +21,8 @@ function h(tag, attrs = {}, ...kids) {
 }
 
 /** Replaces a node's children, skipping empty (null/false) entries. */
+/** Sets a text only when it is another one: a live region (role="status") is read out again at every write, even of the same words, and the pages are drawn a few times a second. */
+function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
 const fill = (node, ...kids) => node.replaceChildren(...kids.flat(Infinity).filter(k => k != null && k !== false));
 
 function hexToRgb(hex) {
@@ -901,9 +903,13 @@ function stripMeta(d) {
 function setSlider(el, v, fillCss, off) {
   el.style.setProperty("--v", (v / 100).toFixed(3));
   el.setAttribute("aria-valuenow", v);
+  if (!el.hasAttribute("data-own-valuetext")) el.setAttribute("aria-valuetext", `${v} percent`);    // (the number alone does not say what it is a number of)
   if (fillCss) el.style.setProperty("--fill", fillCss);
   el.classList.toggle("is-off", !!off);
 }
+
+/** A plain range input (speed, pulse strength): its value with what it is a number of, for a screen reader. */
+function rangeText(el) { el.setAttribute("aria-valuetext", `${el.value} percent`); }
 
 /** A horizontal pill slider: drag, click or arrow keys. */
 function bindSlider(el, key, onValue, min = 0) {
@@ -1626,6 +1632,69 @@ function openSavePreset() {
   input.addEventListener("keydown", e => { if (e.key === "Enter") $("#modal-ok").click(); });
 }
 
+/** "Use this look on…": one light's look (and its brightness, if you tick that) on all lights, your PC or room,
+ *  one of your groups or a few lights you pick, as one change that Undo takes back. */
+function openUseLook(srcId) {
+  const src = byId(srcId);
+  if (!src) return;
+  const others = visible().filter(d => d.id !== srcId);
+  if (!others.length) return toast("There are no other lights to use this look on yet. Find lights in Setup.", false, { label: "Setup", run: () => go("setup") });
+  const options = [["all", "All lights"]];
+  if (others.some(d => d.group === "pc")) options.push(["pc", "The lights in your PC"]);
+  if (others.some(d => d.group !== "pc")) options.push(["room", "The lights in your room"]);
+  for (const g of (S.data.groups || [])) if (myGroupIds(g).some(id => id !== srcId)) options.push(["group:" + g.name, g.name]);
+  options.push(["lights", "Pick lights…"]);
+  const where = h("select", { id: "use-where", "aria-label": "Where to use this look" }, options.map(([v, t]) => h("option", { value: v, text: t })));
+  const boxes = new Map();
+  const rows = others.map(d => {
+    const box = h("input", { type: "checkbox", class: "switch", "aria-label": d.name });
+    boxes.set(d.id, box);
+    const note = !d.online ? "offline" : isLocked(d.id) ? "left alone: changes because you pick it" : "";
+    return h("label", { class: "check-row" }, h("span", { class: "check-text" }, h("span", { class: "check-name", text: d.name }), note ? h("span", { class: "muted", text: note }) : null), box);
+  });
+  const setAll = on => { for (const box of boxes.values()) box.checked = on; };
+  const list = h("div", { hidden: true },
+    h("div", { class: "pick-group" }, h("span", { class: "field-label", text: "Lights" }),
+      h("span", { class: "pick-all" },
+        h("button", { class: "btn btn-quiet", type: "button", text: "All", "aria-label": "Tick every light", onclick: () => setAll(true) }),
+        h("button", { class: "btn btn-quiet", type: "button", text: "None", "aria-label": "Tick no light", onclick: () => setAll(false) }))),
+    h("div", { class: "check-list" }, rows));
+  where.addEventListener("change", () => { list.hidden = where.value !== "lights"; });
+  const bright = h("input", { type: "checkbox", class: "switch", id: "use-brightness", "aria-label": `Brightness too, ${src.state.brightness}%` });
+  openModal({
+    title: `Use the look of ${src.name}`,
+    body: h("div", {},
+      h("p", { class: "hint", style: "margin-bottom:12px", text: "Puts this light's color or effect, with its speed, colors and pulse, on other lights. A light that can't show it gets the nearest color. Lights that are offline are skipped, and so are lights you leave alone, unless you pick them yourself." }),
+      h("label", { class: "field-label", for: "use-where", text: "Use it on" }), where, list,
+      h("label", { class: "check-row" }, h("span", { class: "check-text" }, h("span", { class: "check-name", text: "Brightness too" }),
+        h("span", { class: "muted", text: `Also set them to ${src.state.brightness}%. Otherwise they keep their own brightness.` })), bright)),
+    ok: "Use this look",
+    onOk: async () => {
+      const v = where.value;
+      const target = v === "lights" ? { kind: "lights", ids: [...boxes].filter(([, b]) => b.checked).map(([id]) => id) }
+        : v.startsWith("group:") ? { kind: "group", name: v.slice(6) } : { kind: v };
+      if (target.kind === "lights" && !target.ids.length) return "Choose at least one light.";
+      const r = await callRaw("use_look_on", srcId, target, bright.checked);
+      if (!r || r.ok === false) return (r && r.error) || "That didn't work";
+      S.quietUntil = 0;
+      refresh(true);
+      undoable(useLookWords(r.result));
+      return true;
+    },
+  });
+}
+
+/** What the toast after "Use this look on…" says: what was done, which lights were left out and why, which got the nearest color. */
+function useLookWords(r) {
+  const bits = [r.words];
+  if ((r.left || []).length) {
+    const shown = r.left.slice(0, 2).map(x => `${x.name} (${x.why})`);
+    bits.push(`left out: ${shown.join(", ")}${r.left.length > 2 ? ` and ${r.left.length - 2} more` : ""}`);
+  }
+  if ((r.near || []).length) bits.push(`${r.near.length === 1 ? r.near[0].name : nLights(r.near.length)} got the nearest color`);
+  return bits.join(" · ");
+}
+
 /** "From a picture": a photo is chosen, the lights take its main colors (left to right as they stand
  *  on the stage) and a window shows what was found. Closing keeps the colors, with Undo. */
 function fromPicture() {
@@ -1754,6 +1823,7 @@ function renderTarget() {
     ? `${nLights(devs.length)}${offline ? ` · ${offline} offline` : ""}`
     : one ? [kindTitle(one), stripMeta(one).text].filter(Boolean).join(" · ")
     : named ? nLights(devs.length) : devs.map(d => d.name).join(", ");
+  $("#sheet-use").hidden = !(one && visible().length > 1);      // ("Use this look on…": one light's look on others)
   const box = $("#target-icon"), ic = one ? typeIcon(one) : "presets";
   if (box.dataset.icon !== ic) { box.dataset.icon = ic; fill(box, icon(ic)); }
   $(".sheet-target").style.setProperty("--c", one ? glowColor(one) : "var(--text)");
@@ -1761,6 +1831,7 @@ function renderTarget() {
   const power = $("#sheet-power");
   power.classList.toggle("is-on", anyOn);
   power.title = anyOn ? "Turn off" : "Turn on";
+  power.setAttribute("aria-label", `Turn ${$("#target-name").textContent} ${anyOn ? "off" : "on"}`);     // (like the power button of a tile: it says what it will do, and to what)
   if (S.dragging !== "__sheet") {
     const avg = devs.length ? Math.round(devs.reduce((a, d) => a + d.state.brightness, 0) / devs.length) : 100;
     const cols = devs.filter(d => d.state.on && d.online).slice(0, 8).map(glowColor);
@@ -1899,6 +1970,7 @@ function renderPulse() {
     const row = $(".pulse-strength", box), range = $(".pulse-range", box);
     row.hidden = !on;
     if (document.activeElement !== range) range.value = st.pulse || PULSE_DEFAULT;
+    rangeText(range);
     $(".pulse-val", box).textContent = st.pulse || PULSE_DEFAULT;
     const note = $(".pulse-note", box);
     note.textContent = moving ? "This look already moves to the music, so the pulse isn't used."
@@ -2632,6 +2704,7 @@ function renderFxMine(st, fx) {
   const recent = ((S.data.settings.recent_colors) || []).filter(c => !list.includes(c));
   const sig = JSON.stringify([list, tray.hidden, recent]);
   const chips = $("#fx-mine-chips");
+  const keep = holdFocus($("#fx-mine-box"));
   if (chips.dataset.sig !== sig) {
     chips.dataset.sig = sig;
     const made = list.map((c, i) => h("span", { style: "position:relative;display:inline-block" },
@@ -2649,7 +2722,24 @@ function renderFxMine(st, fx) {
     })));
     box.hidden = !recent.length;
   }
+  keep();
   return true;
+}
+
+/** A row of color chips is drawn anew when a color is added or removed, and the button you pressed goes with it:
+ *  call this before, and the function it gives after, so the keyboard stays in the row (on the next chip's ×, the
+ *  Add a color button, or failing both the choice of colors above) instead of dropping to the top of the page. */
+function holdFocus(box) {
+  const was = document.activeElement;
+  if (!was || !box.contains(was)) return () => {};
+  const at = was.classList.contains("chip-x") ? [...box.querySelectorAll(".chip-x")].indexOf(was) : -1;
+  return () => {
+    if (was.isConnected) return;
+    const xs = [...box.querySelectorAll(".chip-x")];
+    const next = (at >= 0 && xs[Math.min(at, xs.length - 1)]) || box.querySelector(".chip-add") || xs[0]
+      || box.parentElement.querySelector('[role="radio"][aria-checked="true"]');
+    if (next) next.focus({ preventScroll: true });
+  };
 }
 
 /** Your colors go to the lights the panel is for: one light, a group or all of them. */
@@ -2681,6 +2771,7 @@ function renderEffects() {
   }
   const speed = $("#fx-speed");
   if (document.activeElement !== speed) speed.value = st.speed;
+  rangeText(speed);
   $("#fx-speed-val").textContent = st.speed;
   if (document.activeElement !== $("#fx-c1")) $("#fx-c1").value = hexToRgb(st.color) ? st.color : "#7c4dff";
   if (document.activeElement !== $("#fx-c2")) $("#fx-c2").value = hexToRgb(st.color2) ? st.color2 : "#00e5ff";
@@ -2737,8 +2828,9 @@ function renderAppColorPick(fx) {
   box.hidden = !wanted;
   if (!wanted) return;
   const a = (S.data && S.data.appColor) || {}, other = $("#fx-appcolor-other"), pick = $("#fx-appcolor-pick");
-  $("#fx-appcolor-name").textContent = a.name || "nothing yet";
+  setText($("#fx-appcolor-name"), a.name || "nothing yet");
   $("#fx-appcolor-dot").style.background = a.color || "transparent";
+  $("#fx-appcolor-dot").setAttribute("aria-label", a.color ? `Its color: ${a.color}` : "No color yet");     // (the dot alone is only seen)
   if (document.activeElement !== other) other.value = a.other || "icon";
   pick.hidden = a.other !== "color";
   if (document.activeElement !== pick && a.pick) pick.value = a.pick;
@@ -2960,8 +3052,8 @@ function renderWeatherPick(fx) {
   box.hidden = !wanted;
   if (!wanted) return;
   const w = (S.data && S.data.weather) || {};
-  $("#fx-weather-now").textContent = `Asks Open-Meteo for the weather at ${w.place || "your country"} every 15 minutes while this look is on. Nothing else is sent. `
-    + (w.text ? `Now: ${w.text}.` : "No weather yet.");
+  setText($("#fx-weather-now"), `Asks Open-Meteo for the weather at ${w.place || "your country"} every 15 minutes while this look is on. Nothing else is sent. `
+    + (w.text ? `Now: ${w.text}.` : "No weather yet."));
 }
 
 function weatherNote(text, bad) {
@@ -3013,7 +3105,7 @@ function renderScreenPick(fx) {
   }
   const where = d.using ? d.using.name.split(" · ")[0] : "";     // "Right display · 2560 × 1440" -> "the right display"
   const text = d.note || (d.current === "auto" && where ? `Following the ${where.charAt(0).toLowerCase() + where.slice(1)} now` : "");
-  note.textContent = text;
+  setText(note, text);
   note.hidden = !text;
 }
 
@@ -3256,6 +3348,7 @@ function renderShowColors() {
   const row = $("#show-colors");
   if (!mine) { $("#show-colors-tray").hidden = true; row.dataset.key = ""; return; }
   if (list.length >= SHOW_COLORS_MAX) $("#show-colors-tray").hidden = true;
+  const keep = holdFocus($("#show-colors-box"));
   const sig = list.join(",") + "|" + ($("#show-colors-tray").hidden ? "0" : "1");     // (the chips are drawn anew only when they differ: a poll must not rebuild what you may be pressing)
   if (row.dataset.key !== sig) {
     row.dataset.key = sig;
@@ -3279,6 +3372,7 @@ function renderShowColors() {
     })));
   }
   box.hidden = !recent.length;
+  keep();
 }
 
 async function setShowColors(list) {
@@ -3419,6 +3513,7 @@ async function renderNative() {
   if (document.activeElement !== pal) pal.value = d.state.palette == null ? "" : String(d.state.palette);
   const sp = $("#native-speed");
   if (document.activeElement !== sp) sp.value = d.state.speed;
+  rangeText(sp);
 }
 
 /* ============================== modal and toasts ============================== */
@@ -3426,9 +3521,19 @@ async function renderNative() {
 let modalOk = null;
 let modalClosed = null;    // called once when the window closes, however it closes
 let modalFrom = null;      // what had the focus before the window opened: it gets it back
+let modalBack = null;      // where to find it again when the page was drawn anew behind the window (Setup does that after a Save)
 let modalSeq = 0;          // counts the windows opened and closed: a slow OK that answers after its window is gone must not touch the next one
 function openModal({ title, body, ok, onOk, wide = false, cancel = true, cancelText = "Cancel", onClose = null }) {
-  if ($("#modal").hidden) modalFrom = document.activeElement;
+  // (a window opened over a window: the first one closes properly first, so its own clean-up runs once and the
+  // focus still goes back to what opened the first, not to a button inside a window that is gone)
+  if (!$("#modal").hidden) {
+    const closed = modalClosed;
+    modalClosed = null;
+    if (closed) closed();
+  } else {
+    modalFrom = document.activeElement;
+    modalBack = modalFrom && modalFrom.closest && modalFrom.closest("#settings-body") && typeof focusLocator === "function" ? focusLocator(modalFrom) : null;
+  }
   $("#modal-title").textContent = title;
   $("#modal-cancel").textContent = cancelText;
   $("#modal-cancel").hidden = !cancel;     // (a window with only information needs just its one button)
@@ -3444,14 +3549,26 @@ function openModal({ title, body, ok, onOk, wide = false, cancel = true, cancelT
   setTimeout(() => $("#modal-ok").focus(), 20);
 }
 function closeModal() {
+  const wasOpen = !$("#modal").hidden;
   $("#modal").hidden = true;
   modalOk = null;
   modalSeq++;
   const closed = modalClosed;
   modalClosed = null;
   if (closed) closed();
-  if (modalFrom && modalFrom.isConnected && typeof modalFrom.focus === "function") modalFrom.focus();
+  if (wasOpen) giveFocusBack(modalFrom, modalBack);
   modalFrom = null;
+  modalBack = null;
+}
+
+/** The focus after a window closes: on what opened it; if the page was redrawn meanwhile, on the same control
+ *  in the new page; failing that on the page's title, never on nothing (a keyboard user would start at the top). */
+function giveFocusBack(from, back) {
+  if (from && from.isConnected && typeof from.focus === "function") { from.focus(); return; }
+  const settings = $("#settings-body");
+  if (back && settings && typeof refocus === "function" && refocus(settings, back)) return;
+  const title = $(`#page-${S.page} h1`) || $("h1");
+  if (title) { if (!title.hasAttribute("tabindex")) title.setAttribute("tabindex", "-1"); title.focus({ preventScroll: true }); }
 }
 
 /** Tab and Shift+Tab stay inside an open window (it covers the page). */
@@ -3621,6 +3738,7 @@ function bindStatic() {
   $("#breathe").addEventListener("click", openBreathe);
   bindSlider($("#master-slider"), "__all", v => send(null, { brightness: v }, "bri:all"));
   $("#sheet-close").addEventListener("click", closeSheet);
+  $("#use-look").addEventListener("click", () => { if (S.selected && S.selected.length === 1) openUseLook(S.selected[0]); });
   $("#sheet-power").addEventListener("click", () => {
     const anyOn = targetIds().map(byId).some(d => d && d.state.on && d.online);
     sendTargets({ on: !anyOn }, "on:sheet");
@@ -3662,6 +3780,7 @@ function bindStatic() {
     });
   }
 
+  for (const r of document.querySelectorAll("#fx-speed, #native-speed, .pulse-range")) r.addEventListener("input", () => rangeText(r));
   $("#fx-speed").addEventListener("input", e => sendTargets({ speed: Number(e.target.value) }, "speed"));
   for (const box of document.querySelectorAll("[data-pulse]")) {      // (the same switch in Color and in Effects)
     $(".pulse-on", box).addEventListener("change", e => sendTargets({ pulse: e.target.checked ? PULSE_DEFAULT : 0 }, "pulse"));
@@ -3826,6 +3945,11 @@ function searchItems() {
     if (!myGroupIds(g).length) continue;
     add(0, `${g.name} on`, () => switchMyGroup(g.name, true)).quiet = true;
     add(0, `${g.name} off`, () => switchMyGroup(g.name, false)).quiet = true;
+  }
+  if (visible().length > 1) {
+    const here = S.sheetOpen && S.selected && S.selected.length === 1 ? byId(S.selected[0]) : null;
+    if (here) add(0, "Use this look on other lights", () => openUseLook(here.id), "copy same look apply other lights color effect");
+    for (const l of visible()) add(0, `Use the look of ${l.name} on other lights`, () => openUseLook(l.id), "copy same apply").quiet = true;   // (found when you type)
   }
   add(0, "Why did my lights change?", openChanges, "last changes log history what changed by itself automatic schedule who did it cause");
   add(0, "Report a problem", openReport);

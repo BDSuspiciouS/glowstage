@@ -386,7 +386,7 @@ function renderInspector() {
     cv.tabIndex = S.arrange ? 0 : -1;
     cv.setAttribute("role", S.arrange ? "application" : "img");
     cv.setAttribute("aria-label", S.arrange
-      ? "Stage editor. Up and Down pick a light, Left and Right move it, Shift for small steps."
+      ? "Stage editor. Up and Down pick a light, Left and Right move it, Plus and Minus make it wider or narrower, Shift for small steps."
       : "Your lights on the stage, as seen from your chair");
   }
   if (!S.arrange) return;
@@ -396,7 +396,7 @@ function renderInspector() {
   box.dataset.sig = sig;
   if (!d) {
     fill(box, h("span", { class: "hint",
-      text: "Click a light to pick it, drag it sideways to move it, drag its ends to make it wider or narrower. Lights on the back wall glow together as one wash behind you. With the keyboard: Tab to the stage, Up and Down pick a light, Left and Right move it." }));
+      text: "Click a light to pick it, drag it sideways to move it, drag its ends to make it wider or narrower. Lights on the back wall glow together as one wash behind you. With the keyboard: Tab to the stage, Up and Down pick a light, Left and Right move it, Plus and Minus make it wider or narrower." }));
     return;
   }
   const s = stageOf(d), type = fixtureType(d), back = s.layer === "back";
@@ -547,6 +547,19 @@ function bindStage() {
       return;
     }
     const d = ST.focus && byId(ST.focus);
+    const grow = { "+": 1, "=": 1, "-": -1, "_": -1 }[e.key];        // (the ends of a light can be dragged wider or narrower: this is the same without a mouse)
+    if (d && grow) {
+      e.preventDefault();
+      const s = stageOf(d);
+      if (s.layer === "back") { stageSay(`${d.name} is on the back wall and has no width to change.`); return; }
+      if (fixtureType(d) === "bulb") { stageSay(`${d.name} is a single bulb and has no width to change.`); return; }
+      const a = Math.min(s.start, s.end), b = Math.max(s.start, s.end);
+      const nw = clamp(b - a + grow * (e.shiftKey ? 0.02 : 0.06), 0.04, 1);
+      const na = clamp((a + b) / 2 - nw / 2, 0, 1 - nw), nb = na + nw;
+      await setStage(d.id, s.start > s.end ? [nb, na, s.layer] : [na, nb, s.layer]);
+      stageSay(stageWords(d));
+      return;
+    }
     const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
     if (!d || !dir) return;
     e.preventDefault();

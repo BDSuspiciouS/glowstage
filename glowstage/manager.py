@@ -1128,6 +1128,92 @@ class DeviceManager:
         self.update(ids, dict(patch))
         return left
 
+    # ---- "Use this look on...": one light's look on other lights, as one change -----------------
+
+    LOOK_KEYS = ("mode", "color", "color2", "effect", "speed", "my_colors", "pulse", "native", "palette")
+
+    def _look_for(self, src: Device, st: LightState, dev: Device) -> tuple[dict, str]:
+        """The look of `src` (its state `st`) as `dev` can show it: the patch, and "" when it is the
+        look itself or a few words when it is the nearest thing (a plain color, the light's own)."""
+        patch = {k: getattr(st, k) for k in self.LOOK_KEYS}
+        plain = {"mode": "color", "pulse": 0}
+        if st.mode == "native":
+            # (a light's own effect: its id means something only on the same kind of light that has it)
+            have = {str(e.get("id")) for e in dev.native_effects()} if dev.kind == src.kind else set()
+            if str(st.native) in have:
+                return patch, ""
+            return {**plain, "color": st.color}, "its built-in effect only runs on the same kind of light"
+        if st.mode == "effect" and st.effect == paintkeys.EFFECT:
+            if paintkeys.has_keys(dev) and dev.kind == src.kind and dev.pixel_count == src.pixel_count:
+                return {**patch, "paint": dict(st.paint), "paint_base": st.paint_base}, ""
+            why = "it has no keys to paint" if not paintkeys.has_keys(dev) else "its keys sit differently"
+            return {**plain, "color": st.paint_base}, why
+        if st.mode == "effect" and (st.effect not in EFFECTS or EFFECTS[st.effect].group == "timer"):
+            return {**plain, "color": st.color}, "it can't show that effect"
+        return patch, ""
+
+    def use_look_on(self, src_id: str, where: dict, with_brightness: bool = False) -> dict:
+        """Put one light's look (its color or effect with speed, colors and pulse; its brightness only
+        when asked) on other lights, as one change that Undo takes back. `where`: {"kind": "all" | "pc" |
+        "room"}, {"kind": "group", "name"} or {"kind": "lights", "ids"}. A look a light can't show
+        becomes the nearest thing it can ("near"); offline lights, and locked ones unless you named
+        them, are left out ("left"). Returns {"count", "words", "left", "near"}."""
+        kind = where.get("kind")
+        named = kind == "lights"
+        with self.lock:
+            src = self.devices.get(src_id)
+            if src is None:
+                raise ValueError("That light isn't there any more")
+            if kind == "all":
+                pool = self.visible_ids()
+            elif kind in ("pc", "room"):
+                pool = [i for i in self.visible_ids() if (self.devices[i].group == "pc") == (kind == "pc")]
+            elif kind == "group":
+                pool = self.group_lights(where.get("name"))
+            elif named:
+                pool = self._ticked(where.get("ids"))
+            else:
+                raise ValueError("Choose where to put the look")
+            st = self.states[src_id]
+            pool = [i for i in pool if i != src_id]
+            if not pool:
+                raise ValueError("There are no other lights there")
+            locked = self.locked_ids()
+            patches, left, near = {}, [], []
+            for i in pool:
+                dev = self.devices[i]
+                if not dev.online:
+                    left.append({"name": dev.name, "why": "offline"})
+                elif i in locked and not named:
+                    left.append({"name": dev.name, "why": "left alone"})
+                else:
+                    patch, why = self._look_for(src, st, dev)
+                    if with_brightness:
+                        patch["brightness"] = st.brightness
+                    patches[i] = patch
+                    if why:
+                        near.append({"name": dev.name, "why": why})
+            if st.mode == "native":
+                names = {str(e.get("id")): e.get("name") for e in src.native_effects()}
+                what = f"Look {names.get(str(st.native)) or 'built-in effect'}"
+            elif st.mode == "effect":
+                what = f"Look {EFFECTS[st.effect].name if st.effect in EFFECTS else 'effect'}"
+            else:
+                what = "Color"
+            if kind == "group":
+                who = self.find_group(where.get("name"))
+            elif kind in ("all", "pc", "room"):
+                who = {"all": "all lights", "pc": "PC lights", "room": "room lights"}[kind]
+            else:
+                who = self.devices[next(iter(patches))].name if len(patches) == 1 else f"{len(patches)} lights"
+        if not patches:
+            raise ValueError("None of those lights can take it: " + ", ".join(f"{x['name']} is {x['why']}" for x in left[:3]))
+        words = f"{what} from {src.name} on {who}"
+        self.remember(words)
+        with self.saying(words):
+            self._apply(patches, preset="", by_hand=named)
+        return {"count": len(patches), "words": words, "left": left, "near": near}
+
     def set_power_all(self, on: bool) -> None:
         self.update(None, {"on": on})
     def quick_look(self, patch: dict) -> None:

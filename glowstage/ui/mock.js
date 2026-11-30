@@ -509,6 +509,44 @@
       for (const d of free) if (d.state.on) d.state.brightness = Math.max(1, Math.min(100, value)); return here.length - free.length; }),
     group_look: (name, patch) => grp(() => { const here = groupDevices(findGroup(name)), free = here.filter(d => !data.locked.includes(d.id));
       for (const d of free) Object.assign(d.state, patch); data.revision++; return here.length - free.length; }),
+    // (one light's look on others, as the app does: locked ones only when named, offline ones left out, a look a light can't show becomes a plain color)
+    use_look_on: (id, where, withBrightness) => {
+      const fail = error => Promise.resolve({ ok: false, error });
+      const src = data.devices.find(d => d.id === id);
+      if (!src) return fail("That light isn't there any more");
+      if (!where || typeof where !== "object" || !["all", "pc", "room", "group", "lights"].includes(where.kind)) return fail("Choose where to put the look");
+      if (withBrightness !== true && withBrightness !== false) return fail("Choose on or off");
+      const shown = data.devices.filter(d => !d.hidden), named = where.kind === "lights";
+      let pool;
+      if (where.kind === "all") pool = shown;
+      else if (where.kind === "pc" || where.kind === "room") pool = shown.filter(d => (d.group === "pc") === (where.kind === "pc"));
+      else if (where.kind === "group") { const g = groupDefs.find(x => String(x.name).toLowerCase() === String(where.name).trim().toLowerCase()); if (!g) return fail("There's no such group"); pool = groupDevices(g); }
+      else { if (!Array.isArray(where.ids) || !where.ids.length) return fail("Choose at least one light"); pool = shown.filter(d => where.ids.includes(d.id)); if (pool.length !== new Set(where.ids).size) return fail("One of those lights is gone"); }
+      pool = pool.filter(d => d.id !== id);
+      if (!pool.length) return fail("There are no other lights there");
+      const st = src.state, left = [], near = [], todo = [];
+      for (const d of pool) {
+        if (!d.online) left.push({ name: d.name, why: "offline" });
+        else if (!named && data.locked.includes(d.id)) left.push({ name: d.name, why: "left alone" });
+        else todo.push(d);
+      }
+      if (!todo.length) return fail("None of those lights can take it: " + left.slice(0, 3).map(x => `${x.name} is ${x.why}`).join(", "));
+      for (const d of todo) {
+        const own = ["mode", "color", "color2", "effect", "speed", "my_colors", "pulse", "native", "palette"].reduce((o, k) => (o[k] = st[k], o), {});
+        if (st.mode === "native") { Object.assign(own, { mode: "color", pulse: 0 }); near.push({ name: d.name, why: "its built-in effect only runs on the same kind of light" }); }
+        else if (st.mode === "effect" && st.effect === "my_keyboard" && !d.keys) { Object.assign(own, { mode: "color", pulse: 0, color: st.paint_base || "#505050" }); near.push({ name: d.name, why: "it has no keys to paint" }); }
+        else if (st.mode === "effect" && st.effect === "my_keyboard") { own.paint = { ...(st.paint || {}) }; own.paint_base = st.paint_base; }
+        if (withBrightness) own.brightness = st.brightness;
+        Object.assign(d.state, own);
+      }
+      const fx = (data.effects || []).find(e => e.id === st.effect);
+      const what = st.mode === "effect" ? `Look ${fx ? fx.name : "effect"}` : st.mode === "native" ? "Look built-in effect" : "Color";
+      const who = where.kind === "group" ? (groupDefs.find(x => String(x.name).toLowerCase() === String(where.name).trim().toLowerCase()) || {}).name
+        : where.kind === "all" ? "all lights" : where.kind === "pc" ? "PC lights" : where.kind === "room" ? "room lights"
+        : todo.length === 1 ? todo[0].name : `${todo.length} lights`;
+      data.revision++;
+      return ok({ count: todo.length, words: `${what} from ${src.name} on ${who}`, left, near });
+    },
     update: (ids, patch, named) => {
       // (like the app: your own colors for the looks are none, or 2 to 5 different #rrggbb)
       if ("my_colors" in patch) {
