@@ -26,6 +26,27 @@ class FakeRegistry:
         return self.keys.get(path, {}).get(name)
 
 
+class FakeProcesses:
+    """What runs now: exe paths and package families (everything, with all=True)."""
+
+    def __init__(self, exes=(), packages=(), all=False):
+        self.exes, self.packages, self.all = set(exes), set(packages), all
+        self.asked = 0
+
+    def exe_running(self, path):
+        self.asked += 1
+        return self.all or path in self.exes
+
+    def package_running(self, family):
+        self.asked += 1
+        return self.all or family in self.packages
+
+
+EVERYTHING = FakeProcesses(all=True)
+START = 134283603743943273          # a FILETIME (July 2026)
+SOON = (START - calls.FILETIME_EPOCH) / 1e7 + 3600       # an hour after it, as time.time() says
+
+
 def used(start=1, stop=0):
     return {"LastUsedTimeStart": start, "LastUsedTimeStop": stop}
 
@@ -39,7 +60,7 @@ class Detection(unittest.TestCase):
 
     def test_start_without_stop_counts(self):
         reg = FakeRegistry({f"{BASE}\\webcam\\Microsoft.WindowsCamera_8wekyb3d8bbwe": used(134283603743943273, 0)})
-        self.assertEqual(calls.in_use(reg), {"camera": ["Microsoft.WindowsCamera"]})
+        self.assertEqual(calls.in_use(reg, EVERYTHING, SOON), {"camera": ["Microsoft.WindowsCamera"]})
 
     def test_stopped_doesnt_count(self):
         reg = FakeRegistry({f"{BASE}\\microphone\\Some.App_abc": used(134283603743943273, 134283603769660266)})
@@ -55,11 +76,43 @@ class Detection(unittest.TestCase):
             f"{BASE}\\webcam\\NonPackaged\\C:#Program Files#Zoom#bin#Zoom.exe": used(),
             f"{BASE}\\webcam\\NonPackaged\\C:#Tools#old.exe": used(5, 6),
         })
-        self.assertEqual(calls.in_use(reg), {"camera": ["Zoom.exe"], "microphone": ["Zoom.exe"]})
+        self.assertEqual(calls.in_use(reg, EVERYTHING, SOON), {"camera": ["Zoom.exe"], "microphone": ["Zoom.exe"]})
 
     def test_glowstage_itself_is_ignored(self):
         reg = FakeRegistry({f"{BASE}\\microphone\\NonPackaged\\C:#Apps#Glowstage#Glowstage.exe": used()})
         self.assertEqual(calls.in_use(reg), {})
+
+    def test_a_crashed_app_with_the_microphone_open_doesnt_count(self):
+        # (it died before it could write LastUsedTimeStop: the entry says "in use" for good)
+        reg = FakeRegistry({f"{BASE}\\microphone\\NonPackaged\\C:#Program Files#Zoom#bin#Zoom.exe": used()})
+        self.assertEqual(calls.in_use(reg, FakeProcesses(), SOON), {})
+        zoom = FakeProcesses(exes={"C:\\Program Files\\Zoom\\bin\\Zoom.exe"})
+        self.assertEqual(calls.in_use(reg, zoom, SOON), {"microphone": ["Zoom.exe"]})      # running: at once
+
+    def test_another_program_with_the_same_exe_name_isnt_it(self):
+        reg = FakeRegistry({f"{BASE}\\webcam\\NonPackaged\\C:#Tools#cam.exe": used()})
+        other = FakeProcesses(exes={"D:\\Else\\cam.exe"})
+        self.assertEqual(calls.in_use(reg, other, SOON), {})
+
+    def test_a_store_app_that_started_long_ago_and_isnt_running_is_stale(self):
+        reg = FakeRegistry({f"{BASE}\\microphone\\Some.App_abc": used(START, 0)})
+        late = SOON + 12 * 3600
+        self.assertEqual(calls.in_use(reg, FakeProcesses(), late), {})
+        self.assertEqual(calls.in_use(reg, FakeProcesses(), SOON), {"microphone": ["Some.App"]})   # an hour in: a call
+        self.assertEqual(calls.in_use(reg, FakeProcesses(packages={"Some.App_abc"}), late), {"microphone": ["Some.App"]})
+
+    def test_nothing_is_looked_up_when_nothing_is_in_use(self):
+        reg = FakeRegistry({f"{BASE}\\microphone\\Some.App_abc": used(5, 6)})
+        procs = FakeProcesses()
+        calls.in_use(reg, procs, SOON)
+        self.assertEqual(procs.asked, 0)
+
+    def test_the_real_process_lookup(self):
+        procs = calls.Processes()
+        import sys
+        self.assertTrue(procs.exe_running(sys.executable))
+        self.assertFalse(procs.exe_running("C:\\Nowhere\\no-such-program-1234.exe"))
+        self.assertFalse(procs.package_running("No.Such.App_8wekyb3d8bbwe"))
 
     def test_a_reader_that_fails_is_nothing_in_use(self):
         class Broken(FakeRegistry):

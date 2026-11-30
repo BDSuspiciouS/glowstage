@@ -27,6 +27,7 @@ import logging
 import os
 import socket
 import threading
+import time
 from ctypes import wintypes as w
 
 log = logging.getLogger(__name__)
@@ -38,6 +39,8 @@ RETRY = 3.0                      # seconds between tries while OBS isn't there (
 PASSWORD_RETRY = 30.0            # after a wrong password: the same one won't suddenly work (a new one wakes us)
 CONNECT_TIMEOUT = 3.0
 LISTEN_TIMEOUT = 0.5             # how often a quiet connection looks whether it should end
+IDLE_PING = 30.0                 # nothing heard from OBS for this long: ask it something small (it has no ping of its own)
+PING_TIMEOUT = 10.0              # and no answer to that in this long: OBS is frozen (or gone without closing), start over
 MAX_MESSAGE = 1 << 20            # OBS's answers are tiny; anything bigger isn't OBS
 MAX_HEADERS = 16 << 10
 PASSWORD_MAX = 256
@@ -520,14 +523,21 @@ class ObsWatcher:
                               ("GetSceneList", "scenes")):
                 _request(ws, kind, rid)
             sock.settimeout(LISTEN_TIMEOUT)
+            heard, asked = time.monotonic(), None       # when OBS last said anything; when we asked "are you there"
             while not self._stop.is_set() and self.settings.get("on"):
                 with self._lock:
                     if gen != self._gen:
                         return
                 try:
                     self._handle(ws.recv())
+                    heard, asked = time.monotonic(), None
                 except TimeoutError:
-                    continue
+                    now = time.monotonic()
+                    if asked is None and now - heard >= IDLE_PING:
+                        _request(ws, "GetVersion", "ping")      # (a frozen OBS keeps the connection open and says nothing)
+                        asked = now
+                    elif asked is not None and now - asked >= PING_TIMEOUT:
+                        raise Closed(1006, "OBS didn't answer")
         except Closed as e:
             log.debug("OBS closed the connection (%s)", e.code)
         finally:

@@ -105,6 +105,7 @@ class Updater:
         self.progress = 0.0
         self.message = ""
         self._thread: threading.Thread | None = None
+        self._start_lock = threading.Lock()      # the window's button and the automatic update can come at once
         self._quiet = False                       # the running download is the background one
         self._then_install: bool | None = None   # "Update now" came in during that one: show the window after?
 
@@ -115,22 +116,24 @@ class Updater:
 
     def start(self, show_window: bool, latest_url: str = LATEST_URL) -> None:
         """Update now: with the files already here it goes straight to the swap, else it downloads first."""
-        if self._thread and self._thread.is_alive():
-            if self._quiet:      # the quiet download is under way: let it carry on, then install
-                self._then_install = show_window
-                self._set("downloading", 0.0, "Getting the new version…")
-            return
-        self._set("downloading", 0.0, "Getting the new version…")
-        self._thread = threading.Thread(target=self._run, args=(show_window, latest_url), name="update", daemon=True)
-        self._thread.start()
+        with self._start_lock:
+            if self._thread and self._thread.is_alive():
+                if self._quiet:      # the quiet download is under way: let it carry on, then install
+                    self._then_install = show_window
+                    self._set("downloading", 0.0, "Getting the new version…")
+                return
+            self._set("downloading", 0.0, "Getting the new version…")
+            self._thread = threading.Thread(target=self._run, args=(show_window, latest_url), name="update", daemon=True)
+            self._thread.start()
 
     def start_quiet(self, latest_url: str = LATEST_URL) -> None:
         """Download and check the new version without a word in the window (the automatic update)."""
-        if self._thread and self._thread.is_alive():
-            return
-        self._quiet, self._then_install = True, None
-        self._thread = threading.Thread(target=self._run_quiet, args=(latest_url,), name="update-quiet", daemon=True)
-        self._thread.start()
+        with self._start_lock:
+            if self._thread and self._thread.is_alive():
+                return
+            self._quiet, self._then_install = True, None
+            self._thread = threading.Thread(target=self._run_quiet, args=(latest_url,), name="update-quiet", daemon=True)
+            self._thread.start()
 
     def _run_quiet(self, latest_url: str) -> None:
         try:

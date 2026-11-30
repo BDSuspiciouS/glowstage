@@ -93,10 +93,7 @@ class PresetCycle:
             log.info("Presets in turn: %s, every %d min%s", ", ".join(names), minutes, ", shuffled" if shuffle else "")
             self._turn(now)
             self._save_last()
-        if self._thread is None or not self._thread.is_alive():
-            self._stop.clear()
-            self._thread = threading.Thread(target=self._run, name="preset-cycle", daemon=True)
-            self._thread.start()
+            self._ensure_thread()
         self._wake.set()
 
     def cancel(self) -> None:
@@ -199,13 +196,24 @@ class PresetCycle:
                 self._turn(now)
             return True
 
+    def _ensure_thread(self) -> None:
+        """(with the lock) A loop that runs, or a new one: the old loop only ends under the lock too,
+        so a start right after a stop can't find it still alive and then see it end."""
+        if self._thread is None or not self._thread.is_alive():
+            self._stop.clear()
+            self._thread = threading.Thread(target=self._run, name="preset-cycle", daemon=True)
+            self._thread.start()
+
     def _run(self) -> None:
         while not self._stop.is_set():
             self._wake.wait(POLL)
             self._wake.clear()
             try:
                 if not self.tick(time.time()):
-                    return
+                    with self._lock:
+                        if not self.active:         # (a start in between has switched it on again: carry on)
+                            self._thread = None
+                            return
             except Exception:
                 log.exception("Presets in turn: a step failed")
 

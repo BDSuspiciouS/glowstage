@@ -260,7 +260,14 @@ class StreamParser:
     def __init__(self):
         self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         self._buf = ""
+        self._warned = False
         self.dropped = 0                # messages (or pieces) thrown away: for the log and the tests
+
+    def _junk(self, size: int) -> None:
+        self.dropped += 1
+        if not self._warned:                # once is enough: a stream like this repeats itself
+            self._warned = True
+            log.info("Rocket League sent a message nested too deep (%d characters): ignored", size)
 
     def feed(self, data: bytes) -> list[tuple[str, object]]:
         """Everything that has become complete: [(event name, data), ...]. A Data that is itself a
@@ -288,6 +295,10 @@ class StreamParser:
                 continue
             try:
                 obj = json.loads(buf[at:end])
+            except RecursionError:                         # nested far too deep: junk, skip all of it
+                self._junk(end - at)
+                pos = end
+                continue
             except ValueError:
                 self.dropped += 1
                 pos = at + 1                               # not a message: look again from the next brace
@@ -332,7 +343,7 @@ def _data(v):
     if isinstance(v, str):
         try:
             return json.loads(v)
-        except ValueError:
+        except (ValueError, RecursionError):
             return v
     return v
 
@@ -354,7 +365,7 @@ def _num(v, default: float = 0.0) -> float:
 def _team(v) -> int | None:
     try:
         n = int(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):    # (infinity)
         return None
     return n if n in (0, 1) else None
 

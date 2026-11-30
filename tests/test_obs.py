@@ -524,6 +524,45 @@ class Watching(unittest.TestCase):
         self.assertTrue(wait_for(self.w.live))                    # and it is back, recording this time
         self.assertGreaterEqual(len(self.tried), 2)
 
+    def test_a_frozen_obs_that_keeps_the_connection_open_is_let_go(self):
+        # (no close, no data: it was still "live" for good)
+        asked = []
+
+        def frozen(server):
+            asked.append(server.json())         # the "are you there": and then not a word
+            server.finish.wait(5)
+
+        self.obs_runs(streaming=True, after=frozen)
+        with mock.patch.object(obs, "IDLE_PING", 0.2), mock.patch.object(obs, "PING_TIMEOUT", 0.3):
+            self.w.start()
+            self.assertTrue(wait_for(self.w.live))
+            self.assertTrue(wait_for(lambda: not self.w.live()))
+            self.assertTrue(wait_for(lambda: self.w.describe()["status"] == "waiting"))
+            self.assertEqual([m["d"]["requestType"] for m in asked], ["GetVersion"])
+            self.obs_runs(recording=True)                   # it comes back to life: the same backoff finds it
+            self.assertTrue(wait_for(self.w.live))
+            self.assertGreaterEqual(len(self.tried), 2)
+
+    def test_an_obs_that_answers_stays_connected_and_is_asked_only_when_quiet(self):
+        asked = []
+
+        def answering(server):
+            while True:
+                request = server.json()
+                asked.append(request["d"]["requestId"])
+                answer(server, request, True, False)
+
+        self.obs_runs(streaming=True, after=answering)
+        with mock.patch.object(obs, "IDLE_PING", 0.3), mock.patch.object(obs, "PING_TIMEOUT", 0.3):
+            self.w.start()
+            self.assertTrue(wait_for(self.w.live))
+            time.sleep(1.0)
+            self.assertTrue(self.w.live())
+            self.assertEqual(self.w.describe()["status"], "connected")
+        self.assertEqual(len(self.tried), 1)               # never reconnected
+        self.assertTrue(asked and set(asked) == {"ping"})
+        self.assertLessEqual(len(asked), 4)                # about one a third of a second, not a flood
+
     def test_a_wrong_password_says_so_and_stops_trying(self):
         self.config.data["obs"]["password"] = "p:not-it"
         self.obs_runs(password="hunter2")
