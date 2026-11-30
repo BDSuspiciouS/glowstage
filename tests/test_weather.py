@@ -162,7 +162,7 @@ class Asking(unittest.TestCase):
         w, _ = make(Fetcher(answer(61, 7.0)))
         self.assertEqual(w.describe()["text"], "")
         ask(w, 0.0)
-        d = w.describe()
+        d = w.describe(1.0)         # (on the test's own clock: the PC's would say the weather is hours old once it has run that long)
         self.assertEqual((d["place"], d["text"], d["kind"], d["chosen"]), ("Testland", "Light rain, 7 °C", "rain", False))
 
 

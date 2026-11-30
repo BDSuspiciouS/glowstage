@@ -22,8 +22,8 @@ NOTES: dict[str, list[dict]] = {
     "0.9.10": [
         {"title": "Pulse with the music", "go": "pulse",
          "text": "Any look can swell gently with the beat, and the light show can listen to one program: Spotify, not Discord."},
-        {"title": "The weather outside, and the app you're in", "go": "effect:weather",
-         "text": "One look shows the weather where you live, another takes the color of the program you're using."},
+        {"title": "New looks", "go": "effect:weather",
+         "text": "The weather outside, the color of the app you're in, Matrix, Starfield and a disco ball."},
         {"title": "Breathe with your lights", "go": "breathe",
          "text": "A calm few minutes: your lights brighten as you breathe in and dim as you breathe out, then go back as they were."},
         {"title": "Messages, doorbells and alarms", "go": "setup:automatic",

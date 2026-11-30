@@ -175,6 +175,24 @@ class QuietDownload(Base):
         self.assertFalse(self.auto.install_at_start(show_window=False))
         self.popen.assert_not_called()
 
+    def test_without_a_checksum_nothing_is_downloaded(self):
+        """GitHub lists a checksum for every file: one without it can't be checked, so it isn't fetched."""
+        self.net.release["assets"][0].pop("digest")
+        self.switch_on()
+        with mock.patch.object(updater.urllib.request, "urlopen", self.net.urlopen):
+            self.auto.tick()
+            self.settle()
+        self.assertIsNone(updater.ready_update())
+        self.assertEqual(len(self.net.calls), 1)               # (the release listing, not the zip)
+
+    def test_a_download_bigger_than_listed_is_cut_off(self):
+        self.net.release["assets"][0]["size"] -= 1000
+        self.switch_on()
+        self.auto.tick()
+        self.settle()
+        self.assertIsNone(updater.ready_update())
+        self.assertFalse(list((self.root / "update").glob("*.zip")))
+
     def test_a_wrong_size_never_installs(self):
         self.net.release["assets"][0]["size"] += 5
         self.switch_on()
@@ -252,6 +270,18 @@ class WhenItInstalls(Base):
         self.assertIn("--minimized", args)                      # (nobody's there: back in the tray)
         self.assertNotIn("--stay-closed", args)                 # (and it starts again, with the lights restored)
         self.assertEqual(self.quit_calls, 1)
+
+    def test_an_install_that_didnt_take_isnt_tried_again_the_same_day(self):
+        """A swap that failed (a file held by a virus scanner) brings the old version back with the
+        download still waiting: it must not quit and swap again a minute later, all night long."""
+        self.idle_for = IDLE_AFTER
+        self.assertEqual(self.auto.tick(), "install")
+        self.settle()
+        self.updater.state = "idle"                             # (the swap failed: the old version started again)
+        self.assertEqual(self.auto.tick(), "")                  # (still the old version: not again today)
+        self.assertEqual(self.quit_calls, 1)
+        self.clock[0] += RETRY_AFTER + 60
+        self.assertEqual(self.auto.tick(), "install")           # (a day later it may try once more)
 
     def test_not_while_a_show_game_look_call_or_focus_timer_runs(self):
         self.busy_now = True

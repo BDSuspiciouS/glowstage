@@ -107,6 +107,12 @@ async function call(method, ...args) {
   if (!r || r.ok === false) { toast((r && r.error) || "Something went wrong", true); return undefined; }
   return r.result;
 }
+/** Like call(), but says whether it worked (true/false), whatever the call returns: success toasts and Undo only follow a true. */
+async function callDone(method, ...args) {
+  const r = await callRaw(method, ...args);
+  if (!r || r.ok === false) { toast((r && r.error) || "Something went wrong", true); return false; }
+  return true;
+}
 
 /* ============================== state ============================== */
 
@@ -176,6 +182,7 @@ async function refresh(force = false) {
       if (!S.selected.length) S.selected = null;
     }
     render();
+    maybeTour();
   })();
   try { await refreshing; } finally {
     refreshing = null;
@@ -394,7 +401,7 @@ function renderHomeNotes() {
         h("span", { class: "muted", text: "Your lights come on and go off at slightly different times each day, and now and then one changes, so it looks like someone is home. Your PC's own lights stay as they are." })),
       h("div", { class: "note-actions" },
         h("button", { class: "btn", type: "button", text: "Stop", onclick: async () => {
-          await call("stop_presence"); toast("Someone's home mode is off: your lights are back as they were"); refresh(true); } }))) : null,
+          if (await callDone("stop_presence")) toast("Someone's home mode is off: your lights are back as they were"); refresh(true); } }))) : null,
     wake ? h("div", { class: "note card", role: "status" },
       h("span", { class: "note-icon" }, icon("bulb")),
       h("div", { class: "note-text" }, h("strong", { text: "Waking you up" }),
@@ -431,7 +438,7 @@ function renderHomeNotes() {
         h("span", { class: "muted", text: "They fade out slowly until then. A light you change yourself is left alone." })),
       h("div", { class: "note-actions" },
         h("button", { class: "btn", type: "button", text: "Cancel the timer", onclick: async () => {
-          await call("cancel_sleep_timer"); toast("Sleep timer cancelled: your lights are back"); refresh(true); } }))) : null,
+          if (await callDone("cancel_sleep_timer")) toast("Sleep timer cancelled: your lights are back"); refresh(true); } }))) : null,
     auto ? h("div", { class: "note card", role: "status" },
       h("span", { class: "note-icon" }, icon(auto.icon)),
       h("div", { class: "note-text" }, h("strong", { text: auto.title }), h("span", { class: "muted", text: auto.text })),
@@ -446,7 +453,7 @@ function renderHomeNotes() {
         h("span", { class: "muted", text: "Whatever switches a light on stays at or below that. Your own brightness is back in the morning." })),
       h("div", { class: "note-actions" },
         h("button", { class: "btn", type: "button", text: "Not tonight", onclick: async () => {
-          await call("skip_night_limit"); toast("No night limit tonight: your lights are at their own brightness"); refresh(true); } }))) : null,
+          if (await callDone("skip_night_limit")) toast("No night limit tonight: your lights are at their own brightness"); refresh(true); } }))) : null,
     paused ? h("div", { class: "note card", role: "status" },
       h("span", { class: "note-icon" }, icon("spark")),
       h("div", { class: "note-text" }, h("strong", { text: `Automatic looks paused until ${pausedUntil(paused)}` }),
@@ -627,7 +634,8 @@ function openCycle() {
 }
 
 async function stopWallpaperFollow() {
-  await call("stop_wallpaper_follow"); toast("No longer following your wallpaper: your lights stay as they are"); refresh(true);
+  if (await callDone("stop_wallpaper_follow")) toast("No longer following your wallpaper: your lights stay as they are");
+  refresh(true);
 }
 
 /** Pause the automatic looks: 60 or 180 minutes, or "tomorrow" (until 6 in the morning). */
@@ -639,7 +647,8 @@ async function pauseAutomatic(minutes) {
 }
 
 async function resumeAutomatic() {
-  await call("resume_automatic"); toast("Automatic looks are back on"); refresh(true);
+  if (await callDone("resume_automatic")) toast("Automatic looks are back on");
+  refresh(true);
 }
 
 /** "21:30", or "tomorrow 06:00" when the pause runs past midnight. */
@@ -649,7 +658,8 @@ function pausedUntil(epoch) {
 }
 
 async function stopCycle() {
-  await call("stop_cycle"); toast("Presets in turn stopped: your lights stay as they are"); refresh(true);
+  if (await callDone("stop_cycle")) toast("Presets in turn stopped: your lights stay as they are");
+  refresh(true);
 }
 
 /** Home → Focus timer: work for a while, then a break you see in your lights, a few rounds (focus.py). */
@@ -726,7 +736,8 @@ function openBreathe() {
 const plainMinutes = n => `${n} minute${n === 1 ? "" : "s"}`;
 
 async function stopBreathe() {
-  await call("stop_breathe"); toast("Breathing exercise stopped: your lights are back"); refresh(true);
+  if (await callDone("stop_breathe")) toast("Breathing exercise stopped: your lights are back");
+  refresh(true);
 }
 
 async function skipFocus() {
@@ -734,7 +745,8 @@ async function skipFocus() {
 }
 
 async function stopFocus() {
-  await call("stop_focus"); toast("Focus timer stopped"); refresh(true);
+  if (await callDone("stop_focus")) toast("Focus timer stopped");
+  refresh(true);
 }
 
 function renderChrome() {
@@ -772,6 +784,9 @@ const FX_LOOK = {
   fireworks: "linear-gradient(90deg, #030510, #030510 14%, #ffbe64 20%, #030510 26%, #030510 36%, #fff4e2 42%, #ff3828 50%, #ffbc28 58%, #38e660 66%, #030510 76%, #030510 84%, #3874ff 90%, #030510)",
   fireflies: "linear-gradient(90deg, #031a20, #031a20 18%, #4a6a1e 24%, #b0dc34 28%, #4a6a1e 33%, #031a20 40%, #052630 58%, #7a9a28 66%, #031a20 74%, #031a20)",
   rain: "linear-gradient(90deg, #0d1526, #0d1526 15%, #324a78 30%, #96beff 34%, #0d1526 40%, #0d1526 58%, #2a4068 72%, #96beff 76%, #0d1526 84%, #0d1526)",
+  matrix: "linear-gradient(90deg, #010403, #010403 12%, #cdffd7 17%, #00e641 21%, #006a1c 31%, #020b05 44%, #010403 54%, #cdffd7 66%, #00e641 70%, #006a1c 80%, #020b05 92%)",
+  starfield: "linear-gradient(90deg, #ecf2ff, #6a8ae0 5%, #020414 12%, #020414 25%, #5a78d0 32%, #020414 40%, #0a1440 50%, #020414 60%, #5a78d0 68%, #020414 75%, #020414 88%, #6a8ae0 95%, #ecf2ff)",
+  disco_ball: "linear-gradient(90deg, #05050c, #05050c 10%, #fffaf0 15%, #05050c 21%, #05050c 38%, #c8c4bc 44%, #05050c 50%, #05050c 64%, #fffaf0 70%, #05050c 76%, #05050c 90%, #aaa8a0 95%, #05050c)",
   plasma: "linear-gradient(90deg, #ff1ea8, #6a3cff 32%, #00d7ff 55%, #8a40ff 78%, #ff1ea8)",
   sunset: "linear-gradient(90deg, #ffa21e, #e84604 14%, #ee388a 50%, #3e2ed0)",
   typing: "linear-gradient(90deg, #1b1430, #00e5ff 28%, #1b1430 48%, #7c4dff 72%, #1b1430)",
@@ -870,6 +885,7 @@ function bindSlider(el, key, onValue, min = 0) {
   const end = () => { S.dragging = null; el.classList.remove("is-dragging"); S.quietUntil = Date.now() + 900; };
   el.addEventListener("pointerup", end);
   el.addEventListener("pointercancel", end);
+  el.addEventListener("lostpointercapture", () => { if (S.dragging === key) end(); });     // (capture lost without an up: the drag must still end)
   el.addEventListener("click", e => e.stopPropagation());
   el.addEventListener("keydown", e => {
     const cur = Number(el.getAttribute("aria-valuenow")) || 0;
@@ -1081,9 +1097,8 @@ function toggleStrip(id) {
     const reach = visible().filter(d => !isLocked(d.id));
     if (!reach.length) return toast("Every light is left alone");
     const anyOn = reach.some(d => d.state.on && d.online);
-    send(null, { on: !anyOn }, "on:all");
     const left = visible().length - reach.length;
-    if (anyOn) undoable(`All lights are off${left ? ` · ${left} left alone` : ""}`);
+    applyNow(null, { on: !anyOn }).then(done => { if (done && anyOn) undoable(`All lights are off${left ? ` · ${left} left alone` : ""}`); });
     return;
   }
   const d = byId(id);
@@ -2192,6 +2207,76 @@ const PREVIEW = {
       return lerp(out, splash, (1 - dry) * 0.6);
     });
   },
+  matrix: (t, n, st) => {   /* the same falling code as effects.py's Matrix, from a fixed seed: bright heads, green tails, running towards the start */
+    const seed = 7, own = ownColors(st), code = own || [[0, 255, 70]], headRgb = [205, 255, 215];
+    const pace = Math.pow(rate(st.speed) / 0.3, 0.3), space = n > 1 ? 1 / n : 0.1, count = clamp(Math.trunc(0.28 / (4.5 * space)), 2, 5);
+    const out = Array.from({ length: n }, (_, i) => {
+      const drift = noise((i + 0.5) / n * 2.6 - t * 0.04 * pace, seed + 57);
+      return own ? scaleRgb(code[0], 0.012 + 0.05 * drift) : [0, 4 + 14 * drift, 1 + 5 * drift];
+    });
+    for (let k = 0; k < count; k++) {
+      const run = (0.08 + 0.12 * hash01(k, seed + 52)) * pace, tail = Math.max(0.04 + 0.07 * hash01(k, seed + 53), 3 * space, 8 * run / 30);
+      const sigma = Math.max(0.012 + 0.008 * hash01(k, seed + 54), 1.5 * space, 8 * run / 30);
+      const length = 1 + 5 * tail + 3 * sigma, x = hash01(k, seed + 51) * length - run * t, cycle = Math.floor(x / length);
+      const h = x - cycle * length - 5 * tail, amp = (0.6 + 0.4 * hash01(k, seed + 55)) * (1 - smoothStep(1 + sigma, 1 + 3 * sigma, h));
+      const tint = code[(((k + seed + cycle) % code.length) + code.length) % code.length], hot = lerp(tint, headRgb, 0.75);
+      for (let i = 0; i < n; i++) {
+        const u = (i + 0.5) / n, d = u - h, tip = Math.exp(-0.5 * (d / sigma) ** 2), cell = Math.floor(u * 96);
+        const flick = 1 - 0.35 * (0.5 + 0.5 * Math.sin(2 * Math.PI * (t * (0.5 + 0.8 * hash01(cell, seed + 61)) + hash01(cell, seed + 62))));
+        const shape = (d < 0 ? tip : Math.exp(-d / tail) * (0.25 + 0.75 * tip) * (1 - (1 - flick) * smoothStep(0, 2, d / sigma))) * amp;
+        out[i] = out[i].map((v, c) => v + Math.min(255, tint[c] * shape + (hot[c] - tint[c]) * (tip * amp) ** 2));
+      }
+    }
+    return out.map(c => c.map(v => Math.max(0, Math.min(255, v))));
+  },
+  starfield: (t, n, st) => {   /* the same flight as effects.py's Starfield, from a fixed seed: stars born in the middle, rushing out to both ends */
+    const seed = 7, own = ownColors(st), far = [120, 160, 255], near = [236, 242, 255], sky = [2, 4, 20], haze = [6, 14, 52], life = 0.7;
+    const pace = Math.pow(rate(st.speed) / 0.3, 0.3), bulb = n === 1, space = n > 1 ? 1 / n : 0.1;
+    const stars = Array.from({ length: bulb ? 3 : 8 }, (_, k) => {
+      const period = 3.5 + 4 * hash01(k, seed + 71), phase = t * pace * (bulb ? 0.5 : 1) / period + hash01(k, seed + 72);
+      const cycle = Math.floor(phase), p = Math.min((phase - cycle) / life, 1), cell = k * 7919 + cycle;
+      const side = hash01(cell, seed + 74) < 0.5 ? -1 : 1, bright = 0.65 + 0.35 * hash01(k, seed + 73);
+      const env = smoothStep(0, 0.2, p) * (0.08 + 0.92 * p ** 1.5) * (1 - smoothStep(0.66, 1, p));
+      const tint = own ? own[(((k + seed + cycle) % own.length) + own.length) % own.length].map((v, c) => v * 0.5 + near[c] * 0.5) : lerp(far, near, p ** 0.6);
+      const moves = 0.9 * 2.2 * p ** 1.2 * pace / (period * life);
+      return { p, side, bright, env, tint, pos: 0.5 + (hash01(cell, seed + 76) - 0.5) * 0.03 + side * 0.9 * p ** 2.2,
+        sigma: Math.max(0.007 + 0.012 * p, 1.5 * space, 6 * moves / 30), streak: Math.max(0.02 + 0.07 * p, 2 * space, 6 * moves / 30) };
+    });
+    if (bulb) {
+      const add = [0, 0, 0];
+      for (const s of stars) { const w = s.bright * 0.7 * Math.sin(Math.PI * s.p) ** 2; s.tint.forEach((v, c) => { add[c] += w * v; }); }
+      return [sky.map((v, c) => Math.min(255, v * 1.6 + add[c]))];
+    }
+    return Array.from({ length: n }, (_, i) => {
+      const u = (i + 0.5) / n, out = scaleRgb(sky, 0.8 + 0.4 * noise(u * 2.2 + t * 0.02, seed + 75)).map((v, c) => v + haze[c] * 0.35 * Math.exp(-0.5 * ((u - 0.5) / 0.18) ** 2));
+      for (const s of stars) {
+        const d = (u - s.pos) * s.side, tip = Math.exp(-0.5 * (d / s.sigma) ** 2);
+        const shape = (d > 0 ? tip : Math.exp(d / s.streak) * (0.3 + 0.7 * tip)) * s.env * s.bright;
+        s.tint.forEach((v, c) => { out[c] += Math.min(255, v * shape); });
+      }
+      return out.map(v => Math.max(0, Math.min(255, v)));
+    });
+  },
+  disco_ball: (t, n, st) => {   /* the same spots as effects.py's Disco ball, from a fixed seed: small spots sweeping across, all the same way */
+    const seed = 7, own = ownColors(st), spot = [255, 250, 240], space = n > 1 ? 1 / n : 0.1, pace = Math.pow(rate(st.speed) / 0.3, 0.4);
+    const margin = 0.25, length = 1 + 2 * margin, count = clamp(Math.trunc(0.8 / (3 * space)), 3, 9);
+    const spots = Array.from({ length: count }, (_, k) => {
+      const run = (0.05 + 0.08 * hash01(k, seed + 82)) * pace, x = hash01(k, seed + 81) * length + run * t, cycle = Math.floor(x / length);
+      const pos = x - cycle * length - margin, gate = smoothStep(-margin, -margin / 5, pos) * (1 - smoothStep(1 + margin / 5, 1 + margin, pos));
+      const swell = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(2 * Math.PI * (t / (3.5 + 4 * hash01(k, seed + 84)) + hash01(k, seed + 85))));
+      const tint = own ? own[(((k + seed + cycle) % own.length) + own.length) % own.length].map((v, c) => v * 0.8 + spot[c] * 0.2) : spot;
+      return { pos, tint, amp: 0.9 * swell * gate, sigma: Math.max(0.008 + 0.01 * hash01(k, seed + 83), Math.min(1.5 * space, 0.18), 8 * run / 30) };
+    });
+    return Array.from({ length: n }, (_, i) => {
+      const u = (i + 0.5) / n, wash = 0.8 + 0.4 * noise(u * 2 + t * 0.02, seed + 86);
+      const out = own ? scaleRgb(own[0], 0.03 * wash) : scaleRgb([5, 5, 12], wash);
+      for (const s of spots) {
+        const w = Math.exp(-0.5 * ((u - s.pos) / s.sigma) ** 2) * s.amp;
+        s.tint.forEach((v, c) => { out[c] += Math.min(255, v * w); });
+      }
+      return out.map(v => Math.max(0, Math.min(255, v)));
+    });
+  },
   plasma: (t, n, st) => {   /* three slow sine fields mixed, between the two colors (magenta and cyan while they are still the app's violet and cyan) */
     const stock = st.color.toLowerCase() === "#7c4dff" && st.color2.toLowerCase() === "#00e5ff";
     const a = stock ? [255, 30, 170] : hexToRgb(st.color), b = stock ? [0, 215, 255] : hexToRgb(st.color2);
@@ -2441,6 +2526,9 @@ const FX_MINE_NOTE = {
   string_lights: "Your colors take the place of red, green, gold and blue: a bulb for each, in turn.",
   candy_cane: "One stripe for each of your colors, in order.",
   fireworks: "Each burst takes the next of your colors.",
+  matrix: "Each stream of code takes the next of your colors.",
+  starfield: "Each star is tinted by the next of your colors.",
+  disco_ball: "Each spot of light takes the next of your colors.",
   plasma: "The fields blend through all your colors, from the first to the last.",
 };
 /** The colors a light in "My colors" shows on its card, or null when it isn't. */
@@ -2544,6 +2632,9 @@ function renderEffects() {
     : fx.id === "fireworks" ? "Rockets climb along your lights as a warm spark, then burst: a soft bloom of color spreads to the lights around it and fades, with a few embers that glow and go out. With My colors on, each burst takes the next of your colors. Never more than two bursts a second, and Soften flashes makes each one a soft swell. Lights that update slowly get one calm swell at a time. Speed sets how often rockets go up. With Flow on, the rockets cross your whole setup. To see it at midnight on New Year's Eve, switch on the countdown under Setup, Schedule."
     : fx.id === "fireflies" ? "A deep summer-night green-blue with a handful of soft yellow-green glows that slowly light up, drift a little and fade, each on its own rhythm. A bulb glows softly now and then. Speed sets how quick the rhythms are. With Flow on, the fireflies roam across your whole setup."
     : fx.id === "rain" ? "Thin drops run down through a dark slate-blue, each with a bright head and a fading tail, and some end in a splash. Drops run towards the start of a strip, like Snowfall, and a bulb brightens softly as one passes. Speed sets how hard it rains. With Flow on, the drops run across your whole setup."
+    : fx.id === "matrix" ? "Streams of code fall along your lights: a bright head with a green tail that fades and flickers behind it, at different speeds, a few at a time, over a near-black with a faint green. Streams run towards the start of a strip, like Rain. With My colors on, each stream takes the next of your colors. Lights that update slowly get a calm shimmer of greens instead. Speed sets how fast the streams run. With Flow on, the streams run across your whole setup."
+    : fx.id === "starfield" ? "A flight through space: points of blue-white light appear in the middle and rush out to both ends, faster and brighter as they come, over a deep dark blue. With My colors on, each star is tinted by the next of your colors. A single bulb twinkles gently, and lights that update slowly fly slower with fewer stars. Speed sets how fast you fly. With Flow on, the stars start in the middle of your whole setup."
+    : fx.id === "disco_ball" ? "Small bright spots of light sweep across your lights the way a mirror ball throws them round a room, slowly turning, over a dark room. They are white, or the next of your colors with My colors on. A single bulb sees the spots go by as soft swells, and lights that update slowly get fewer, softer spots. Nothing flashes. Speed sets how fast the ball turns. With Flow on, the spots travel across your whole setup."
     : fx.id === "plasma" ? "Smooth flowing fields of color, like an old plasma screensaver: vivid but slow. It uses the two colors you pick, magenta, violet and cyan while they are still the usual violet and cyan. Speed sets how fast the fields move. With Flow on, one plasma covers your whole setup."
     : fx.id === "sunset" ? "A slow gradient from deep orange through pink to violet-blue, drifting very slowly, with a soft glow where the sun sits low. A bulb slowly breathes through the same colors. Speed sets how slowly it drifts. With Flow on, one sunset spans your whole setup."
     : fx.id === "pc_load" ? "Your lights fill up as your PC gets busy, from the first color when it's idle to the second when it's working hard. The graphics card shows its own load. Glowstage asks Windows twice a second while this runs and keeps nothing."
@@ -2844,17 +2935,22 @@ function renderShowColors() {
     ? "Every color of the show comes from yours; the moves stay the same. Dark and grey picks are brightened for LEDs."
     : "The music picks them: each style has its own, and they follow the chords.";
   $("#show-colors-box").hidden = !mine;
-  if (!mine) { $("#show-colors-tray").hidden = true; return; }
-  const chips = list.map((c, i) => h("span", { style: "position:relative;display:inline-block" },
-    h("span", { class: "chip", role: "img", "aria-label": `Color ${i + 1}: ${c}`, title: c, style: `background:${c};display:block` }),
-    list.length > SHOW_COLORS_MIN ? h("button", { class: "chip-x", type: "button", "aria-label": `Remove ${c}`, title: "Remove", text: "×",
-      onclick: () => setShowColors(list.filter((_, j) => j !== i)) }) : null));
-  const add = list.length < SHOW_COLORS_MAX
-    ? h("button", { class: "chip-add", type: "button", text: "Add a color", "aria-expanded": String(!$("#show-colors-tray").hidden),
-        onclick: () => { const t = $("#show-colors-tray"); t.hidden = !t.hidden; renderShowColors(); } })
-    : h("span", { class: "muted", text: `That's ${SHOW_COLORS_MAX}, the most the show uses` });
-  fill($("#show-colors"), chips, add);
+  const row = $("#show-colors");
+  if (!mine) { $("#show-colors-tray").hidden = true; row.dataset.key = ""; return; }
   if (list.length >= SHOW_COLORS_MAX) $("#show-colors-tray").hidden = true;
+  const sig = list.join(",") + "|" + ($("#show-colors-tray").hidden ? "0" : "1");     // (the chips are drawn anew only when they differ: a poll must not rebuild what you may be pressing)
+  if (row.dataset.key !== sig) {
+    row.dataset.key = sig;
+    const chips = list.map((c, i) => h("span", { style: "position:relative;display:inline-block" },
+      h("span", { class: "chip", role: "img", "aria-label": `Color ${i + 1}: ${c}`, title: c, style: `background:${c};display:block` }),
+      list.length > SHOW_COLORS_MIN ? h("button", { class: "chip-x", type: "button", "aria-label": `Remove ${c}`, title: "Remove", text: "×",
+        onclick: () => setShowColors(list.filter((_, j) => j !== i)) }) : null));
+    const add = list.length < SHOW_COLORS_MAX
+      ? h("button", { class: "chip-add", type: "button", text: "Add a color", "aria-expanded": String(!$("#show-colors-tray").hidden),
+          onclick: () => { const t = $("#show-colors-tray"); t.hidden = !t.hidden; renderShowColors(); } })
+      : h("span", { class: "muted", text: `That's ${SHOW_COLORS_MAX}, the most the show uses` });
+    fill(row, chips, add);
+  }
   const recent = ((S.data.settings.recent_colors) || []).filter(c => !list.includes(c));
   const box = $("#show-colors-recent");
   const key = recent.join(",");
@@ -2955,6 +3051,8 @@ function nativeDevice() {
   return d && d.hasNative ? d : null;
 }
 
+const nativeAsk = {};                          // device id -> {busy, failedAt, told}: asking for a light's own effects
+const NATIVE_RETRY_MS = 10000;
 async function renderNative() {
   const d = nativeDevice();
   $("#native-empty").hidden = !!d;
@@ -2966,9 +3064,18 @@ async function renderNative() {
     return;
   }
   if (!S.native[d.id]) {
-    const opts = await call("native_options", d.id);
-    if (!opts) return;
-    S.native[d.id] = opts;
+    const ask = nativeAsk[d.id] || (nativeAsk[d.id] = { busy: false, failedAt: 0, told: false });
+    if (ask.busy || Date.now() - ask.failedAt < NATIVE_RETRY_MS) return;      // (one question at a time, and no new one right after a failed one)
+    ask.busy = true;
+    let r;
+    try { r = await callRaw("native_options", d.id); } finally { ask.busy = false; }
+    if (!r || r.ok === false || !r.result) {
+      ask.failedAt = Date.now();
+      if (!ask.told) { ask.told = true; toast((r && r.error) || "Couldn't get that light's own effects", true); }     // (said once; the poll that comes again stays quiet)
+      return;
+    }
+    ask.told = false;
+    S.native[d.id] = r.result;
   }
   const opts = S.native[d.id];
   const query = $("#native-search").value.trim().toLowerCase();
@@ -3001,6 +3108,7 @@ async function renderNative() {
 let modalOk = null;
 let modalClosed = null;    // called once when the window closes, however it closes
 let modalFrom = null;      // what had the focus before the window opened: it gets it back
+let modalSeq = 0;          // counts the windows opened and closed: a slow OK that answers after its window is gone must not touch the next one
 function openModal({ title, body, ok, onOk, wide = false, cancel = true, cancelText = "Cancel", onClose = null }) {
   if ($("#modal").hidden) modalFrom = document.activeElement;
   $("#modal-title").textContent = title;
@@ -3011,6 +3119,7 @@ function openModal({ title, body, ok, onOk, wide = false, cancel = true, cancelT
   $("#modal-ok").textContent = ok;
   $("#modal-ok").disabled = false;
   $("#modal-error").hidden = true;
+  modalSeq++;
   modalOk = onOk;
   modalClosed = onClose;
   $("#modal").hidden = false;
@@ -3019,6 +3128,7 @@ function openModal({ title, body, ok, onOk, wide = false, cancel = true, cancelT
 function closeModal() {
   $("#modal").hidden = true;
   modalOk = null;
+  modalSeq++;
   const closed = modalClosed;
   modalClosed = null;
   if (closed) closed();
@@ -3055,7 +3165,9 @@ function toast(msg, isError = false, action = null) {
 /** A toast for a big change, with Undo: back to the lights as they were before it. */
 const undoNow = async () => {
   S.undoReady = false;
-  await call("undo"); S.quietUntil = 0; refresh(true); toast("Your lights are back as they were");
+  const done = await callDone("undo");
+  S.quietUntil = 0; refresh(true);
+  if (done) toast("Your lights are back as they were");
 };
 const undoable = msg => { S.undoReady = true; toast(msg, false, { label: "Undo", run: undoNow }); };
 
@@ -3131,8 +3243,9 @@ function bindStatic() {
     if (rgb) { sendTargets({ mode: "color", on: true, color: rgbToHex(rgb) }, "color"); rememberColor(rgbToHex(rgb)); }
     else { toast("Use a hex color like #FF8800.", true); render(); }
   };
-  hex.addEventListener("keydown", e => { if (e.key === "Enter") { commitHex(); hex.blur(); } });
-  hex.addEventListener("change", commitHex);
+  let enterNow = false;                       // (Enter commits, and the blur it causes fires "change" at once: that one is skipped)
+  hex.addEventListener("keydown", e => { if (e.key === "Enter") { commitHex(); enterNow = true; hex.blur(); enterNow = false; } });
+  hex.addEventListener("change", () => { if (!enterNow) commitHex(); });
   // The pipette: take a color from anywhere on the screen (a photo, a game, a wallpaper).
   const pipette = $("#eyedropper");
   if ("EyeDropper" in window) {
@@ -3154,8 +3267,8 @@ function bindStatic() {
     $(".pulse-range", box).addEventListener("input", e => sendTargets({ pulse: Number(e.target.value) }, "pulse"));
   }
   $("#fx-flow-on").addEventListener("change", async e => {
-    await call("set_setting", "flow", e.target.checked);
-    toast(e.target.checked ? "Your animations now run from light to light. Light show → Arrange sets where each light is"
+    const on = e.target.checked;
+    if (await callDone("set_setting", "flow", on)) toast(on ? "Your animations now run from light to light. Light show → Arrange sets where each light is"
       : "Each light runs its own animation again");
     refresh(true);
   });
@@ -3247,9 +3360,13 @@ function bindStatic() {
   $("#modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });
   $("#modal-ok").addEventListener("click", async () => {
     if (!modalOk) return closeModal();
+    const mine = modalSeq;
     $("#modal-ok").disabled = true;
-    const res = await modalOk();
-    $("#modal-ok").disabled = false;
+    let res;
+    try { res = await modalOk(); }
+    catch { res = "That didn't work."; }
+    finally { if (mine === modalSeq) $("#modal-ok").disabled = false; }
+    if (mine !== modalSeq) return;                         // (the window was closed, or another one opened, while it ran)
     if (res === true) closeModal();
     else { $("#modal-error").textContent = res || "That didn't work."; $("#modal-error").hidden = false; }
   });
@@ -3269,7 +3386,9 @@ function bindStatic() {
 
 /** What a click on a preset's card does: switch it on, and offer Undo. */
 async function applyPreset(p) {
-  await call("apply_preset", p.name); S.quietUntil = 0; refresh(true); undoable(`${p.name} is on`);
+  const done = await callDone("apply_preset", p.name);
+  S.quietUntil = 0; refresh(true);
+  if (done) undoable(`${p.name} is on`);
 }
 
 const QS = { open: false, items: [], shown: [], active: 0, from: null, root: null, input: null, list: null, empty: null };
@@ -3367,7 +3486,7 @@ function commandIds(target, orAll) {
 /** Change lights now and wait for the app (the commands go one after the other, not through the slider's throttle).
     named: the command names one light itself, so it changes even when you leave that light alone. */
 async function applyNow(ids, patch, named = false) {
-  for (const id of ids) { const d = byId(id); if (d && (named || !isLocked(id))) Object.assign(d.state, patch); }
+  for (const id of (ids || visible().map(d => d.id))) { const d = byId(id); if (d && (named || !isLocked(id))) Object.assign(d.state, patch); }
   S.quietUntil = Date.now() + 900;
   render();
   const r = await callRaw("update", ids, patch, named);
@@ -3405,9 +3524,9 @@ async function runCommand(a, label) {
       const ids = commandIds(a.target, false);
       if (!ids.length) return a.target.kind === "every" ? toast("Your lights are off") : none();
       if (a.target.kind === "every") {
-        await call("nudge_brightness", a.delta);
+        const done = await callDone("nudge_brightness", a.delta);
         refresh(true);
-        return toast(label);
+        return done ? toast(label) : undefined;
       }
       await Promise.all(ids.map(id => applyNow([id], { brightness: clamp(byId(id).state.brightness + a.delta, 1, 100) }, a.target.kind === "light")));
       return toast(label);
@@ -3441,8 +3560,8 @@ async function runCommand(a, label) {
     }
     case "sleepStop": {
       if (!S.data.sleep) return toast("No sleep timer is running");
-      await call("cancel_sleep_timer"); refresh(true);
-      return toast("Sleep timer cancelled: your lights stay as they are");
+      const done = await callDone("cancel_sleep_timer"); refresh(true);
+      return done ? toast("Sleep timer cancelled: your lights stay as they are") : undefined;
     }
     case "focus": {
       const rest = a.rest !== null ? a.rest : [5, 10, 15].includes(last.rest) ? last.rest : 5;
@@ -3789,7 +3908,15 @@ async function start() {
   setTimeout(pollState, 1000);
   const page = new URLSearchParams(location.search).get("page");   // (the README's screenshots)
   go(["home", "presets", "show", "setup"].includes(page) ? page : "home");
-  if (S.data && S.data.settings.setup_done === false) openWizard();
+  tourDue = true;
+  maybeTour();
+}
+/** The welcome tour opens once, as soon as there is data to tell whether setup was done: also when the first request failed. */
+let tourDue = false;
+function maybeTour() {
+  if (!tourDue || !S.data) return;
+  tourDue = false;
+  if (S.data.settings.setup_done === false) openWizard();
 }
 
 window.addEventListener("pywebviewready", start);

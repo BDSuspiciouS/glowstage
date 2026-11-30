@@ -32,27 +32,78 @@ function placeTape(d) {
 
 S.addForm = { kind: "wled", values: {} };
 
+/** The keys of a block that Setup draws, and nothing else: the live numbers next to them (health, boost, scenes in use) change
+    every second and must not rebuild the page while you type in it. Add a key here when a card starts to draw it. */
+const SIG_KEYS = {
+  cs2: ["found", "connected", "inMatch", "team", "receiving"],
+  lol: ["on", "inMatch", "team"],
+  dota: ["found", "connected", "inMatch", "team", "receiving"],
+  rl: ["found", "connected", "inMatch", "team", "receiving"],
+  elite: ["on", "running", "where"],
+  racing: ["on", "problem", "inRace", "game", "seen", "forzaPort", "f1Port", "outgaugePort", "gt7Address"],
+  wt: ["on", "inVehicle", "kind", "inGame", "port", "name"],
+  obs: ["on", "port", "when", "hasPassword", "status", "text", "scenes"],
+  mqtt: ["on", "host", "port", "user", "tls", "base", "defaultBase", "hasPassword", "status", "text"],
+};
+const sigPick = (obj, keys) => keys.map(k => (obj || {})[k]);
+
 function settingsSignature() {
   const d = S.data;
+  const g = d.games || {};
+  const genre = d.genreAi ? { ...d.genreAi, active: undefined, progress: Math.round((d.genreAi.progress || 0) * 20) } : null;    // (the bar moves in steps of 5 %)
   return JSON.stringify([d.devices.map(x => [x.id, x.name, x.online, x.error, x.paired, x.hidden, x.zones, x.label, x.balance]), d.locked,
-    d.hubs, d.openrgb, d.razer, d.steelseries, d.genreAi, d.settings, d.games, d.obs, d.mqtt, (d.drivers || []).length, d.stage, d.schedules,
+    d.hubs, d.openrgb, d.razer, d.steelseries, genre, d.settings,
+    Object.keys(SIG_KEYS).filter(k => k !== "obs" && k !== "mqtt").map(k => sigPick(g[k], SIG_KEYS[k])),
+    sigPick(d.obs, SIG_KEYS.obs), sigPick(d.mqtt, SIG_KEYS.mqtt), (d.drivers || []).length, d.stage, d.schedules,
     (d.presets || []).map(p => p.name), d.hotkeysTaken, d.hotkeyKeys, d.remote, d.appLooks, d.groups, d.soundAlerts, d.newYear]);
 }
 
 function renderSettings(force = false) {
   const body = $("#settings-body");
-  if (!force && body.contains(document.activeElement) && document.activeElement.matches("input, select")) return;
+  const active = document.activeElement;
+  if (!force && body.contains(active) && isTextLike(active)) return;
   const sig = settingsSignature();
   if (!force && sig === S.settingsSig) return;
   S.settingsSig = sig;
   const scroll = body.scrollTop;
+  const back = body.contains(active) && active !== body ? focusLocator(active) : null;
   fill(body, lightsSection(), hubsSection(), addSection(), openrgbSection(), razerSection(), steelseriesSection(), genreSection(), gamesSection(), automaticSection(), scheduleSection(), phoneSection(), mqttSection(), backupSection(), appSection());
   // (the page title is a level 1: the sections are level 2 and what's inside them level 3, whatever their size)
   for (const hd of body.querySelectorAll("h3")) hd.setAttribute("aria-level", "2");
   for (const hd of body.querySelectorAll("h4")) hd.setAttribute("aria-level", "3");
   body.scrollTop = scroll;
   buildIndex(body);
-  refindSetting(body);
+  const again = back && refocus(body, back);
+  if (!again) refindSetting(body);
+}
+
+/** True for a control you type into (a redraw would eat what you are typing); a checkbox or a button is not. */
+function isTextLike(el) {
+  if (!el || !el.matches) return false;
+  if (el.matches("textarea")) return true;
+  return el.matches("input") && /^(text|password|number|search|email|url|tel|)$/.test(el.getAttribute("type") || "text");
+}
+
+/** What it takes to find the same control again after the page is drawn anew: its id, its label or its row, and its place. */
+function focusLocator(el) {
+  const row = el.closest("[data-find]");
+  const same = row ? [...row.querySelectorAll("input, select, button, textarea")] : [];
+  return { id: el.id || "", label: el.getAttribute("aria-label") || "", find: row ? row.getAttribute("data-find") : "",
+    nth: same.indexOf(el), tag: el.tagName };
+}
+
+/** Puts the focus back on the control a locator describes; true when it was found. */
+function refocus(body, loc) {
+  let el = null;
+  if (loc.id) el = body.querySelector("#" + CSS.escape(loc.id));
+  if (!el && loc.label) el = [...body.querySelectorAll(loc.tag.toLowerCase())].find(x => x.getAttribute("aria-label") === loc.label);
+  if (!el && loc.find && loc.nth >= 0) {
+    const row = body.querySelector(`[data-find="${loc.find}"]`);
+    el = row && [...row.querySelectorAll("input, select, button, textarea")][loc.nth];
+  }
+  if (!el || el.disabled) return false;
+  el.focus({ preventScroll: true });
+  return true;
 }
 
 /* ---- the index at the top of Setup: one link to each section shown, in order; the one you are in is marked ---- */
@@ -131,7 +182,12 @@ function lockButton(d) {
 function lightsSection() {
   const rows = S.data.devices.map(d => {
     const name = h("input", { class: "text-input", value: d.name, "aria-label": `Name of ${d.name}`, maxlength: "40" });
-    const commit = async () => { if (name.value.trim() !== d.name) { await call("rename", d.id, name.value); refresh(true); } };
+    const commit = async () => { if (name.value.trim() !== d.name) {
+      await call("rename", d.id, name.value);
+      await refresh(true);
+      const now = byId(d.id);
+      name.value = now ? now.name : d.name;                   // (a name that was turned down must not stay in the box)
+    } };
     name.addEventListener("change", commit);
     name.addEventListener("keydown", e => { if (e.key === "Enter") name.blur(); });
     const meta = stripMeta(d);
@@ -174,7 +230,9 @@ function lightsSection() {
         const inp = h("input", { class: "text-input mono", type: "number", min: z.min, max: z.max, value: z.leds, "aria-label": `${z.name} LED count` });
         inp.addEventListener("change", async () => {
           await call("resize_zone", d.id, z.index, clamp(Number(inp.value) || 0, z.min, z.max));
-          refresh(true);
+          await refresh(true);
+          const now = byId(d.id), zone = now && (now.zones || []).find(q => q.index === z.index);
+          inp.value = zone ? zone.leds : z.leds;                 // (what was kept, not what was typed)
         });
         const found = z.detected === -1 ? null : z.detected === null ? "Nothing connected" : `Fan with ${z.detected} LEDs found`;
         return [h("span", {}, z.name, found ? h("span", { class: "zone-found", text: found }) : null), inp];
@@ -191,7 +249,7 @@ function lightsSection() {
   return h("section", { class: "set-section", id: "set-lights" },
     h("h3", {}, "Lights", h("span", { class: "section-tools" },
       h("button", { class: "btn", type: "button", text: "Search now",
-        onclick: async () => { await call("search"); toast("Looking for lights on your network…"); } }))),
+        onclick: async () => { if (await callDone("search")) toast("Looking for lights on your network…"); } }))),
     h("p", { class: "hint", text: "Everything Glowstage found, in your PC and on your network. Rename lights, hide ones you don't use, set up fan LED counts." }),
     rows.length ? groupsPart() : null,
     rows.length ? rows : h("p", { class: "hint", text: "No lights found yet." }),
@@ -395,10 +453,13 @@ function openBalanceDialog(d) {
   };
   testBtn.addEventListener("click", async () => {
     if (testing) { testEnded(); await callRaw("color_test", d.id, false); return; }
-    const r = await callRaw("color_test", d.id, true);
+    testBtn.disabled = true;                    // (a second click while the first is on its way would start a second timer)
+    let r;
+    try { r = await callRaw("color_test", d.id, true); } finally { testBtn.disabled = !d.online; }
     if (!r || r.ok === false) { toast((r && r.error) || "That didn't work", true); return; }
     showWhite.checked = false; white = false;   // (the test takes over from the white)
     testing = true; testBtn.textContent = "Stop test"; nowText.textContent = "Now: red";
+    clearInterval(poll);
     poll = setInterval(watchTest, 300);
   });
   sync();
@@ -510,8 +571,7 @@ function openrgbSection() {
   const ok = o.status === "connected";
   const pcCount = S.data.devices.filter(d => d.kind === "openrgb" && d.online).length;
   const restart = elevated => async () => {
-    await call("openrgb_restart", elevated);
-    toast(elevated ? "Restarting OpenRGB as administrator. Approve the Windows prompt." : "Restarting OpenRGB");
+    if (await callDone("openrgb_restart", elevated)) toast(elevated ? "Restarting OpenRGB as administrator. Approve the Windows prompt." : "Restarting OpenRGB");
     setTimeout(() => refresh(true), 1500);
   };
   const auto = h("input", { type: "checkbox", checked: o.autoLaunch,
@@ -631,7 +691,7 @@ function genreSection() {
       !on && !busy ? h("button", { class: "btn btn-primary", type: "button",
         text: g.state === "failed" ? "Try again" : `Get the enhanced genre AI · ${g.mb} MB`,
         onclick: async () => { await call("genre_ai_install"); refresh(true); } }) : null,
-      on ? quiet("Remove", async () => { await call("genre_ai_remove"); toast("Back to the built-in genre AI"); refresh(true); }) : null,
+      on ? quiet("Remove", async () => { if (await callDone("genre_ai_remove")) toast("Back to the built-in genre AI"); refresh(true); }) : null,
       quiet("License", () => call("open_link", g.licenseUrl)),
       quiet("About the model", () => call("open_link", g.aboutUrl))));
 }
@@ -643,7 +703,7 @@ function gamesSection() {
   const c = ((S.data.games || {}).cs2) || {};
   const status = !c.found ? "Not found on this PC"
     : !c.connected ? "Found on this PC"
-    : c.inMatch ? `Playing along · ${c.team === "CT" ? "Counter-Terrorists" : c.team === "T" ? "Terrorists" : "in a match"}${c.team ? ` · ${c.health} HP` : ""}`
+    : c.inMatch ? `Playing along · ${c.team === "CT" ? "Counter-Terrorists" : c.team === "T" ? "Terrorists" : "in a match"}`
     : c.receiving ? "Connected · waiting for a match"
     : "Connected · starts when you open CS2";
   return h("section", { class: "set-section", id: "set-games" },
@@ -657,7 +717,7 @@ function gamesSection() {
       !c.connected ? h("button", { class: "btn btn-primary", type: "button", text: "Connect", disabled: !c.found,
         onclick: async () => { if (await call("games_connect") !== undefined) toast("Connected: start CS2 and play"); refresh(true); } }) : null,
       c.connected ? h("button", { class: "btn btn-quiet", type: "button", text: "Disconnect",
-        onclick: async () => { await call("games_disconnect"); toast("CS2 is disconnected"); refresh(true); } }) : null),
+        onclick: async () => { if (await callDone("games_disconnect")) toast("CS2 is disconnected"); refresh(true); } }) : null),
     leagueCard(), dotaCard(), rocketLeagueCard(), racingCard(), eliteCard(), warThunderCard());
 }
 
@@ -665,7 +725,7 @@ function gamesSection() {
 function leagueCard() {
   const l = ((S.data.games || {}).lol) || {};
   const status = !l.on ? "Off"
-    : l.inMatch ? `In a match now · ${l.team === "ORDER" ? "blue side" : l.team === "CHAOS" ? "red side" : "playing along"}${l.team ? ` · ${l.health}% health` : ""}`
+    : l.inMatch ? `In a match now · ${l.team === "ORDER" ? "blue side" : l.team === "CHAOS" ? "red side" : "playing along"}`
     : "On · starts when a match begins";
   return h("div", { class: "league-card", style: "margin-top:22px", "data-find": "game-lol" },
     h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (l.on ? " is-on" : "") }), h("strong", { text: "League of Legends" }), h("span", { class: "muted", text: " · " + status })),
@@ -685,7 +745,7 @@ function dotaCard() {
   const d = ((S.data.games || {}).dota) || {};
   const status = !d.found ? "Not found on this PC"
     : !d.connected ? "Found on this PC"
-    : d.inMatch ? `Playing along · ${d.team === "radiant" ? "Radiant" : d.team === "dire" ? "Dire" : "in a match"}${d.team ? ` · ${d.health}% health` : ""}`
+    : d.inMatch ? `Playing along · ${d.team === "radiant" ? "Radiant" : d.team === "dire" ? "Dire" : "in a match"}`
     : d.receiving ? "Connected · waiting for a match"
     : "Connected · starts when you open Dota 2";
   return h("div", { class: "league-card", style: "margin-top:22px", "data-find": "game-dota" },
@@ -697,7 +757,7 @@ function dotaCard() {
       !d.connected ? h("button", { class: "btn btn-primary", type: "button", text: "Connect", disabled: !d.found,
         onclick: async () => { if (await call("games_dota_connect") !== undefined) toast("Connected: add the launch option, then start Dota 2"); refresh(true); } }) : null,
       d.connected ? h("button", { class: "btn btn-quiet", type: "button", text: "Disconnect",
-        onclick: async () => { await call("games_dota_disconnect"); toast("Dota 2 is disconnected"); refresh(true); } }) : null));
+        onclick: async () => { if (await callDone("games_dota_disconnect")) toast("Dota 2 is disconnected"); refresh(true); } }) : null));
 }
 
 /* Setup → Games: Rocket League. Psyonix's Stats API, switched on in one line of the game's own ini file (rocket_league.py); the game then sends what happens to this PC. */
@@ -705,7 +765,7 @@ function rocketLeagueCard() {
   const r = ((S.data.games || {}).rl) || {};
   const status = !r.found ? "Not found on this PC"
     : !r.connected ? "Found on this PC"
-    : r.inMatch ? `Playing along · ${r.team === "blue" ? "blue team" : r.team === "orange" ? "orange team" : "in a match"}${r.team ? ` · ${r.boost}% boost` : ""}`
+    : r.inMatch ? `Playing along · ${r.team === "blue" ? "blue team" : r.team === "orange" ? "orange team" : "in a match"}`
     : r.receiving ? "Connected · waiting for the match"
     : "Connected · starts when a match begins";
   return h("div", { class: "league-card", style: "margin-top:22px", "data-find": "game-rl" },
@@ -718,7 +778,7 @@ function rocketLeagueCard() {
       !r.connected ? h("button", { class: "btn btn-primary", type: "button", text: "Connect", disabled: !r.found,
         onclick: async () => { if (await call("games_rl_connect") !== undefined) toast("Connected: restart Rocket League if it's open, then play"); refresh(true); } }) : null,
       r.connected ? h("button", { class: "btn btn-quiet", type: "button", text: "Disconnect",
-        onclick: async () => { await call("games_rl_disconnect"); toast("Rocket League is disconnected: restart it if it's open"); refresh(true); } }) : null));
+        onclick: async () => { if (await callDone("games_rl_disconnect")) toast("Rocket League is disconnected: restart it if it's open"); refresh(true); } }) : null));
 }
 
 /* Setup → Games: Elite Dangerous. Nothing to set up: the game writes Status.json and its journal into Saved Games on its own, and Glowstage only reads them while the game runs (elite.py). */
@@ -744,21 +804,23 @@ function racingCard() {
     : r.inRace ? `In a race${r.game ? " · " + r.game : ""}`
     : r.seen ? `${r.seen} is running · no race yet`
     : "Listening · no race yet";
+  const st = { on: !!r.on, last: !!r.on };       // (the switch as it is now: a port typed after ticking it must not send the old value)
   const apply = async (on, forza, f1, gauge, gt7) => {
+    st.on = on;
     const r2 = await callRaw("games_racing", on, forza, f1, gauge, gt7);
     if (!r2 || r2.ok === false) toast((r2 && r2.error) || "Couldn't save that", true);
-    else if (on !== !!r.on) toast(on ? "On: start a race" : "Racing games are off");
+    else { if (on !== st.last) toast(on ? "On: start a race" : "Racing games are off"); st.last = on; }
     S.settingsSig = "";
     refresh(true);
   };
   const forza = h("input", { class: "text-input mono", type: "number", min: 1024, max: 65535, value: r.forzaPort || 5300,
-    style: "width:90px", "aria-label": "Forza port", onchange: () => apply(!!r.on, forza.value, f1.value, gauge.value, gt7.value) });
+    style: "width:90px", "aria-label": "Forza port", onchange: () => apply(st.on, forza.value, f1.value, gauge.value, gt7.value) });
   const f1 = h("input", { class: "text-input mono", type: "number", min: 1024, max: 65535, value: r.f1Port || 20777,
-    style: "width:90px", "aria-label": "F1 port", onchange: () => apply(!!r.on, forza.value, f1.value, gauge.value, gt7.value) });
+    style: "width:90px", "aria-label": "F1 port", onchange: () => apply(st.on, forza.value, f1.value, gauge.value, gt7.value) });
   const gauge = h("input", { class: "text-input mono", type: "number", min: 1024, max: 65535, value: r.outgaugePort || 4444,
-    style: "width:90px", "aria-label": "OutGauge port", onchange: () => apply(!!r.on, forza.value, f1.value, gauge.value, gt7.value) });
+    style: "width:90px", "aria-label": "OutGauge port", onchange: () => apply(st.on, forza.value, f1.value, gauge.value, gt7.value) });
   const gt7 = h("input", { class: "text-input mono", type: "text", inputmode: "decimal", maxlength: 15, value: r.gt7Address || "", placeholder: "192.168.1.20",
-    style: "width:130px", "aria-label": "Your PlayStation's address", onchange: () => apply(!!r.on, forza.value, f1.value, gauge.value, gt7.value) });
+    style: "width:130px", "aria-label": "Your PlayStation's address", onchange: () => apply(st.on, forza.value, f1.value, gauge.value, gt7.value) });
   return h("div", { class: "league-card", style: "margin-top:22px", "data-find": "game-racing" },
     h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (r.on && !r.problem ? " is-on" : "") }), h("strong", { text: "Racing games" }), h("span", { class: "muted", text: " · " + status })),
     h("p", { class: "hint", style: "margin-bottom:10px", text: "While you race, your lights are the rev lights of a real wheel: the revs fill the stage from left to right in green, yellow and red, and pulse blue at the limiter. In the F1 games the start lights come on, a yellow flag or the safety car shows as an amber band, DRS as a green edge, your fastest lap as a purple sweep and the chequered flag as a slow black and white checker." }),
@@ -789,17 +851,19 @@ function warThunderCard() {
     : w.inVehicle ? `Playing along · ${w.kind === "tank" ? "in a tank" : "in an aircraft"}`
     : w.inGame ? "War Thunder is open · waiting for a vehicle"
     : "On · starts when you open War Thunder";
+  const st = { on: !!w.on, last: !!w.on };       // (the switch as it is now, as for the racing games)
   const apply = async (on, port, name) => {
+    st.on = on;
     const r2 = await callRaw("games_wt", on, port, name);
     if (!r2 || r2.ok === false) toast((r2 && r2.error) || "Couldn't save that", true);
-    else if (on !== !!w.on) toast(on ? "On: start War Thunder and play" : "War Thunder is off");
+    else { if (on !== st.last) toast(on ? "On: start War Thunder and play" : "War Thunder is off"); st.last = on; }
     S.settingsSig = "";
     refresh(true);
   };
   const name = h("input", { class: "text-input", type: "text", maxlength: 40, value: w.name || "", placeholder: "Your name in the game",
-    style: "width:170px", "aria-label": "Your War Thunder name", onchange: () => apply(!!w.on, port.value, name.value) });
+    style: "width:170px", "aria-label": "Your War Thunder name", onchange: () => apply(st.on, port.value, name.value) });
   const port = h("input", { class: "text-input mono", type: "number", min: 1024, max: 65535, value: w.port || 8111,
-    style: "width:90px", "aria-label": "War Thunder port", onchange: () => apply(!!w.on, port.value, name.value) });
+    style: "width:90px", "aria-label": "War Thunder port", onchange: () => apply(st.on, port.value, name.value) });
   return h("div", { class: "league-card", style: "margin-top:22px", "data-find": "game-wt" },
     h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (w.on ? " is-on" : "") }), h("strong", { text: "War Thunder" }), h("span", { class: "muted", text: " · " + status })),
     h("p", { class: "hint", style: "margin-bottom:10px", text: "While you play, your lights show your throttle in an aircraft or your engine's revs in a tank as a bar across the room, olive when it's low, warmer as it rises, with a red edge at the top and a white-hot top in afterburner. Low fuel blinks amber, your kills flash gold, and being shot down flashes red." }),
@@ -961,14 +1025,16 @@ function soundAlertRows() {
 function obsLooks(pick) {
   const o = S.data.obs || {};
   const s = S.data.settings;
+  const st = { on: !!o.on, when: o.when || "both" };     // (the switch and the choice as they are now: a port typed after ticking must not send the old ones)
   const apply = async (on, port, when) => {
+    st.on = on; st.when = when;
     const r = await callRaw("obs_set", on, port, when);
     if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
     S.settingsSig = "";
     refresh(true);
   };
   const port = h("input", { class: "text-input mono", type: "number", min: 1, max: 65535, value: o.port || 4455,
-    style: "width:90px", "aria-label": "OBS WebSocket port", onchange: () => apply(!!o.on, port.value, o.when || "both") });
+    style: "width:90px", "aria-label": "OBS WebSocket port", onchange: () => apply(st.on, port.value, st.when) });
   const secret = h("input", { class: "text-input", type: "password", autocomplete: "off", placeholder: "OBS WebSocket password",
     style: "width:200px", "aria-label": "OBS WebSocket password" });
   const keep = async () => {
@@ -1008,7 +1074,7 @@ function obsLooks(pick) {
     mark(h("h4", { text: "When you stream or record in OBS" }), "obs"),
     h("label", { class: "toggle-row" }, h("span", { text: "Connect to OBS Studio on this PC" }),
       h("input", { type: "checkbox", checked: !!o.on, "aria-label": "Connect to OBS Studio",
-        onchange: e => apply(e.target.checked, o.port || 4455, o.when || "both") })),
+        onchange: e => apply(e.target.checked, port.value, st.when) })),
     o.on ? h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (lines ? " is-on" : "") }), h("span", { class: "muted", text: o.text || "" })) : null,
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Port of OBS's WebSocket server" }), port),
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Password (if OBS has one)" }),
@@ -1020,7 +1086,7 @@ function obsLooks(pick) {
             h("button", { class: "btn", type: "button", text: "Change", onclick: () => { S.obsChange = true; S.settingsSig = ""; refresh(true); } }),
             h("button", { class: "btn btn-quiet", type: "button", text: "Remove", onclick: forget }))),
     h("label", { class: "toggle-row" }, h("span", { text: "It counts when you" }),
-      h("select", { class: "auto-look", "aria-label": "What counts as on air", onchange: e => apply(!!o.on, o.port || 4455, e.target.value) },
+      h("select", { class: "auto-look", "aria-label": "What counts as on air", onchange: e => apply(st.on, port.value, e.target.value) },
         [["both", "Stream or record"], ["stream", "Stream"], ["record", "Record"]].map(([v, t]) => h("option", { value: v, text: t, selected: v === (o.when || "both") })))),
     pick("auto_live", "Your lights while you're on air",
       [["", "Nothing"], ...(S.data.presets || []).map(p => ["preset:" + p.name, p.name])], s.auto_live || ""),
@@ -1277,29 +1343,31 @@ function phoneSection() {
           h("div", { class: "form-actions" },
             h("button", { class: "btn", type: "button", text: "Copy link", onclick: copy }),
             h("button", { class: "btn btn-quiet", type: "button", text: "New link", title: "The old link stops working",
-              onclick: async () => { await call("remote_new_link"); toast("New link: a phone with the old one has to scan again"); S.settingsSig = ""; refresh(true); } })))),
+              onclick: async () => { if (await callDone("remote_new_link")) toast("New link: a phone with the old one has to scan again"); S.settingsSig = ""; refresh(true); } })))),
     linksPart(r));
 }
 
 /* Setup → Home Assistant (MQTT): your lights as lights in Home Assistant, through its MQTT broker (mqtt.py). The password goes to Glowstage and never comes back: only "Saved" shows. */
 function mqttSection() {
   const q = S.data.mqtt || {};
+  const st = { on: !!q.on };                      // (the switch as it is now: a field edited after ticking it must not send the old value)
   const apply = async (on) => {
+    st.on = on;
     const r = await callRaw("mqtt_set", on, host.value, port.value, user.value, tls.checked, base.value);
     if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
     S.settingsSig = "";
     refresh(true);
   };
   const host = h("input", { class: "text-input", type: "text", autocomplete: "off", value: q.host || "", placeholder: "192.168.1.20",
-    style: "width:200px", "aria-label": "MQTT broker address", onchange: () => apply(!!q.on) });
+    style: "width:200px", "aria-label": "MQTT broker address", onchange: () => apply(st.on) });
   const port = h("input", { class: "text-input mono", type: "number", min: 1, max: 65535, value: q.port || 1883,
-    style: "width:90px", "aria-label": "MQTT broker port", onchange: () => apply(!!q.on) });
+    style: "width:90px", "aria-label": "MQTT broker port", onchange: () => apply(st.on) });
   const tls = h("input", { type: "checkbox", checked: !!q.tls, "aria-label": "Use TLS",
-    onchange: () => { if (tls.checked && +port.value === 1883) port.value = 8883; else if (!tls.checked && +port.value === 8883) port.value = 1883; apply(!!q.on); } });
+    onchange: () => { if (tls.checked && +port.value === 1883) port.value = 8883; else if (!tls.checked && +port.value === 8883) port.value = 1883; apply(st.on); } });
   const user = h("input", { class: "text-input", type: "text", autocomplete: "off", value: q.user || "", placeholder: "Username (if the broker has one)",
-    style: "width:240px", "aria-label": "MQTT username", onchange: () => apply(!!q.on) });
+    style: "width:240px", "aria-label": "MQTT username", onchange: () => apply(st.on) });
   const base = h("input", { class: "text-input mono", type: "text", autocomplete: "off", value: q.base || "", placeholder: q.defaultBase || "glowstage/my-pc",
-    style: "width:240px", "aria-label": "MQTT base topic", onchange: () => apply(!!q.on) });
+    style: "width:240px", "aria-label": "MQTT base topic", onchange: () => apply(st.on) });
   const secret = h("input", { class: "text-input", type: "password", autocomplete: "off", placeholder: "Broker password",
     style: "width:200px", "aria-label": "MQTT password" });
   const keep = async () => {
@@ -1811,7 +1879,7 @@ async function openReport() {
           catch { box.select(); toast("Couldn't copy it: it's selected, press Ctrl+C", true); }
         } }))),
     ok: "Open a GitHub issue",
-    onOk: async () => { await call("report_problem"); toast("Your browser opens GitHub with the report filled in"); return true; },
+    onOk: async () => { if (!await callDone("report_problem")) return false; toast("Your browser opens GitHub with the report filled in"); return true; },
   });
 }
 
@@ -2055,7 +2123,7 @@ function renderWizard(force = false) {
       installBlock(o),
       o.path && o.status !== "connected" ? h("div", { class: "form-actions" },
         h("button", { class: "btn btn-primary", type: "button", text: "Start OpenRGB",
-          onclick: async () => { await call("openrgb_restart", false); toast("Starting OpenRGB"); } })) : null,
+          onclick: async () => { if (await callDone("openrgb_restart", false)) toast("Starting OpenRGB"); } })) : null,
       h("p", { class: "hint", style: "margin-top:14px; font-size:12px", text: "No RGB in your PC? Just press Next." }));
   } else if (step === 2) {
     fill(body, 

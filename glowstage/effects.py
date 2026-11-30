@@ -2228,8 +2228,231 @@ class AppYoureIn(Effect):
         return [tuple(got.get("rgb") or hex_to_rgb(appcolor.START))] * n
 
 
+# ---- three more everyday looks: falling code, a flight through space and a mirror ball ----------
+
+
+def _step(ctx: dict) -> float:
+    """How long a light holds one frame, in seconds (a slow light holds it much longer than 1/30 s)."""
+    return 1.0 / min(30.0, max(float(ctx.get("fps") or 30.0), 1.0))
+
+
+def _slow(ctx: dict) -> bool:
+    return (ctx.get("fps") or 100) <= show.SLOW_FPS
+
+
+MATRIX_BG = np.array((0.0, 4.0, 1.0))          # near black
+MATRIX_HAZE = np.array((0.0, 14.0, 5.0))       # the faint green that drifts in it
+MATRIX_CODE = np.array((0.0, 255.0, 70.0))     # the tail of a stream: code green
+MATRIX_HEAD = np.array((205.0, 255.0, 215.0))  # the head: nearly white
+MATRIX_STREAMS = 5
+MATRIX_REACH = 5.0                             # a tail is this many of its lengths long before it is gone
+
+
+class Matrix(Effect):
+    """Matrix: streams of code falling along the light, each a bright head with a green tail that fades
+    and flickers behind it, on a near-black background with a faint drifting green. Streams run towards
+    the start of a light (like Rain and Snowfall), each at its own speed and length, a few at a time.
+    Your own colors take the place of the green, one color for each pass of a stream. A bulb brightens
+    softly as a stream passes. Slow lights (ctx["fps"] <= SLOW_FPS) get no streams, just a slow shimmer
+    of greens. Speed: how fast the streams run. A stream's place is a plain function of time and the
+    run's seed (no state), so every light with the seed sees the same code and with Flow the streams
+    run on from light to light. A head is never narrower than it moves in eight frames, and a stream
+    comes in and goes out beyond the ends of the light, so nothing jumps or flashes."""
+    id, name = "matrix", "Matrix"
+    uses = ("speed", "palette")
+    flows = True
+
+    def _table(self, mem: dict) -> dict:
+        seed = _seed_of(mem)
+        table = mem.get("matrix")
+        if table is None or table["seed"] != seed:
+            k = np.arange(MATRIX_STREAMS)
+            table = mem["matrix"] = {
+                "seed": seed, "k": k, "start": _hash_np(k, seed + 51), "run": 0.08 + 0.12 * _hash_np(k, seed + 52),
+                "tail": 0.04 + 0.07 * _hash_np(k, seed + 53), "sigma": 0.012 + 0.008 * _hash_np(k, seed + 54),
+                "amp": 0.6 + 0.4 * _hash_np(k, seed + 55)}
+        return table
+
+    def render(self, t, n, st, mem, ctx):
+        if n == 0:
+            return []
+        f = self._table(mem)
+        seed = f["seed"]
+        own = own_colors(st)
+        code = [np.array(c, float) for c in own] if own else [MATRIX_CODE]
+        u = _places_mid(n, ctx)
+        space = _spacing(n, ctx)
+        pace = _pace(st.speed, 0.3)
+        drift = _noise_np(u * 2.6 - t * 0.04 * pace, seed + 57)
+        if own:     # (near black with a faint wash of your first color)
+            bg = code[0] * (0.012 + 0.05 * drift)[:, None]
+        else:
+            bg = MATRIX_BG * (0.8 + 0.4 * _noise_np(u * 2.0 + t * 0.03, seed + 56))[:, None] + MATRIX_HAZE * drift[:, None]
+        if _slow(ctx):      # a slow shimmer of greens (or of your colors), no streams
+            x = 0.55 * _noise_np(u * 2.2 + t * 0.05 * pace, seed + 58) + 0.45 * _noise_np(u * 4.5 - t * 0.04 * pace, seed + 59)
+            base = _through(code, _noise_np(u * 1.5 + t * 0.02, seed + 60), False) if own else MATRIX_CODE[None, :]
+            return _rgb(bg + base * (0.6 * _smooth(0.25, 0.85, x))[:, None])
+        count = int(np.clip(0.28 / (4.5 * space), 2, MATRIX_STREAMS))
+        k = f["k"][:count]
+        run = f["run"][:count] * pace
+        tail = np.maximum(f["tail"][:count], np.maximum(3 * space, 8.0 * run * _step(ctx)))     # (nor shorter)
+        sigma = np.maximum(f["sigma"][:count], np.maximum(1.5 * space, 8.0 * run * _step(ctx)))     # (a head is never narrower than eight frames' move)
+        length = 1.0 + MATRIX_REACH * tail + 3 * sigma
+        x = f["start"][:count] * length - run * t
+        cycle = np.floor(x / length)
+        head = x - cycle * length - MATRIX_REACH * tail                   # (it runs from beyond the far end to beyond the start)
+        strength = f["amp"][:count] * (1.0 - _smooth(1.0 + sigma, 1.0 + 3 * sigma, head))      # (it comes in from beyond the far end)
+        d = u[:, None] - head[None, :]
+        tip = np.exp(-0.5 * (d / sigma[None, :]) ** 2)
+        cell = np.floor(u * 96).astype(np.int64)
+        flick = 1.0 - 0.35 * (0.5 + 0.5 * np.sin(2 * math.pi * (t * (0.5 + 0.8 * _hash_np(cell, seed + 61)) + _hash_np(cell, seed + 62))))   # (code that shimmers, slowly)
+        shimmer = 1.0 - (1.0 - flick[:, None]) * _smooth(0.0, 2.0, d / sigma[None, :])       # (the code flickers behind the head, not in it)
+        behind = np.exp(-np.maximum(d, 0.0) / tail[None, :]) * (0.25 + 0.75 * tip) * shimmer
+        shape = np.where(d < 0, tip, behind) * strength[None, :]
+        tints = np.array([code[int(c) % len(code)] for c in k + seed + cycle.astype(np.int64)])        # (the color of each stream's pass)
+        hot = tints + (MATRIX_HEAD - tints) * 0.75
+        add = shape @ tints + ((tip * strength[None, :]) ** 2) @ (hot - tints)       # (the head glows whiter than its tail)
+        return _rgb(bg + np.minimum(add, 255.0))
+
+
+STAR_SKY = np.array((2.0, 4.0, 20.0))          # deep dark blue
+STAR_HAZE = np.array((6.0, 14.0, 52.0))        # a faint glow where the stars come from
+STAR_FAR = np.array((120.0, 160.0, 255.0))     # a star far away: blue
+STAR_NEAR = np.array((236.0, 242.0, 255.0))    # a star close by: blue-white
+STARS = 8
+STAR_LIFE = 0.7       # the share of a star's cycle it is in sight; the rest it is dark
+
+
+class Starfield(Effect):
+    """Starfield: a flight through space. Points of blue-white light appear in the middle of the stage
+    and rush out to both ends, slowly at first and faster as they come, growing brighter and leaving a
+    short streak behind, over a deep dark blue. They run along the light itself, or with Flow along the
+    whole stage from its middle. Your own colors tint the stars, one color for each star that is born.
+    A light on its own (a bulb) shows a gentle twinkle. Slow lights (ctx["fps"] <= SLOW_FPS) fly
+    slower with fewer stars. Speed: how fast we fly. A star's place and brightness are a plain
+    function of time and the run's seed (no state), so every light with the seed sees the same sky.
+    A star grows in over a fifth of its way and fades out at the ends, and is never narrower than it
+    moves in six frames, so nothing pops or flashes."""
+    id, name = "starfield", "Starfield"
+    uses = ("speed", "palette")
+    flows = True
+
+    def _table(self, mem: dict) -> dict:
+        seed = _seed_of(mem)
+        table = mem.get("starfield")
+        if table is None or table["seed"] != seed:
+            k = np.arange(STARS)
+            table = mem["starfield"] = {
+                "seed": seed, "k": k, "period": 3.5 + 4.0 * _hash_np(k, seed + 71), "offset": _hash_np(k, seed + 72),
+                "bright": 0.65 + 0.35 * _hash_np(k, seed + 73)}
+        return table
+
+    def render(self, t, n, st, mem, ctx):
+        if n == 0:
+            return []
+        f = self._table(mem)
+        seed = f["seed"]
+        slow = _slow(ctx)
+        own = own_colors(st)
+        u = _places_mid(n, ctx)
+        space = _spacing(n, ctx)
+        bulb = n == 1 and not ctx.get("flow")
+        pace = _pace(st.speed, 0.3) * (0.4 if slow else 1.0)
+        few = slice(0, 3) if bulb else slice(0, 5 if slow else STARS)
+        k, bright = f["k"][few], f["bright"][few]
+        phase = t * pace * (0.5 if bulb else 1.0) / f["period"][few] + f["offset"][few]
+        cycle = np.floor(phase)
+        p = np.minimum((phase - cycle) / STAR_LIFE, 1.0)
+        cell = k * 7919 + cycle.astype(np.int64)
+        side = np.where(_hash_np(cell, seed + 74) < 0.5, -1.0, 1.0)
+        env = _smooth(0.0, 0.2, p) * (0.08 + 0.92 * p ** 1.5) * (1.0 - _smooth(0.66, 1.0, p))
+        if own:
+            tint = np.array([own[int(c) % len(own)] for c in k + seed + cycle.astype(np.int64)], float) * 0.5 + 0.5 * STAR_NEAR
+        else:
+            tint = STAR_FAR + (STAR_NEAR - STAR_FAR) * (p ** 0.6)[:, None]
+        if bulb:        # a gentle twinkle: now and then a star swells and fades
+            w = bright * 0.7 * np.sin(np.pi * p) ** 2
+            return _rgb(STAR_SKY * 1.6 + (w[:, None] * tint).sum(axis=0)[None, :])
+        sky = STAR_SKY * (0.8 + 0.4 * _noise_np(u * 2.2 + t * 0.02, seed + 75))[:, None]
+        glow = STAR_HAZE * (0.35 * np.exp(-0.5 * ((u - 0.5) / 0.18) ** 2))[:, None]
+        pos = 0.5 + (_hash_np(cell, seed + 76) - 0.5) * 0.03 + side * 0.9 * p ** 2.2         # (it speeds up as it comes; 0.5 is the middle)
+        moves = 0.9 * 2.2 * p ** 1.2 * pace / (f["period"][few] * STAR_LIFE)                              # (how far it goes in a second)
+        sigma = np.maximum(0.007 + 0.012 * p, np.maximum(1.5 * space, 6.0 * moves * _step(ctx)))
+        streak = np.maximum(0.02 + 0.07 * p, np.maximum(2 * space, 6.0 * moves * _step(ctx)))
+        d = (u[:, None] - pos[None, :]) * side[None, :]            # (> 0: further out than the star)
+        tip = np.exp(-0.5 * (d / sigma[None, :]) ** 2)
+        shape = np.where(d > 0, tip, np.exp(d / streak[None, :]) * (0.3 + 0.7 * tip))
+        add = (shape * (env * bright)[None, :]) @ tint
+        return _rgb(sky + glow + np.minimum(add, 255.0))
+
+
+DISCO_BG = np.array((5.0, 5.0, 12.0))          # a dark room
+DISCO_SPOT = np.array((255.0, 250.0, 240.0))   # a spot of light: white
+DISCO_SPOTS = 9
+DISCO_MARGIN = 0.25                            # a spot starts and ends this far outside the light
+
+
+class DiscoBall(Effect):
+    """Disco ball: small bright spots of light that sweep across the lights the way a mirror ball throws
+    them round a room. They all travel the same way, each at its own slow pace, swelling and easing
+    softly as they go, in white or in your own colors (one color for each pass of a spot), over a dark
+    room. A bulb sees the spots go by as soft swells. Slow lights (ctx["fps"] <= SLOW_FPS) get fewer,
+    slower and softer spots. Speed: how fast the ball turns. A spot's place is a plain function of
+    time and the run's seed (no state), so every light with the seed sees the same spots, and with Flow
+    they run on from light to light. A spot comes in and goes out from beyond the end of the light,
+    swells with a slow sine and is never narrower than it moves in eight frames, so nothing flashes."""
+    id, name = "disco_ball", "Disco ball"
+    uses = ("speed", "palette")
+    flows = True
+
+    def _table(self, mem: dict) -> dict:
+        seed = _seed_of(mem)
+        table = mem.get("disco")
+        if table is None or table["seed"] != seed:
+            k = np.arange(DISCO_SPOTS)
+            table = mem["disco"] = {
+                "seed": seed, "k": k, "start": _hash_np(k, seed + 81), "run": 0.05 + 0.08 * _hash_np(k, seed + 82),
+                "sigma": 0.008 + 0.010 * _hash_np(k, seed + 83), "period": 3.5 + 4.0 * _hash_np(k, seed + 84),
+                "offset": _hash_np(k, seed + 85)}
+        return table
+
+    def render(self, t, n, st, mem, ctx):
+        if n == 0:
+            return []
+        f = self._table(mem)
+        seed = f["seed"]
+        slow = _slow(ctx)
+        own = own_colors(st)
+        u = _places_mid(n, ctx)
+        space = _spacing(n, ctx)
+        pace = _pace(st.speed, 0.4) * (0.5 if slow else 1.0)
+        count = int(np.clip(0.8 / (3 * space), 3, DISCO_SPOTS))
+        if slow:
+            count = max(3, count * 2 // 3)
+        k = f["k"][:count]
+        run = f["run"][:count] * pace
+        sigma = np.maximum(np.maximum(f["sigma"][:count], min(1.5 * space, 0.18)), 8.0 * run * _step(ctx))
+        if slow:
+            sigma = sigma * 1.4
+        length = 1.0 + 2 * DISCO_MARGIN
+        x = f["start"][:count] * length + run * t
+        cycle = np.floor(x / length)
+        pos = x - cycle * length - DISCO_MARGIN
+        gate = _smooth(-DISCO_MARGIN, -DISCO_MARGIN / 5, pos) * (1.0 - _smooth(1.0 + DISCO_MARGIN / 5, 1.0 + DISCO_MARGIN, pos))
+        swell = 0.3 + 0.7 * (0.5 + 0.5 * np.sin(2 * math.pi * (t / f["period"][:count] + f["offset"][:count])))
+        shape = np.exp(-0.5 * ((u[:, None] - pos[None, :]) / sigma[None, :]) ** 2) * (0.9 * swell * gate)[None, :]
+        wash = 0.8 + 0.4 * _noise_np(u * 2.0 + t * 0.02, seed + 86)
+        if own:
+            tints = np.array([own[int(c) % len(own)] for c in k + seed + cycle.astype(np.int64)], float) * 0.8 + DISCO_SPOT * 0.2
+            bg = np.array(own[0], float) * (0.03 * wash)[:, None]
+        else:
+            tints = np.tile(DISCO_SPOT, (count, 1))
+            bg = DISCO_BG * wash[:, None]
+        return _rgb(bg + np.minimum(shape @ tints, 255.0))
+
+
 EFFECTS: dict[str, Effect] = {e.id: e for e in (
-    Rainbow(), Spectrum(), Breathing(), Breathe(), Wave(), Gradient(), Comet(), Twinkle(), Fire(), Aurora(), Candle(), Ocean(), Lava(), Storm(), Snow(), StringLights(), CandyCane(), Fireworks(), Fireflies(), Rain(), Plasma(), Sunset(), Typing(), PcLoad(), Daylight(), WeatherOutside(), AppYoureIn(), Countdown(),
+    Rainbow(), Spectrum(), Breathing(), Breathe(), Wave(), Gradient(), Comet(), Twinkle(), Fire(), Aurora(), Candle(), Ocean(), Lava(), Storm(), Snow(), StringLights(), CandyCane(), Fireworks(), Fireflies(), Rain(), Matrix(), Starfield(), DiscoBall(), Plasma(), Sunset(), Typing(), PcLoad(), Daylight(), WeatherOutside(), AppYoureIn(), Countdown(),
     Screen(), ScreenSound(),
     LightShow(), Party(), BassRipple(), MusicSpectrum(), BeatPulse(), VuMeter(), Romantic(),
     ColorOrgan(), CenterBloom(), Sparkle(), Meteor(), MusicFire(), NorthernLights(), Heartbeat(), CS2(), LeagueOfLegends(), Dota2(), RocketLeague(), Racing(), EliteDangerous(), WarThunder(),

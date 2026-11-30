@@ -194,6 +194,10 @@ class Updater:
         if not url.startswith(DOWNLOADS) and not latest_url.startswith("http://127.0.0.1"):
             raise ValueError("the download isn't on Glowstage's GitHub page")
         size, digest = int(asset.get("size") or 0), str(asset.get("digest") or "")
+        if not digest.startswith("sha256:") or not size:
+            # (GitHub lists a checksum and a size for every file of a release: without them there's
+            # nothing to check the download against, and nothing unchecked is ever installed)
+            raise ValueError("GitHub doesn't list a checksum for this download, so it can't be checked")
 
         UPDATE_DIR.mkdir(parents=True, exist_ok=True)
         zip_path = UPDATE_DIR / name
@@ -202,15 +206,17 @@ class Updater:
         req = urllib.request.Request(url, headers={"User-Agent": f"Glowstage/{VERSION}"})
         with urllib.request.urlopen(req, timeout=30) as r, open(zip_path, "wb") as f:
             while chunk := r.read(256 * 1024):
+                got += len(chunk)
+                if got > size:                  # (more than GitHub lists: stop now, not after filling the disk)
+                    break
                 f.write(chunk)
                 sha.update(chunk)
-                got += len(chunk)
                 if size and not quiet:
                     self.progress = min(0.99, got / size)
                     self.message = f"Getting the new version… {got / 1e6:.0f} of {size / 1e6:.0f} MB"
         if not quiet:
             self._set("checking", 1.0, "Checking the download…")
-        problem = ("the download is incomplete" if size and got != size
+        problem = ("the download isn't the size GitHub lists" if got != size
                    else "the download doesn't match what GitHub lists for it"
                    if digest.startswith("sha256:") and sha.hexdigest() != digest[7:].lower() else "")
         if problem:
@@ -376,6 +382,11 @@ class AutoUpdate:
             return "download"
         if not self.may_restart():
             return ""
+        tried = self.online.cache.get("install_tried") or {}
+        if tried.get("version") == ready["version"] and self.now() - float(tried.get("at", 0)) < RETRY_AFTER:
+            return ""                # (it was put in and this is still the old version: it didn't take. Not again today)
+        self.online.cache["install_tried"] = {"version": ready["version"], "at": self.now()}
+        self.config.save_now()       # (the restart for the install comes right after: keep this first)
         up.start(show_window=False)
         return "install"
 

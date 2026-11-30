@@ -429,12 +429,14 @@ function stageSay(text) {
 }
 
 async function setStage(id, span) {
-  if (span) ST.pending[id] = { start: span[0], end: span[1], layer: span[2], custom: true };
+  const mine = span ? { start: span[0], end: span[1], layer: span[2], custom: true } : undefined;
+  if (mine) ST.pending[id] = mine;
   else delete ST.pending[id];
+  const release = () => { if (ST.pending[id] === mine) delete ST.pending[id]; };   // (a newer move of this light keeps its own marker)
   const r = await callRaw("set_stage", id, span);
-  if (!r.ok) { delete ST.pending[id]; toast(r.error, true); }
+  if (!r.ok) { release(); toast(r.error, true); }
   await refresh(true);
-  delete ST.pending[id];
+  release();
   renderStage();
 }
 
@@ -573,11 +575,11 @@ function bindStage() {
   pollLive();
 }
 
-/* What the lights running an app effect show right now: about 14 times a second while any does. */
+/* What the lights running an app effect show right now: about 14 times a second while any does, on Home and the light show (the pages that draw it). */
 async function pollLive() {
   let wait = 400;
   try {
-    const running = S.data && !document.hidden && visible().some(d => d.online && d.state.on && d.state.mode === "effect");
+    const running = S.data && !document.hidden && (S.page === "home" || S.page === "show") && visible().some(d => d.online && d.state.on && d.state.mode === "effect");
     if (running) {
       const r = await callRaw("get_live");
       if (r && r.ok) ST.live = r.result || {};
