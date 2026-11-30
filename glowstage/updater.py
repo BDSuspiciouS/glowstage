@@ -259,43 +259,105 @@ def _files(folder: Path) -> list[Path]:
     return [p.relative_to(folder) for p in folder.rglob("*") if p.is_file()]
 
 
+MARKER = "INSTALLING.json"      # in _old while an install is under way: what moves, so a cut-off one can be undone
+
+
+def _replace(src: Path, dst: Path, attempts: int) -> None:
+    """Move a file (over what is there), a few tries: a virus scanner may hold it for a moment."""
+    for i in range(attempts):
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(src, dst)
+            return
+        except OSError:
+            if i == attempts - 1:
+                raise
+            time.sleep(0.5)
+
+
+def _still_running(pid: int, marker: Path) -> bool:
+    """Another process is busy installing right now (its marker is fresh and it is alive): hands off."""
+    try:
+        if pid == os.getpid() or time.time() - marker.stat().st_mtime > 15 * 60:    # (an old marker: the pid may be reused)
+            return False
+        import ctypes
+        from ctypes import wintypes as wt
+        k32 = ctypes.WinDLL("kernel32")
+        k32.OpenProcess.restype = wt.HANDLE
+        handle = k32.OpenProcess(0x00100000, False, pid)        # SYNCHRONIZE
+        if not handle:
+            return False
+        alive = k32.WaitForSingleObject(handle, 0) == 0x102     # WAIT_TIMEOUT: it hasn't ended
+        k32.CloseHandle(handle)
+        return alive
+    except Exception:
+        return False
+
+
+def recover_interrupted(target: Path = INSTALL_DIR, attempts: int = 10) -> str | None:
+    """An install that was cut off (power cut, process killed) leaves _old with its marker: put the old
+    files back and take the half-placed new ones away. Safe to run again if this is cut off too: the
+    marker goes last. Returns the version that was cut off, or None (nothing to do, or it didn't work)."""
+    old_dir = target / "_old"
+    marker = old_dir / MARKER
+    try:
+        info = json.loads(marker.read_text(encoding="utf-8"))
+        if _still_running(int(info.get("pid", 0)), marker):
+            return None
+        replaces, adds = [Path(r) for r in info["replaces"]], [Path(r) for r in info["adds"]]
+        if any(r.is_absolute() or ".." in r.parts for r in replaces + adds):
+            raise ValueError("odd file name")
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        log.error("Update: _old holds an install marker that can't be read (%s); leaving it alone", e)
+        return None
+    log.warning("Update %s was cut off halfway; putting the old version back", info.get("version", "?"))
+    try:
+        for rel in adds:
+            (target / rel).unlink(missing_ok=True)
+        for rel in replaces:
+            if (old_dir / rel).is_file():       # (not there: it never moved, the old one is still in place)
+                _replace(old_dir / rel, target / rel, attempts)
+    except OSError as e:
+        log.error("Update: couldn't put the old version back (%s); will try again at the next start", e)
+        return None
+    marker.unlink(missing_ok=True)
+    shutil.rmtree(old_dir, ignore_errors=True)
+    return str(info.get("version", ""))
+
+
 def install(source: Path, target: Path, attempts: int = 10) -> bool:
     """Copy the app in `source` over the one in `target`. The old files move aside into
-    target/_old first, and come back if anything fails. True when the new version is in place."""
+    target/_old first, and come back if anything fails or the install is cut off (see
+    recover_interrupted). True when the new version is in place."""
     old_dir = target / "_old"
+    recover_interrupted(target, attempts)        # (an earlier cut-off install comes first)
+    if (old_dir / MARKER).exists():
+        log.error("Update: the old version of an earlier install can't be put back yet; not installing")
+        return False
     shutil.rmtree(old_dir, ignore_errors=True)
-    moved: list[Path] = []      # old files now in _old
-    added: list[Path] = []      # new files where there was none
+    # (the exe moves last: until then the old app can still start)
+    files = sorted(_files(source), key=lambda r: r.parts == (EXE,))
+    replaces = [r for r in files if (target / r).exists()]
+    adds = [r for r in files if r not in replaces]
     try:
-        for rel in _files(source):
+        old_dir.mkdir(parents=True, exist_ok=True)
+        tmp = old_dir / (MARKER + ".tmp")
+        tmp.write_text(json.dumps({"version": VERSION, "pid": os.getpid(), "replaces": [r.as_posix() for r in replaces],
+                                   "adds": [r.as_posix() for r in adds]}), encoding="utf-8")
+        os.replace(tmp, old_dir / MARKER)        # (all or nothing: a half-written marker never counts)
+        for rel in files:
             dst = target / rel
-            if dst.exists():
-                for i in range(attempts):        # (a virus scanner may hold a file for a moment)
-                    try:
-                        (old_dir / rel).parent.mkdir(parents=True, exist_ok=True)
-                        os.replace(dst, old_dir / rel)
-                        moved.append(rel)
-                        break
-                    except OSError:
-                        if i == attempts - 1:
-                            raise
-                        time.sleep(0.5)
-            else:
-                added.append(rel)
+            if rel in replaces:
+                _replace(dst, old_dir / rel, attempts)
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source / rel, dst)
     except OSError as e:
         log.error("Update: couldn't install (%s); putting the old version back", e)
-        for rel in added:
-            (target / rel).unlink(missing_ok=True)
-        for rel in moved:
-            try:
-                os.replace(old_dir / rel, target / rel)
-            except OSError as e2:
-                log.error("Update: couldn't put back %s: %s", rel, e2)
-        if not any(p.is_file() for p in old_dir.rglob("*")):
-            shutil.rmtree(old_dir, ignore_errors=True)
+        recover_interrupted(target, attempts)
         return False
+    (old_dir / MARKER).unlink(missing_ok=True)   # (done: now _old is just leftovers)
     shutil.rmtree(old_dir, ignore_errors=True)
     return True
 
@@ -328,7 +390,8 @@ def clean_up() -> None:
                 for item in UPDATE_DIR.iterdir():
                     if item.resolve() not in keep:
                         shutil.rmtree(item, ignore_errors=True) if item.is_dir() else item.unlink(missing_ok=True)
-        shutil.rmtree(INSTALL_DIR / "_old", ignore_errors=True)
+        if not (INSTALL_DIR / "_old" / MARKER).exists():      # (marked: a cut-off install, kept to be put back)
+            shutil.rmtree(INSTALL_DIR / "_old", ignore_errors=True)
     except OSError:
         pass
 
@@ -396,6 +459,8 @@ class AutoUpdate:
             return "download"
         if not self.may_restart():
             return ""
+        if self.cut_off_lately(ready["version"]):
+            return ""
         tried = self.online.cache.get("install_tried") or {}
         if tried.get("version") == ready["version"] and self.now() - float(tried.get("at", 0)) < RETRY_AFTER:
             return ""                # (it was put in and this is still the old version: it didn't take. Not again today)
@@ -410,11 +475,22 @@ class AutoUpdate:
         return (idle is not None and idle >= IDLE_AFTER and not self.busy() and not self.away()
                 and bool(self.config["settings"].get("restore_on_launch", True)))
 
+    def note_cut_off(self, version: str) -> None:
+        """An install of this version was cut off and the old one is back: not again today (it can't loop)."""
+        self.online.cache["install_cut_off"] = {"version": version, "at": self.now()}
+        self.config.save_now()
+
+    def cut_off_lately(self, version: str) -> bool:
+        cut = self.online.cache.get("install_cut_off") or {}
+        return cut.get("version") == version and self.now() - float(cut.get("at", 0)) < RETRY_AFTER
+
     def install_on_quit(self, windows_shutdown: bool = False) -> bool:
         """Glowstage is being quit: when a checked download is waiting, let it swap in once we have
         closed. Not in a Windows shutdown: that one waits for the next start."""
         ready = ready_update()
         if not self.enabled or windows_shutdown or ready is None or self.updater.state == "installing":
+            return False
+        if self.cut_off_lately(ready["version"]):
             return False
         log.info("Automatic update: installing %s while Glowstage quits", ready["version"])
         self.updater.launch_install(ready["exe"], show_window=False, stay_closed=True)

@@ -617,6 +617,8 @@ class DeviceManager:
             dev.cap = self.night.cap_for(dev_id)
             st = self.states.get(dev_id)
             again = self.workers.get(dev_id) if st is not None and st.on and dev.online else None
+            if again is not None:
+                st = self.micmute.effective(dev_id, st)    # (the red of the mute or the glow stays, under the new ceiling)
         if again is not None:
             again.submit(st)            # (so the light takes or loses the ceiling now)
         self.config.save_soon()
@@ -1490,7 +1492,8 @@ class DeviceManager:
         (app.py): the effects run again and every light gets its own state back."""
         self.engine.restart()
         with self.lock:
-            again = [(self.workers[i], st) for i, st in self.states.items() if i in self.workers and i in self.devices]
+            again = [(self.workers[i], self.micmute.effective(i, st)) for i, st in self.states.items()
+                     if i in self.workers and i in self.devices]     # (the red of the mute and the glow come back with them)
         for worker, st in again:
             worker.submit(st, instant=True)
         self._changed()
@@ -1613,7 +1616,9 @@ class DeviceManager:
                 if order != "RGB":
                     table[dev_id]["order"] = order
             self._balance_device(dev)
-            shown = self._white.get(dev_id) or self.states.get(dev_id)
+            shown = self._white.get(dev_id)
+            if shown is None:       # (not the white of the balance window: that is what the person looks at)
+                shown = self.micmute.effective(dev_id, self.states.get(dev_id))    # (the red of the mute or the glow stays)
             worker = self.workers.get(dev_id)
         self.config.save_soon()
         # What a solid light shows is sent again so you see the change at once; an effect
@@ -1639,7 +1644,7 @@ class DeviceManager:
             else:
                 if self._white.pop(dev_id, None) is None:
                     return
-                white = state
+                white = self.micmute.effective(dev_id, state)    # (back to its look, or the red or the glow it should show)
         if worker is not None and white is not None:
             worker.submit(white, instant=True)   # (a change made meanwhile is in self.states: that wins)
 
@@ -1700,6 +1705,7 @@ class DeviceManager:
             self._test_step.pop(dev_id, None)
             self._white.pop(dev_id, None)
             worker, state = self.workers.get(dev_id), self.states.get(dev_id)
+            state = self.micmute.effective(dev_id, state)    # (the red of the mute or the glow comes back after the test)
         if restore and worker is not None and state is not None:
             worker.submit(state, instant=True)
 
@@ -1747,6 +1753,7 @@ class DeviceManager:
             with self.lock:
                 self._identifying.discard(dev_id)
                 worker, st = self.workers.get(dev_id), self.states.get(dev_id)
+                st = self.micmute.effective(dev_id, st)    # (the red of the mute or the glow, when the light shows one)
             if worker is not None and st is not None:
                 worker.submit(st, instant=True)   # the light's real state now: a change made meanwhile wins
 
@@ -1811,7 +1818,9 @@ class DeviceManager:
         self.openrgb.save_zone_size(dev_id, index, size)
         self.config.save_soon()
         dev = self.devices[dev_id]
-        self.workers[dev_id].submit(self.states[dev_id])
+        with self.lock:
+            st = self.micmute.effective(dev_id, self.states[dev_id])
+        self.workers[dev_id].submit(st)
         dev.error = None
         self._changed()
 

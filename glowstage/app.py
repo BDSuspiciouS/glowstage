@@ -19,7 +19,7 @@ from .config import Config
 from .hotkeys import Hotkeys
 from .online import Online
 from .remote import Remote
-from .updater import AutoUpdate, Updater
+from .updater import AutoUpdate, Updater, recover_interrupted
 from .icon import icon_file
 from .manager import DeviceManager
 from .paths import APP_DIR, APP_NAME, INSTALL_DIR, UI_DIR, VERSION, launch_command
@@ -66,6 +66,10 @@ class App:
         return bool(m.show_running() or m.automations.active or m.focus.active or m.breathe.active or m.newyear.active or m.sleep.until)
 
     def run(self) -> None:
+        # An install that was cut off (power cut, killed) is undone first: the old files come back.
+        cut = recover_interrupted()
+        if cut is not None:
+            self.autoupdate.note_cut_off(cut)
         # A new version that was waiting when Windows shut down goes in before anything else starts.
         if self.autoupdate.install_at_start(show_window=not self.start_minimized,
                                             after_update=bool(self.update_result)):
