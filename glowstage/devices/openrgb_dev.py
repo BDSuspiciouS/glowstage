@@ -628,7 +628,9 @@ class OpenRGBProvider:
 
     def save_zone_size(self, dev_id: str, index: int, size: int) -> None:
         dev = self.devices[dev_id]
-        zone = next(z for z in dev.zones() if z["index"] == index)
+        zone = next((z for z in dev.zones() if z["index"] == index), None)
+        if zone is None:
+            raise ValueError("That light has no such zone")
         size = max(zone["min"], min(zone["max"], int(size)))
         dev.resize_zone(index, size)
         self.settings.setdefault("zone_sizes", {}).setdefault(dev.parent_key, {})[zone["name"]] = size

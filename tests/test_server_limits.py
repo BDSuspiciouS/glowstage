@@ -116,7 +116,7 @@ class AtOnce(unittest.TestCase):
             third.sendall(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
             try:
                 got = third.recv(100)
-            except ConnectionResetError:
+            except (ConnectionResetError, ConnectionAbortedError):     # (Windows may say it either way)
                 got = b""
             self.assertEqual(got, b"")                # (closed without an answer)
             self.assertEqual(len(started), 2)

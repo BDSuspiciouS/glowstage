@@ -78,6 +78,7 @@ class Online:
         self.config = config
         self.on_change = on_change
         self._stop = threading.Event()
+        self._now: threading.Thread | None = None   # the check started by hand (check_now), while it runs
 
     @property
     def cache(self) -> dict:
@@ -90,7 +91,10 @@ class Online:
         self._stop.set()
 
     def check_now(self) -> None:
-        threading.Thread(target=self._check, name="online-now", daemon=True).start()
+        if self._now is not None and self._now.is_alive():
+            return      # (a double click: the check that is running answers it)
+        self._now = threading.Thread(target=self._check, name="online-now", daemon=True)
+        self._now.start()
 
     def _run(self) -> None:
         if self._stop.wait(20):          # let the app start first

@@ -14,7 +14,7 @@ from typing import Callable, NamedTuple
 from . import apploopback, genre_install
 from .audio import DEFAULT_MIC, clean_source
 from .config import Config
-from .devices import asrock_gpu, qmk_keyboard
+from .devices import asrock_gpu, dmx, qmk_keyboard
 from .automations import Automations, clean_app_looks
 from .away import Away
 from .lockkeys import LockKeys
@@ -2158,6 +2158,7 @@ class DeviceManager:
         hub = self.hubs.get(hub_id)
         if hub is None or hub.kind != "dmx":
             raise ValueError("Not a DMX universe")
+        fixtures = dmx.clean_fixtures(fixtures)      # (checked first: the lights of this universe are only replaced by ones that can exist)
         self.config["devices"][hub_id]["fixtures"] = fixtures
         hub.entry["fixtures"] = fixtures
         with self.lock:
@@ -2166,7 +2167,7 @@ class DeviceManager:
                 worker = self.workers.pop(old, None)
                 if worker is not None:
                     worker.stop()
-        for dev in hub.set_fixtures(fixtures):
+        for dev in hub.set_fixtures(fixtures).values():
             self._register(dev)
             self._connect_async(dev)
         self.config.save_soon()

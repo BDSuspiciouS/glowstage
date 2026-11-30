@@ -210,6 +210,86 @@ class PhoneCatchesUp(unittest.TestCase):
     def test_state_stays_small(self):
         self.assertLess(len(json.dumps(self.get("/api/state"))), 6000)
 
+    # ---- why did my lights change? ------------------------------------------------------------
+
+    def test_the_state_carries_only_the_newest_change(self):
+        self.post({"do": "brightness", "value": 30})
+        self.post({"do": "color", "color": "#ff0000"})
+        last = self.get("/api/state")["lastChange"]
+        self.assertEqual(set(last), {"at", "what", "by"})
+        self.assertEqual(last["by"], "Phone")
+        self.assertEqual(last, self.m.last_change())
+        self.assertNotIn("changes", self.get("/api/state"))             # (the list is asked for when it opens)
+
+    def test_the_list_is_newest_first_and_says_who(self):
+        self.post({"do": "brightness", "value": 30})
+        self.post({"do": "color", "color": "#ff0000"})
+        body = self.get("/api/changes")
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["changes"], self.m.change_log())
+        self.assertEqual(body["changes"][0], self.get("/api/state")["lastChange"])
+        self.assertGreaterEqual(len(body["changes"]), 2)
+        self.assertEqual({c["by"] for c in body["changes"][:2]}, {"Phone"})
+        self.assertLessEqual(len(body["changes"]), 30)
+
+    def test_nothing_changed_yet(self):
+        self.m._changes.clear()
+        self.assertIsNone(self.get("/api/state")["lastChange"])
+        self.assertEqual(self.get("/api/changes")["changes"], [])
+
+    def test_the_list_needs_the_key(self):
+        for key in ("", "wrong"):
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(f"{self.base}/api/changes?k={key}", timeout=5)
+            self.assertEqual(e.exception.code, 403)
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(f"{self.base}/api/changes", timeout=5)
+        self.assertEqual(e.exception.code, 403)
+
+    def test_the_list_takes_no_post_and_odd_asks_get_a_plain_400(self):
+        req = urllib.request.Request(f"{self.base}/api/changes?k={self.key}", data=b"{}", headers={"Content-Type": "application/json"})
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(req, timeout=5)
+        self.assertEqual(e.exception.code, 404)                          # (the list is read-only: a POST is not a route)
+        for body in ({"do": "changes"}, {"do": "change_log"}, {"do": ["changes"]}):
+            with self.subTest(body=body):
+                self.assertEqual(self.refused(body), "Unknown action")
+
+    # ---- undo, redo and pausing the automatic looks ----------------------------------------------
+
+    def test_undo_and_redo_from_the_phone(self):
+        self.post({"do": "color", "color": "#ff0000"})
+        self.assertTrue(self.get("/api/state")["canUndo"])
+        self.assertFalse(self.get("/api/state")["canRedo"])
+        self.assertEqual(self.refused({"do": "redo"}), "There's nothing to redo")
+        state = self.post({"do": "undo"})["state"]
+        self.assertTrue(state["canRedo"])
+        self.assertEqual(self.m.states["lamp"].color, "#123456")
+        self.post({"do": "redo"})
+        self.assertEqual(self.m.states["lamp"].color, "#ff0000")
+
+    def test_pause_the_automatic_looks(self):
+        for choice in ("hour", "tomorrow"):
+            with self.subTest(choice=choice):
+                self.m.automations.resume()
+                state = self.post({"do": "pause", "for": choice})["state"]
+                self.assertGreater(self.m.automations.paused_until(), 0)
+                self.assertEqual([n["id"] for n in state["notes"]], ["paused"])
+        self.m.automations.resume()
+        for odd in ("week", "", None, 60, ["hour"], {"a": 1}, True):
+            with self.subTest(odd=odd):
+                self.assertEqual(self.refused({"do": "pause", "for": odd}), "Pause for an hour or until tomorrow")
+        self.refused({"do": "pause"})
+        self.assertEqual(self.m.automations.paused_until(), 0)
+
+    def test_redo_and_pause_need_the_key(self):
+        for body in ({"do": "redo"}, {"do": "pause", "for": "hour"}):
+            for key in ("", "wrong"):
+                with self.assertRaises(urllib.error.HTTPError) as e:
+                    self.post(body, key)
+                self.assertEqual(e.exception.code, 403)
+        self.assertEqual(self.m.automations.paused_until(), 0)
+
 
 class PhonePage(unittest.TestCase):
     def setUp(self):
@@ -230,6 +310,26 @@ class PhonePage(unittest.TestCase):
         for ident in ("sound", "find"):
             self.assertIn(f'id="{ident}"', self.html)
         self.assertRegex(self.html, r'id="sound"[^>]*role="switch"[^>]*aria-labelledby="sound-name"')
+
+    def test_the_change_line_and_list_have_names(self):
+        for ident in ("last-change", "changes", "changes-list", "changes-close", "undo", "redo", "pause-hour", "pause-tomorrow"):
+            self.assertIn(f'id="{ident}"', self.html)
+        self.assertRegex(self.html, r'id="last-change"[^>]*aria-expanded="false"[^>]*aria-controls="changes"')
+        self.assertRegex(self.html, r'id="changes-list" role="list"')
+        self.assertIn('"/api/changes"', self.html)
+
+    def test_the_change_line_reads_like_the_window(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node isn't installed")
+        script = re.search(r"<script>(.*)</script>", self.html, re.S).group(1)
+        line = re.search(r"const changeLine = [^\n]+", script).group(0)
+        probe = "const clock = s => 'T' + s;\n" + line + "\nconsole.log(changeLine({what: 'Preset Cozy', by: 'Phone', at: 5}));"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "line.js"
+            path.write_text(probe, encoding="utf-8")
+            done = subprocess.run([node, str(path)], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "Preset Cozy · Phone · T5"), done.stderr)
 
     def test_server_text_never_goes_through_innerhtml(self):
         for use in re.findall(r"innerHTML\s*=\s*([^;]+);", self.html):

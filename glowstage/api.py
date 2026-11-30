@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import datetime
 import functools
+import inspect
 import logging
 import re
 import threading
@@ -21,9 +22,11 @@ from .away import SCOPES
 from .gamekeys import clean_more
 from .lockkeys import clean_color, clean_which
 from .micmute import clean_key as clean_mic_key, clean_light as clean_mic_light
+from .config import DEFAULTS
+from .state import MODES
 from .sun import SUN
 
-log = logging.getLogger(__name__)
+log =logging.getLogger(__name__)
 
 FILE_TYPES = ("Glowstage settings (*.json)", "All files (*.*)")
 PICTURE_TYPES = ("Pictures (*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif)", "All files (*.*)")
@@ -41,16 +44,116 @@ def _documents() -> str:
     return str(docs if docs.is_dir() else Path.home())
 
 
+# Python's own words for "that value is the wrong kind" (int("abc"), float(None) ...): not for a person to read.
+_PYTHON_WORDS = re.compile(r"invalid literal|could not convert|cannot convert|unable to convert|not enough values|too many values|math domain|"
+                           r"must be (?:str|an integer|a real number|int|real number|string|bytes)|argument must be|unhashable|"
+                           r"not (?:subscriptable|iterable|callable)|no attribute", re.I)
+# What a value of the wrong kind raises deeper in (a deliberate refusal is a ValueError or RuntimeError with its own words).
+_WRONG_KIND = (TypeError, AttributeError, KeyError, IndexError, StopIteration, OverflowError, ZeroDivisionError, UnicodeError)
+NOT_UNDERSTOOD = "Glowstage couldn't use what the window sent. Reload the window (or restart Glowstage) and try again."
+
+
+# Settings that set_setting leaves alone: the keys, the microphone, the OBS scenes, the town, the sound alerts, the night limit,
+# quiet hours, Someone's home, the colors and the pause have calls of their own, and the rest Glowstage keeps itself.
+OWN_CALLS = ("hotkey_keys", "show_input", "obs_scenes", "weather_place", "sound_alerts", "night_limit", "quiet_hours", "presence",
+             "presence_before", "show_colors", "recent_colors", "auto_paused_until", "night_skip_until", "active_preset", "first_run",
+             "support_asked", "seen_version", "presets_version")
+
+NAME_MOST = 40      # the window's name fields (a preset, a light) stop at 40 letters
+
+
+def _short(name, what: str) -> str:
+    """A name typed in a field: text, 40 letters at most (the field stops there too)."""
+    if not isinstance(name, str):
+        raise ValueError(f"Give the {what} a name")
+    if len(name.strip()) > NAME_MOST:
+        raise ValueError(f"A {what} name can be {NAME_MOST} letters at most")
+    return name
+
+
+def _number(value, lo: int, hi: int, what: str) -> int:
+    """A whole number from a slider or a field (40, 40.7 or "40"), brought within lo..hi as a slider would.
+    Not None, "abc", NaN or infinity."""
+    try:
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            raise ValueError
+        number = float(value)
+        if number != number or abs(number) == float("inf"):
+            raise ValueError
+    except (ValueError, OverflowError):
+        raise ValueError(f"{what} is a number from {lo} to {hi}") from None
+    return int(round(min(hi, max(lo, number))))
+
+
+def _flag(value) -> bool:
+    """A switch: on or off, nothing else (the text "false" or "abc" would count as on)."""
+    if value not in (True, False):
+        raise ValueError("Choose on or off")
+    return bool(value)
+
+
+def _hex(value) -> str:
+    """A color as #rrggbb in lower case (#f80 and ff8800 are fine too, as the lights read them)."""
+    color = value.strip().lower().lstrip("#") if isinstance(value, str) else ""
+    if re.fullmatch(r"[0-9a-f]{3}", color):
+        color = "".join(c * 2 for c in color)
+    if not re.fullmatch(r"[0-9a-f]{6}", color):
+        raise ValueError("Use a hex color like #ff8800")
+    return "#" + color
+
+
+def _look(patch) -> dict:
+    """A look from the window (color, brightness, effect ...), checked before any light gets it: a number
+    within its range, a color as #rrggbb, a mode from the list. (A light's saved look must stay readable.)"""
+    if not isinstance(patch, dict):
+        raise ValueError(NOT_UNDERSTOOD)
+    out = dict(patch)
+    for key, lo, hi in (("brightness", 0, 100), ("speed", 1, 100), ("pulse", 0, 100)):
+        if key in out:
+            out[key] = _number(out[key], lo, hi, key.capitalize())
+    for key in ("color", "color2", "paint_base"):
+        if key in out:
+            out[key] = _hex(out[key])
+    if "on" in out:
+        if out["on"] not in (True, False):
+            raise ValueError("Choose on or off")
+        out["on"] = bool(out["on"])
+    if "mode" in out and out["mode"] not in MODES:
+        raise ValueError("Choose a look from the list")
+    if "effect" in out and not (isinstance(out["effect"], str) and 0 < len(out["effect"]) <= 64):
+        raise ValueError("Choose a look from the list")
+    if "native" in out and not (out["native"] is None or (isinstance(out["native"], str) and len(out["native"]) <= 120)
+                                or (isinstance(out["native"], int) and not isinstance(out["native"], bool))):
+        raise ValueError("Choose a look from the list")
+    if "palette" in out and not (out["palette"] is None or (isinstance(out["palette"], int) and not isinstance(out["palette"], bool))):
+        raise ValueError("Choose a palette from the list")
+    if "my_colors" in out:      # your own colors for the looks: none, or 2 to 5 as #rrggbb
+        out["my_colors"] = show.clean_show_colors(out["my_colors"])
+    if "paint" in out and not isinstance(out["paint"], dict):
+        raise ValueError(NOT_UNDERSTOOD)
+    return out
+
+
 def _safe(fn):
+    shape = inspect.signature(fn)
+
     @functools.wraps(fn)
     def wrapper(self, *args):
         try:
+            try:
+                shape.bind(self, *args)     # (a window a version behind or ahead sends too few or too many)
+            except TypeError:
+                raise ValueError(NOT_UNDERSTOOD) from None
             # (every call from the window is you: a change nobody else claims is logged that way)
             manager = getattr(self._app, "manager", None)
             with webfix.track(fn.__name__), (manager.cause("You, in the window") if isinstance(manager, DeviceManager) else contextlib.nullcontext()):
                 result = fn(self, *args)
             return {"ok": True, "result": result}
         except Exception as e:
+            if isinstance(e, _WRONG_KIND) or (isinstance(e, ValueError) and _PYTHON_WORDS.search(str(e))):
+                log.warning("api %s failed on what the window sent: %s: %s", fn.__name__, type(e).__name__, e,
+                            exc_info=not isinstance(e, ValueError))
+                return {"ok": False, "error": NOT_UNDERSTOOD}
             log.warning("api %s failed: %s", fn.__name__, e)
             return {"ok": False, "error": friendly_error(e) if isinstance(e, OSError) else str(e)}
     return wrapper
@@ -61,10 +164,18 @@ class Api:
         self._app = app  # underscore: pywebview must not expose this to JS
         self._picked_file = None    # the settings file chosen to load (Setup → Backups)
         self._check_run = None      # the latest "Check my setup" (setup_check.Run)
+        self._restarting = False    # a restart is on its way (a second click must not start another)
+        self._openrgb_busy = threading.Lock()   # held while OpenRGB is being restarted
 
     @property
     def _m(self):
         return self._app.manager
+
+    def _light(self, dev_id) -> str:
+        """The id of a light (or hub) Glowstage has right now."""
+        if not isinstance(dev_id, str) or not (dev_id in self._m.devices or dev_id in self._m.hubs):
+            raise ValueError("That light isn't there any more")
+        return dev_id
 
     @_safe
     def get_state(self, since=None):
@@ -121,7 +232,10 @@ class Api:
 
     @_safe
     def set_stage(self, dev_id, span):
-        self._m.set_stage(dev_id, span)
+        if span is not None and not (isinstance(span, (list, tuple)) and 2 <= len(span) <= 3
+                                     and all(isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf") for v in span[:2])):
+            raise ValueError("A light's place on the stage is a start and an end")
+        self._m.set_stage(self._light(dev_id), span)
 
     @_safe
     def reset_stage(self):
@@ -251,6 +365,8 @@ class Api:
 
     @_safe
     def set_show_excluded(self, ids):
+        if ids is not None and not (isinstance(ids, (list, tuple)) and all(isinstance(i, str) and len(i) <= 200 for i in ids)):
+            raise ValueError(NOT_UNDERSTOOD)
         self._m.set_show_excluded(ids)
 
     @_safe
@@ -261,7 +377,7 @@ class Api:
 
     @_safe
     def set_show_sync(self, ms):
-        self._m.set_show_sync(ms)
+        self._m.set_show_sync(None if ms is None else _number(ms, -1000, 1000, "The delay"))     # (None: back to the automatic guess)
 
     @_safe
     def show_inputs(self):
@@ -287,7 +403,7 @@ class Api:
     @_safe
     def remote_set(self, on):
         """Setup → Phone remote: listen on the home network for the phone page, or stop."""
-        self._app.remote.set_on(bool(on))
+        self._app.remote.set_on(_flag(on))
 
     @_safe
     def remote_new_link(self):
@@ -311,6 +427,8 @@ class Api:
     @_safe
     def setup_check_start(self):
         """Setup → App → Check my setup: run the checks (on their own threads, within a few seconds)."""
+        if self._check_run is not None and not self._check_run.done:
+            return      # (a double click: the checks that are running are the ones to wait for)
         self._check_run = setup_check.Run(self._app).start()
 
     @_safe
@@ -384,8 +502,21 @@ class Api:
         self._load(backups.from_elsewhere(data, self._app.config.data))     # (this PC's OpenRGB, remote, connections stay)
 
     def _load(self, data):
+        if self._restarting:
+            raise ValueError("Glowstage is already restarting")
         self._app.config.replace(data)
-        threading.Timer(0.3, self._app.restart, kwargs={"show": True}).start()
+        self._restart_soon()
+
+    def _restart_soon(self):
+        """Answer the page first; the restart comes a moment later (once, however often it is asked for)."""
+        self._restarting = True
+
+        def go():
+            try:
+                self._app.restart(show=True)
+            finally:
+                self._restarting = False     # (it didn't happen after all: the next try may)
+        threading.Timer(0.3, go).start()
 
     @_safe
     def whats_new_seen(self):
@@ -411,6 +542,8 @@ class Api:
             s["support_asked"] = "later:" + (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
         elif answer in ("never", "done"):
             s["support_asked"] = answer
+        else:
+            raise ValueError("Choose Later, Never or Done")
         self._app.config.save_soon()
 
     @_safe
@@ -430,8 +563,11 @@ class Api:
 
     @_safe
     def update(self, ids, patch, named=False):
-        if "my_colors" in patch:    # your own colors for the looks: none, or 2 to 5 as #rrggbb
-            patch = {**patch, "my_colors": show.clean_show_colors(patch["my_colors"])}
+        patch = _look(patch)
+        if ids is not None and not (isinstance(ids, (list, tuple)) and all(isinstance(i, str) for i in ids)):
+            raise ValueError(NOT_UNDERSTOOD)
+        if ids and not any(i in self._m.devices for i in ids):
+            raise ValueError("That light isn't there any more")
         # Everything (or a group) on or off, or a new effect: something to undo. (Not every step
         # of a slider, nor one light's own power button.)
         if "mode" in patch or "effect" in patch or (set(patch) <= {"on"} and (not ids or len(ids) > 1)):
@@ -444,7 +580,7 @@ class Api:
     @_safe
     def set_locked(self, dev_id, locked):
         """Leave a light alone (it changes only when you change it yourself), or let Glowstage change it again."""
-        self._m.set_locked(dev_id, bool(locked))
+        self._m.set_locked(dev_id, _flag(locked))
 
     @_safe
     def change_log(self):
@@ -479,10 +615,11 @@ class Api:
 
     @_safe
     def native_options(self, dev_id):
-        return self._m.native_options(dev_id)
+        return self._m.native_options(self._light(dev_id))
 
     @_safe
     def apply_preset(self, name):
+        self._known_preset(name)       # (one that was just deleted or renamed: an error, not a silent nothing that also ends Redo)
         self._m.remember(f"Preset {name}")
         self._m.apply_preset(name)
 
@@ -523,15 +660,15 @@ class Api:
 
     @_safe
     def save_preset(self, name, ids=None):
-        self._m.save_preset(name, ids)
+        self._m.save_preset(_short(name, "preset"), ids)
 
     @_safe
     def rename_preset(self, old, new):
-        self._m.rename_preset(old, new)
+        self._m.rename_preset(old, _short(new, "preset"))
 
     @_safe
     def move_preset(self, name, step):
-        self._m.move_preset(name, step)
+        self._m.move_preset(name, _number(step, -1000, 1000, "The step"))
 
     @_safe
     def duplicate_preset(self, name):
@@ -539,7 +676,7 @@ class Api:
         return self._m.duplicate_preset(name)
 
     def _known_preset(self, name) -> str:
-        if name not in self._m.preset_names():
+        if not isinstance(name, str) or name not in self._m.preset_names():
             raise ValueError("There's no such preset")
         return name
 
@@ -588,27 +725,27 @@ class Api:
 
     @_safe
     def move_group(self, name, step):
-        self._m.move_group(name, max(-1, min(1, int(step))))
+        self._m.move_group(name, _number(step, -1, 1, "The step"))
 
     @_safe
     def group_power(self, name, on):
         """A group's lights on or off (Undo takes it back, even for a group of one light)."""
-        return self._m.set_group_power(name, bool(on))    # (how many lights it left alone)
+        return self._m.set_group_power(name, _flag(on))    # (how many lights it left alone)
 
     @_safe
     def group_brightness(self, name, value):
         """The brightness of a group's lights that are on (a slider: no Undo for each step)."""
-        return self._m.set_group_brightness(name, value, undo=False)
+        return self._m.set_group_brightness(name, _number(value, 1, 100, "Brightness"), undo=False)
 
     @_safe
     def group_look(self, name, patch):
         """A color or an effect for a group's lights, as one change."""
-        return self._m.set_group_look(name, patch)
+        return self._m.set_group_look(name, _look(patch))
 
     @_safe
     def nudge_brightness(self, delta):
         """Every light that is on a bit brighter or darker (the + and - keys in the window)."""
-        self._m.nudge_brightness(max(-100, min(100, int(delta))))
+        self._m.nudge_brightness(_number(delta, -100, 100, "The step"))
 
     @_safe
     def delete_preset(self, name):
@@ -636,11 +773,16 @@ class Api:
 
     @_safe
     def rename(self, dev_id, name):
-        self._m.rename(dev_id, name)
+        self._m.rename(self._light(dev_id), _short(name, "light"))
 
     @_safe
     def set_hidden(self, dev_id, hidden):
-        self._m.set_hidden(dev_id, bool(hidden))
+        hidden = _flag(hidden)
+        if hidden:
+            self._light(dev_id)      # (a light that isn't there can't be hidden; one that is gone may be shown again)
+        elif not isinstance(dev_id, str):
+            raise ValueError("That light isn't there any more")
+        self._m.set_hidden(dev_id, hidden)
 
     @_safe
     def identify(self, dev_id):
@@ -664,7 +806,7 @@ class Api:
     @_safe
     def color_test(self, dev_id, on):
         """Red, green, blue on one light while its Balance window is open (off: back as it was)."""
-        self._m.color_test(dev_id, bool(on))
+        self._m.color_test(dev_id, _flag(on))
 
     @_safe
     def color_test_step(self, dev_id):
@@ -674,7 +816,7 @@ class Api:
     @_safe
     def show_white(self, dev_id, on):
         """A plain white on one light while its Balance window is open (off: back as it was)."""
-        self._m.show_white(dev_id, bool(on))
+        self._m.show_white(dev_id, _flag(on))
 
     @_safe
     def forget(self, dev_id):
@@ -682,13 +824,24 @@ class Api:
 
     @_safe
     def resize_zone(self, dev_id, index, size):
-        self._m.resize_zone(dev_id, int(index), int(size))
+        if not isinstance(dev_id, str) or dev_id not in self._m.openrgb.devices:
+            raise ValueError("That light's zones can't be resized")
+        self._m.resize_zone(dev_id, _number(index, 0, 1000, "The zone"), _number(size, 0, 100000, "The size"))
 
     @_safe
     def openrgb_restart(self, elevated):
-        self._app.config["openrgb"]["elevated"] = bool(elevated)
+        elevated = _flag(elevated)
+        if not self._openrgb_busy.acquire(blocking=False):
+            raise ValueError("OpenRGB is restarting: wait a moment")      # (a double click: it is stopped and started twice otherwise)
+        self._app.config["openrgb"]["elevated"] = elevated
         self._app.config.save_soon()
-        threading.Thread(target=self._m.openrgb.restart, args=(bool(elevated),), daemon=True).start()
+
+        def go():
+            try:
+                self._m.openrgb.restart(elevated)
+            finally:
+                self._openrgb_busy.release()
+        threading.Thread(target=go, daemon=True).start()
 
     @_safe
     def openrgb_install(self):
@@ -700,7 +853,7 @@ class Api:
     @_safe
     def steelseries_set(self, on, types):
         """Setup → PC lighting → SteelSeries: the switch, and which device types to light."""
-        self._m.steelseries.set_options(on, types)
+        self._m.steelseries.set_options(_flag(on), types)
 
     @_safe
     def genre_ai_install(self):
@@ -721,6 +874,14 @@ class Api:
     def set_openrgb_option(self, key, value):
         if key not in ("auto_launch", "path"):
             raise ValueError(f"Unknown OpenRGB option {key}")
+        if key == "auto_launch":
+            if value not in (True, False):
+                raise ValueError("Choose on or off")
+            value = bool(value)
+        else:      # "" (let Glowstage find it) or where OpenRGB.exe is
+            if not isinstance(value, str) or len(value) > 500 or "\x00" in value:
+                raise ValueError("That isn't a place OpenRGB can be")
+            value = value.strip()
         self._app.config["openrgb"][key] = value
         self._app.config.save_soon()
 
@@ -731,10 +892,14 @@ class Api:
     @_safe
     def set_setting(self, key, value):
         if key == "autostart":
-            winutil.set_autostart(bool(value))
+            winutil.set_autostart(_flag(value))
             return
-        if key not in self._app.config["settings"] or key in ("hotkey_keys", "show_input", "obs_scenes", "weather_place", "sound_alerts"):   # (the keys, the microphone, the OBS scenes, the town and the sound alerts have calls of their own)
-            raise ValueError(f"Unknown setting {key}")
+        if not isinstance(key, str) or key not in self._app.config["settings"] or key in OWN_CALLS:
+            raise ValueError(f"Unknown setting {str(key)[:40]}")
+        if isinstance(DEFAULTS["settings"].get(key), bool):     # a switch: on or off (not "abc" or 40)
+            if value not in (True, False):
+                raise ValueError("Choose on or off")
+            value = bool(value)
         if key in ("auto_game", "auto_video"):   # "", "screen", "screen_sound" or "preset:<name>"
             value = str(value or "")
             if value not in ("", "screen", "screen_sound") and not (value.startswith("preset:")
@@ -922,28 +1087,28 @@ class Api:
     @_safe
     def games_elite(self, on):
         """Elite Dangerous: follow what the game writes into Saved Games while it runs (or not)."""
-        self._app.manager.games.set_elite(on)
+        self._app.manager.games.set_elite(_flag(on))
 
     @_safe
     def games_racing(self, on, forza_port, f1_port, outgauge_port=None, gt7_address=None):
         """Racing games: listen for what Forza, the F1 and DiRT games, BeamNG.drive and Live for Speed send to this PC (or not), and on which ports (and the address of a PlayStation for Gran Turismo 7, or "")."""
-        self._app.manager.games.set_racing(on, forza_port, f1_port, outgauge_port, gt7_address)
+        self._app.manager.games.set_racing(_flag(on), forza_port, f1_port, outgauge_port, gt7_address)
 
     @_safe
     def games_lol(self, on):
         """League of Legends: switch asking the game's own live data on or off (nothing is installed)."""
-        self._app.manager.games.set_lol(bool(on))
+        self._app.manager.games.set_lol(_flag(on))
 
     @_safe
     def games_wt(self, on, port=None, name=None):
         """War Thunder: ask the game's own server on this PC (or not), the port it answers on, and your in-game name."""
-        self._app.manager.games.set_wt(bool(on), port, name)
+        self._app.manager.games.set_wt(_flag(on), port, name)
 
     @_safe
     def obs_set(self, on, port, when):
         """Setup → Automatic → OBS: connect to OBS on this PC (or not), the port of its WebSocket
         server, and whether a stream, a recording or either counts."""
-        self._app.manager.obs.set_options(on, port, when)
+        self._app.manager.obs.set_options(_flag(on), port, when)
 
     @_safe
     def obs_set_password(self, password):
@@ -963,7 +1128,7 @@ class Api:
     def mqtt_set(self, on, host, port, user, tls, base):
         """Setup → Home Assistant (MQTT): show the lights in Home Assistant through its MQTT broker (or stop), where
         the broker is, the username, TLS, and the base topic ("" = glowstage/<PC name>)."""
-        self._app.manager.mqtt.set_options(on, host, port, user, tls, base)
+        self._app.manager.mqtt.set_options(_flag(on), host, port, user, _flag(tls), base)
 
     @_safe
     def mqtt_set_password(self, password):
@@ -983,7 +1148,7 @@ class Api:
     def razer_set(self, on, types):
         """Setup → PC lighting → Razer Synapse: take the Razer devices of these types through Synapse's
         Chroma SDK (or give them back to Synapse)."""
-        self._app.manager.razer.set_options(on, types)
+        self._app.manager.razer.set_options(_flag(on), types)
 
     @_safe
     def stop_automation(self):
@@ -996,5 +1161,5 @@ class Api:
 
     @_safe
     def restart_app(self):
-        # Answer the page first; the window closes a moment later.
-        threading.Timer(0.3, self._app.restart, kwargs={"show": True}).start()
+        if not self._restarting:
+            self._restart_soon()      # (answers the page first; the window closes a moment later)

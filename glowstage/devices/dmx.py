@@ -95,6 +95,53 @@ def _int(value, default: int) -> int:
         return default
 
 
+MAX_FIXTURES = 128
+
+
+def _channel(value, low: int, high: int):
+    """A whole number from low to high out of what the editor sent (24, 24.0 or "24"), else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        number = float(value)
+    except (ValueError, OverflowError):
+        return None
+    return int(number) if number == number and low <= number <= high and number == int(number) else None
+
+
+def clean_fixtures(fixtures) -> list[dict]:
+    """The fixtures the DMX editor sends, checked before anything is changed: {id, name, start, pixels,
+    layout, fixed}, every one inside the universe's 512 channels. A ValueError says which is wrong."""
+    if not isinstance(fixtures, list) or len(fixtures) > MAX_FIXTURES:
+        raise ValueError(f"A universe holds up to {MAX_FIXTURES} fixtures")
+    out = []
+    for i, spec in enumerate(fixtures, 1):
+        if not isinstance(spec, dict):
+            raise ValueError(f"Fixture {i} isn't right: check it and save again")
+        start = _channel(spec.get("start"), 1, UNIVERSE_SIZE)
+        pixels = _channel(1 if spec.get("pixels") in (None, "") else spec.get("pixels"), 1, UNIVERSE_SIZE)
+        layout = spec.get("layout") or "RGB"
+        layout = layout.upper() if isinstance(layout, str) else ""
+        if start is None:
+            raise ValueError(f"Fixture {i}: the address must be 1 to {UNIVERSE_SIZE}.")
+        if layout not in LAYOUTS:
+            raise ValueError(f"Fixture {i}: choose a layout from the list.")
+        if pixels is None or start + pixels * len(layout) - 1 > UNIVERSE_SIZE:
+            raise ValueError(f"Fixture {i} runs past channel {UNIVERSE_SIZE}.")
+        fixed = {}
+        if isinstance(spec.get("fixed"), dict):
+            for k, v in spec["fixed"].items():
+                at, value = _channel(k, 1, UNIVERSE_SIZE), _channel(v, 0, 255)
+                if at is not None and value is not None:
+                    fixed[str(at)] = value
+        item = {"id": str(spec.get("id") or f"f{i}")[:40], "name": (str(spec.get("name") or "").strip() or f"Fixture {i}")[:40],
+                "start": start, "pixels": pixels, "layout": layout}
+        if fixed:
+            item["fixed"] = fixed
+        out.append(item)
+    return out
+
+
 class DmxFixture(Device):
     kind = "dmx"
     group = "room"

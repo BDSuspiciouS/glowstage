@@ -110,6 +110,15 @@
   .sound-row .name { font-size: 16px; }
   .sub-title { font-size: 13px; color: var(--muted); margin: 12px 0 8px; }
   .problem { color: var(--danger); }
+  .chip:disabled { opacity: .4; cursor: default; }
+  .last-change { display: block; width: 100%; min-height: 44px; margin: -6px 0 6px; padding: 8px 2px; border: 0; background: none;
+    color: var(--muted); font: 13.5px/1.35 var(--f); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+  .history-row { display: flex; flex-direction: column; gap: 2px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .history-row:first-child { border-top: 0; padding-top: 0; }
+  .history-what { font-size: 15px; overflow-wrap: anywhere; }
+  .history-time { color: var(--muted); font-size: 13.5px; }
+  #changes .btn { margin-top: 12px; }
+  h2:focus { outline: none; }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 </style>
 </head>
@@ -123,6 +132,13 @@
   </header>
   <div class="banner" id="banner" role="alert"></div>
   <div id="notes" aria-live="polite"></div>
+  <button class="last-change" id="last-change" type="button" aria-expanded="false" aria-controls="changes" hidden></button>
+  <section id="changes" aria-labelledby="changes-title" hidden>
+    <h2 id="changes-title" tabindex="-1">Why did my lights change?</h2>
+    <p class="hint" id="changes-hint">Newest first: what changed, when, and what did it. Glowstage keeps the last 30 until it closes.</p>
+    <div class="history" id="changes-list" role="list" aria-label="Changes to your lights"></div>
+    <button class="btn" id="changes-close" type="button">Close</button>
+  </section>
   <section>
     <h2>Brightness</h2>
     <div class="row"><input type="range" id="bright" min="1" max="100" aria-label="Brightness"><span class="num" id="bright-val"></span></div>
@@ -140,6 +156,13 @@
   <section>
     <h2>Looks</h2>
     <div class="presets looks" id="looks"></div>
+  </section>
+  <section>
+    <h2>Change your mind</h2>
+    <div class="chips">
+      <button class="chip" id="undo" type="button" disabled>Undo</button>
+      <button class="chip" id="redo" type="button" disabled>Redo</button>
+    </div>
   </section>
   <section>
     <h2>From a photo</h2>
@@ -208,6 +231,14 @@
     <h2>Sleep timer</h2>
     <div id="sleep"></div>
   </section>
+  <section id="auto-box">
+    <h2>Automatic looks</h2>
+    <p class="hint">Rest the looks that games, programs and your schedule switch on by themselves.</p>
+    <div class="chips">
+      <button class="chip" id="pause-hour" type="button">Pause for an hour</button>
+      <button class="chip" id="pause-tomorrow" type="button">Until tomorrow</button>
+    </div>
+  </section>
   <section id="groups-box" hidden><div id="groups"></div></section>
   <section id="lights-box" hidden>
     <h2>Lights</h2>
@@ -224,7 +255,7 @@ const $ = id => document.getElementById(id);
 let state = null, busyUntil = 0, breatheMinutes = 0;
 let seq = 0, pollBusy = false, pollCtl = null, pollTimer = 0, fails = 0;   // (seq: bumped by every action, so a slow poll can't overwrite it)
 const pending = new Set();                        // (the actions that are on their way: a second tap is ignored)
-const ONCE = new Set(["show", "undo", "focus", "findme", "power", "soundalerts", "breathe", "sleep", "save", "note"]);
+const ONCE = new Set(["show", "undo", "redo", "pause", "focus", "findme", "power", "soundalerts", "breathe", "sleep", "save", "note"]);
 const NETDOWN = "Can't reach Glowstage. Is the PC on, and your phone on the same Wi-Fi?";
 const rows = {};                                  // the group and light rows, by "group:pc" / "light:id"
 
@@ -422,6 +453,52 @@ function renderNotes(notes) {
   }));
 }
 
+// "Why did my lights change?": the newest change is a quiet line (it comes with the state); the list of the
+// last 30 is asked for when you open it, and again when a newer change turns up while it is open.
+const changeLine = c => `${c.what} · ${c.by} · ${clock(c.at)}`;
+let changesSig = "";
+function renderLastChange(c) {
+  const b = $("last-change");
+  b.hidden = !c;
+  b.textContent = c ? `Last change: ${changeLine(c)}` : "";
+  if (!c) closeChanges();
+  const sig = c ? JSON.stringify(c) : "";
+  if (sig !== changesSig) {
+    changesSig = sig;
+    if (!$("changes").hidden) loadChanges();
+  }
+}
+async function loadChanges() {
+  let list;
+  try { list = (await api("/api/changes")).changes; problem(""); }
+  catch (e) { problem(e.message); return; }
+  if (!Array.isArray(list)) return;
+  $("changes-hint").textContent = list.length
+    ? "Newest first: what changed, when, and what did it. Glowstage keeps the last 30 until it closes."
+    : "Nothing has changed your lights since Glowstage started.";
+  $("changes-list").replaceChildren(...list.map(c => {
+    const row = document.createElement("div");
+    row.className = "history-row";
+    row.setAttribute("role", "listitem");
+    const what = document.createElement("span");
+    what.className = "history-what"; what.textContent = c.what;
+    const when = document.createElement("span");
+    when.className = "history-time"; when.textContent = `${clock(c.at)} · ${c.by}`;
+    row.append(what, when);
+    return row;
+  }));
+}
+async function openChanges() {
+  $("changes").hidden = false;
+  $("last-change").setAttribute("aria-expanded", "true");
+  await loadChanges();
+  $("changes-title").focus();
+}
+function closeChanges() {
+  $("changes").hidden = true;
+  $("last-change").setAttribute("aria-expanded", "false");
+}
+
 function markLengths() {
   for (const c of $("breathe-lengths").children) c.setAttribute("aria-pressed", String(Number(c.dataset.minutes) === breatheMinutes));
 }
@@ -429,6 +506,10 @@ function markLengths() {
 function render(s) {
   state = s;
   renderNotes(s.notes);
+  renderLastChange(s.lastChange);
+  $("undo").disabled = !s.canUndo;
+  $("redo").disabled = !s.canRedo;
+  $("auto-box").hidden = (s.notes || []).some(n => n.id === "paused");     // (paused already: the line at the top has Resume)
   $("sub").textContent = s.count ? `${s.on} of ${s.count} lights on` : "No lights found";
   const groups = s.groups.map(g => ({ id: g.key, name: g.name, on: g.on, brightness: g.brightness, online: true }));
   $("groups-box").hidden = !groups.length;
@@ -620,6 +701,12 @@ $("power").onclick = () => state && act({ do: "power", on: !((state.free === und
 $("show").onclick = () => act({ do: "show" });
 $("sound").onclick = () => act({ do: "soundalerts", on: $("sound").getAttribute("aria-checked") !== "true" });
 $("find").onclick = () => act({ do: "findme" });
+$("last-change").onclick = () => { if ($("changes").hidden) openChanges(); else { closeChanges(); $("last-change").focus(); } };
+$("changes-close").onclick = () => { closeChanges(); $("last-change").focus(); };
+$("undo").onclick = () => act({ do: "undo" });
+$("redo").onclick = () => act({ do: "redo" });
+$("pause-hour").onclick = () => act({ do: "pause", for: "hour" });
+$("pause-tomorrow").onclick = () => act({ do: "pause", for: "tomorrow" });
 $("focus-start").onclick = () => act({ do: "focus", action: "start" });
 $("focus-skip").onclick = () => act({ do: "focus", action: "skip" });
 $("focus-stop").onclick = () => act({ do: "focus", action: "stop" });

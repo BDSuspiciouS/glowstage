@@ -25,6 +25,7 @@ class Discovery:
         self._stop = threading.Event()
         self._zc_lock = threading.Lock()
         self.last_scan = 0.0      # when the last round of broadcast scans ended (time.time(); 0 = none yet)
+        self._now: threading.Thread | None = None   # the search started by hand (scan_now), while it runs
         self.scanning = 0         # rounds running now ("Check my setup" says so instead of "a while ago")
 
     def start(self) -> None:
@@ -70,7 +71,10 @@ class Discovery:
 
     def scan_now(self) -> None:
         """Run every brand's broadcast scan once, right away (the setup wizard's "Search")."""
-        threading.Thread(target=self._scan_once, name="scan-now", daemon=True).start()
+        if self._now is not None and self._now.is_alive():
+            return      # (a double click: the search that is running finds them)
+        self._now = threading.Thread(target=self._scan_once, name="scan-now", daemon=True)
+        self._now.start()
 
     # ---- mDNS ----------------------------------------------------------------------------
 

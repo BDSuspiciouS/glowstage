@@ -159,11 +159,14 @@ class GenreDetector:
         self._challenger: tuple[int, int] = (-1, 0)   # (style, looks in a row it has been clearly ahead)
         self._model: types.SimpleNamespace | None = None
         self._reload = False
+        self._fails = 0         # looks in a row that failed
+        self._warned = False    # said in the log that looking fails (once per model, not every look)
 
     @property
     def model_name(self) -> str:
         """The model listening right now ("" before it has loaded)."""
-        return self._model.name if self._model is not None else ""
+        m = self._model     # (read once: the thread may let go of it in between)
+        return m.name if m is not None else ""
 
     def reload(self) -> None:
         """Load the model again at the next look (the enhanced one was just installed or removed)."""
@@ -198,6 +201,7 @@ class GenreDetector:
         self._reload = False        # loading now anyway
         try:
             self._model = self._load()
+            self._fails, self._warned = 0, False
         except Exception as e:
             log.warning("AI genre detection unavailable: %s", e)
             self.error = "AI genre detection unavailable"
@@ -211,7 +215,10 @@ class GenreDetector:
                 if time.monotonic() > self._wanted_until + RELEASE_AFTER and self._release():
                     return
                 continue
-            self.look(self.audio.recent(self._model.window))
+            try:
+                self.look(self.audio.recent(self._model.window))
+            except Exception as e:      # (the sound side failing must not end this thread: nothing would start it again)
+                self._fail(e)
 
     def _release(self) -> bool:
         """The light show has been off for a while: let go of the model (tens of MB) and end the
@@ -234,6 +241,7 @@ class GenreDetector:
             log.warning("AI genre model didn't load again, keeping %s: %s", self.model_name, e)
             return
         self._model, self._ema, self._looks = model, None, 0
+        self._fails, self._warned = 0, False
         self._style, self._challenger = None, (-1, 0)
         log.info("AI genre detection now uses %s", model.name)
 
@@ -241,6 +249,23 @@ class GenreDetector:
         """One look at the last few seconds of sound (48 kHz mono); updates what request()
         returns. Needs the model loaded (self._model = self._load()); tools/show_bench.py calls
         this directly to replay songs."""
+        try:
+            self._look(wave)
+        except Exception as e:
+            self._fail(e)
+
+    def _fail(self, e: Exception) -> None:
+        """A damaged or odd model, a failing inference: the show carries on without a genre (its
+        own guess from the tempo), and the log says so once, not every look."""
+        self._fails += 1
+        if not self._warned:
+            self._warned = True
+            log.warning("AI genre detection failed: %s", e)
+        if self._fails >= 3:
+            with self._lock:
+                self._snap = {}     # (an old verdict would hold the style for as long as it keeps failing)
+
+    def _look(self, wave: np.ndarray | None) -> None:
         m = self._model
         if wave is None or float(np.sqrt(np.mean(wave ** 2))) < 3e-5:
             # A pause of a couple of seconds usually means the next song: start over.
@@ -254,13 +279,12 @@ class GenreDetector:
         # Bring it up to a normal level first (at most 40 dB).
         level = float(np.sqrt(np.mean(wave ** 2)))
         wave = wave * min(100.0, 0.1 / max(level, 1e-9))
-        try:
-            t0 = time.perf_counter()
-            scores = m.scores(to_16k(wave))
-            took = time.perf_counter() - t0
-        except Exception as e:
-            log.warning("AI genre detection failed: %s", e)
-            return
+        t0 = time.perf_counter()
+        scores = m.scores(to_16k(wave))
+        took = time.perf_counter() - t0
+        if not np.all(np.isfinite(scores)):
+            # (one NaN would stay in the running average for good)
+            raise ValueError("the model gave scores that are not numbers")
         if m.music_id is not None and scores[m.music_id] < 0.15:
             return  # speech, a game, a video: no music to judge
         # A running average over roughly the last 15 s; right after a pause it starts fresh.
@@ -287,6 +311,7 @@ class GenreDetector:
                 "music": float(self._ema[m.music_id]) if m.music_id is not None else None,
                 "ms": round(took * 1000, 1),
             }
+        self._fails = 0
 
 
 # ---- Discogs-EffNet: 400 record-shop styles ------------------------------------------------------

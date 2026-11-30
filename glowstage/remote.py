@@ -83,6 +83,7 @@ FOCUS_ACTIONS = ("start", "skip", "stop")
 BREATHE_ACTIONS = ("start", "stop")
 FIND_COLOR = "#ff9a3c"          # "Find me": a warm amber pulse (attention.notify) to spot the PC's lights
 FIND_ROUNDS = 3
+PAUSES = {"hour": 60, "tomorrow": "tomorrow"}      # what the phone can pause the automatic looks for
 
 
 def whole(value) -> int | None:
@@ -216,6 +217,8 @@ class Remote:
                     return self._send(200, remote.page(), "text/html; charset=utf-8")
                 if path == "/api/state":
                     return self._json(remote.state())
+                if path == "/api/changes":
+                    return self._json(remote.changes())
                 if path == "/manifest.webmanifest":
                     return self._send(200, remote.manifest(), "application/manifest+json")
                 if path == "/icon.png":
@@ -351,9 +354,15 @@ class Remote:
             "sound": self._sound(),
             "sleep": m.sleep.describe(),
             "canUndo": m.can_undo(),
+            "canRedo": m.can_redo(),
+            "lastChange": m.last_change(),      # (just the newest, like Home; the list is /api/changes, asked for when it opens)
             "notes": self._notes(),
             "now": time.time(),
         }
+
+    def changes(self) -> dict:
+        """"Why did my lights change?": the last changes, newest first (when, what, and what did it)."""
+        return {"ok": True, "changes": self.manager.change_log()}
 
     def _sound(self) -> dict:
         """Sound alerts for the phone: the switch, the last alert heard ("Doorbell, 21:04" or ""), and
@@ -438,6 +447,14 @@ class Remote:
         elif what == "undo":
             if not m.undo():
                 raise ValueError("There's nothing to undo")
+        elif what == "redo":
+            if not m.redo():
+                raise ValueError("There's nothing to redo")
+        elif what == "pause":        # the automatic looks (games, apps, schedules) rest for an hour or until tomorrow
+            choice = req.get("for")
+            if not isinstance(choice, str) or choice not in PAUSES:
+                raise ValueError("Pause for an hour or until tomorrow")
+            m.automations.pause(PAUSES[choice])
         elif what == "save":
             name = req.get("name")
             name = name.strip() if isinstance(name, str) else ""
