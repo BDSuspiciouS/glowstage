@@ -791,6 +791,7 @@ const FX_LOOK = {
   plasma: "linear-gradient(90deg, #ff1ea8, #6a3cff 32%, #00d7ff 55%, #8a40ff 78%, #ff1ea8)",
   sunset: "linear-gradient(90deg, #ffa21e, #e84604 14%, #ee388a 50%, #3e2ed0)",
   typing: "linear-gradient(90deg, #1b1430, #00e5ff 28%, #1b1430 48%, #7c4dff 72%, #1b1430)",
+  key_heat: "linear-gradient(90deg, #06103a, #06103a 8%, #008296 22%, #ffcd28 40%, #ff3e0a 50%, #ffcd28 60%, #008296 74%, #06103a 90%)",
   pc_load: "linear-gradient(90deg, #2bff6a 0%, #ffd23a 35%, #ff3a2a 70%, #1b2a20 70%)",
   music_organ: "linear-gradient(90deg, #ff2a2a, #2aff5a, #2a6bff)",
   music_show: "linear-gradient(90deg, #00e5ff, #2a4bff, #ff00c8, #ff0040)",
@@ -2333,6 +2334,18 @@ const PREVIEW = {
     }
     return level.map(v => lerp(bg, c, Math.min(1, v)));
   },
+  key_heat: (t, n, st) => {   /* a made-up typist: a few favorite keys that stay warm and come and go, from deep blue through teal and yellow to orange-red */
+    const own = ownColors(st), stops = [[0, [6, 12, 58]], [0.35, [0, 130, 150]], [0.68, [255, 205, 40]], [1, [255, 62, 10]]];
+    const at = v => { for (let k = 1; k < stops.length; k++) if (v <= stops[k][0]) return lerp(stops[k - 1][1], stops[k][1], (v - stops[k - 1][0]) / (stops[k][0] - stops[k - 1][0])); return stops[3][1]; };
+    const spots = Array.from({ length: 9 }, (_, k) => ({ x: hash01(k, 31), w: 0.3 + 0.7 * hash01(k, 32), p: hash01(k, 33) }));
+    return Array.from({ length: n }, (_, i) => {
+      const u = (i + 0.5) / n;
+      let v = 0;
+      for (const s of spots) v = Math.max(v, s.w * (0.75 + 0.25 * Math.sin(2 * Math.PI * (t / 14 + s.p))) * Math.exp(-(((u - s.x) / (n > 2 ? 0.06 : 1)) ** 2)));
+      if (n <= 2) v = 0.5 + 0.2 * Math.sin(t / 5);
+      return own ? scaleRgb(throughColors(own, v, false), 0.2 + 0.8 * v) : at(v);
+    });
+  },
   pc_load: (t, n, st) => {   /* a made-up load that swells and settles, with a busy burst now and then */
     const load = clamp(0.3 + 0.2 * Math.sin(t * 0.7) + 0.5 * Math.max(0, Math.sin(t * 0.35)) ** 3, 0, 1);
     const idle = hexToRgb(st.color), busy = hexToRgb(st.color2), fill = lerp(idle, busy, load), dim = scaleRgb(idle, 0.12);
@@ -2545,6 +2558,7 @@ const FX_MINE_NOTE = {
   starfield: "Each star is tinted by the next of your colors.",
   disco_ball: "Each spot of light takes the next of your colors.",
   plasma: "The fields blend through all your colors, from the first to the last.",
+  key_heat: "Cold is your first color and hot your last, with the ones between in order.",
 };
 /** The colors a light in "My colors" shows on its card, or null when it isn't. */
 function fxMineColors(st) {
@@ -2637,6 +2651,7 @@ function renderEffects() {
     : fx.id === "windows_accent" ? "Your lights take Windows' own accent color, the one of the Start menu and the taskbar. Change it in Windows (Settings, Personalization, Colors), or let Windows pick it from your wallpaper, and your lights glide over to the new one within a few seconds."
     : fx.id === "app_color" ? "Your lights take the color of the program you're in: Discord's blurple while you chat, Spotify's green, VS Code's blue. Other programs show the main color of their own icon. When you switch programs the color glides over, and nothing flashes. Glowstage looks at which program is in front a few times a second while this runs, and keeps and sends nothing."
     : fx.id === "gradient" ? "A still blend from the first color to the second along each light, through the colors between them. With Flow on, one blend runs across your whole setup and every light takes the part where it stands."
+    : fx.id === "key_heat" ? "Your keyboard as a heat map of your typing: every key you press warms its spot a little, the keys you use most glow warm, and the heat cools slowly, about a minute. It runs from deep blue through teal and yellow to orange-red; your other lights show the board left to right. Speed sets how fast it cools. Glowstage only keeps where your keys sit, in memory while this runs, and saves and sends nothing."
     : fx.id === "typing" ? "Every key you press lights up and sends a ripple across your keyboard; your other lights glow where the key sits, left to right. Speed sets how quickly it fades. Glowstage only looks at which key is down while this runs, keeps that for three seconds, and saves and sends nothing."
     : fx.id === "my_keyboard" ? "Your keyboard shows the colors you paint on its keys, and the keys you don't paint show the color you choose for them. Brightness, the night limit and the lights for Caps Lock, the volume and your timers work as always."
     : fx.id === "candle" ? "A candle flame on every light, each one flickering on its own, with a gust now and then that makes it dip and recover. Speed sets how lively the flame is."

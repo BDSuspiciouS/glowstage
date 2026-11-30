@@ -1153,6 +1153,74 @@ class Typing(Effect):
         return [(int(r), int(g), int(b)) for r, g, b in out]
 
 
+HEAT_SCALE = [(0.0, (6, 12, 58)), (0.35, (0, 130, 150)), (0.68, (255, 205, 40)), (1.0, (255, 62, 10))]   # (deep blue, teal, yellow, orange-red)
+
+
+class KeyHeat(Effect):
+    """Your keyboard as a heat map of your typing: every key you press warms its spot a little, the keys
+    you use most glow warm, and the heat cools slowly (about a minute; Speed: slow about 3 minutes, fast
+    about 15 seconds). From a dim deep blue through teal and yellow to orange-red, or through your own
+    colors. Where the LEDs are known (fixture "geometry") each LED takes the heat of the keys around it;
+    a strip shows the board left to right; a bulb shows how warm the whole keyboard is. Nothing flashes:
+    one press adds only a part of the heat and the heat rises over a few frames. Only where the keys sit
+    is kept, in memory, for this look (keys from keys.py)."""
+    id, name = "key_heat", "Key heat"
+    uses = ("speed", "palette")
+    SPAN = 10.0         # a strip: as long as ten keys
+    GAIN = 0.1          # one press adds this part of what is left up to full heat
+    RISE = 0.4          # seconds the shown heat takes to follow a press (never a jump)
+    REACH = 0.75        # how far a key's glow reaches, in key widths (a strip is wider)
+
+    @staticmethod
+    def cooling(speed: int) -> float:
+        """Seconds for the heat to fall to a third: 3 minutes (slow) .. 15 seconds (fast), a minute by default."""
+        return 180.0 * (15.0 / 180.0) ** ((max(1, min(100, int(speed))) - 1) / 99)
+
+    def render(self, t, n, st, mem, ctx):
+        if n == 0:
+            return []
+        dt = min(max(0.0, t - mem.get("t", t)), 5.0)
+        mem["t"] = t
+        goal, shown = mem.setdefault("goal", {}), mem.setdefault("shown", {})       # {(x, y) of a key: heat}
+        seen = mem.setdefault("seen", [])
+        for age, x, y in ctx.get("keys") or ():
+            at = t - age
+            if any(abs(w - at) < 0.003 for w in seen):      # (recent() hands back the same press every frame)
+                continue
+            seen.append(at)
+            key = (round(float(x), 3), round(float(y), 3))
+            goal[key] = goal.get(key, 0.0) + self.GAIN * (1.0 - goal.get(key, 0.0))
+            shown.setdefault(key, 0.0)
+        seen[:] = [w for w in seen if t - w < 6.0]
+        cool, rise = math.exp(-dt / self.cooling(st.speed)), 1 - math.exp(-dt / self.RISE)
+        for key in list(goal):
+            goal[key] *= cool
+            shown[key] += (goal[key] - shown[key]) * rise
+            if goal[key] < 0.002 and shown[key] < 0.002:
+                del goal[key], shown[key]
+        spots = list(shown)
+        heat = np.array([shown[k] for k in spots])
+        geo = (ctx.get("fixture") or {}).get("geometry")
+        if n <= 2:      # a bulb: how warm the whole keyboard is
+            level = np.full(n, min(1.0, float(heat.sum()) / 4.0))
+        elif not spots:
+            level = np.zeros(n)
+        else:
+            kx, ky = np.array([k[0] for k in spots]), np.array([k[1] for k in spots])
+            if geo and len(geo) == n:           # LED positions in key widths
+                pts = np.array(geo, float) * (keys.WIDTH, keys.HEIGHT)
+                d = np.hypot(pts[:, 0:1] - kx * keys.WIDTH, pts[:, 1:2] - ky * keys.HEIGHT)
+                reach = self.REACH
+            else:                               # along the light, left to right
+                d = np.abs((np.arange(n)[:, None] + 0.5) / n * self.SPAN - kx * self.SPAN)
+                reach = 1.1 * max(self.REACH, self.SPAN / n)
+            level = np.clip((np.exp(-(d / reach) ** 2) * heat).max(axis=1), 0.0, 1.0)
+        own = own_colors(st)
+        if own:
+            return _rgb(_through(own, level, False) * (0.2 + 0.8 * level)[:, None])      # (cold is your first color, dimmed)
+        return _rgb(_ramp(level, HEAT_SCALE))
+
+
 class PcLoad(Effect):
     """How busy the PC is, as a bar along each light: filled up to the load, from the first color
     (idle) towards the second (busy) as the load rises; the rest glows dimly in the first color.
@@ -1294,7 +1362,11 @@ class Screen(Effect):
             target = np.zeros((n, 3))
         else:
             start, end, _ = ctx.get("span", (0.0, 1.0, "front"))
-            target = shot.colors(start, end, n)
+            if mem.get("shot") is shot and mem.get("part") == (start, end, n):
+                target = mem["shot_colors"]      # (the screen is read 15 times a second, the lights drawn 30: the same picture)
+            else:
+                target = shot.colors(start, end, n)
+                mem["shot"], mem["part"], mem["shot_colors"] = shot, (start, end, n), target
         target = _gated(mem, target, t)      # (a strobing video can't pass straight to the lights: RiseGate)
         cur = mem.get("colors")
         if cur is None or len(cur) != n:
@@ -2621,7 +2693,7 @@ class MyKeyboard(Effect):
 
 
 EFFECTS: dict[str, Effect] = {e.id: e for e in (
-    Rainbow(), Spectrum(), Breathing(), Breathe(), Wave(), Gradient(), Comet(), Twinkle(), Fire(), Aurora(), Candle(), Ocean(), Lava(), Storm(), Snow(), StringLights(), CandyCane(), Fireworks(), Fireflies(), Rain(), Matrix(), Starfield(), DiscoBall(), Plasma(), Sunset(), Typing(), MyKeyboard(), PcLoad(), Daylight(), WeatherOutside(), AppYoureIn(), WindowsAccent(), Countdown(),
+    Rainbow(), Spectrum(), Breathing(), Breathe(), Wave(), Gradient(), Comet(), Twinkle(), Fire(), Aurora(), Candle(), Ocean(), Lava(), Storm(), Snow(), StringLights(), CandyCane(), Fireworks(), Fireflies(), Rain(), Matrix(), Starfield(), DiscoBall(), Plasma(), Sunset(), Typing(), KeyHeat(), MyKeyboard(), PcLoad(), Daylight(), WeatherOutside(), AppYoureIn(), WindowsAccent(), Countdown(),
     Screen(), ScreenSound(),
     LightShow(), Party(), BassRipple(), MusicSpectrum(), BeatPulse(), VuMeter(), Romantic(),
     ColorOrgan(), CenterBloom(), Sparkle(), Meteor(), MusicFire(), NorthernLights(), Heartbeat(), CS2(), LeagueOfLegends(), Dota2(), RocketLeague(), Racing(), EliteDangerous(), WarThunder(),

@@ -202,6 +202,8 @@ class WallpaperFollow:
             if (self._set is not None and not _same(looks, self._set)) or preset != self._preset:
                 self._end("you changed the lights")     # (switching every light off counts)
                 return False
+            if self.next_look - now > LOOK_EVERY:
+                self.next_look = now        # (the clock was set back by hand: look now, not after hours)
             if now >= self.next_look:
                 self.next_look = now + LOOK_EVERY
                 self._follow()

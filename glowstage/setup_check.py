@@ -26,13 +26,14 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urlsplit
 
-from . import backups, remote, screen
+from . import backups, diagnostics, remote, screen
 from .devices.registry import drivers
 from .paths import VERSION
 
 log = logging.getLogger(__name__)
 
 LIMIT = 5.0                      # seconds for the whole run
+STALE_UPDATES = 7 * 86400        # seconds without a successful look for a new version before "Updates" says so
 OK, WARN, BAD, UNKNOWN = "ok", "warn", "bad", "unknown"
 PENDING = "pending"              # (only in the state the window polls: not decided yet)
 WORDS = {OK: "OK", WARN: "Look at", BAD: "Problem", UNKNOWN: "Couldn't check", PENDING: "Checking"}
@@ -183,7 +184,7 @@ def check_openrgb(app, p: Probes) -> Result:
     if not path:
         return Result("openrgb", title, OK, "OpenRGB isn't installed. You only need it for the RGB inside your PC.",
                       tip="Install it in Setup → PC lighting if you want that.")
-    if status == "launching":
+    if status in ("launching", "starting"):       # ("starting": Glowstage itself has only just begun and hasn't looked yet)
         return Result("openrgb", title, WARN, "OpenRGB is starting. Check again in a moment.")
     if status == "asking":
         return Result("openrgb", title, WARN, o.get("message") or "Windows asks whether OpenRGB may start as administrator.")
@@ -198,6 +199,13 @@ def check_network(app, p: Probes) -> Result:
     if not ip:
         return Result("network", title, BAD, "This PC isn't on a network, so Glowstage can't find lights on it.",
                       tip="Connect to your Wi-Fi or a network cable, then press Search now.", action=act("search", "Search now"))
+    try:
+        link_local = ipaddress.ip_address(ip).is_link_local
+    except ValueError:
+        link_local = False
+    if link_local:          # (169.254.x.x: Windows made it up because the router gave none, so no light on the network can be reached)
+        return Result("network", title, BAD, f"This PC has no real network address ({ip}): Windows made one up because it got none from your router.",
+                      tip="Check the cable or the Wi-Fi and that your router is on, then press Search now.", action=act("search", "Search now"))
     d = app.manager.discovery
     now = p.now()
     net = sum(1 for dev in list(app.manager.devices.values()) if dev.kind in drivers())
@@ -221,6 +229,8 @@ def check_remote(app, p: Probes) -> Result | None:
     title = "Phone remote"
     d = r.describe()
     if not d["url"]:
+        if d["error"] == "This PC isn't on a network":       # (it listens, but there is no address for a phone: switching it off and on changes nothing)
+            return Result("remote", title, BAD, d["error"], tip="Connect to your Wi-Fi or a network cable: the phone link shows up in Setup → Phone remote by itself.")
         return Result("remote", title, BAD, d["error"] or "The phone remote is on but isn't listening.",
                       tip="Switch the phone remote off and on again in Setup → Phone remote.")
     parts = urlsplit(d["url"])
@@ -269,15 +279,17 @@ def check_sound_alerts(app, p: Probes) -> Result | None:
         return None
     title = "Sound alerts"
     on = len(alerts.enabled_kinds())
+    where = "Setup → Automatic → Show sounds as light"       # (the row's own name in Setup)
     if alerts.error:
-        return Result("sound_alerts", title, BAD, f"Sound alerts can't listen: {alerts.error}.",
-                      tip="Switch sound alerts off and on again in Setup → Automatic. If this stays, restart Glowstage.")
+        fix = ("The sound-recognition model is missing from this copy of Glowstage: unzip the download again over it, then restart Glowstage."
+               if "model not found" in alerts.error else f"Switch sound alerts off and on again in {where}. If this stays, restart Glowstage.")
+        return Result("sound_alerts", title, BAD, f"Sound alerts can't listen: {alerts.error}.", tip=fix)
     if alerts.missing:
         return Result("sound_alerts", title, BAD, "The microphone for sound alerts isn't there, so nothing is heard.",
-                      tip="Plug it in, or choose another one under Setup → Automatic → Sound alerts.")
+                      tip=f"Plug it in, or choose another one under {where}.")
     if not on:
         return Result("sound_alerts", title, WARN, "Sound alerts are on, but no kind of sound is switched on.",
-                      tip="Switch on the sounds you want to see under Setup → Automatic → Sound alerts.")
+                      tip=f"Switch on the sounds you want to see under {where}.")
     return Result("sound_alerts", title, OK, f"Listening for {count(on, 'kind')} of sound with {alerts.device or 'the microphone you chose'}."
                   if alerts.listening else f"Sound alerts are on for {count(on, 'kind')} of sound; the microphone opens in a moment.")
 
@@ -294,6 +306,22 @@ def check_quiet_hours(app, p: Probes) -> Result | None:
     return Result("quiet_hours", title, OK, f"Quiet hours are on, from {start} to {end}. It isn't that time now.")
 
 
+def check_weather(app, p: Probes) -> Result | None:
+    """Only while a light shows the Weather outside look: it is the one look that needs the internet.
+    (It asks nothing itself: it reads what the look has already got.)"""
+    m = app.manager
+    weather = getattr(getattr(m, "engine", None), "weather", None)
+    targets = getattr(m, "stream_targets", None)
+    if weather is None or targets is None or not any(getattr(st, "effect", "") == "weather" for _, st in targets()):
+        return None
+    title = "Weather outside"
+    w = weather.describe()
+    if w["text"]:
+        return Result("weather", title, OK, f"Your lights show the weather in {w['place']}: {w['text']}.")
+    return Result("weather", title, WARN, f"Glowstage has no weather for {w['place']} yet, so the look shows no weather.",
+                  tip="The look asks Open-Meteo over the internet every 15 minutes: check that this PC is online. It can take a moment after you pick the look.")
+
+
 def check_screen(app, p: Probes) -> Result:
     title = "Screen sync"
     monitors = p.monitors()
@@ -305,72 +333,94 @@ def check_screen(app, p: Probes) -> Result:
 
 
 def check_games(app, p: Probes) -> list[Result] | None:
-    g = app.manager.games
-    s, d = g.settings, g.describe()
     out: list[Result] = []
 
-    def file_game(key: str, title: str, name: str, action: str, what: str, extra: str = "") -> None:
-        if not s.get(key):
-            return
-        info = d[key]
-        if not info["found"]:
-            out.append(Result(f"game_{key}", title, BAD, f"It's switched on, but Glowstage can't find {name} on this PC.",
-                              tip="Start Steam (or the game's launcher) once, or switch it off in Setup → Games."))
-        elif not info["fileThere"]:
-            out.append(Result(f"game_{key}", title, BAD, f"{what} is gone.", action=act(action, "Put it back"),
-                              tip=f"{name} reads it when it starts, so restart the game afterwards."))
-        else:
-            sending = " It's sending right now." if info["receiving"] else ""
-            out.append(Result(f"game_{key}", title, OK, f"{what} is in place.{sending}", tip=extra))
+    def games() -> None:
+        g = app.manager.games
+        s, d = g.settings, g.describe()
 
-    file_game("cs2", "Counter-Strike 2", "Counter-Strike 2", "game_cs2", "The small file in its cfg folder")
-    file_game("dota", "Dota 2", "Dota 2", "game_dota", "The small file in its cfg folder",
-              "Dota 2 only sends once you add the launch option -gamestateintegration in Steam.")
-    file_game("rl", "Rocket League", "Rocket League", "game_rl", "The Stats API setting in its ini file")
-    if s.get("lol"):
-        out.append(Result("game_lol", "League of Legends", OK,
-                          "In a match right now." if d["lol"]["inMatch"] else "It's on. Your lights follow a match once you're in one."))
-    if (s.get("wt") or {}).get("on"):
-        w = d["wt"]
-        out.append(Result("game_wt", "War Thunder", OK,
-                          ("In a vehicle right now." if w["inVehicle"] else "War Thunder is open. Your lights follow you once you're in a vehicle.") if w["inGame"]
-                          else "It's on. Your lights follow the game once you open War Thunder.",
-                          tip="" if w["name"] else "Type your in-game name in Setup → Games to get a flash for your kills and when you're lost."))
-    if g.racing_on():
-        r = d["racing"]
-        if r["problem"]:
-            out.append(Result("game_racing", "Racing games", BAD, f"{r['problem']}.",
-                              tip="Pick other ports in Setup → Games, or close the program that uses them."))
-        else:
-            out.append(Result("game_racing", "Racing games", OK,
-                              f"Listening on ports {r['forzaPort']} (Forza), {r['f1Port']} (F1 and DiRT) and {r['outgaugePort']} (BeamNG and Live for Speed); " + (f"{r['seen']} is sending." if r["seen"] else "no racing game is sending yet.")
-                              + (f" Asking the PlayStation at {r['gt7Address']} for Gran Turismo 7." if r.get("gt7Address") else "")))
-    e = d.get("elite")
-    if e and e["on"] and (e["found"] or e["running"]):      # (a PC without Elite gets no row: there is nothing to check)
-        out.append(Result("game_elite", "Elite Dangerous", OK,
-                          f"Glowstage reads the files the game writes in Saved Games. The game is running{(' (' + e['where'] + ')') if e['where'] else ''}."
-                          if e["running"] else "Glowstage reads the files the game writes in Saved Games. Your lights follow the game once it starts."))
+        def file_game(key: str, title: str, name: str, action: str, what: str, extra: str = "") -> None:
+            if not s.get(key):
+                return
+            info = d[key]
+            if not info["found"]:
+                out.append(Result(f"game_{key}", title, BAD, f"It's switched on, but Glowstage can't find {name} on this PC.",
+                                  tip="Start Steam (or the game's launcher) once, or switch it off in Setup → Games."))
+            elif not info["fileThere"]:
+                out.append(Result(f"game_{key}", title, BAD, f"{what} is gone.", action=act(action, "Put it back"),
+                                  tip=f"{name} reads it when it starts, so restart the game afterwards."))
+            else:
+                sending = " It's sending right now." if info["receiving"] else ""
+                out.append(Result(f"game_{key}", title, OK, f"{what} is in place.{sending}", tip=extra))
+
+        file_game("cs2", "Counter-Strike 2", "Counter-Strike 2", "game_cs2", "The small file in its cfg folder")
+        file_game("dota", "Dota 2", "Dota 2", "game_dota", "The small file in its cfg folder",
+                  "Dota 2 only sends once you add the launch option -gamestateintegration in Steam.")
+        file_game("rl", "Rocket League", "Rocket League", "game_rl", "The Stats API setting in its ini file")
+        if s.get("lol"):
+            out.append(Result("game_lol", "League of Legends", OK,
+                              "In a match right now." if d["lol"]["inMatch"] else "It's on. Your lights follow a match once you're in one."))
+        if (d.get("wt") or {}).get("on"):          # (the game's own reading of its setting: a hand-edited file may hold something else than a dict)
+            w = d["wt"]
+            out.append(Result("game_wt", "War Thunder", OK,
+                              ("In a vehicle right now." if w["inVehicle"] else "War Thunder is open. Your lights follow you once you're in a vehicle.") if w["inGame"]
+                              else "It's on. Your lights follow the game once you open War Thunder.",
+                              tip="" if w["name"] else "Type your in-game name in Setup → Games to get a flash for your kills and when you're lost."))
+        if g.racing_on():
+            r = d["racing"]
+            if r["problem"]:
+                out.append(Result("game_racing", "Racing games", BAD, f"{r['problem']}.",
+                                  tip="Pick other ports in Setup → Games, or close the program that uses them."))
+            else:
+                out.append(Result("game_racing", "Racing games", OK,
+                                  f"Listening on ports {r['forzaPort']} (Forza), {r['f1Port']} (F1 and DiRT) and {r['outgaugePort']} (BeamNG and Live for Speed); " + (f"{r['seen']} is sending." if r["seen"] else "no racing game is sending yet.")
+                                  + (f" Asking the PlayStation at {r['gt7Address']} for Gran Turismo 7." if r.get("gt7Address") else "")))
+        e = d.get("elite")
+        if e and e["on"] and (e["found"] or e["running"]):      # (a PC without Elite gets no row: there is nothing to check)
+            out.append(Result("game_elite", "Elite Dangerous", OK,
+                              f"Glowstage reads the files the game writes in Saved Games. The game is running{(' (' + e['where'] + ')') if e['where'] else ''}."
+                              if e["running"] else "Glowstage reads the files the game writes in Saved Games. Your lights follow the game once it starts."))
+
+    # (each part on its own: one that fails says so and leaves the others' rows alone)
+    for key, title, part in (("games", "Games", games), ("game_obs", "OBS", lambda: out.extend(obs_rows(app))),
+                             ("game_mqtt", "Home Assistant (MQTT)", lambda: out.extend(mqtt_rows(app)))):
+        try:
+            part()
+        except Exception as e:
+            log.warning("Check %s failed: %s", key, e)
+            out.append(Result(key, title, UNKNOWN, "Couldn't check this.", [str(e)] if str(e) else []))
+    return out or None
+
+
+def obs_rows(app) -> list[Result]:
     o = app.manager.obs.describe()
-    if o["on"]:
-        if o["status"] == "connected":
-            text = o["text"] or "Connected to OBS."
-            looks = {k: v for k, v in (app.config["settings"].get("obs_scenes") or {}).items() if v}
-            if looks:      # (the scene looks, where the on air look is mentioned)
-                text += f" Scene looks: {len(looks)} of your {len(o['scenes'])} scenes have one" + (
-                    f", and {o['scene']} is on now" + (" with a look" if o["scene"] in looks else " without one") if o["scene"] else "") + "."
-            out.append(Result("game_obs", "OBS", OK, text))
-        else:
-            out.append(Result("game_obs", "OBS", WARN, (o["text"] or "Glowstage isn't connected to OBS") + ".",
-                              tip="Start OBS and switch its WebSocket server on (Tools → WebSocket Server Settings), and make sure the password in Setup is the same."))
+    if not o["on"]:
+        return []
+    if o["status"] == "connected":
+        text = (o["text"] or "Connected to OBS") + "."          # (the words come without a full stop)
+        scenes = app.config["settings"].get("obs_scenes")
+        looks = {k: v for k, v in scenes.items() if v} if isinstance(scenes, dict) else {}
+        if looks:      # (the scene looks, where the on air look is mentioned)
+            text += f" Scene looks: {len(looks)} of your {len(o.get('scenes') or [])} scenes have one" + (
+                f", and {o['scene']} is on now" + (" with a look" if o["scene"] in looks else " without one") if o.get("scene") else "") + "."
+        return [Result("game_obs", "OBS", OK, text)]
+    where = "Setup → Automatic → When you stream or record in OBS"
+    if o["status"] in ("password", "needs_password"):      # (it answers: what's wrong is the password, not that OBS is closed)
+        tip = f"Type OBS's WebSocket password in {where}: it's the one in OBS under Tools → WebSocket Server Settings."
+    else:
+        tip = f"Start OBS and switch its WebSocket server on (Tools → WebSocket Server Settings), and make sure the port and the password in {where} are the same."
+    return [Result("game_obs", "OBS", WARN, (o["text"] or "Glowstage isn't connected to OBS") + ".", tip=tip)]
+
+
+def mqtt_rows(app) -> list[Result]:
     mq = getattr(app.manager, "mqtt", None)
     q = mq.describe() if mq else None
-    if q and q["on"]:
-        if q["status"] == "connected":
-            out.append(Result("game_mqtt", "Home Assistant (MQTT)", OK, f"{q['text']}. Your lights are announced to Home Assistant."))
-        else:
-            out.append(Result("game_mqtt", "Home Assistant (MQTT)", WARN, (q["text"] or "Glowstage isn't connected to the broker") + ".",
-                              tip="Check the broker's address, port, username and password in Setup → Home Assistant (MQTT), and that the Mosquitto add-on is running."))
-    return out or None
+    if not (q and q["on"]):
+        return []
+    if q["status"] == "connected":
+        return [Result("game_mqtt", "Home Assistant (MQTT)", OK, f"{q['text']}. Your lights are announced to Home Assistant.")]
+    return [Result("game_mqtt", "Home Assistant (MQTT)", WARN, (q["text"] or "Glowstage isn't connected to the broker") + ".",
+                   tip="Check the broker's address, port, username and password in Setup → Home Assistant (MQTT), and that the Mosquitto add-on is running.")]
 
 
 def check_updates(app, p: Probes) -> Result:
@@ -385,6 +435,9 @@ def check_updates(app, p: Probes) -> Result:
     if not cache.get("checked"):
         return Result("updates", title, WARN, f"You have {VERSION}, but Glowstage hasn't been able to ask GitHub for a newer one yet.",
                       action=act("check_updates", "Check now"), tip="That usually means this PC isn't online.")
+    if p.now() - cache["checked"] > STALE_UPDATES:        # (it asks once a day: a week without an answer means this PC hasn't been online)
+        return Result("updates", title, WARN, f"You have {VERSION}, but the last time Glowstage could ask GitHub was {day(cache['checked'], p.now())}, so a newer one may be out.",
+                      action=act("check_updates", "Check now"), tip="Check that this PC is online.")
     return Result("updates", title, OK, f"You have {VERSION}, the newest one Glowstage knows of (checked {day(cache['checked'], p.now())}).")
 
 
@@ -427,6 +480,7 @@ CHECKS: tuple[tuple[str, str, Callable], ...] = (
     ("sound", "Sound for the light show", check_sound),
     ("sound_alerts", "Sound alerts", check_sound_alerts),
     ("quiet_hours", "Quiet hours", check_quiet_hours),
+    ("weather", "Weather outside", check_weather),
     ("screen", "Screen sync", check_screen),
     ("games", "Games", check_games),
     ("updates", "Updates", check_updates),
@@ -501,11 +555,11 @@ class Run:
                              "details": [], "action": None, "tip": ""})
             else:
                 rows += [r.as_dict() for r in slot]
-        return {"running": not finished, "rows": rows, "text": as_text(self.results()) if finished else "",
+        return {"running": not finished, "rows": rows, "text": as_text(self.results(), app=self.app) if finished else "",
                 "counts": {lv: sum(1 for r in rows if r["level"] == lv) for lv in (OK, WARN, BAD, UNKNOWN)}}
 
 
-def as_text(results: list[Result], now: float | None = None) -> str:
+def as_text(results: list[Result], now: float | None = None, app=None) -> str:
     """The results as plain text to paste into an issue."""
     stamp = datetime.datetime.fromtimestamp(now or time.time())
     out = [f"Glowstage {VERSION} setup check, {stamp:%Y-%m-%d %H:%M}"]
@@ -516,4 +570,4 @@ def as_text(results: list[Result], now: float | None = None) -> str:
             out.append(f"    What to do: {r.tip}")
         elif r.action:
             out.append(f"    What to do: {r.action['label']}")
-    return "\n".join(out)
+    return diagnostics.scrub("\n".join(out), app)       # (it is pasted into a public issue: no Windows user name, no key)

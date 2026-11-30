@@ -642,6 +642,113 @@ class ApiCalls(Base):
         self.assertIn("isn't installed", r["error"])
 
 
+class Reviewed(Base):
+    """What a look through the checks found: each of these was wrong before."""
+
+    def obs(self, **over):
+        info = {"on": True, "status": "connected", "text": "Connected to OBS 30.1", "scene": "Game", "scenes": ["Game", "Talk"]}
+        info.update(over)
+        self.app.manager.obs = SimpleNamespace(describe=lambda: info)
+
+    def test_obs_scene_looks_start_a_new_sentence(self):
+        self.obs()
+        self.app.config["settings"]["obs_scenes"] = {"Game": "preset:Gaming"}
+        text = self.run_check(setup_check.check_games)[0].text
+        self.assertTrue(text.startswith("Connected to OBS 30.1. Scene looks: 1 of your 2 scenes"), text)
+
+    def test_obs_with_odd_scene_looks_still_answers(self):
+        self.obs()
+        self.app.config["settings"]["obs_scenes"] = ["Game"]       # (a hand-edited file)
+        r = self.run_check(setup_check.check_games)[0]
+        self.assertEqual((r.id, r.level, r.text), ("game_obs", OK, "Connected to OBS 30.1."))
+
+    def test_obs_with_the_wrong_password_is_about_the_password(self):
+        self.obs(status="password", text="OBS didn't accept the password")
+        r = self.run_check(setup_check.check_games)[0]
+        self.assertEqual(r.level, WARN)
+        self.assertIn("password", r.tip)
+        self.assertNotIn("Start OBS", r.tip)
+
+    def test_one_part_that_breaks_leaves_the_others(self):
+        self.obs()
+        self.app.manager.games = FakeGames(cs2=True)
+        self.app.manager.games.describe = lambda: 1 / 0
+        self.app.manager.mqtt = SimpleNamespace(describe=lambda: {"on": True, "status": "unreachable", "text": "Can't reach the broker"})
+        rows = {r.id: r for r in self.run_check(setup_check.check_games)}
+        self.assertEqual(rows["games"].level, UNKNOWN)
+        self.assertEqual((rows["game_obs"].level, rows["game_mqtt"].level), (OK, WARN))
+
+    def test_a_war_thunder_setting_that_is_not_a_dict_does_not_break_the_games(self):
+        g = self.app.manager.games = FakeGames(cs2=True, wt=True)
+        g.info["wt"] = {"on": False}
+        self.assertEqual([r.id for r in self.run_check(setup_check.check_games)], ["game_cs2"])
+
+    def test_openrgb_that_has_only_just_started_is_not_a_problem(self):
+        self.app.manager.openrgb = openrgb(status="starting", message="")
+        r = self.run_check(setup_check.check_openrgb)
+        self.assertEqual((r.level, r.action), (WARN, None))
+
+    def test_a_made_up_address_is_no_network(self):
+        r = self.run_check(setup_check.check_network, lan_ip=lambda: "169.254.17.4")
+        self.assertEqual((r.level, r.action["do"]), (BAD, "search"))
+
+    def test_no_network_for_the_phone_does_not_say_to_switch_it_off_and_on(self):
+        self.app.remote_on(url="", error="This PC isn't on a network")
+        r = self.run_check(setup_check.check_remote)
+        self.assertNotIn("off and on", r.tip)
+        self.assertIn("Wi-Fi", r.tip)
+
+    def test_sound_alerts_point_at_the_row_that_exists(self):
+        alerts = SimpleNamespace(enabled=lambda: True, enabled_kinds=lambda: {"alarm"}, error="", missing=True, device="", listening=False)
+        self.app.manager.soundalerts = alerts
+        r = self.run_check(setup_check.check_sound_alerts)
+        self.assertIn("Setup → Automatic → Show sounds as light", r.tip)
+        self.assertIn("Show sounds as light", (UI / "setup.js").read_text(encoding="utf-8"))
+        alerts.missing, alerts.error = False, "AI model not found"
+        self.assertIn("unzip the download again", self.run_check(setup_check.check_sound_alerts).tip)
+
+    def test_every_place_a_tip_names_is_in_setup(self):
+        setup = (UI / "setup.js").read_text(encoding="utf-8")
+        headings = [h.split(" (")[0] for h in re.findall(r'h\("h3", \{ text: "([^"]+)" \}\)', setup)] + ["Lights", "App", "Schedule", "Phone remote"]
+        source = Path(setup_check.__file__).read_text(encoding="utf-8")
+        for run in re.findall(r"Setup((?: → [^→\".,:;{}]+)+)", source):
+            first, *deeper = [part.strip() for part in run.split(" → ") if part.strip()]
+            self.assertTrue(any(first.startswith(h) for h in headings), f"Setup has no section {first!r}")
+            for part in deeper:
+                self.assertIn('"' + part, setup, f"Setup has no row {part!r}")       # (a label starts with these words)
+
+    def test_old_news_from_github_is_not_up_to_date(self):
+        self.app.online.cache["checked"] = NOW - 10 * 86400
+        r = self.run_check(setup_check.check_updates)
+        self.assertEqual((r.level, r.action["do"]), (WARN, "check_updates"))
+        self.app.online.cache["checked"] = NOW - 2 * 86400
+        self.assertEqual(self.run_check(setup_check.check_updates).level, OK)
+
+    def weather(self, text):
+        self.app.manager.stream_targets = lambda: [(None, SimpleNamespace(effect="weather"))]
+        self.app.manager.engine.weather = SimpleNamespace(describe=lambda: {"place": "Utrecht", "chosen": True, "text": text, "kind": ""})
+
+    def test_the_weather_look_needs_the_internet_and_says_so(self):
+        self.assertIsNone(self.run_check(setup_check.check_weather))          # (no light shows it: nothing to say)
+        self.weather("")
+        r = self.run_check(setup_check.check_weather)
+        self.assertEqual(r.level, WARN)
+        self.assertIn("online", r.tip)
+        self.weather("Light rain, 7 °C")
+        self.assertEqual(self.run_check(setup_check.check_weather).level, OK)
+        self.assertIn("weather", [c[0] for c in setup_check.CHECKS])
+
+    def test_the_copied_text_has_no_user_name_and_no_key(self):
+        rows = [Result("x", "Settings file", BAD, r"The settings file can't be read ([Errno 13] Permission denied: 'C:\\Users\\Jan Jansen\\AppData\\Roaming\\Glowstage\\config.json').",
+                       ["http://192.168.1.5/api/AbCdEfGhIjKlMnOpQrStUv/lights failed", "see http://192.168.1.23:49733/?k=SECRET-PHONE-KEY"],
+                       tip=r"Look in C:\Users\Jan Jansen\Documents")]
+        text = setup_check.as_text(rows, app=self.app)
+        for leak in ("Jan", "AbCdEf", "SECRET-PHONE-KEY"):
+            self.assertNotIn(leak, text)
+        self.assertIn("192.168.1.5", text)          # (a local address is fine)
+        self.assertIn("config.json", text)
+
+
 class Window(unittest.TestCase):
     """What the window needs from this, without a browser."""
 

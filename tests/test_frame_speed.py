@@ -1,12 +1,14 @@
 """What the scale test with fifty lights turned up: dimming a frame by a table gives the very same colors,
 a light that is slow to take its frames no longer holds up all the others, the blends of a look's own
-colors are worked out once, and a beat's age is never below nothing."""
+colors are worked out once, Screen sync reads each picture once, and a beat's age is never below nothing."""
 
 import random
 import tempfile
 import time
 import unittest
 from pathlib import Path
+
+import numpy as np
 
 from glowstage import audio, effects
 from glowstage.colors import scale, scale_all
@@ -84,6 +86,30 @@ class OwnColorBlends(unittest.TestCase):
         self.assertGreaterEqual(effects._oklch_of.cache_info().hits - hits, 2)   # (other tests' lights may blend too)
         self.assertEqual(first[0].round().tolist(), [17, 99, 201])
         self.assertEqual(first[-1].round().tolist(), [203, 41, 7])
+
+
+class CountingShot:
+    def __init__(self, value):
+        self.value, self.asked = value, 0
+
+    def colors(self, start, end, n):
+        self.asked += 1
+        return np.full((n, 3), float(self.value))
+
+
+class ScreenSyncTwiceAPicture(unittest.TestCase):
+    def test_the_same_picture_is_read_once_and_a_new_one_again(self):
+        look, st, mem = effects.EFFECTS["screen"], LightState(), {}
+        shot = CountingShot(100)
+        for k in range(3):
+            look.render(10 + k / 30, 4, st, mem, {"screen": shot, "span": (0.0, 1.0, "front")})
+        self.assertEqual(shot.asked, 1)
+        look.render(11, 4, st, mem, {"screen": shot, "span": (0.0, 0.5, "front")})     # (the light moved on the stage)
+        self.assertEqual(shot.asked, 2)
+        new = CountingShot(200)
+        out = look.render(12, 4, st, mem, {"screen": new, "span": (0.0, 0.5, "front")})
+        self.assertEqual(new.asked, 1)
+        self.assertGreaterEqual(out[0][0], 198)      # (it glides there in a tenth of a second or so)
 
 
 class BeatAge(unittest.TestCase):

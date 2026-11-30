@@ -34,6 +34,11 @@ def _same(now: dict, then: dict) -> bool:
     return all(now[i] == then[i] for i in now.keys() & then.keys())
 
 
+def _has_name(last, name: str) -> bool:
+    """The saved last choice (a settings file edited by hand can hold anything) lists this preset."""
+    return isinstance(last, dict) and isinstance(last.get("names"), list) and name in last["names"]
+
+
 class PresetCycle:
     def __init__(self, manager, rng: random.Random | None = None):
         self.manager = manager
@@ -117,7 +122,7 @@ class PresetCycle:
                 self._preset, self._alt = new, old
             settings = self.manager.config["settings"]
             last = settings.get("cycle_last")
-            if last and old in last.get("names", []):
+            if _has_name(last, old):
                 settings["cycle_last"] = {**last, "names": swap(last["names"])}
 
     def forget(self, name: str) -> None:
@@ -126,7 +131,7 @@ class PresetCycle:
         with self._lock:
             settings = self.manager.config["settings"]
             last = settings.get("cycle_last")
-            if last and name in last.get("names", []):
+            if _has_name(last, name):
                 settings["cycle_last"] = {**last, "names": [n for n in last["names"] if n != name]}
             if name not in self.names:
                 return
@@ -187,6 +192,8 @@ class PresetCycle:
             if (self._set is not None and not _same(looks, self._set)) or preset not in (self._preset, self._alt):
                 self._end("you changed the lights")     # (switching every light off counts)
                 return False
+            if self.next_at - now > self.minutes * 60:
+                self.next_at = now + self.minutes * 60      # (the clock was set back by hand: count from now, not from hours ahead)
             if now >= self.next_at:
                 self._turn(now)
             return True

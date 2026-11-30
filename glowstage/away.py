@@ -67,7 +67,11 @@ class Away:
     def _back(self) -> None:
         if self._off is None:
             return
-        back = self.manager.away_back(self._off)
-        log.info("Back: %d of %d lights on again", len(back), len(self._off))
-        self.back_at = time.monotonic()
-        self._off = None
+        try:
+            back = self.manager.away_back(self._off)
+            log.info("Back: %d of %d lights on again", len(back), len(self._off))
+        finally:
+            # (Even when putting the lights back fails: otherwise they count as "off for you" for
+            # good, and what runs by itself, presets in turn and the rest, waits for ever.)
+            self.back_at = time.monotonic()
+            self._off = None

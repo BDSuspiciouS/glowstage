@@ -166,7 +166,7 @@ def context(look: str, t: float, rig) -> dict:
     if look in ("screen", "screen_sound"):
         ctx["screen"] = FakeShot(t)
         ctx["audio"] = ctx.get("audio") or {}
-    if look == "typing":
+    if look in ("typing", "key_heat"):
         ctx["keys"] = typing(t)
     if look == "pc_load":
         ctx["load"] = (float(int(t * 2) % 2), 0.5)      # the load is read twice a second

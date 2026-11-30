@@ -348,7 +348,12 @@ class ObsWatcher:
 
     @property
     def settings(self) -> dict:
-        return self.config.data.setdefault("obs", {"on": False, "port": DEFAULT_PORT, "password": "", "when": "both"})
+        s = self.config.data.get("obs")
+        if not isinstance(s, dict):     # (a settings file edited by hand: back to the defaults, or the watcher would end)
+            s = self.config.data["obs"] = {"on": False, "port": DEFAULT_PORT, "password": "", "when": "both"}
+        if not isinstance(s.get("password", ""), str):
+            s["password"] = ""
+        return s
 
     # ---- the settings ---------------------------------------------------------------------------
 
@@ -423,7 +428,9 @@ class ObsWatcher:
     def scene_look(self) -> str:
         """The look chosen for the scene on the program now ("preset:<name>"), "" for none."""
         name = self.scene()
-        return (self.config.data.get("settings", {}).get("obs_scenes") or {}).get(name, "") if name else ""
+        scenes = self.config.data.get("settings", {}).get("obs_scenes")
+        look = scenes.get(name, "") if name and isinstance(scenes, dict) else ""
+        return look if isinstance(look, str) else ""
 
     def status_text(self) -> str:
         with self._lock:
@@ -473,24 +480,29 @@ class ObsWatcher:
 
     def _run(self) -> None:
         while not self._stop.is_set():
-            self._wake.clear()
-            if not self.settings.get("on"):
-                self._set(status="off", streaming=False, recording=False, version="", scenes=[], scene="")
-                self._wake.wait()          # nothing to do until it's switched on
-                continue
             wait = self._retry
             try:
-                self._session()
-                self._set(status="waiting")
-            except WrongPassword as e:
-                self._set(status="needs_password" if e.missing else "password")
-                wait = PASSWORD_RETRY
-            except (OSError, ObsError, ValueError) as e:     # (not running: refused at once; not OBS: no handshake)
-                log.debug("OBS: %s", e)
-                self._set(status="waiting")
+                self._wake.clear()
+                if not self.settings.get("on"):
+                    self._set(status="off", streaming=False, recording=False, version="", scenes=[], scene="")
+                    self._wake.wait()          # nothing to do until it's switched on
+                    continue
+                try:
+                    self._session()
+                    self._set(status="waiting")
+                except WrongPassword as e:
+                    self._set(status="needs_password" if e.missing else "password")
+                    wait = PASSWORD_RETRY
+                except (OSError, ObsError, ValueError) as e:     # (not running: refused at once; not OBS: no handshake)
+                    log.debug("OBS: %s", e)
+                    self._set(status="waiting")
             except Exception:
+                # (anything else, a callback to the window too: the watcher goes on, or OBS would never be seen again)
                 log.exception("OBS watcher failed")
-                self._set(status="waiting")
+                try:
+                    self._set(status="waiting")
+                except Exception:
+                    pass
             self._wake.wait(wait)          # a changed setting or stop ends the wait early
 
     def _session(self) -> None:

@@ -203,6 +203,8 @@ class Presence:
         m.newyear.cancel()             # nor does the countdown to the new year
         m.sleep.cancel()
         m.wake.cancel()
+        if m.automations.active:
+            m.automations.release()     # (a game's look on the lights now must not be kept as how they looked before, and put back by Stop)
         with self._lock:
             ids = self.lights()
             looks = m.looks()

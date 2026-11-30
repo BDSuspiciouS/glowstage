@@ -1100,7 +1100,10 @@ class DeviceManager:
             ids = [i for i, n in off.items() if i in self.devices and self._touches.get(i, 0) == n]
             preset = self.config["settings"].get("active_preset", "")
         if ids:
-            self._apply({i: {"on": True} for i in ids}, preset=preset)
+            # (An automatic look, or Someone's home, may be on these lights: they come back on in it,
+            # but it isn't saved as your own look. They went off without saving, so nothing needs saving.)
+            automatic = bool(self.automations.active or self.presence.active)
+            self._apply({i: {"on": True} for i in ids}, preset=preset, save=not automatic)
         return ids
 
     def wait_applied(self, ids: list[str], timeout: float) -> bool:
@@ -1707,6 +1710,7 @@ class DeviceManager:
         hotkeys.rename_preset_key(self.config["settings"], old, new)
         self.cycle.rename(old, new)     # (before the settings change: it accepts both names for a moment)
         self.focus.rename(old, new)
+        self.automations.rename(old, new)
         with self.lock:
             for p in self.config["presets"]:
                 if p["name"] == old:

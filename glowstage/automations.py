@@ -405,28 +405,35 @@ class Automations:
     def rules(self) -> dict[str, str]:
         """What each rule does: "" (nothing), "screen", "screen_sound", "show" or "preset:<name>"."""
         s = self.manager.config["settings"]
-        apps = {f"app:{a['exe']}": a["action"] for a in self.manager.config.data.get("app_looks") or []}
+        # (The settings file can be edited by hand, or come from an older version: a rule of the
+        # wrong shape counts as off. It must never end the loop that looks at the PC every second.)
+        apps = {f"app:{a['exe']}": a["action"] for a in _items(self.manager.config.data.get("app_looks"))
+                if isinstance(a, dict) and isinstance(a.get("exe"), str) and isinstance(a.get("action"), str)}
+        scenes = s.get("obs_scenes")
         # (Going live in OBS comes first: you chose a preset for it, often one that sets only one
         # light, an ON AIR sign, and a streamed game is usually full screen; a preset can hold a
         # game look like Screen sync for the other lights too. A call comes after games: with voice
         # chat in a game the microphone is on all the time, and the game's lighting should stay.)
-        return {"scene": "scenes" if any((s.get("obs_scenes") or {}).values()) else "",   # (a flag: which look it is depends on the scene, see step())
-                "live": s.get("auto_live") or "",
+        return {"scene": "scenes" if isinstance(scenes, dict) and any(scenes.values()) else "",   # (a flag: which look it is depends on the scene, see step())
+                "live": _look(s.get("auto_live")),
                 "cs2": "game:cs2" if self.manager.games.settings.get("cs2") else "",
                 "lol": "game:lol" if self.manager.games.settings.get("lol") else "",
                 "dota": "game:dota" if self.manager.games.settings.get("dota") else "",
                 "rl": "game:rl" if self.manager.games.settings.get("rl") else "",
-                "racing": "game:racing" if (self.manager.games.settings.get("racing") or {}).get("on") else "",
+                "racing": "game:racing" if _switch(self.manager.games.settings.get("racing")) else "",
                 "elite": "game:elite" if self.manager.games.settings.get("elite") else "",
-                "wt": "game:wt" if (self.manager.games.settings.get("wt") or {}).get("on") else "", **apps,
-                "game": s.get("auto_game") or "", "call": s.get("auto_call") or "",
-                "video": s.get("auto_video") or "", "music": "show" if s.get("auto_show") else ""}
+                "wt": "game:wt" if _switch(self.manager.games.settings.get("wt")) else "", **apps,
+                "game": _look(s.get("auto_game")), "call": _look(s.get("auto_call")),
+                "video": _look(s.get("auto_video")), "music": "show" if s.get("auto_show") else ""}
 
     # ---- pausing ---------------------------------------------------------------------------
 
     def paused_until(self, now: float | None = None) -> float:
         """When the pause is over (time.time()), 0 when there is none."""
-        until = float(self.manager.config["settings"].get("auto_paused_until") or 0)
+        try:
+            until = float(self.manager.config["settings"].get("auto_paused_until") or 0)
+        except (TypeError, ValueError):     # (a hand-edited file: no pause)
+            return 0.0
         return until if until > (time.time() if now is None else now) else 0.0
 
     def pause(self, minutes, now: float | None = None) -> float:
@@ -471,73 +478,101 @@ class Automations:
         """"Put my lights back": undo the automatic look now and leave the lights alone until
         what it reacted to is over."""
         if self.active and self._saved is not None:
-            self.manager.restore_looks(self._saved, self._saved_preset)
+            self._put_back()
         self.active, self._saved, self._set, self._hands_off = None, None, None, True
+
+    def rename(self, old: str, new: str) -> None:
+        """A preset got a new name (manager.rename_preset): the look to put back, and the one that's
+        on, follow it, or your lights would come back showing a preset that no longer exists."""
+        if self._saved_preset == old:
+            self._saved_preset = new
+        if self._applied == f"preset:{old}":
+            self._applied = f"preset:{new}"
+
+    def _put_back(self) -> None:
+        """Your look back on the lights. A light you locked while the automatic look was on still
+        shows that look unless you changed it: it comes back too, or it would stay in it for good."""
+        m = self.manager
+        saved = self._saved or {}
+        with m.lock:
+            own = [i for i in saved if self._set and i in self._set and i in m.states
+                   and m.states[i].to_dict() == self._set[i]]
+        m.restore_looks(saved, self._saved_preset, own=own)
 
     def _run(self) -> None:
         meter, meter_at, failed = None, 0.0, ""
         apps: set[str] = set()
         on_call, call_at = False, -1e9
+        broken = ""
         while not self._stop.wait(1.0):
-            if self.manager.away.active:   # nobody's watching: no automatic looks (away.py)
-                continue
-            rules = self.rules()
-            now = time.monotonic()
-            kind, peak = None, 0.0
-            if any(r.startswith("app:") for r in rules):
-                try:
-                    apps = open_exes()
-                except Exception as e:
-                    log.debug("No open apps: %s", e)
-            cs2 = bool(rules["cs2"]) and self.manager.games.active(now)
-            lol = bool(rules["lol"]) and self.manager.games.lol_active(now)
-            dota = bool(rules["dota"]) and self.manager.games.dota_active(now)
-            rl = bool(rules["rl"]) and self.manager.games.rl_active(now)
-            racing = bool(rules["racing"]) and self.manager.games.racing_active(now)
-            elite = bool(rules["elite"]) and self.manager.games.elite_active(now)
-            wt = bool(rules["wt"]) and self.manager.games.wt_active(now)
-            if rules["call"]:
-                if now - call_at >= CALL_POLL:
-                    call_at = now
+            try:
+                if self.manager.away.active:   # nobody's watching: no automatic looks (away.py)
+                    continue
+                rules = self.rules()
+                now = time.monotonic()
+                kind, peak = None, 0.0
+                if any(r.startswith("app:") for r in rules):
                     try:
-                        found = calls.in_use()
-                        if bool(found) != on_call:
-                            log.info("Camera or microphone %s", calls.describe(found) if found else "free again")
-                        on_call = bool(found)
+                        apps = open_exes()
                     except Exception as e:
-                        log.debug("No camera or microphone state: %s", e)
-            else:
-                on_call = False
-            live = bool(rules["live"]) and self.manager.obs.live()    # (the watcher keeps up with OBS; nothing is asked here)
-            scene = self.manager.obs.scene_look() if rules["scene"] else ""
-            if rules["game"] or rules["video"]:
-                try:
-                    kind = full_screen()[0]
-                except Exception as e:
-                    log.debug("No full-screen state: %s", e)
-            if rules["music"]:
-                try:
-                    # (made again every half minute: it follows the default output, which can change)
-                    if meter is None or now - meter_at > 30:
+                        log.debug("No open apps: %s", e)
+                cs2 = bool(rules["cs2"]) and self.manager.games.active(now)
+                lol = bool(rules["lol"]) and self.manager.games.lol_active(now)
+                dota = bool(rules["dota"]) and self.manager.games.dota_active(now)
+                rl = bool(rules["rl"]) and self.manager.games.rl_active(now)
+                racing = bool(rules["racing"]) and self.manager.games.racing_active(now)
+                elite = bool(rules["elite"]) and self.manager.games.elite_active(now)
+                wt = bool(rules["wt"]) and self.manager.games.wt_active(now)
+                if rules["call"]:
+                    if now - call_at >= CALL_POLL:
+                        call_at = now
+                        try:
+                            found = calls.in_use()
+                            if bool(found) != on_call:
+                                log.info("Camera or microphone %s", calls.describe(found) if found else "free again")
+                            on_call = bool(found)
+                        except Exception as e:
+                            log.debug("No camera or microphone state: %s", e)
+                else:
+                    on_call = False
+                live = bool(rules["live"]) and self.manager.obs.live()    # (the watcher keeps up with OBS; nothing is asked here)
+                scene = self.manager.obs.scene_look() if rules["scene"] else ""
+                if rules["game"] or rules["video"]:
+                    try:
+                        kind = full_screen()[0]
+                    except Exception as e:
+                        log.debug("No full-screen state: %s", e)
+                if rules["music"]:
+                    try:
+                        # (made again every half minute: it follows the default output, which can change)
+                        if meter is None or now - meter_at > 30:
+                            if meter:
+                                meter.close()
+                            meter, meter_at = LevelMeter(), now
+                        peak = meter.peak()
+                        failed = ""
+                    except OSError as e:
+                        if str(e) != failed:
+                            log.info("No sound level for the automatic light show: %s", e)
+                            failed = str(e)
                         if meter:
                             meter.close()
-                        meter, meter_at = LevelMeter(), now
-                    peak = meter.peak()
-                    failed = ""
-                except OSError as e:
-                    if str(e) != failed:
-                        log.info("No sound level for the automatic light show: %s", e)
-                        failed = str(e)
-                    if meter:
-                        meter.close()
+                        meter = None
+                elif meter:
+                    meter.close()
                     meter = None
-            elif meter:
-                meter.close()
-                meter = None
-            try:
-                self.step(now, rules, kind, peak, cs2, apps, on_call, lol, dota, rl, live, racing=racing, elite=elite, wt=wt, scene=scene)
-            except Exception:
-                log.exception("Automatic look failed")
+                try:
+                    self.step(now, rules, kind, peak, cs2, apps, on_call, lol, dota, rl, live, racing=racing, elite=elite, wt=wt, scene=scene)
+                except Exception:
+                    log.exception("Automatic look failed")
+            except Exception as e:
+                # (One odd answer from Windows, OBS or a game, or a setting of the wrong shape, must not end the loop:
+                # then nothing would change the lights by itself until a restart.)
+                if repr(e) != broken:
+                    log.exception("Automatic looks: a look at the PC failed")
+                    broken = repr(e)
+            else:
+                broken = ""
         if meter:
             meter.close()
 
@@ -640,7 +675,7 @@ class Automations:
             return
         if want is None:
             log.info("Automatic look (%s) is over: back to how it was", self.active)
-            m.restore_looks(self._saved or {}, self._saved_preset)
+            self._put_back()
             self.active, self._saved, self._set = None, None, None
             return
         if self.active is None:
@@ -716,6 +751,20 @@ class Automations:
         else:
             return False   # e.g. a preset that has been deleted since
         return True
+
+
+def _switch(value) -> bool:
+    """The "on" of a game's settings ({"on": true, ...}); anything but a dict is off."""
+    return bool(value.get("on")) if isinstance(value, dict) else False
+
+
+def _items(value) -> list:
+    return value if isinstance(value, list) else []
+
+
+def _look(value) -> str:
+    """A rule's look from the settings: text, or "" (off) for anything else."""
+    return value if isinstance(value, str) else ""
 
 
 def _same(now: dict, then: dict) -> bool:

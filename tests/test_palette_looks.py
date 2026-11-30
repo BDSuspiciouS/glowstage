@@ -19,7 +19,7 @@ from glowstage.state import LightState, clean_my_colors
 
 MINE = ["#ff2200", "#22ff00", "#0044ff", "#ffcc00", "#ff00cc"]
 PALETTE_LOOKS = ("rainbow", "spectrum", "breathing", "wave", "gradient", "comet", "twinkle",
-                 "string_lights", "candy_cane", "fireworks", "matrix", "starfield", "disco_ball", "plasma")
+                 "string_lights", "candy_cane", "fireworks", "matrix", "starfield", "disco_ball", "plasma", "key_heat")
 PLAIN_LOOKS = ("fire", "aurora", "candle", "ocean", "lava", "storm", "snow", "fireflies", "rain", "sunset")
 FLOW = {"flow": True, "span": (0.0, 1.0, "front")}
 

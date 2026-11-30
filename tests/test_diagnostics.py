@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
 from glowstage import diagnostics
@@ -67,6 +68,30 @@ class Report(unittest.TestCase):
         t = self.text()
         self.assertNotIn("SECRET", t)
         self.assertNotIn("SECRET", diagnostics.issue_url(t))
+
+    def test_no_user_name_and_no_key_from_an_error_or_the_log(self):
+        self.app.manager.devices["Shelf"].error = r"[Errno 2] No such file: 'C:\\Users\\Jan Jansen\\AppData\\Roaming\\Glowstage\\x.json'"
+        self.app.manager.devices["Desk strip"].online = False
+        self.app.manager.devices["Desk strip"].error = "GET http://192.168.1.5/api/AbCdEfGhIjKlMnOpQrStUv/lights failed"
+        self.log.write_text("2026-11-27 12:00:00,000 WARNING glowstage.remote: link http://192.168.1.23:49733/?k=SECRET-PHONE-KEY broke in C:\\Users\\Jan Jansen\\Documents\n"
+                            "2026-11-27 12:00:01,000 WARNING glowstage.manager: token SECRET-CS2-KEY refused\n", encoding="utf-8")
+        t = self.text()
+        for leak in ("Jan", "AbCdEf", "SECRET"):
+            self.assertNotIn(leak, t)
+            self.assertNotIn(leak, diagnostics.issue_url(t))
+        self.assertIn("192.168.1.5", t)
+        self.assertIn("x.json", t)
+
+    def test_your_own_folder_is_not_named(self):
+        with mock.patch.object(diagnostics, "_home", lambda: r"C:\Users\Jan Jansen"):
+            t = diagnostics.scrub(r"Can't write C:\Users\Jan Jansen\AppData\x.log and C:\\Users\\Jan Jansen\\y.log, /c/users/x")
+        self.assertEqual(t, r"Can't write %USERPROFILE%\AppData\x.log and %USERPROFILE%\\y.log, /c/users/x")
+
+    def test_odd_lists_in_a_hand_edited_file_do_not_stop_the_report(self):
+        self.app.config.data["app_looks"] = 5
+        self.app.config.data["schedules"] = "x"
+        self.app.config.data["settings"]["obs_scenes"] = ["a"]
+        self.assertIn("apps 0", self.text())
 
     def test_only_the_last_warnings(self):
         problems = diagnostics.recent_problems(self.log)

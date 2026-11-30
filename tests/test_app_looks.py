@@ -1,4 +1,5 @@
 import contextlib
+import threading
 import unittest
 
 from glowstage import automations
@@ -15,6 +16,8 @@ class FakeManager:
         self.games = type("G", (), {"settings": {"cs2": False}})()
         self.presence = type("P", (), {"active": False})()      # (Someone's home mode: off)
         self.presets = ["Focus", "Gaming", "Mine"]
+        self.lock = threading.RLock()
+        self.states = {}                # (the real manager's states: these tests have no locked lights)
 
     def looks(self):
         return {k: dict(v) for k, v in self.look.items()}
@@ -22,7 +25,7 @@ class FakeManager:
     def origin(self, text):         # (the phone's links say where an Undo step came from)
         return contextlib.nullcontext()
 
-    def restore_looks(self, looks, preset):
+    def restore_looks(self, looks, preset, own=()):
         self.look = {k: dict(v) for k, v in looks.items()}
         self.config.data["settings"]["active_preset"] = preset
 

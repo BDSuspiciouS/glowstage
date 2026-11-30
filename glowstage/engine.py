@@ -158,7 +158,7 @@ class EffectEngine:
             ctx["breathe"] = self.manager.breathe.snapshot(now)        # (when it began and which pattern: breathe.py)
         if any(st.effect == "countdown" for _, st in targets):
             ctx["newyear"] = self.manager.newyear.snapshot(now)        # (the seconds left to the new year: newyear.py)
-        if any(st.effect == "typing" for _, st in targets):
+        if any(st.effect in ("typing", "key_heat") for _, st in targets):
             ctx["keys"] = self.keys.recent(now)
         if any(st.effect == "pc_load" for _, st in targets):
             ctx["load"] = self.load.request(now)
