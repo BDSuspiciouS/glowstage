@@ -149,6 +149,16 @@ class OpenRgbInstall(unittest.TestCase):
         self.assertEqual((self.target / "plugins.txt").read_text(), "old settings")
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["OpenRGB"])
 
+    def test_an_install_cut_off_between_its_two_steps_keeps_the_old_copy_when_the_next_one_fails(self):
+        """A power cut after the old copy moved aside and before the new one arrived: that copy is the only one."""
+        self.old_install()
+        self.target.rename(self.root / "OpenRGB-old")
+        self.data = b"not a zip"
+        self.pin()
+        self.assertEqual(self.install(), "failed")
+        self.assertEqual((self.target / "plugins.txt").read_text(), "old settings")
+        self.assertFalse((self.root / "OpenRGB-old").exists())
+
     def test_a_running_openrgb_keeps_its_folder(self):
         """Windows won't move a folder an exe runs from: the old copy stays complete."""
         self.old_install()

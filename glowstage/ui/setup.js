@@ -220,6 +220,7 @@ function lightsSection() {
     name.addEventListener("keydown", e => { if (e.key === "Enter") name.blur(); });
     const meta = stripMeta(d);
     const dotClass = "dev-dot" + (d.online ? " is-on" : meta.warn ? " is-warn" : "");
+    const dotWord = d.online ? "Connected" : meta.warn ? "Needs attention" : "Not connected";
     const dr = driverOf(d.kind);
     const sub = [kindTitle(d) + (dr && dr.beta ? " (beta)" : ""), d.host, d.online ? d.label : meta.text, balanceHint(d)]
       .filter(Boolean).join(" · ");
@@ -270,7 +271,7 @@ function lightsSection() {
           ? "Filled in from what the controller detects. Only change a number if a fan lights up wrong."
           : `How many LEDs are on this channel, 0 if nothing is plugged in. Add up everything daisy-chained on it. Max ${zones[0].max}.` }))) : null;
     return h("div", { class: "dev-row" },
-      h("div", { class: "dev-line" }, h("span", { class: dotClass }), name, placeTape(d)),
+      h("div", { class: "dev-line" }, h("span", { class: dotClass, role: "img", "aria-label": dotWord, title: dotWord }), name, placeTape(d)),
       h("div", { class: "dev-sub", text: sub }),
       actions, zoneGrid);
   });
@@ -543,7 +544,7 @@ function hubsSection() {
     const hubName = hb.name || (dr ? dr.title : hb.kind);
     const status = hb.paired === false ? "Not paired" : hb.online ? `${hb.lights} light${hb.lights === 1 ? "" : "s"}` : (hb.error || "Offline");
     return h("div", { class: "dev-row" },
-      h("div", { class: "dev-line" }, h("span", { class: dot }),
+      h("div", { class: "dev-line" }, h("span", { class: dot, role: "img", "aria-label": hb.online ? "Connected" : "Needs attention", title: hb.online ? "Connected" : "Needs attention" }),
         h("span", { style: "flex:1; font-weight:600", text: hubName })),
       h("div", { class: "dev-sub", text: [dr ? dr.title : hb.kind, hb.host, status].filter(Boolean).join(" · ") }),
       h("div", { class: "dev-actions" },
@@ -860,7 +861,9 @@ function racingCard() {
     style: "width:130px", "aria-label": "Your PlayStation's address", onchange: () => apply(st.on, forza.value, f1.value, gauge.value, gt7.value) });
   return h("div", { class: "league-card", style: "margin-top:22px", "data-find": "game-racing" },
     h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (r.on && !r.problem ? " is-on" : "") }), h("strong", { text: "Racing games" }), h("span", { class: "muted", text: " · " + status })),
-    h("p", { class: "hint", style: "margin-bottom:10px", text: "While you race, your lights are the rev lights of a real wheel: the revs fill the stage from left to right in green, yellow and red, and pulse blue at the limiter. In the F1 games the start lights come on, a yellow flag or the safety car shows as an amber band, DRS as a green edge, your fastest lap as a purple sweep and the chequered flag as a slow black and white checker." }),
+    h("p", { class: "hint", style: "margin-bottom:10px", text: "While you race, your lights are the rev lights of a real wheel: the revs fill the stage from left to right in "
+      + ((S.data.settings || {}).colorblind_signals ? "blue, yellow and orange" : "green, yellow and red") + ", and pulse blue at the limiter. In the F1 games the start lights come on, a yellow flag or the safety car shows as an amber band, DRS as "
+      + ((S.data.settings || {}).colorblind_signals ? "an ice white" : "a green") + " edge, your fastest lap as a purple sweep and the chequered flag as a slow black and white checker." }),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: "Works with Forza, the F1 games, BeamNG.drive, Live for Speed, DiRT Rally, DiRT 4, GRID, iRacing, Assetto Corsa, Assetto Corsa Competizione, Automobilista 2, Project CARS 2 and 3, and Gran Turismo 7. Uses the telemetry these games share on purpose: the game tells this PC how the car is doing. Nothing reads or changes the game, and Glowstage only listens while this is on." }),
     h("label", { class: "toggle-row" }, h("span", { text: "Play along with racing games" }),
       h("input", { type: "checkbox", checked: !!r.on, "aria-label": "Play along with racing games",
@@ -992,8 +995,8 @@ function attentionRows() {
 
 /* "Sound alerts in light": a microphone listens for a doorbell, a knock, a smoke alarm, a phone, a baby, a dog or a beep and the
    lights pulse in that kind's color (sound_alerts.py). Off until switched on; the rest of the rows show once it is. */
-const SOUND_COLORS = [["#ffb000", "Amber"], ["#ff8c00", "Orange"], ["#ff2a2a", "Red"], ["#25d366", "Green"], ["#ff8fc0", "Pink"],
-  ["#2d9cff", "Blue"], ["#9b59ff", "Purple"], ["#ffffff", "White"]];
+const SOUND_COLORS = [["#ffb000", "Amber"], ["#ff8c00", "Orange"], ["#ff2a2a", "Red"], ["#25d366", "Green"], ["#00be8c", "Bluish green"], ["#ff8fc0", "Pink"],
+  ["#2d9cff", "Blue"], ["#9b59ff", "Purple"], ["#ffffff", "White"]];   // (bluish green: what the phone's green becomes with "Color-blind friendly signals")
 const SOUND_NOTE = "The sound is analyzed on this PC as it comes in and thrown away: nothing is recorded, saved or sent. "
   + "Windows shows its microphone icon in the taskbar while this is on.";
 let alertMicsLoading = false;
@@ -1383,6 +1386,8 @@ function quietPart() {
 function okToWakePart() {
   const o = S.data.okToWake || { on: false, light: "", bed: "19:30", wake: "07:00", days: [0, 1, 2, 3, 4, 5, 6], dim: 8, minutes: 30, dimChoices: [2, 3, 5, 8, 10, 15, 20], minutesChoices: [15, 30, 60], phase: "", trial: false, text: "" };
   const fields = { on: o.on, light: o.light, bed: o.bed, wake: o.wake, days: [...o.days], dim: o.dim, minutes: o.minutes };
+  const goWord = (S.data.settings || {}).colorblind_signals ? "blue" : "green";     // ("Color-blind friendly signals": the lamp turns blue to say you can get up)
+  const GoWord = goWord[0].toUpperCase() + goWord.slice(1);
   const save = async () => {
     const r = await callRaw("set_ok_to_wake", fields.on, fields.light, fields.bed, fields.wake, fields.days, fields.dim, fields.minutes);
     if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
@@ -1414,7 +1419,7 @@ function okToWakePart() {
           ...lights.map(d => h("option", { value: d.id, text: d.name, selected: d.id === fields.light }))])),
     h("div", { class: "night-row" + (o.on ? "" : " is-off") },
       h("span", { text: "Stay in bed from" }), time("bed", "Bedtime, when the light turns amber"),
-      h("span", { text: "you can get up at" }), time("wake", "Wake time, when the light turns green")),
+      h("span", { text: "you can get up at" }), time("wake", `Wake time, when the light turns ${goWord}`)),
     h("div", { class: "night-row" + (o.on ? "" : " is-off") },
       h("span", { text: "Days" }),
       h("select", { class: "night-max", "aria-label": "Days", onchange: e => {
@@ -1437,16 +1442,16 @@ function okToWakePart() {
       h("span", { text: "Amber brightness" }),
       h("select", { class: "night-max", "aria-label": "Amber brightness", onchange: e => { fields.dim = +e.target.value; save(); } },
         dims.map(v => h("option", { value: String(v), text: `${v}%`, selected: v === o.dim }))),
-      h("span", { text: "Green stays for" }),
-      h("select", { class: "night-max", "aria-label": "How long the green stays", onchange: e => { fields.minutes = +e.target.value; save(); } },
+      h("span", { text: `${GoWord} stays for` }),
+      h("select", { class: "night-max", "aria-label": `How long the ${goWord} stays`, onchange: e => { fields.minutes = +e.target.value; save(); } },
         (o.minutesChoices || [15, 30, 60]).map(v => h("option", { value: String(v), text: `${v} minutes`, selected: v === o.minutes })))),
-    h("p", { class: "hint", text: "From bedtime this light shows a dim amber: stay in bed. At the wake time it fades to a calm green over a few seconds: you can get up. After the green it goes back to how it was before bedtime, on or off. Nothing flashes. The days are the mornings it works on: for weekdays it is amber from Sunday evening to Thursday evening." }),
+    h("p", { class: "hint", text: `From bedtime this light shows a dim amber: stay in bed. At the wake time it fades to a calm ${goWord} over a few seconds: you can get up. After the ${goWord} it goes back to how it was before bedtime, on or off. Nothing flashes. The days are the mornings it works on: for weekdays it is amber from Sunday evening to Thursday evening.` }),
     h("p", { class: "hint", text: "While it shows, presets, schedules, All off and the light show leave this light alone, and a wake-up sunrise skips it; changing the light itself takes it back for the night. The night limit still applies, and a light you leave alone works too. Quiet hours don't matter: nothing here flashes. If Glowstage starts in the middle of the night it shows amber again. It uses your PC's clock and only works while this PC is on and Glowstage runs." }),
     o.text ? h("p", { class: "hint", role: "status", text: o.text }) : null,
     h("div", { class: "form-actions" },
       o.trial
         ? h("button", { class: "btn", type: "button", text: "Stop", onclick: () => go("stop_ok_to_wake") })
-        : h("button", { class: "btn", type: "button", text: "Try it", title: "Amber for 5 seconds, then green for 5", onclick: () => go("try_ok_to_wake") })));
+        : h("button", { class: "btn", type: "button", text: "Try it", title: `Amber for 5 seconds, then ${goWord} for 5`, onclick: () => go("try_ok_to_wake") })));
 }
 
 /* Setup → Phone remote: the lights from your phone, on the same Wi-Fi (remote.py). */
@@ -1551,7 +1556,7 @@ function mqttSection() {
             h("button", { class: "btn btn-quiet", type: "button", text: "Remove", onclick: forget }))),
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Base topic" }), base),
     h("div", { class: "form-actions" }, h("button", { class: "btn", type: "button", text: "Test", onclick: test }), testLine),
-    h("p", { class: "hint", text: "Each light, and one for all lights, shows up in Home Assistant under a device called Glowstage on this PC. A command for one light there works like its row on the phone: it reaches the light even when you leave it alone. Commands for all lights skip the lights you leave alone. The password stays protected by Windows." }));
+    h("p", { class: "hint", text: "Each light, and one for all lights, shows up in Home Assistant under a device called Glowstage on this PC. A command for one light there works like its row on the phone: it reaches the light even when you leave it alone. Commands for all lights skip the lights you leave alone. The same device also has your presets to pick from, a switch for the light show, and the buttons All on and All off, which skip those lights too. The password stays protected by Windows." }));
 }
 
 /* "Use from other apps": plain links (remote.py's /do/...) for Stream Deck, AutoHotkey, Home Assistant. */
@@ -1708,8 +1713,9 @@ function micMuteRows() {
     h("select", { onchange: e => save(key, e.target.value) },
       options.map(([v, t]) => h("option", { value: v, text: t, selected: v === current }))));
   const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
+  const stop = s.colorblind_signals ? "orange" : "red";     // ("Color-blind friendly signals": a mute shows orange)
   const out = [
-    pick("When my microphone is muted, turn this key on my keyboard red", "mic_mute_key",
+    pick(`When my microphone is muted, turn this key on my keyboard ${stop}`, "mic_mute_key",
       [["", "No key"], ...(mm.keys || []).map(k => [k.id, k.label])], s.mic_mute_key || ""),
     pick("And show it on this light", "mic_mute_light", [["", "No light"], ...lights], s.mic_mute_light || ""),
   ];
@@ -1719,7 +1725,7 @@ function micMuteRows() {
   }
   out.push(h("label", { class: "toggle-row" }, h("span", { text: "Only during a call (while a program uses the microphone)" }),
     h("input", { type: "checkbox", checked: !!s.mic_mute_call, onchange: e => save("mic_mute_call", e.target.checked) })));
-  out.push(pick("Color", "mic_mute_color", MIC_COLORS, s.mic_mute_color || ""));
+  out.push(pick("Color", "mic_mute_color", [["", s.colorblind_signals ? "Orange" : "Red"], ...MIC_COLORS.slice(1)], s.mic_mute_color || ""));
   out.push(h("p", { class: "hint", text: (boards.length
     ? `The key works on ${boards.map(b => `${b.name} (${b.keys.join(", ")})`).join("; ")}.`
     : "None of your lights is a keyboard Glowstage knows the keys of yet, so only a light can show it.")
@@ -1746,7 +1752,7 @@ function volumeRows() {
     h("select", { onchange: e => save("volume_color", e.target.value) },
       VOLUME_COLORS.map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.volume_color || "") })))));
   out.push(h("p", { class: "hint", text: boards.length
-    ? `Works on ${boards.map(b => b.name).join(", ")}. Change the volume and 1 to 0 fill up like a bar for a moment, on top of any look; muted, they turn red. Glowstage only reads the volume, it never changes it.`
+    ? `Works on ${boards.map(b => b.name).join(", ")}. Change the volume and 1 to 0 fill up like a bar for a moment, on top of any look; muted, they turn ${s.colorblind_signals ? "orange" : "red"}. Glowstage only reads the volume, it never changes it.`
     : "None of your lights is a keyboard Glowstage knows the number keys of yet. It works on the MCHOSE GX87, on Razer keyboards through Synapse and on OpenRGB keyboards that name their keys." }));
   return out;
 }
@@ -1763,7 +1769,7 @@ function timerKeysRows() {
     } }))];
   if (!s.timer_keys) return out;
   out.push(h("p", { class: "hint", text: boards.length
-    ? `Works on ${boards.map(b => b.name).join(", ")}. While a timer runs, F1 to F12 empty as its minutes go: warm white while you focus, soft green in a break, amber for the sleep timer.`
+    ? `Works on ${boards.map(b => b.name).join(", ")}. While a timer runs, F1 to F12 empty as its minutes go: warm white while you focus, soft ${(S.data.settings || {}).colorblind_signals ? "blue" : "green"} in a break, amber for the sleep timer.`
     : "None of your lights is a keyboard Glowstage knows the F-keys of yet. It works on the MCHOSE GX87, on Razer keyboards through Synapse and on OpenRGB keyboards that name their keys." }));
   return out;
 }
@@ -1873,6 +1879,8 @@ function appSection() {
     row("show_strobe", "Strobe flashes in the light show"),
     row("soft_flashes", "Soften flashes: no look flashes, every light brightens and dims softly"),
     s.soft_flashes ? h("p", { class: "hint", text: "For people who are sensitive to flashing light. Lightning, kills in games and the beats of the light show swell softly instead, and the light show leaves out its strobes." }) : null,
+    row("colorblind_signals", "Color-blind friendly signals"),
+    h("p", { class: "hint", text: "Signals that tell red from green use orange and blue instead." }),
     ...lockKeysRows(),
     ...micMuteRows(),
     ...volumeRows(),
@@ -2311,7 +2319,7 @@ function renderWizard(force = false) {
       h("h2", { id: "wizard-title", text: "Welcome to Glowstage" }),
       h("p", { class: "hint", text: "Let's find your lights. Glowstage looks on your network and inside your PC; lights show up here as they're found." }),
       devs.length ? h("div", { class: "found-list" }, devs.map(d => h("div", { class: "found-item" },
-        h("span", { class: "dev-dot" + (d.online ? " is-on" : d.paired === false ? " is-warn" : "") }),
+        h("span", { class: "dev-dot" + (d.online ? " is-on" : d.paired === false ? " is-warn" : ""), role: "img", "aria-label": d.online ? "Connected" : d.paired === false ? "Needs pairing" : "Not connected", title: d.online ? "Connected" : d.paired === false ? "Needs pairing" : "Not connected" }),
         h("span", { class: "found-name", text: d.name }),
         h("span", { class: "found-kind", text: kindTitle(d) }),
         d.paired === false ? h("button", { class: "btn btn-primary", type: "button", text: "Pair", onclick: () => openPairDialog(d) }) : null)))

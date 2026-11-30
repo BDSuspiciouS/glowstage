@@ -12,7 +12,7 @@ from glowstage.colors import hex_to_rgb
 from glowstage.config import Config, DEFAULTS
 from glowstage.devices.base import Device
 from glowstage.manager import DeviceManager
-from glowstage.oktowake import AMBER, FADE, GREEN, GREEN_BRIGHT, clean, look, next_bedtime, window
+from glowstage.oktowake import AMBER, BLUE, BLUE_BRIGHT, FADE, GREEN, GREEN_BRIGHT, clean, look, next_bedtime, window
 
 WED = datetime.date(2026, 6, 10)         # a Wednesday
 
@@ -540,6 +540,64 @@ class TheSetting(Base):
         self.assertIn("tomorrow", self.ok.describe(at(0, 21, 0))["text"])
         self.ok.tick(at(0, 21, 0))
         self.assertIn("Stay in bed", self.ok.describe(at(0, 21, 0))["text"])
+
+
+class ColourBlindFriendly(Base):
+    """"Color-blind friendly signals": the wake time is a dim calm blue, not green (amber and green look alike to many)."""
+
+    def blind(self, on):
+        self.config["settings"]["colorblind_signals"] = on
+
+    def test_the_look_is_blue_and_dimmer_than_the_green(self):
+        self.assertEqual(look("amber", 8, 0, True), (AMBER, 8))
+        color, bright = look("green", 8, FADE, True)
+        self.assertEqual((hex_to_rgb(color), bright), (BLUE, BLUE_BRIGHT))
+        self.assertLess(BLUE_BRIGHT, GREEN_BRIGHT)          # (a LED's blue is very strong)
+        r, g, b = BLUE
+        self.assertTrue(b > g > r)                          # blue, not green
+        self.assertEqual(look("green", 8, FADE), look("green", 8, FADE, False))
+        steps = [look("green", 8, FADE * k / 8, True)[1] for k in range(9)]
+        self.assertEqual(steps, sorted(steps))              # still a fade from the amber
+
+    def test_the_lamp_turns_blue_at_the_wake_time_and_amber_stays_amber(self):
+        self.look_of_lamp()
+        self.switch_on()
+        self.blind(True)
+        self.ok.tick(at(0, 21, 0))
+        self.assertEqual(self.st().color, AMBER)
+        self.ok.tick(at(1, 7, 10))
+        self.assertEqual((hex_to_rgb(self.st().color), self.st().brightness), (BLUE, BLUE_BRIGHT))
+        self.assertIn("blue", self.ok.describe(at(1, 7, 10))["text"])
+        self.assertNotIn("green", self.ok.describe(at(1, 7, 10))["text"])
+
+    def test_it_is_green_when_the_setting_is_off(self):
+        self.look_of_lamp()
+        self.switch_on()
+        self.ok.tick(at(0, 21, 0))
+        self.ok.tick(at(1, 7, 10))
+        self.assertEqual((hex_to_rgb(self.st().color), self.st().brightness), (GREEN, GREEN_BRIGHT))
+        self.assertIn("green", self.ok.describe(at(1, 7, 10))["text"])
+
+    def test_switching_the_setting_in_the_green_takes_effect_at_the_next_look_without_a_restart(self):
+        self.look_of_lamp()
+        self.switch_on()
+        self.ok.tick(at(0, 21, 0))
+        self.ok.tick(at(1, 7, 10))
+        self.assertEqual(hex_to_rgb(self.st().color), GREEN)
+        self.blind(True)
+        self.ok.tick(at(1, 7, 10, 5))
+        self.assertEqual((hex_to_rgb(self.st().color), self.st().brightness), (BLUE, BLUE_BRIGHT))
+        self.assertTrue(self.ok.active)                     # (still the same night: it wasn't taken for a change by hand)
+        self.blind(False)
+        self.ok.tick(at(1, 7, 10, 10))
+        self.assertEqual(hex_to_rgb(self.st().color), GREEN)
+
+    def test_the_trial_says_blue_too(self):
+        self.look_of_lamp()
+        self.switch_on()
+        self.blind(True)
+        self.ok.try_now()
+        self.assertEqual(self.ok.describe()["text"], "Showing amber, then blue: this is what the lamp does.")
 
 
 if __name__ == "__main__":

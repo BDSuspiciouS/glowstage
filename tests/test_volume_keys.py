@@ -209,6 +209,17 @@ class Showing(Setup):
         self.turn(muted=True)
         self.assertEqual(self.row(self.stream()), [scale(MUTED, MUTED_LEVEL)] * 10)
 
+    def test_muting_shows_an_orange_row_with_colour_blind_friendly_signals(self):
+        self.settings(colorblind_signals=True)
+        self.turn(muted=True)
+        self.assertEqual(self.row(self.stream()), [scale((255, 105, 0), MUTED_LEVEL)] * 10)
+        self.settings(colorblind_signals=False)
+        self.assertEqual(self.row(self.stream()), [scale(MUTED, MUTED_LEVEL)] * 10)
+
+    def test_a_bar_that_is_not_muted_is_the_same_with_the_setting(self):
+        self.assertEqual(bar(0.45, False, 10, WHITE, True), bar(0.45, False, 10, WHITE))
+        self.assertEqual(bar(0.8, True, 10, WHITE, True), [scale((255, 105, 0), MUTED_LEVEL)] * 10)
+
     def test_it_goes_after_a_moment(self):
         self.turn(0.8)
         self.now += SHOW_FOR - 0.1

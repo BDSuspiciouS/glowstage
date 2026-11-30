@@ -1,6 +1,7 @@
 "use strict";
 /* Sample backend so the UI can be previewed in a plain browser. Not used by the app.
    Flags go in the address (?offline&groups): offline, locked, groups, update, asking, port, ... Each is explained where it is used below.
+   The countdown (a kitchen timer in light): ?countdown two that run (Tea and Pizza), ?countdownring one that rings and one that runs.
    The first start and the empty states:
      ?fresh       a first start: no lights found yet, no groups, schedules or looks per program, OpenRGB not installed, the welcome tour not done
      ?nolights    a search that found no lights at all (OpenRGB runs and has nothing to light)
@@ -207,6 +208,10 @@
     cycle: /[?&]cycle/.test(location.search) ? { names: ["Cozy", "Reading", "Late night"], minutes: 10, shuffle: false,
       now: "Cozy", next: "Reading", at: Date.now() / 1000 + 600 } : null,
     focus: /[?&]focus/.test(location.search) ? { phase: "work", round: 2, rounds: 4, work: 25, rest: 5, look: "Focus", at: Date.now() / 1000 + 18 * 60 } : null,
+    countdown: /[?&]countdown/.test(location.search) ? { items: [
+      ...(/[?&]countdownring/.test(location.search) ? [{ id: 1, label: "Tea", minutes: 5, end: Date.now() / 1000 - 20, ringSince: Date.now() / 1000 - 20 }]
+        : [{ id: 1, label: "Tea", minutes: 5, end: Date.now() / 1000 + 272, ringSince: 0 }]),
+      { id: 2, label: "Pizza", minutes: 15, end: Date.now() / 1000 + 780, ringSince: 0 }], serial: 2 } : null,
     newYear: { on: /[?&]newyear/.test(location.search), phase: "", trial: false, text: /[?&]newyear/.test(location.search) ? "Starts at 23:59:50 on 31 December 2026." : "" },
     breathe: /[?&]breathe/.test(location.search) ? { pattern: "calm", minutes: 3, color: "teal", group: "", started: Date.now() / 1000, breaths: 18 } : null,
     wallpaper: /[?&]wallpaper/.test(location.search) ? { since: Date.now() / 1000 - 120 } : null,
@@ -253,7 +258,7 @@
         inGame: /[?&]wt\b/.test(location.search), inVehicle: /[?&]wt\b/.test(location.search), kind: "air" },
       racing: { on: /[?&]racing\b/.test(location.search), forzaPort: 5300, f1Port: 20777, outgaugePort: 4444, gt7Address: "", receiving: /[?&]racing\b/.test(location.search),
         inRace: /[?&]racing\b/.test(location.search), game: (location.search.match(/[?&]racing=(Forza|F1 24|BeamNG.drive|Live for Speed|DiRT \/ GRID|iRacing|Assetto Corsa|Automobilista 2|Gran Turismo 7)/) || [])[1] || "Forza", seen: "", problem: "" } },
-    settings: { recent_colors: ["#ff8800", "#2d9cff", "#ffb46b", "#9b59ff", "#00e0a0"], close_to_tray: true, start_minimized: false, restore_on_launch: true, autostart: false, show_strobe: true, glide: "smooth", theme: (location.search.match(/[?&]theme=(light|system|dark)/) || [])[1] || "dark", show_colors: /[?&]mycolors/.test(location.search) ? ["#ff3ca0", "#00d9ff", "#ffd000"] : [], soft_flashes: /[?&]soft/.test(location.search), newyear_countdown: /[?&]newyear/.test(location.search), auto_show: /[?&]auto=music/.test(location.search), show_input: appAsked ? `app:${appAsked}` : micAsked === "usb" ? "mic-usb" : micAsked, auto_game: "preset:Gaming", auto_video: "", auto_call: /[?&]auto=call/.test(location.search) ? "preset:Gaming" : "", auto_live: /[?&](auto=live|obs)/.test(location.search) ? "preset:Focus" : "",
+    settings: { recent_colors: ["#ff8800", "#2d9cff", "#ffb46b", "#9b59ff", "#00e0a0"], close_to_tray: true, start_minimized: false, restore_on_launch: true, autostart: false, show_strobe: true, glide: "smooth", theme: (location.search.match(/[?&]theme=(light|system|dark)/) || [])[1] || "dark", show_colors: /[?&]mycolors/.test(location.search) ? ["#ff3ca0", "#00d9ff", "#ffd000"] : [], soft_flashes: /[?&]soft/.test(location.search), colorblind_signals: /[?&]colorblind/.test(location.search), newyear_countdown: /[?&]newyear/.test(location.search), auto_show: /[?&]auto=music/.test(location.search), show_input: appAsked ? `app:${appAsked}` : micAsked === "usb" ? "mic-usb" : micAsked, auto_game: "preset:Gaming", auto_video: "", auto_call: /[?&]auto=call/.test(location.search) ? "preset:Gaming" : "", auto_live: /[?&](auto=live|obs)/.test(location.search) ? "preset:Focus" : "",
       obs_scenes: /[?&]obs/.test(location.search) ? { "Starting soon": "preset:Chill", "Gameplay": "preset:Gaming", "Old scene": "preset:Cozy" } : {},
       lock_keys: /[?&]lockkeys/.test(location.search), lock_keys_which: ["caps", "num", "scroll"], lock_keys_color: "",
       mic_mute_key: /[?&]micmute/.test(location.search) ? "scroll" : "", mic_mute_light: "", mic_mute_call: false, mic_mute_color: "",
@@ -283,6 +288,19 @@
     "Fireworks", "Lake", "Meteor", "Noise 1", "Pacifica", "Plasma", "Rainbow", "Ripple", "Sinelon", "Twinkle", "Wipe"]
     .map((name, i) => ({ id: String(i + 1), name }));
   const ok = result => Promise.resolve({ ok: true, result });
+  /** What countdown.py's describe() says: the ones whose time is up ring (for 10 minutes), then they are gone. null when none is left. */
+  const countdownState = () => {
+    const cd = data.countdown, now = Date.now() / 1000;
+    if (!cd) return null;
+    for (const c of cd.items) if (!c.ringSince && now >= c.end) c.ringSince = c.end;
+    cd.items = cd.items.filter(c => !c.ringSince || now - c.ringSince < 600);
+    if (!cd.items.length) { data.countdown = null; return null; }
+    const clock = s => { const hr = Math.floor(s / 3600), mi = Math.floor(s % 3600 / 60), se = s % 60; return hr ? `${hr}:${String(mi).padStart(2, "0")}:${String(se).padStart(2, "0")}` : `${mi}:${String(se).padStart(2, "0")}`; };
+    const items = cd.items.map(c => { const ring = !!c.ringSince, left = ring ? 0 : Math.max(0, Math.ceil(c.end - now)), name = c.label || `${c.minutes} min`;
+      return { id: c.id, label: c.label, name, minutes: c.minutes, state: ring ? "ringing" : "running", left, at: ring ? now : c.end, clock: clock(left),
+        text: ring ? `${name} is done` : `${name}: ${clock(left)} left` }; });
+    return { items, ringing: items.some(i => i.state === "ringing"), count: items.length, max: 3, choices: [3, 5, 10, 15, 30], color: "#ff8a1f" };
+  };
   // "Why did my lights change?": a few made-up entries, newest first (when, what, what did it)
   const CHANGES = () => {
     if (FRESH) return [];     // (nothing has happened yet)
@@ -462,6 +480,7 @@
     reset_hotkeys: () => hk(() => { HK.over = {}; HK.publish(); return HK.list(); }),
     pause_hotkeys: () => ok(), resume_hotkeys: () => ok(),
     get_state: () => { const state = JSON.parse(JSON.stringify(data)), f = state.focus;
+      state.countdown = countdownState();
       state.lastChange = CHANGES()[0] || null;     // (just the newest, like the app: the list is change_log)
       state.groups = groupDefs.map(g => {   // (what manager.groups_info() says: the lights that are here, and how many are on)
         const here = g.ids.filter(i => data.devices.some(d => d.id === i && !d.hidden));
@@ -646,7 +665,7 @@
     try_ok_to_wake: () => {
       if (!data.okToWake.light) return Promise.resolve({ ok: false, error: "Choose the light first" });
       const end = () => { Object.assign(data.okToWake, { phase: "", trial: false }); data.revision++; };
-      Object.assign(data.okToWake, { phase: "amber", trial: true, text: "Showing amber, then green: this is what the lamp does." }); data.revision++;
+      Object.assign(data.okToWake, { phase: "amber", trial: true, text: `Showing amber, then ${data.settings.colorblind_signals ? "blue" : "green"}: this is what the lamp does.` }); data.revision++;
       setTimeout(() => { data.okToWake.phase = "green"; data.revision++; }, 5000);
       setTimeout(end, 14000); return ok(); },
     stop_ok_to_wake: () => { Object.assign(data.okToWake, { phase: "", trial: false }); data.revision++; return ok(); },
@@ -657,6 +676,16 @@
       data.revision++; return ok(); },
     stop_presence: () => { data.presence.on = false; data.revision++; return ok(); },
     skip_night_limit: () => { data.night.active = false; data.revision++; return ok(); },
+    start_countdown: (minutes, label) => {      // (countdown.py: 1 to 180 minutes, a label of up to 30 characters, 3 at most)
+      const n = typeof minutes === "number" && Number.isInteger(minutes) ? minutes : 0, text = String(label || "").trim().replace(/\s+/g, " ");
+      if (n < 1 || n > 180) return Promise.resolve({ ok: false, error: "Choose between 1 and 180 minutes" });
+      if (text.length > 30) return Promise.resolve({ ok: false, error: "A label can be up to 30 characters" });
+      const cd = data.countdown || (data.countdown = { items: [], serial: 0 });
+      if (cd.items.length >= 3) return Promise.resolve({ ok: false, error: "3 countdowns are running already: stop one first" });
+      cd.items.push({ id: ++cd.serial, label: text, minutes: n, end: Date.now() / 1000 + n * 60, ringSince: 0 });
+      data.revision++; return Promise.resolve({ ok: true, result: { id: cd.serial } }); },
+    stop_countdown: id => { const cd = data.countdown; if (cd) { cd.items = id == null ? [] : cd.items.filter(c => c.id !== id); if (!cd.items.length) data.countdown = null; } data.revision++; return ok(); },
+    done_countdown: id => { const cd = data.countdown; if (cd) { cd.items = cd.items.filter(c => !c.ringSince || (id != null && c.id !== id)); if (!cd.items.length) data.countdown = null; } data.revision++; return ok(); },
     start_sleep_timer: minutes => { const now = Date.now() / 1000; data.sleep = { started: now, until: now + minutes * 60, lights: 7 }; return ok(); },
     cancel_sleep_timer: () => { data.sleep = null; return ok(); },
     start_cycle: (names, minutes, shuffle) => { if (names.length < 2) return Promise.resolve({ ok: false, error: "Choose at least two presets" });

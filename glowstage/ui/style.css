@@ -147,6 +147,15 @@
   }
 }
 
+/* ---------- "Color-blind friendly signals" (Setup > App): the window's own green and red turn blue and orange.
+   The class "cb" sits on the body (app.js applyColorBlind), so these win over the :root values above. Okabe-Ito
+   sky blue and vermillion on dark; their darker kin on light, so the text stays readable (4.5:1). ---------- */
+body.cb { --ok: #56b4e9; --danger: #ff8a4d; }
+:root[data-theme="light"] body.cb { --ok: #00608f; --danger: #a84300; }
+@media (prefers-color-scheme: light) {
+  :root[data-theme="system"] body.cb { --ok: #00608f; --danger: #a84300; }
+}
+
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -491,6 +500,7 @@ button.tile-open { align-items: stretch; padding: 0; border: 0; border-radius: 6
 .code-run { min-width: 6px; box-shadow: inset 1px 0 0 var(--ring-soft); }
 .code-run:first-child { box-shadow: none; }
 .code-note { margin-top: 10px; }
+.countdown-clock { font-variant-numeric: tabular-nums; }
 .sleep-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
 .sched-days { display: flex; gap: 4px; }
 .day {
@@ -767,9 +777,10 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .dev-row { padding: 12px 0; border-top: 1px solid var(--line); display: grid; gap: 8px; }
 .dev-row:first-of-type { border-top: 0; }
 .dev-line { display: flex; align-items: center; gap: 10px; }
-.dev-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
-.dev-dot.is-on { background: var(--ok); }
-.dev-dot.is-warn { background: var(--warn); }
+/* A status dot is never told by its color alone: on is a filled dot, a warning a triangle, off a hollow ring. */
+.dev-dot { width: 8px; height: 8px; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 1.5px var(--faint); flex: none; }
+.dev-dot.is-on { background: var(--ok); box-shadow: none; }
+.dev-dot.is-warn { width: 10px; height: 9px; border-radius: 0; background: var(--warn); box-shadow: none; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .dev-line .text-input { flex: 1; font-weight: 600; background: transparent; border-color: transparent; padding-left: 6px; }
 .dev-line .text-input:hover { border-color: var(--line-2); }
 .dev-line .text-input:focus { border-color: var(--muted); background: var(--bg); }

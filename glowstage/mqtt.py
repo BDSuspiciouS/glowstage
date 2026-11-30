@@ -17,10 +17,26 @@ What is published (<base> is "glowstage/<PC name>" unless you choose another):
   homeassistant/light/<id>/config     the discovery of one light (retained; emptied when the light goes)
   <base>/light/<id>/state             that light's state as JSON (retained, a few times a second at most)
   <base>/light/<id>/set               where Home Assistant's commands arrive (<id> is "all" for all lights)
+  homeassistant/select/.../config     the Preset entity (retained; emptied when there are no presets)
+  homeassistant/switch/.../config     the Light show entity (retained)
+  homeassistant/button/.../config     the All off and All on buttons (retained)
+  <base>/control/preset/state         the preset the lights show now, or "None" (retained)
+  <base>/control/preset/set           a preset's name, from Home Assistant's Preset entity
+  <base>/control/show/state           "ON" while the light show runs, else "OFF" (retained)
+  <base>/control/show/set             "ON" or "OFF"
+  <base>/control/all_off/set          "PRESS" (the All off button)
+  <base>/control/all_on/set           "PRESS" (the All on button)
 
 A command that names one light is a change by hand on that light, like its row on the phone: it
 reaches the light even when you leave it alone. The "All lights" entity goes the way of the tray's
 "all on": the lights you leave alone stay as they are.
+
+Next to the lights the same device has a Preset entity (pick one of your presets, in the order the app
+shows them: it is applied the way picking it on Home does, and the list follows when you add, rename,
+reorder or delete presets), a Light show switch (on and off start and stop the light show like its
+button in the window) and the buttons All off and All on, which do what the tray's "All lights off" and
+"All lights on" do: the lights you leave alone stay as they are. A preset name that isn't one of yours,
+or anything else that isn't a command, does nothing.
 
 The password is kept protected for this Windows user (obs.py's DPAPI helpers), never as text in
 config.json, never shown back and never in the log or the problem report."""
@@ -55,6 +71,9 @@ COALESCE = 0.1                   # changes that follow each other this fast are 
 DISCOVERY = "homeassistant"
 BIRTH = DISCOVERY + "/status"    # Home Assistant says "online" here when it starts: then discovery is sent again
 LOOK_IDS = tuple(i for i, _ in LOOKS)
+COMMAND_MAX = 256                # bytes: a command on the control topics is a preset's name, ON, OFF or PRESS
+CONTROLS = ("preset", "show", "all_off", "all_on")      # the entities next to the lights, as topic levels
+CONTROL_DOMAIN = {"preset": "select", "show": "switch", "all_off": "button", "all_on": "button"}
 
 CONNECT, CONNACK, PUBLISH, PUBACK, SUBSCRIBE, SUBACK, PINGREQ, PINGRESP, DISCONNECT = 1, 2, 3, 4, 8, 9, 12, 13, 14
 
@@ -464,7 +483,7 @@ def safe_id(dev_id: str) -> str:
     """A light's id as one topic level: cleaned up, with a short hash when that changed something (two
     different ids must stay different) and always for "all", which is the All lights entity."""
     base = clean(dev_id)
-    if not base or base != dev_id or base == "all":
+    if not base or base != dev_id or base == "all" or base in ("control_" + k for k in CONTROLS):
         base = (base or "light")[:40] + "_" + short(dev_id)[:6]
     return base[:60]
 
@@ -731,7 +750,7 @@ class HomeAssistant:
         with self._sync:
             self._configs, self._sent = {}, {}
             client.publish(self.base() + "/status", "online", qos=1, retain=True)
-            client.subscribe([self.base() + "/light/+/set", BIRTH], 0)
+            client.subscribe([self.base() + "/light/+/set", self.base() + "/control/+/set", BIRTH], 0)
             self._ready = True
         self._kick.set()
 
@@ -753,6 +772,10 @@ class HomeAssistant:
                     self._configs, self._sent = {}, {}      # (Home Assistant just started: tell it about us again)
                 self._kick.set()
             return
+        control = self.base() + "/control/"
+        if topic.startswith(control) and topic.endswith("/set"):
+            self._control(topic[len(control):-len("/set")], payload)
+            return
         prefix, suffix = self.base() + "/light/", "/set"
         if not (topic.startswith(prefix) and topic.endswith(suffix)):
             return
@@ -772,6 +795,43 @@ class HomeAssistant:
                 return
         if isinstance(data, dict):
             self.command(dev_id, data)
+
+    def _control(self, key: str, payload: bytes) -> bool:
+        """A command for the Preset, Light show, All off or All on entity, checked before anything
+        changes. True when something was done; what isn't a command does nothing."""
+        m = self.manager
+        if key not in CONTROLS or len(payload) > COMMAND_MAX:
+            log.debug("MQTT: not a control command (%r)", key[:30])
+            return False
+        text = payload.decode("utf-8", "replace")
+        try:
+            with m.cause("Home Assistant"):
+                if key == "preset":
+                    if text not in m.preset_names():
+                        log.debug("MQTT: no preset called %r", text[:60])
+                        return False
+                    m.remember(f"Preset {text}")
+                    m.apply_preset(text)
+                elif key == "show":
+                    word = text.strip().upper()
+                    if word not in ("ON", "OFF"):
+                        log.debug("MQTT: the light show can't do %r", text[:20])
+                        return False
+                    if (word == "ON") == m.show_running():
+                        return False        # (already so)
+                    m.remember("Light show on" if word == "ON" else "Light show off")
+                    m.start_show() if word == "ON" else m.stop_show()
+                else:
+                    if text.strip().upper() != "PRESS":
+                        log.debug("MQTT: a button can't do %r", text[:20])
+                        return False
+                    on = key == "all_on"
+                    m.remember("All on" if on else "All off")
+                    m.set_power_all(on)
+        except Exception:
+            log.debug("MQTT: the %s command failed", key, exc_info=True)
+            return False
+        return True
 
     def command(self, dev_id: str | None, data: dict) -> bool:
         """One command from Home Assistant: state ON/OFF, brightness 0-255, color {r,g,b}, effect (a
@@ -899,6 +959,37 @@ class HomeAssistant:
             out["effect_list"] = list(effect_names())
         return out
 
+    def _control_topics(self, key: str) -> tuple[str, str]:
+        """(discovery topic, state topic) of one of the entities next to the lights."""
+        return (f"{DISCOVERY}/{CONTROL_DOMAIN[key]}/glowstage_{self._node()}_control_{key}/config",
+                f"{self.base()}/control/{key}/state")
+
+    def _controls(self) -> list[tuple[str, dict, str | None]]:
+        """(discovery topic, discovery payload, state text or None for a button) of the Preset, Light
+        show, All off and All on entities. No Preset entity while there are no presets."""
+        m, base, node = self.manager, self.base(), self._node()
+        device = {"identifiers": [f"glowstage_{node}"], "name": f"Glowstage on {self.pc()}",
+                  "manufacturer": "Glowstage", "sw_version": _version()}
+
+        def entity(key: str, name: str, slug: str, **extra) -> dict:
+            return {"name": name, "unique_id": f"glowstage_{node}_control_{key}", "object_id": f"glowstage_{slug}",
+                    "device": device, "availability_topic": base + "/status", "payload_available": "online",
+                    "payload_not_available": "offline", "command_topic": f"{base}/control/{key}/set", **extra}
+
+        out = []
+        names = m.preset_names()
+        if names:
+            active = m.config["settings"].get("active_preset", "")
+            out.append(("preset", entity("preset", "Preset", "preset", options=names, optimistic=False,
+                                         state_topic=self._control_topics("preset")[1]),
+                        active if active in names else "None"))      # ("None": Home Assistant shows it as unknown)
+        out.append(("show", entity("show", "Light show", "light_show", state_topic=self._control_topics("show")[1],
+                                   payload_on="ON", payload_off="OFF", state_on="ON", state_off="OFF", optimistic=False),
+                    "ON" if m.show_running() else "OFF"))
+        out.append(("all_off", entity("all_off", "All off", "all_off", payload_press="PRESS"), None))
+        out.append(("all_on", entity("all_on", "All on", "all_on", payload_press="PRESS"), None))
+        return [(self._control_topics(k)[0], cfg, state) for k, cfg, state in out]
+
     def _flush(self) -> float | None:
         """Make what Home Assistant knows match what is true now: announce new lights, remove gone ones,
         send the states that changed (a light at most once per STATE_GAP). Seconds until it has to look
@@ -913,6 +1004,9 @@ class HomeAssistant:
             for dev, seg, name, _p in lights:
                 want[f"{DISCOVERY}/light/glowstage_{self._node()}_{seg}/config"] = json.dumps(self._config(dev, seg, name), sort_keys=True)
             self._segments = segments
+            controls = self._controls()
+            for topic, cfg, _state in controls:
+                want[topic] = json.dumps(cfg, sort_keys=True)
             prefix = f"{DISCOVERY}/light/glowstage_{self._node()}_"
             # (a light that's gone, also one that went while Glowstage wasn't running: the kept list knows it)
             for topic in sorted((set(self._configs) | set(self.settings.get("known") or [])) - set(want)):
@@ -922,6 +1016,11 @@ class HomeAssistant:
                     state_topic = f"{self.base()}/light/{topic[len(prefix):-len('/config')]}/state"
                     client.publish(state_topic, b"", qos=1, retain=True)
                     self._sent.pop(state_topic, None)
+                for key in CONTROLS:
+                    config_topic, state_topic = self._control_topics(key)
+                    if topic == config_topic and CONTROL_DOMAIN[key] != "button":
+                        client.publish(state_topic, b"", qos=1, retain=True)       # (the Preset entity with no presets left)
+                        self._sent.pop(state_topic, None)
             for topic, text in want.items():
                 if self._configs.get(topic) != text:
                     client.publish(topic, text, qos=1, retain=True)
@@ -931,9 +1030,10 @@ class HomeAssistant:
                 self.settings["known"] = known
                 self.config.save_soon()
             now, soonest = time.monotonic(), None
-            for _dev, seg, _name, payload in lights:
-                topic = f"{self.base()}/light/{seg}/state"
-                text = json.dumps(payload, sort_keys=True)
+            states = [(f"{self.base()}/light/{seg}/state", json.dumps(payload, sort_keys=True))
+                      for _dev, seg, _name, payload in lights]
+            states += [(cfg["state_topic"], state) for _t, cfg, state in controls if state is not None]
+            for topic, text in states:
                 before = self._sent.get(topic)
                 if before and before[0] == text:
                     continue

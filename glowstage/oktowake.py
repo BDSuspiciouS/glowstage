@@ -4,6 +4,13 @@ calm green at the wake time ("you can get up"). The green stays for a while (15,
 then the lamp goes back to how it was before bedtime, on or off. Nothing flashes: the change from amber
 to green is a fade of a few seconds, and the amber is as dim as you set it (a low brightness).
 
+"Color-blind friendly signals" (Setup → App, signals.py): a child who can't tell the amber from the
+green can't tell "stay in bed" from "you can get up". With the setting on the lamp is amber from
+bedtime and a calm sky blue at the wake time instead of green: blue and amber are told apart by
+nearly everyone. A LED's blue is very strong, so the blue is dimmer than the green (BLUE_BRIGHT, 20 %
+against GREEN_BRIGHT, 30 %). The window and the phone say "blue" where they said "green". The setting is
+read at every look (a few seconds), so switching it in the night changes the lamp at once, no restart.
+
 What it does with the rest of Glowstage:
   - While it holds the lamp it is left alone by everything that isn't you at that lamp: presets, All
     off, schedules, the light show, automatic looks, timers, Undo and the wake-up sunrise skip it
@@ -37,6 +44,7 @@ import threading
 import time
 from typing import NamedTuple
 
+from . import signals
 from .colors import hex_to_rgb, kelvin_to_rgb, lerp, rgb_to_hex
 from .night import TIME
 from .state import LightState
@@ -48,8 +56,10 @@ DEFAULT = {"on": False, "light": "", "bed": "19:30", "wake": "07:00", "days": [0
 DIM_CHOICES = (2, 3, 5, 8, 10, 15, 20)       # percent, as offered for the amber
 MINUTES_CHOICES = (15, 30, 60)               # how long the green stays
 AMBER = rgb_to_hex(kelvin_to_rgb(1800))      # a deep, warm amber
-GREEN = (60, 200, 100)                       # a calm green
+GREEN = signals.pick("go", False)            # a calm green
 GREEN_BRIGHT = 30                            # percent
+BLUE = signals.pick("go", True)              # "Color-blind friendly signals": a calm sky blue instead of the green ...
+BLUE_BRIGHT = 20                             # ... and dimmer, a LED's blue is very strong (percent)
 FADE = 4.0                                   # seconds the amber takes to become green
 TRY_AMBER = 5.0                              # "Try it": seconds of amber ...
 TRY_GREEN = 5.0                              # ... and then of green (after the fade)
@@ -139,13 +149,15 @@ def next_bedtime(s: dict, now: datetime.datetime) -> datetime.datetime | None:
     return None
 
 
-def look(phase: str, dim: int, seconds: float = 0.0) -> tuple[str, int]:
+def look(phase: str, dim: int, seconds: float = 0.0, blind: bool = False) -> tuple[str, int]:
     """The color and brightness of the lamp: amber at `dim` %, or `seconds` into the green (the first
-    FADE seconds are the fade from the amber)."""
+    FADE seconds are the fade from the amber). With `blind` ("Color-blind friendly signals") the
+    green is the calm blue, and dimmer."""
     if phase == "amber":
         return AMBER, dim
     p = max(0.0, min(1.0, seconds / FADE))
-    return rgb_to_hex(lerp(hex_to_rgb(AMBER), GREEN, p)), round(dim + (GREEN_BRIGHT - dim) * p)
+    go, bright = (BLUE, BLUE_BRIGHT) if blind else (GREEN, GREEN_BRIGHT)
+    return rgb_to_hex(lerp(hex_to_rgb(AMBER), go, p)), round(dim + (bright - dim) * p)
 
 
 class OkToWake:
@@ -215,12 +227,13 @@ class OkToWake:
     def describe(self, now: datetime.datetime | None = None) -> dict:
         now = self.clock() if now is None else now
         s = self.settings
+        go = "blue" if signals.active(self.manager) else "green"
         if self.trial:
-            text = "Showing amber, then green: this is what the lamp does."
+            text = f"Showing amber, then {go}: this is what the lamp does."
         elif self.phase == "amber":
             text = f"Stay in bed: the lamp is amber until {s['wake']}."
         elif self.phase == "green":
-            text = "You can get up: the lamp is green."
+            text = f"You can get up: the lamp is {go}."
         elif not s["on"]:
             text = ""
         elif s["light"] not in self.manager.devices:
@@ -339,7 +352,7 @@ class OkToWake:
     def _show(self, seconds: float, win: Window | None = None, now: datetime.datetime | None = None) -> None:
         """The lamp as it should look now (nothing is saved)."""
         m = self.manager
-        color, bright = look(self.phase, self.settings["dim"], seconds)
+        color, bright = look(self.phase, self.settings["dim"], seconds, signals.active(m))
         step = {"on": True, "mode": "color", "color": color, "brightness": bright, "pulse": 0}
         if self.phase == "green" and seconds < FADE:
             self._delay = FAST

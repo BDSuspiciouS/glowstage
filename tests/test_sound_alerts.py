@@ -277,6 +277,26 @@ class Listener(unittest.TestCase):
         self.assertEqual(self.window(10.5), ["doorbell"])
         self.assertEqual(self.calls[-1], ("#ffb000", None, 3))
 
+    def test_with_colour_blind_friendly_signals_the_phone_is_a_bluish_green_and_the_rest_is_as_it_was(self):
+        self.m.config["settings"]["colorblind_signals"] = True
+        self.scores = at("Telephone bell ringing", 0.6)
+        self.window(1.0)
+        self.window(1.5)
+        self.assertEqual(self.window(2.0), ["phone"])
+        self.assertEqual(self.calls[-1], ("#00be8c", None, 3))
+        self.assertEqual(self.alerts.describe()["kinds"][2]["color"], "#00be8c")         # (the window shows what the lights show)
+        self.scores = at("Smoke detector, smoke alarm", 0.6)
+        self.window(10.0)
+        self.assertEqual(self.window(10.5), ["alarm"])
+        self.assertEqual(self.calls[-1], ("#ff2a2a", None, 5))
+        self.m.config["settings"]["colorblind_signals"] = False                          # (and back, without a restart)
+        self.assertEqual(self.alerts.shown_color("phone"), "#25d366")
+
+    def test_a_phone_color_you_picked_is_kept_with_colour_blind_friendly_signals(self):
+        self.m.config["settings"]["colorblind_signals"] = True
+        self.kinds(phone={"on": True, "color": "#ff00aa"})
+        self.assertEqual(self.alerts.shown_color("phone"), "#ff00aa")
+
     def test_your_color_and_your_lights_are_used(self):
         self.m.groups_info = lambda: []
         self.m.my_groups = lambda: [{"name": "Desk"}]

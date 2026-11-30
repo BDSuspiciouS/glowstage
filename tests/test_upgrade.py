@@ -19,7 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from glowstage import api as api_module, backups, games, manager as manager_module, mqtt, obs, weather, winutil
+from glowstage import api as api_module, backups, games, manager as manager_module, mqtt, obs, signals, weather, winutil
 from glowstage.api import OWN_CALLS, Api
 from glowstage.config import DEFAULTS, PRESETS_VERSION, Config
 from glowstage.hotkeys import Hotkeys
@@ -224,6 +224,18 @@ class Upgrade(unittest.TestCase):
                         answer = api.set_setting(key, not value)
                         self.assertTrue(answer["ok"], f"{key} turned over: {answer}")
                         self.assertIs(cfg["settings"][key], not value)
+
+    def test_colour_blind_friendly_signals_is_off_in_an_old_file_and_the_window_can_switch_it(self):
+        for version in FILES:
+            with self.subTest(version):
+                _, cfg, m, api, _ = self.start(version)
+                self.assertIs(cfg["settings"]["colorblind_signals"], False)
+                self.assertTrue(api.set_setting("colorblind_signals", True)["ok"])
+                self.assertIs(cfg["settings"]["colorblind_signals"], True)
+                self.assertTrue(signals.active(m))           # (read live: nothing to restart)
+                self.assertFalse(api.set_setting("colorblind_signals", "yes")["ok"])    # (on or off, nothing else)
+                self.assertTrue(api.set_setting("colorblind_signals", False)["ok"])
+                self.assertFalse(signals.active(m))
 
     def test_a_switch_that_an_older_version_kept_as_a_number_or_text_can_still_be_changed(self):
         # (0.9.9 and older kept whatever the window sent: the check that a switch is on or off must not lock them in)

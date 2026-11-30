@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from glowstage.api import Api
-from glowstage.colors import scale
+from glowstage.colors import hex_to_rgb, scale
 from glowstage.config import Config
 from glowstage.manager import DeviceManager
 from glowstage.state import LightState
@@ -144,6 +144,22 @@ class Showing(Setup):
     def test_a_break_is_green(self):
         self.focus(phase="break", minutes_left=5, rest=5)
         self.assertEqual(self.row(self.stream()), [BREAK] * 12)
+
+    def test_a_break_is_blue_with_colour_blind_friendly_signals_and_live(self):
+        self.focus(phase="break", minutes_left=5, rest=5)
+        self.assertEqual(self.row(self.stream()), [BREAK] * 12)
+        self.settings(colorblind_signals=True)             # (switched on while the timer runs: the next frame)
+        self.assertEqual(self.row(self.stream()), [hex_to_rgb("#56b4e9")] * 12)
+        self.settings(colorblind_signals=False)
+        self.assertEqual(self.row(self.stream()), [BREAK] * 12)
+
+    def test_work_and_sleep_keep_their_colors_with_colour_blind_friendly_signals(self):
+        self.settings(colorblind_signals=True)
+        self.focus(minutes_left=25)
+        self.assertEqual(self.row(self.stream()), [WORK] * 12)
+        self.m.focus.phase = ""
+        self.sleep(minutes=30, gone=15)
+        self.assertEqual(self.row(self.stream()), bar(0.5, False, 12, SLEEP))
 
     def test_the_sleep_timer_is_amber(self):
         self.sleep(minutes=30, gone=15)

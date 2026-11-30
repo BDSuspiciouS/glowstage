@@ -9,6 +9,8 @@ While the microphone is muted the lights can show it (all off until you switch t
   - one key of a per-key keyboard turns red, on top of any look, the way lockkeys.py lights Caps Lock
     (the same keyboards: MCHOSE GX87, Razer, OpenRGB keyboards that name their keys);
   - and/or one light you pick shows red, and goes back to its own look when the mute is lifted;
+  - "red" is orange with "Color-blind friendly signals" on (signals.py), unless you picked a color
+    yourself, which is always kept. Switching the setting recolors a mute that is showing at the next look.
   - "Only during a call": only while a program uses the microphone (calls.py).
 
 Windows is asked, twice a second, by a small thread that only runs while one of those is on. A
@@ -29,7 +31,7 @@ import threading
 import time
 from ctypes import wintypes as wt
 
-from . import calls
+from . import calls, signals
 from .colors import RGB, hex_to_rgb, scale
 from .lockkeys import clean_color, find_leds
 
@@ -255,6 +257,7 @@ class MicMute:
         self.lit = False                   # the mute is to be shown now
         self.muted = False                 # ... the microphone is muted now (shown or not)
         self.painted: str | None = None   # the light that shows it now (its id)
+        self._blind = False                # the "Color-blind friendly signals" setting as the last look found it
         self._call = (-1e9, False)         # when the programs were asked last, and the answer
         self._known: dict[str, tuple] = {}       # light id -> (what it was made of, its keys)
         self._thread: threading.Thread | None = None
@@ -285,7 +288,7 @@ class MicMute:
             value = clean_color(self.settings.get("mic_mute_color"))
         except ValueError:
             value = ""
-        return hex_to_rgb(value) if value else RED
+        return hex_to_rgb(value) if value else signals.rgb("stop", self.m)    # (red, or orange with "Color-blind friendly signals")
 
     # ---- which keys -----------------------------------------------------------------------
 
@@ -381,6 +384,13 @@ class MicMute:
         """Ask Windows; show the change, if there is one."""
         self.muted = self.mic.muted()
         lit = self.muted and (not self.call_only() or self.in_call(fresh=force))
+        blind = signals.active(self.m)
+        if blind != self._blind:            # the setting was switched: what shows the mute takes the other color
+            self._blind = blind
+            if lit and lit == self.lit and not force:
+                self.reapply()
+                if self.painted:
+                    self._send(self.painted, self.color())
         if lit != self.lit or force:
             self._show(lit)
 

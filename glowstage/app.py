@@ -61,9 +61,9 @@ class App:
 
     def _busy_for_update(self) -> bool:
         """Something the lights are doing that a restart would cut short: the light show, a game, app or
-        call look (or any other automatic look), a focus timer, a breathing exercise or a sleep timer."""
+        call look (or any other automatic look), a focus timer, a countdown, a breathing exercise or a sleep timer."""
         m = self.manager
-        return bool(m.show_running() or m.automations.active or m.focus.active or m.breathe.active or m.newyear.active or m.sleep.until)
+        return bool(m.show_running() or m.automations.active or m.focus.active or m.breathe.active or m.newyear.active or m.sleep.until or m.countdown.active)
 
     def run(self) -> None:
         # An install that was cut off (power cut, killed) is undone first: the old files come back.
@@ -133,7 +133,7 @@ class App:
         self.tray.refresh_look()   # (the icon's color; it decides itself if that changed)
         # The tray menu shows the presets, the one that's on and whether the show runs.
         sig = (self.manager.preset_names(), self.config["settings"].get("active_preset", ""),
-               self.manager.show_running(), self.manager.sleep.until, self.manager.cycle.active, self.manager.focus.active, self.manager.breathe.active, self.manager.wallpaper.active, self.manager.automations.paused_until(), self.manager.can_undo(),
+               self.manager.show_running(), self.manager.sleep.until, self.manager.cycle.active, self.manager.focus.active, self.manager.countdown.signature(), self.manager.breathe.active, self.manager.wallpaper.active, self.manager.automations.paused_until(), self.manager.can_undo(),
                self.manager.brightness_on(), self.manager.groups_present(), self.manager.can_redo(),
                tuple((g["name"], g["lights"] > 0) for g in self.manager.groups_info()), repr(self.manager.breathe.last()))
         if sig != self._preset_names:

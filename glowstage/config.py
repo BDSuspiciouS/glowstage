@@ -109,6 +109,7 @@ DEFAULTS = {
                  "show_colors": [],      # the light show in your own colors: 2-5 as #rrggbb, [] = the colors follow the music
                  "show_input": "",       # what the light show listens to: "" = what the PC plays, "default" = Windows' default microphone, or a microphone's id (audio.py)
                  "soft_flashes": False,  # no light jumps: every look brightens and dims softly (soft.py)
+                 "colorblind_signals": False,   # signals that tell red from green use orange and blue instead (signals.py)
                  "newyear_countdown": False,   # on New Year's Eve the lights count down from 23:59:50 and burst into fireworks at midnight (newyear.py)
                  "lock_keys": False,     # Caps Lock, Num Lock and Scroll Lock shown on per-key keyboards (lockkeys.py)
                  "lock_keys_which": ["caps", "num", "scroll"],   # ... which of them

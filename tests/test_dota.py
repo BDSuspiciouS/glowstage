@@ -81,6 +81,16 @@ class Colors(unittest.TestCase):
             self.assertEqual(s.snapshot(1.0)["team"], team)
             self.assertTrue(s.snapshot(1.0)["inMatch"])
 
+    def test_with_colour_blind_friendly_signals_radiant_is_blue_and_dire_orange(self):
+        for team, strong, weak in (("radiant", 2, 0), ("dire", 0, 2)):
+            snap = started(team=team).snapshot(1.0)
+            c = EFFECTS["game_dota"].render(0.0, 1, None, {}, {"dota": snap, "fps": 100, "blind": True})[0]
+            self.assertEqual(max(range(3), key=lambda i: c[i]), strong, (team, c))
+            self.assertGreater(c[strong], 2 * c[weak], (team, c))
+            self.assertLess(c[1], c[strong], (team, c))               # never green
+            plain = EFFECTS["game_dota"].render(0.0, 1, None, {}, {"dota": snap, "fps": 100})[0]
+            self.assertNotEqual(c, plain)
+
     def test_day_is_brighter_and_warmer_than_night(self):
         day = render(started(day=True).snapshot(1.0), n=1)[0]
         night = render(started(day=False).snapshot(1.0), n=1)[0]

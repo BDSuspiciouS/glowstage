@@ -10,7 +10,7 @@ import time
 from .appcolor import AppColor
 from .audio import AudioAnalyzer, BeatFilter
 from .colors import scale_all
-from . import pulse
+from . import pulse, signals
 from .effects import EFFECTS, GAME_EFFECTS, HEARING_EFFECTS, PLAIN, SCREEN_EFFECTS
 from .soft import Softener
 from .genre import DiscogsDetector
@@ -148,7 +148,7 @@ class EffectEngine:
         if not targets:
             return False
         t = now - self._epoch
-        ctx = {}
+        ctx = {"blind": signals.active(self.manager)}      # ("Color-blind friendly signals": the looks that mean something by color ask)
         soft = bool(self.manager.config["settings"].get("soft_flashes"))
         if not soft:
             self._soft.forget()

@@ -53,10 +53,17 @@
   .chips { display: flex; gap: 8px; flex-wrap: wrap; }
   .chip[aria-pressed=true] { background: var(--primary); color: var(--primary-ink); border-color: transparent; }
   .chip { flex: 1 1 0; min-height: 44px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--card-2); color: var(--text); font: 500 14px var(--f); cursor: pointer; }
+  .countdown-row + .countdown-row { margin-top: 10px; }
+  .countdown-row .clock { font-variant-numeric: tabular-nums; }
+  #countdown-list { margin-bottom: 12px; }
+  #countdown-list:empty { display: none; }
   .sleep-on { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
   .banner { display: none; position: sticky; top: max(8px, env(safe-area-inset-top)); z-index: 10; background: #2c1b1c; color: #ffb3aa;
     border: 1px solid rgba(255,107,91,.3); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; font-size: 14px; }
   .banner.show { display: block; }
+  /* "Color-blind friendly signals" (Setup > App): the phone's red turns orange. Its messages are words, never color alone. */
+  body.cb { --danger: #ff8a4d; }
+  body.cb .banner { background: #2b1f12; color: #ffc58f; border-color: rgba(255,138,77,.35); }
   .item { padding: 10px 0; border-top: 1px solid var(--line); }
   .item:first-child { border-top: 0; padding-top: 0; }
   .item:last-child { padding-bottom: 0; }
@@ -211,6 +218,12 @@
     </div>
   </section>
   <section>
+    <h2>Countdown</h2>
+    <p class="hint" id="countdown-hint">A kitchen timer in light: your lights pulse orange when the time is up.</p>
+    <div id="countdown-list" aria-live="polite"></div>
+    <div class="chips" id="countdown-choices" role="group" aria-label="Start a countdown"></div>
+  </section>
+  <section>
     <h2>Breathe</h2>
     <div id="breathe-off">
       <p class="hint" id="breathe-last"></p>
@@ -255,7 +268,7 @@ const $ = id => document.getElementById(id);
 let state = null, busyUntil = 0, breatheMinutes = 0;
 let seq = 0, pollBusy = false, pollCtl = null, pollTimer = 0, fails = 0;   // (seq: bumped by every action, so a slow poll can't overwrite it)
 const pending = new Set();                        // (the actions that are on their way: a second tap is ignored)
-const ONCE = new Set(["show", "undo", "redo", "pause", "focus", "findme", "power", "soundalerts", "breathe", "sleep", "save", "note"]);
+const ONCE = new Set(["show", "undo", "redo", "pause", "focus", "countdown", "findme", "power", "soundalerts", "breathe", "sleep", "save", "note"]);
 const NETDOWN = "Can't reach Glowstage. Is the PC on, and your phone on the same Wi-Fi?";
 const rows = {};                                  // the group and light rows, by "group:pc" / "light:id"
 
@@ -505,6 +518,7 @@ function markLengths() {
 
 function render(s) {
   state = s;
+  document.body.classList.toggle("cb", !!s.colorblind);       // ("Color-blind friendly signals" is on: orange instead of red)
   renderNotes(s.notes);
   renderLastChange(s.lastChange);
   $("undo").disabled = !s.canUndo;
@@ -605,6 +619,7 @@ function render(s) {
       patterns.append(c);
     }
   }
+  renderCountdown(s);
   const sleep = $("sleep");
   const sleepSig = s.sleep ? `on:${s.sleep.until}` : "off";    // (rebuilt only when it changes, so a tap on Cancel lands)
   if (sleep.dataset.sig === sleepSig) return;
@@ -634,6 +649,60 @@ function render(s) {
     sleep.append(chips);
   }
 }
+
+// The countdowns: a row for each (what is left, Stop; or "is done" and Done), and the choices to start another one.
+let countdownSeen = 0;
+const clockText = sec => {
+  const n = Math.max(0, Math.ceil(sec)), hrs = Math.floor(n / 3600), min = Math.floor(n % 3600 / 60), se = n % 60;
+  return hrs ? `${hrs}:${String(min).padStart(2, "0")}:${String(se).padStart(2, "0")}` : `${min}:${String(se).padStart(2, "0")}`;
+};
+function renderCountdown(s) {
+  const cd = s.countdown || { items: [], choices: [], full: false };
+  countdownSeen = Date.now();
+  const list = $("countdown-list");
+  const sig = cd.items.map(c => `${c.id}:${c.state}:${c.name}`).join("|");     // (rebuilt only when this changes, so a tap on Stop lands)
+  if (list.dataset.sig !== sig) {
+    list.dataset.sig = sig;
+    list.innerHTML = "";
+    for (const c of cd.items) {
+      const row = document.createElement("div");
+      row.className = "sleep-on countdown-row";
+      const t = document.createElement("span");
+      const ringing = c.state === "ringing";
+      if (ringing) t.textContent = `${c.name} is done`;
+      else {
+        const clk = document.createElement("span");
+        clk.className = "clock"; clk.dataset.id = String(c.id); clk.textContent = c.clock;
+        t.append(`${c.name}: `, clk, " left");
+      }
+      const b = document.createElement("button");
+      b.className = "chip"; b.type = "button"; b.style.flex = "0 0 auto"; b.style.padding = "0 16px";
+      b.textContent = ringing ? "Done" : "Stop";
+      b.onclick = () => act({ do: "countdown", action: ringing ? "done" : "stop", id: c.id });
+      row.append(t, b);
+      list.append(row);
+    }
+  }
+  const choices = $("countdown-choices");
+  if (!choices.children.length) {              // (built once: the minutes the app offers)
+    for (const n of cd.choices) {
+      const c = document.createElement("button");
+      c.className = "chip"; c.type = "button"; c.dataset.minutes = String(n); c.textContent = `${n} min`;
+      c.onclick = () => act({ do: "countdown", action: "start", minutes: n });
+      choices.append(c);
+    }
+  }
+  for (const c of choices.children) c.disabled = !!cd.full;
+  $("countdown-hint").textContent = cd.full ? "3 countdowns are running: stop one to start another."
+    : "A kitchen timer in light: your lights pulse orange when the time is up.";
+}
+setInterval(() => {                             // (a second at a time, between two looks at the PC)
+  if (!state || !state.countdown) return;
+  for (const el of document.querySelectorAll("#countdown-list .clock")) {
+    const c = state.countdown.items.find(i => String(i.id) === el.dataset.id);
+    if (c && c.state === "running") el.textContent = clockText(c.left - (Date.now() - countdownSeen) / 1000);
+  }
+}, 1000);
 
 // From a photo: the phone shrinks the photo itself (a few dozen KB instead of a few MB, and an
 // iPhone's HEIC arrives as a JPEG), the right way up, and Glowstage takes its main colors.

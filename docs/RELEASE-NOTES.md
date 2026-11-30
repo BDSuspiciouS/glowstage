@@ -1,3 +1,11 @@
+**Coming in the next version**
+
+- Countdown, a kitchen timer in light (Home → *Countdown*, the tray, Ctrl+K "countdown 10 tea", the phone remote or the link /do/countdown/10): up to three at once, each from 1 to 180 minutes and with a name if you like. While it runs nothing changes; when the time is up your lights give three soft orange pulses, and again every 30 seconds until you press *Done* (or for 10 minutes). Quiet hours don't hold it back, *Soften flashes* still makes it gentler, and the F-keys of a per-key keyboard show how much is left when no focus or sleep timer runs. Nothing is saved: after a restart no countdown runs.
+- Color-blind friendly signals (Setup → App, off until you switch it on): the colors Glowstage picks to mean something, where you have to tell red from green, use orange and blue instead. OK to wake turns a calm blue (not green) at the wake time, the focus timer's break is sky blue, a muted microphone and a muted volume show orange, rev lights run blue, yellow, orange, War Thunder's bar from blue to orange, and Dota 2's sides are blue and orange. Colors you picked yourself and the looks stay as they are. In the window, status dots now differ in shape too (a dot, a triangle, a ring), with or without the setting.
+- Presets, the light show and All on/off in Home Assistant (Setup → Home Assistant (MQTT)): next to your lights, the Glowstage device now has a *Preset* to pick from your presets (it follows when you add, rename or delete one), a *Light show* switch and *All on* and *All off* buttons that leave the lights you leave alone as they are.
+- OpenRGB as administrator works with a curly apostrophe in your Windows user name or OpenRGB's folder (René’s): the copy into Program Files failed then.
+- An OpenRGB install cut off halfway (a power cut at the wrong moment) no longer loses the copy you had: the next *Get OpenRGB* puts it back first.
+
 Glowstage 0.9.11: safer updates and a safer OpenRGB.
 
 **Install:** download `Glowstage-0.9.11-windows.zip`, unzip it anywhere and run `Glowstage.exe`. It adds itself to the Start menu. Windows may say the publisher is unknown: choose *More info → Run anyway*. **Updating?** From 0.9.4, click *Update now* on Home. From an older version, quit Glowstage from its tray icon and unzip over the old folder: your lights and settings stay.

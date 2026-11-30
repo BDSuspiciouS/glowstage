@@ -1,6 +1,9 @@
 """Focus timer: work for a while, then a short break, a few rounds (Home, the tray and Ctrl+K). The
 break is something you see from the corner of your eye: the room turns a calm soft green, so you
-don't need a sound or a pop-up to know it is time to get up.
+don't need a sound or a pop-up to know it is time to get up. With "Color-blind friendly signals" on
+(signals.py) the break is a soft sky blue instead: green next to the warm white of work is hard to
+tell apart for many people, blue is not. The setting is read when a break begins and again while it
+runs, so switching it in a break recolors the lights at the next look (a second or so).
 
 It is a "this session" thing: nothing of it is saved, so after a restart it is off. Only the last
 choice (work, break, rounds, work light) is kept in the settings, as the default for next time.
@@ -31,6 +34,9 @@ import math
 import threading
 import time
 
+from . import signals
+from .colors import rgb_to_hex
+
 log = logging.getLogger(__name__)
 
 WORK_CHOICES = (15, 25, 45, 50)   # minutes of work, as offered
@@ -39,6 +45,7 @@ ROUNDS = (1, 8)                   # how many rounds you can ask for
 POLL = 1.0                        # seconds between two looks at the clock and the lights
 CLOCK_SLACK = 5.0                 # seconds a phase may seem longer than it is before we take it for a clock set back
 BREAK_COLOR = "#4fd1a5"           # a calm soft green-teal: clearly not a work light
+BREAK_COLOR_BLIND = rgb_to_hex(signals.pick("break", True))   # ... with "Color-blind friendly signals": a soft sky blue
 DEFAULT_WORK, DEFAULT_REST, DEFAULT_ROUNDS = 25, 5, 4
 DEFAULT_LOOK = "Focus"            # the work light when you have a preset by that name
 
@@ -63,6 +70,7 @@ class FocusTimer:
         self._captured: tuple[dict, str] | None = None   # the lights and preset when the break began
         self._taken: set[str] = set()                    # the lights a break turned green: they come back even if locked since
         self._missed = False                # a phase began while you were away: show it when you're back
+        self._shown_blind = False           # the break color on the lights is the color-blind friendly one
         self._lock = threading.RLock()
         self._wake = threading.Event()
         self._stop = threading.Event()
@@ -81,7 +89,7 @@ class FocusTimer:
             if self.phase == "work":
                 label = f"Focus · {left} min left" + (f" · round {self.round} of {self.rounds}" if self.rounds > 1 else "")
                 text = ("Then your lights go back to how they were." if self.round >= self.rounds
-                        else f"Then a break of {self.rest} minutes: your lights turn soft green.")
+                        else f"Then a break of {self.rest} minutes: your lights turn soft {'blue' if signals.active(self.manager) else 'green'}.")
             else:
                 label = f"Break · {left} min left"
                 text = "Your lights go back to your work light when it's over."
@@ -248,8 +256,10 @@ class FocusTimer:
             ids = [i for i in m.targets() if i in m.states and m.states[i].on]   # (a light you leave alone doesn't go green)
         self._taken |= set(ids)
         # (not saved: if Glowstage stops in the break, the lights come back as they were)
+        blind = signals.active(m)
+        self._shown_blind = blind
         with m.cause("Focus timer"), m.saying("Break light"):
-            m._apply({i: {"mode": "color", "color": BREAK_COLOR} for i in ids}, preset="", save=False)
+            m._apply({i: {"mode": "color", "color": BREAK_COLOR_BLIND if blind else BREAK_COLOR} for i in ids}, preset="", save=False)
 
     def _put_back(self) -> None:
         """The lights as they were when the break began (if an automatic look is on, it has them)."""
@@ -283,6 +293,8 @@ class FocusTimer:
                 if self._missed:            # back: the phase that began meanwhile shows now
                     self._missed = False
                     self._green() if self.phase == "break" else self._put_back()
+                elif self.phase == "break" and self._captured is not None and signals.active(m) != self._shown_blind:
+                    self._green()           # (the setting was switched in the break: the room takes the other color)
                 if not self._any_on():
                     self._give_back_locked()
                     self._end("you switched the lights off")

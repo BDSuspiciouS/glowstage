@@ -328,6 +328,14 @@ class Light(unittest.TestCase):
         r, g, b = render(snap(level=1.0), n=20)[-1]
         self.assertTrue(r > 200 and g < 80 and b < 60, (r, g, b))     # red at the edge
 
+    def test_with_colour_blind_friendly_signals_the_bar_is_blue_low_and_orange_at_the_top(self):
+        px = EFFECTS["game_wt"].render(0.0, 20, None, {}, {"wt": snap(level=1.0), "fps": 100, "span": (0.0, 1.0, "front"), "blind": True})
+        r, g, b = px[0]
+        self.assertTrue(b > g > r, (r, g, b))                         # blue where it was olive
+        r, g, b = px[-1]
+        self.assertTrue(r > 200 and r > 2 * g and b < 20, (r, g, b))  # orange where it was red
+        self.assertNotEqual(px, render(snap(level=1.0), n=20))
+
     def test_wep_makes_the_top_white_hot(self):
         plain, wep = render(snap(level=1.0), n=20)[-1], render(snap(level=1.0, wep=True), n=20)[-1]
         self.assertTrue(wep[1] > 150 and wep[2] > 120, wep)

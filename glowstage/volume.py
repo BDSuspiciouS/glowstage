@@ -2,7 +2,7 @@
 
 Change the PC's volume, with the volume keys or wheel of a keyboard, a headset, the tray or any
 program, and the number keys of a per-key keyboard show it for a moment: 1 to 0 fill up like a bar,
-the last key lit only partly when the volume sits between two steps. Muted, the row turns red.
+the last key lit only partly when the volume sits between two steps. Muted, the row turns red (orange with "Color-blind friendly signals" on, signals.py).
 SHOW_FOR seconds after the last change the keys simply show the keyboard's own look again.
 
 It is the volume of the default playback device as Windows has it: the master volume of its
@@ -22,6 +22,7 @@ import logging
 import threading
 import time
 
+from . import signals
 from .colors import RGB, hex_to_rgb, scale
 from .lockkeys import clean_color, find_leds
 from .micmute import CONSOLE, RENDER, Endpoints, _method
@@ -51,11 +52,12 @@ def row_leds(dev) -> list[int]:
     return keys if len(keys) >= MIN_KEYS else []
 
 
-def bar(level: float, muted: bool, keys: int, color: RGB) -> list[RGB]:
+def bar(level: float, muted: bool, keys: int, color: RGB, blind: bool = False) -> list[RGB]:
     """The colors of `keys` keys showing a volume of `level` (0..1), at full brightness. Every key
-    is a tenth: the key the volume ends in is lit as far as it's filled. Muted: the row is red."""
+    is a tenth: the key the volume ends in is lit as far as it's filled. Muted: the row is red (orange
+    with `blind`, "Color-blind friendly signals": red is hard to tell from a green row)."""
     if muted:
-        return [scale(MUTED, MUTED_LEVEL)] * keys
+        return [scale(signals.pick("stop", True) if blind else MUTED, MUTED_LEVEL)] * keys
     filled = max(0.0, min(1.0, level)) * keys
     out = []
     for i in range(keys):
@@ -145,7 +147,7 @@ class VolumeKeys:
         if not keys:
             return None
         f = level / 100
-        return {at: scale(c, f) for at, c in zip(keys, bar(self.level, self.muted, len(keys), self.color()))}
+        return {at: scale(c, f) for at, c in zip(keys, bar(self.level, self.muted, len(keys), self.color(), signals.active(self.m)))}
 
     # ---- the thread -----------------------------------------------------------------------
 

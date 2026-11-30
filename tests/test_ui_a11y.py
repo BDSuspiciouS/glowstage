@@ -107,6 +107,7 @@ class Looks(unittest.TestCase):
             ".kelvin-thumb",    # the same on the color temperature bar
             ".switch:checked::after",     # a white knob on the green of a switch that is on
             ":root",            # the variable blocks themselves
+            "body.cb",          # "Color-blind friendly signals": its own --ok and --danger (the light ones sit under :root, the same blocks)
             ".preset-on", ".preset-x",    # white on a dark chip, over a preset's art (which is the same in both looks)
         )
         rules_only = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
@@ -167,6 +168,38 @@ class Contrast(unittest.TestCase):
                                     for i in (1, 3, 5))
                 with self.subTest(look=look, selector=selector):
                     self.assertGreaterEqual(contrast(mix, c["card"]), 4.5)
+
+
+class ColourBlindContrast(unittest.TestCase):
+    """"Color-blind friendly signals": --ok and --danger turn blue and orange (body.cb), and keep the same promises."""
+
+    def pair(self, pattern):
+        found = re.search(pattern + r"\s*\{([^}]*)\}", CSS, re.M).group(1)
+        return {n: v for n, v in re.findall(r"--(ok|danger):\s*(#[0-9a-fA-F]{6})", found)}
+
+    def test_blue_and_orange_stay_readable_in_every_look(self):
+        looks = (("dark", self.pair(r"^body\.cb"), root_colors(), ("bg", "side", "card", "card-2")),
+                 ("light", self.pair(r':root\[data-theme="light"\] body\.cb'), light_colors(), ("bg", "side", "card", "card-2", "hover")),
+                 ("system light", self.pair(r':root\[data-theme="system"\] body\.cb'), light_colors(), ("bg", "side", "card", "card-2", "hover")))
+        for look, own, base, surfaces in looks:
+            self.assertEqual(set(own), {"ok", "danger"}, look)
+            for name, color in own.items():
+                for surface in surfaces:
+                    with self.subTest(look=look, text=name, surface=surface):
+                        self.assertGreaterEqual(contrast(color, base[surface]), 4.5)
+            with self.subTest(look=look, part="switch"):
+                self.assertGreaterEqual(contrast(own["ok"], base["card"]), 3.0)             # a switch that is on
+            with self.subTest(look=look, part="error toast"):
+                self.assertGreaterEqual(contrast(base["on-danger"], own["danger"]), 4.5)
+
+    def test_neither_is_green_or_red(self):
+        for look in (r"^body\.cb", r':root\[data-theme="light"\] body\.cb'):
+            own = self.pair(look)
+            for name, color in own.items():
+                r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+                self.assertFalse(g > r and g > b, (name, color))           # not green
+            self.assertGreater(int(own["ok"][5:7], 16), int(own["ok"][1:3], 16))          # ok is blue
+            self.assertGreater(int(own["danger"][1:3], 16), int(own["danger"][5:7], 16))  # danger is orange
 
 
 class LightContrast(unittest.TestCase):

@@ -14,6 +14,7 @@ from pystray import Menu, MenuItem
 from . import effects
 from .breathe import PATTERNS
 from .colors import hex_to_rgb
+from .countdown import MAX_COUNTDOWNS
 from .icon import icon_image
 from .paths import APP_NAME
 from .timer import CHOICES
@@ -119,6 +120,8 @@ def tray_lines(m, ids=None) -> list[str]:
     focus = m.focus.describe() if m.focus.active else None
     if focus:
         out.append(("Focus" if focus["phase"] == "work" else "Break") + f" until {_clock(focus['at'])}")
+    for item in ((getattr(m, "countdown", None) and m.countdown.describe()) or {}).get("items", []):
+        out.append(f"Countdown {item['name']} is done" if item["state"] == "ringing" else f"Countdown {item['name']} until {_clock(item['at'])}")
     breathe = getattr(m, "breathe", None)
     breathing = breathe.describe() if breathe is not None and breathe.active else None    # (it may have ended just now: then None)
     if breathing and breathing.get("at"):
@@ -263,6 +266,8 @@ class Tray:
     def _items(self):
         m = self.app.manager
         yield self._item(f"Open {APP_NAME}", lambda: self.app.show_window(), default=True)
+        if m.countdown.ringing:
+            yield self._item("Done", lambda: m.countdown.done())
         yield Menu.SEPARATOR
         yield self._item("All lights on", lambda: (m.remember("All on"), m.set_power_all(True)))
         yield self._item("All lights off", lambda: (m.remember("All off"), m.set_power_all(False)))
@@ -287,6 +292,7 @@ class Tray:
             yield self._item("Stop focus timer", lambda: m.focus.cancel())
         else:
             yield self._item("Start focus timer", self._focus_start)
+        yield self._item("Countdown", Menu(*self._countdown_items()))
         if m.breathe.active:
             yield self._item("Stop breathing exercise", lambda: m.breathe.cancel())
         else:
@@ -358,6 +364,33 @@ class Tray:
                 self.app.manager.sleep.start(minutes)
             except ValueError:
                 pass   # no lights on: nothing to fade
+        return start
+
+    def _countdown_items(self):
+        """A kitchen timer in light: 5, 10, 15 or 30 minutes (the lights pulse orange when it ends), and a way to
+        stop each one that exists."""
+        m = self.app.manager
+        for minutes in (5, 10, 15, 30):
+            yield self._item(f"{minutes} minutes", self._countdown_start(minutes),
+                             enabled=lambda item: len(m.countdown.signature()) < MAX_COUNTDOWNS)
+        shown = (m.countdown.describe() or {}).get("items", [])
+        if shown:
+            yield Menu.SEPARATOR
+        for entry in shown:
+            name = entry["name"].replace("&", "&&")
+            text = f"Done with {name}" if entry["state"] == "ringing" else f"Stop {name} (until {_clock(entry['at'])})"
+            yield self._item(text, self._countdown_stop(entry["id"]))
+
+    def _countdown_stop(self, number: int):
+        m = self.app.manager
+        return lambda: m.countdown.cancel(number)
+
+    def _countdown_start(self, minutes: int):
+        def start():
+            try:
+                self.app.manager.countdown.start(minutes)
+            except ValueError:
+                pass   # three already run: the entries are greyed out, this is a click that came in between
         return start
 
     def _focus_start(self) -> None:

@@ -571,6 +571,16 @@ class RealPowerShell(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertFalse((self.secure / "stale.dll").exists())
 
+    def test_a_folder_and_a_user_with_curly_apostrophes(self):
+        # (PowerShell takes the typographic single quotes for quotes too: they are doubled like the plain one)
+        source = _files(self.root / "O’Neil‘s OpenRGB", OPENRGB_FILES)
+        script = winutil.openrgb_task_script(source, "OpenRGB.exe", "--server --server-port $(Arg0) --localconfig",
+                                             "PC\\René’s", TASK_NAME, winutil.tree_hash(source), register=False)
+        r = subprocess.run("powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"" + script + "\"",
+                           capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(winutil.tree_hash(self.secure), winutil.tree_hash(source))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -205,6 +205,7 @@ class Api:
                  "wake": self._m.wake.describe(),
                  "cycle": self._m.cycle.describe(),
                  "focus": self._m.focus.describe(),
+                 "countdown": self._m.countdown.describe(),
                  "breathe": self._m.breathe.describe(),
                  "newYear": self._m.newyear.describe(),
                  "night": self._m.night.describe(),
@@ -271,6 +272,21 @@ class Api:
         """Focus timer: work, a break the lights show in green, a few rounds (focus.py)."""
         with self._m.remembered("Focus timer"):      # (the work light is a change by hand: Undo goes back to before it)
             self._m.focus.start(work, rest, rounds, look)
+
+    @_safe
+    def start_countdown(self, minutes, label=""):
+        """Countdown: a kitchen timer, the lights pulse orange when it ends (countdown.py). Changes nothing in the lights now."""
+        return {"id": self._m.countdown.start(minutes, label)}
+
+    @_safe
+    def stop_countdown(self, countdown_id=None):
+        """Drop one countdown (or all of them): it runs or it rings."""
+        self._m.countdown.cancel(countdown_id)
+
+    @_safe
+    def done_countdown(self, countdown_id=None):
+        """Done: end the countdowns that ring (the one, or all)."""
+        self._m.countdown.done(countdown_id)
 
     @_safe
     def start_breathe(self, pattern="calm", minutes=3, color="", group=""):

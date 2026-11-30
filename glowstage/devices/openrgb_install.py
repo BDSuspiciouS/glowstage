@@ -74,6 +74,8 @@ def _run(on_done) -> None:
     aside = DATA_DIR / "OpenRGB-old"
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
+        if aside.exists() and not TARGET.exists():
+            os.replace(aside, TARGET)       # (the last install was cut off between its two steps: that copy is the only one)
         req = urllib.request.Request(OPENRGB_URL, headers={"User-Agent": f"{APP_NAME}/{VERSION}"})
         sha = hashlib.sha256()
         with _opener.open(req, timeout=30) as resp, open(tmp, "wb") as out:

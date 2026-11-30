@@ -168,6 +168,16 @@ class TheKey(Setup):
         self.mm.poll()
         self.assertIsNone(self.mm.overlay(self.kb, 100))
 
+    def test_the_key_is_orange_with_colour_blind_friendly_signals(self):
+        self.settings(mic_mute_key="scroll", colorblind_signals=True)
+        self.ep.state["mic-a"] = True
+        self.mm.poll()
+        frame = self.stream()
+        self.assertEqual(frame[key_leds(self.kb)["scroll"]], (255, 105, 0))
+        self.assertEqual(sum(1 for c in frame if c == RED), 0)
+        self.settings(colorblind_signals=False)            # (and back, without a restart)
+        self.assertEqual(self.stream()[key_leds(self.kb)["scroll"]], RED)
+
     def test_the_chosen_key_turns_red_while_muted(self):
         self.settings(mic_mute_key="scroll")
         self.ep.state["mic-a"] = True
@@ -321,6 +331,23 @@ class TheLight(Setup):
         self.mm.poll()
         self.assertEqual(self.sent[-1].color, "#00ff00")
         self.assertIs(self.sent[-1], self.m.states[self.lamp.id])
+
+    def test_orange_instead_of_red_with_colour_blind_friendly_signals_and_live(self):
+        self.ep.state["mic-a"] = True
+        self.mm.poll()
+        self.assertEqual(self.sent[-1].color, "#ff0000")
+        self.settings(colorblind_signals=True)             # (switched on while the mute shows: at the next look)
+        self.mm.poll()
+        self.assertEqual(self.sent[-1].color, "#ff6900")
+        self.settings(colorblind_signals=False)
+        self.mm.poll()
+        self.assertEqual(self.sent[-1].color, "#ff0000")
+
+    def test_a_color_you_picked_is_kept_with_colour_blind_friendly_signals(self):
+        self.settings(colorblind_signals=True, mic_mute_color="#ff0000")
+        self.ep.state["mic-a"] = True
+        self.mm.poll()
+        self.assertEqual(self.sent[-1].color, "#ff0000")
 
     def test_the_saved_state_is_never_changed(self):
         self.ep.state["mic-a"] = True

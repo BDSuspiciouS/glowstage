@@ -479,6 +479,26 @@ class TheLight(unittest.TestCase):
         self.assertEqual(EFFECTS["game_racing"].name, "Racing")
         self.assertIn("game_racing", GAME_EFFECTS)
 
+    def test_with_colour_blind_friendly_signals_the_revs_run_blue_yellow_orange(self):
+        def blind(s, n=20):
+            return EFFECTS["game_racing"].render(0.0, n, None, {}, {"racing": s, "fps": 100, "span": (0.0, 1.0, "front"), "blind": True})
+        px = blind(snap(rpm=1.0))
+        low, mid, top = px[0], px[14], px[-1]
+        self.assertTrue(low[2] > 200 and low[1] < 140 and low[0] < 40, low)          # blue, where the usual is green
+        self.assertTrue(mid[0] > 200 and mid[1] > 150 and mid[2] < 60, mid)          # yellow
+        self.assertTrue(top[0] > 200 and top[1] > 40 and top[2] < 30, top)           # orange, where the usual is red
+        usual = render(snap(rpm=1.0), n=20)
+        self.assertTrue(usual[0][1] > 200 and usual[0][2] < 80 and usual[-1][1] < 40)   # (green and red)
+        pulse = blind(snap(rpm=1.0, ago={"limiter": 0.0}))[-1]
+        self.assertTrue(is_blue(pulse), pulse)           # (the limiter still pulses blue, the whole bar)
+
+    def test_with_colour_blind_friendly_signals_drs_is_not_green(self):
+        px = EFFECTS["game_racing"].render(0.0, 20, None, {}, {"racing": snap(rpm=0.5, drs=True), "fps": 100, "span": (0.0, 1.0, "front"), "blind": True})
+        r, g, b = px[0]
+        self.assertTrue(b >= g >= 0 and b > 150, (r, g, b))
+        usual = render(snap(rpm=0.5, drs=True), n=20)[0]
+        self.assertTrue(usual[1] > usual[0] and usual[1] > usual[2])
+
     def test_no_race_is_a_dim_waiting_look(self):
         px = render(snap(inRace=False))
         self.assertEqual(len(px), 10)

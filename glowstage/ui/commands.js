@@ -17,6 +17,7 @@
      { type: "relative", target, delta }          { type: "power", target, on }
      { type: "effect", target, effect }           { type: "show", want: "toggle" | "on" | "off" }
      { type: "sleep", minutes }   { type: "sleepStop" }   { type: "focus", work, rest | null }   { type: "focusStop" }
+     { type: "countdown", minutes: 1..180, label }   { type: "countdownStop" }   (the kitchen timer: "countdown 10 tea", "done")
      { type: "breathe", pattern: "calm" | "box" | "478" | null, minutes: 1 | 3 | 5 | 10 | null }   { type: "breatheStop" }
      { type: "pause", minutes: 60 | 180 | "tomorrow" }    { type: "resume" }
    target: { kind: "every" } (the lights that are on) | { kind: "group", name } | { kind: "light", id }
@@ -148,6 +149,36 @@ const Commands = (() => {
     if (!workChoices.includes(work) || (rest !== null && !restChoices.includes(rest))) return null;
     const label = `Focus timer: ${plural(work, "minute")}` + (rest !== null ? `, ${rest} minute break` : "");
     return [{ label, action: { type: "focus", work, rest } }];
+  }
+
+  /** "countdown 10", "countdown 10 tea", "countdown tea 1h", "stop countdown", "countdown done", "done": the kitchen timer
+      (1 to 180 minutes, a label of up to 30 characters, kept as it was typed). */
+  function countdownCommand(t, ctx, text) {
+    if (t.length === 1 && t[0] === "done") return [{ label: "Done: stop the countdown", action: { type: "countdownStop" } }];
+    if (!t.includes("countdown")) return null;
+    const others = ownTokens(t, "countdown");
+    const stop = w => STOP_VERBS.has(w) || w === "off" || w === "done";
+    if (others.some(stop)) {
+      const left = others.filter(w => !stop(w) && !FILLER.has(w) && !["timer", "a", "an", "kitchen"].includes(w));
+      return left.length ? null : [{ label: "Stop the countdown", action: { type: "countdownStop" } }];
+    }
+    const noise = new Set(["start", "begin", "run", "a", "an", "and", "of", "timer", "kitchen", "half", ...Object.keys(UNIT)]);
+    const isNumber = w => /^\d+(\.\d+)?$/.test(w);
+    const first = others.findIndex((w, i) => isNumber(w) || w === "half" || ((w === "a" || w === "an") && UNIT[others[i + 1]]));
+    if (first < 0) return null;
+    let end = first;
+    while (end < others.length && (isNumber(others[end]) || UNIT[others[end]] || ["half", "an", "a", "and", "of"].includes(others[end]))) end++;
+    const run = others.slice(first, end);
+    if (run.length === 1 && run[0].includes(".")) return null;       // (a bare 2.5 is not whole minutes)
+    const m = duration(run);
+    if (m === null || !Number.isInteger(m) || m < 1 || m > 180) return null;      // (the countdown takes 1 to 180 whole minutes)
+    const kept = String(text == null ? "" : text).split(/\s+/).filter(raw => {
+      const ws = words(raw);
+      return ws.length && !ws.some(w => /\d/.test(w)) && !ws.every(w => FILLER.has(w) || noise.has(w) || w === "countdown");
+    });
+    const label = kept.join(" ").replace(/^./, c => c.toUpperCase());
+    if (label.length > 30) return null;
+    return [{ label: `Countdown: ${label ? label + ", " : ""}${minutesText(m)}`, action: { type: "countdown", minutes: m, label } }];
   }
 
   /** "breathe", "breathe 5", "breathe box", "breathe 4-7-8 10", "stop breathe": the breathing exercise (null: the last choice). */
@@ -329,8 +360,8 @@ const Commands = (() => {
     const isPreset = (ctx.presets || []).some(p => words(p).join(" ") === plain);
 
     let out = null;
-    for (const f of [sleepCommand, focusCommand, breatheCommand, pauseCommand, showCommand]) {
-      out = f(t, ctx);
+    for (const f of [countdownCommand, sleepCommand, focusCommand, breatheCommand, pauseCommand, showCommand]) {
+      out = f(t, ctx, text);
       if (out) break;
     }
     if (!out) {
@@ -433,6 +464,8 @@ const Commands = (() => {
       words: "new year years eve countdown count down fireworks midnight 31 december silvester nye celebrate party try" },
     { name: "Soften flashes", where: "Setup · App", go: "soft_flashes",
       words: "soft softer gentle calm flash flashing flicker sensitive epilepsy photosensitive seizure lightning" },
+    { name: "Color-blind friendly signals", where: "Setup · App", go: "colorblind_signals",
+      words: "color colour blind blindness deuteranopia protanopia red green orange blue accessibility signals contrast daltonism" },
     { name: "Check once a day for a new version", where: "Setup · App", go: "check_updates",
       words: "update updates new version upgrade release github check" },
     { name: "Install updates by themselves", where: "Setup · App", go: "auto-update",

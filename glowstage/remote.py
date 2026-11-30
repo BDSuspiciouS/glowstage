@@ -1,5 +1,5 @@
 """Phone remote: a small page on your phone (same Wi-Fi) to switch the lights on and off, set the
-brightness, pick a preset, a color or a look, start the light show, the focus timer, a breathing
+brightness, pick a preset, a color or a look, start the light show, the focus timer, a countdown, a breathing
 exercise or the sleep timer, switch the sound alerts on or off, find the PC's lights with a warm pulse, or
 light the room in the colors of a photo you take there and then
 (Setup → Phone remote).
@@ -26,8 +26,9 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import effects
+from . import effects, signals
 from .breathe import LENGTHS, PATTERNS, pattern_id
+from .countdown import CHOICES as COUNTDOWN_CHOICES, MAX_COUNTDOWNS
 from .paths import UI_DIR
 from .devices.net import QuickHTTPServer, body_size
 
@@ -80,6 +81,7 @@ LOOKS = (
     ("screen", ("#3a6bff", "#ff8a3a", "#2bd3c4")),
 )
 FOCUS_ACTIONS = ("start", "skip", "stop")
+COUNTDOWN_ACTIONS = ("start", "stop", "done")
 BREATHE_ACTIONS = ("start", "stop")
 FIND_COLOR = "#ff9a3c"          # "Find me": a warm amber pulse (attention.notify) to spot the PC's lights
 FIND_ROUNDS = 3
@@ -351,6 +353,8 @@ class Remote:
                         "text": breathe.get("text", ""), "last": self._breathe_line(),
                         "patterns": [{"id": k, "name": p.name} for k, p in PATTERNS.items()],
                         "lengths": list(LENGTHS), "minutes": m.breathe.last()["minutes"]},
+            "countdown": {"items": (m.countdown.describe() or {}).get("items", []), "choices": list(COUNTDOWN_CHOICES),
+                          "ringing": m.countdown.ringing, "full": len(m.countdown.signature()) >= MAX_COUNTDOWNS},
             "sound": self._sound(),
             "sleep": m.sleep.describe(),
             "canUndo": m.can_undo(),
@@ -358,6 +362,7 @@ class Remote:
             "lastChange": m.last_change(),      # (just the newest, like Home; the list is /api/changes, asked for when it opens)
             "notes": self._notes(),
             "now": time.time(),
+            "colorblind": signals.active(m),     # ("Color-blind friendly signals": the page swaps its red for orange)
         }
 
     def changes(self) -> dict:
@@ -408,6 +413,8 @@ class Remote:
             return self._act_look(what, req)
         if what == "focus":
             return self._act_focus(req)
+        if what == "countdown":
+            return self._act_countdown(req)
         if what == "breathe":
             return self._act_breathe(req)
         if what == "soundalerts":
@@ -542,6 +549,20 @@ class Remote:
         else:
             m.focus.cancel()
 
+    def _act_countdown(self, req: dict) -> None:
+        """Start a countdown (minutes, and a label if you like), stop one (its id, or all), or press Done on the
+        ones that ring. A countdown changes nothing in the lights until it ends, so it isn't an Undo step."""
+        m, what = self.manager, req.get("action")
+        if what not in COUNTDOWN_ACTIONS:
+            raise ValueError("Unknown countdown action")
+        if what == "start":
+            m.countdown.start(req.get("minutes"), req.get("label", ""))
+            return
+        number = req.get("id")
+        if number is not None and (isinstance(number, bool) or not isinstance(number, int)):
+            raise ValueError("There's no such countdown")
+        m.countdown.cancel(number) if what == "stop" else m.countdown.done(number)
+
     def _act_breathe(self, req: dict) -> None:
         """Start the breathing exercise (with the pattern asked for, else the last one) or stop it."""
         m, what = self.manager, req.get("action")
@@ -663,6 +684,21 @@ class Remote:
                     return fail(400, "Minutes must be a number")
                 try:
                     m.sleep.start(minutes)
+                except ValueError as e:
+                    return fail(400, str(e))
+        elif action == "countdown" and len(args) in (1, 2):
+            # A kitchen timer in light (countdown.py): /do/countdown/<minutes>[/<label>] starts one, the lights pulse
+            # orange when it ends; /do/countdown/done ends the ones that ring. Changes nothing in the lights now.
+            if args[0] == "done" and len(args) == 1:
+                m.countdown.done()
+            else:
+                minutes = number(args[0])
+                if minutes is None:
+                    return fail(400, "Minutes must be a number")
+                if len(m.countdown.signature()) >= MAX_COUNTDOWNS:
+                    return fail(409, f"{MAX_COUNTDOWNS} countdowns are running already")
+                try:
+                    m.countdown.start(minutes, args[1] if len(args) == 2 else "")
                 except ValueError as e:
                     return fail(400, str(e))
         elif action == "soundalerts" and len(args) == 1 and args[0] in ("on", "off"):

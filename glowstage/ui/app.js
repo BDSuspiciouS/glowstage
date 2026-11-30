@@ -252,9 +252,16 @@ function applyTheme(setting) {
   catch (e) { /* no storage: the next start shows the dark look for a moment, then this one */ }
 }
 
+/* "Color-blind friendly signals" (Setup > App): the window's own green and red status colors turn blue and
+   orange (the class "cb" on the body, style.css). Nothing in the window is shown by color alone, setting or not. */
+function applyColorBlind(on) {
+  document.body.classList.toggle("cb", !!on);
+}
+
 function render() {
   if (!S.data) return;
   applyTheme(S.data.settings && S.data.settings.theme);
+  applyColorBlind(S.data.settings && S.data.settings.colorblind_signals);
   const p = primary();
   document.documentElement.style.setProperty("--tint", p && hexToRgb(p.state.color) ? p.state.color : "#8a6bff");
   renderChrome();
@@ -397,6 +404,7 @@ function renderHomeNotes() {
   const wake = S.data.wake;
   const cycle = S.data.cycle;
   const focus = S.data.focus;
+  const countdowns = (S.data.countdown && S.data.countdown.items) || [];
   const breathe = S.data.breathe;
   const paused = S.data.autoPaused;
   const night = S.data.night && S.data.night.active ? S.data.night : null;
@@ -404,7 +412,7 @@ function renderHomeNotes() {
   const news = !S.newsClosed && S.data.whatsNew;
   const asking = (S.data.openrgb || {}).status === "asking";   // a Windows prompt for OpenRGB waits for an answer
   const sig = JSON.stringify([asking, home && [home.plan, home.going], showUpdate && up, showSupport, S.data.auto, upd.state, upd.ready, Math.round((upd.progress || 0) * 50), upd.message,
-    sleep && sleep.until, wake && wake.until, cycle && [cycle.now, cycle.next, cycle.at], focus && [focus.phase, focus.label, focus.text], breathe && [breathe.phase, breathe.label, breathe.text], !!S.data.wallpaper, paused, night && [night.max, night.until], news && news.version, showOff && gone.map(d => [d.id, d.name, d.error]), S.offChecking]);
+    sleep && sleep.until, wake && wake.until, cycle && [cycle.now, cycle.next, cycle.at], focus && [focus.phase, focus.label, focus.text], countdowns.map(c => [c.id, c.state, c.name, c.state === "running" ? Math.round(c.at / 20) : 0]), breathe && [breathe.phase, breathe.label, breathe.text], !!S.data.wallpaper, paused, night && [night.max, night.until], news && news.version, showOff && gone.map(d => [d.id, d.name, d.error]), S.offChecking]);
   if (host.dataset.sig === sig) return;
   host.dataset.sig = sig;
   // (the notes are rebuilt when what they say changes, every minute for the focus timer: a button
@@ -446,6 +454,16 @@ function renderHomeNotes() {
       h("div", { class: "note-actions" },
         h("button", { class: "btn", type: "button", text: "Skip", onclick: skipFocus }),
         h("button", { class: "btn", type: "button", text: "Stop", onclick: stopFocus }))) : null,
+    countdowns.map(c => h("div", { class: "note card", role: "status" },
+      h("span", { class: "note-icon" }, icon("timer")),
+      h("div", { class: "note-text" }, h("strong", { text: c.state === "ringing" ? `${c.name} is done` : c.name }),
+        c.state === "ringing"
+          ? h("span", { class: "muted", text: "Your lights pulse orange until you press Done." })
+          : h("span", { class: "muted" }, h("span", { class: "countdown-clock", "data-countdown": c.id, text: c.clock }), " left")),
+      h("div", { class: "note-actions" },
+        c.state === "ringing"
+          ? h("button", { class: "btn btn-primary", type: "button", text: "Done", onclick: () => doneCountdown(c.id) })
+          : h("button", { class: "btn", type: "button", text: "Stop", onclick: () => stopCountdown(c.id, c.name) })))),
     breathe ? h("div", { class: "note card", role: "status" },
       h("span", { class: "note-icon" }, icon("breath")),
       h("div", { class: "note-text" }, h("strong", { text: breathe.label }), h("span", { class: "muted", text: breathe.text })),
@@ -710,7 +728,7 @@ function openFocus() {
     body: h("div", {},
       h("p", { class: "hint", text: running
         ? `Running now: ${running.label}. Starting again begins with the first round.`
-        : "Work for a while, then a short break. In the break your lights turn soft green, so you see it without a sound. Afterwards they go back." }),
+        : `Work for a while, then a short break. In the break your lights turn soft ${(d.settings || {}).colorblind_signals ? "blue" : "green"}, so you see it without a sound. Afterwards they go back.` }),
       h("div", { class: "focus-grid" }, workLabel, work, restLabel, rest, roundsLabel, rounds, lookLabel, look)),
     ok: "Start",
     onOk: async () => {
@@ -722,6 +740,68 @@ function openFocus() {
     },
   });
   setTimeout(() => work.focus(), 30);
+}
+
+/** minutes:seconds, like countdown.py's clock_text. */
+function countdownClock(seconds) {
+  const s = Math.max(0, Math.ceil(seconds)), hrs = Math.floor(s / 3600), min = Math.floor(s % 3600 / 60), sec = s % 60;
+  return hrs ? `${hrs}:${String(min).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${min}:${String(sec).padStart(2, "0")}`;
+}
+
+/** Once a second: the running countdowns count down on the page (the app sends the time they end). */
+function tickCountdowns() {
+  const items = (S.data && S.data.countdown && S.data.countdown.items) || [];
+  for (const el of document.querySelectorAll("[data-countdown]")) {
+    const c = items.find(i => String(i.id) === el.dataset.countdown);
+    if (c && c.state === "running") setText(el, countdownClock(c.at - Date.now() / 1000));
+  }
+}
+
+const COUNTDOWN_MAX = 3;
+
+/** Home → Countdown: a kitchen timer in light. Your lights pulse orange when the time is up (countdown.py). */
+function openCountdown() {
+  const cd = (S.data && S.data.countdown) || { items: [] };
+  if (cd.items.length >= COUNTDOWN_MAX) return toast(`${COUNTDOWN_MAX} countdowns are running already: stop one first`);
+  const label = h("input", { id: "countdown-label", class: "text-input", style: "width:100%", type: "text", maxlength: "30", autocomplete: "off", placeholder: "Tea, pizza, laundry…", "aria-label": "Label (optional)" });
+  const minutes = h("input", { id: "countdown-minutes", class: "text-input", style: "width:100%", type: "number", min: "1", max: "180", step: "1", inputmode: "numeric", "aria-label": "Minutes" });
+  const start = async m => {
+    const r = await callRaw("start_countdown", m, label.value.trim());
+    if (!r || r.ok === false) return (r && r.error) || "Couldn't start the countdown";
+    closeModal();
+    refresh(true);
+    toast(`Countdown started: ${label.value.trim() ? label.value.trim() + ", " : ""}${plainMinutes(m)}`);
+    return true;
+  };
+  openModal({
+    title: "Countdown",
+    body: h("div", {},
+      h("p", { class: "hint", text: "Tea, pizza in the oven, the laundry: when the time is up your lights pulse orange, so you notice it from across the room. Nothing changes in your lights until then." }),
+      h("label", { class: "field-label", for: "countdown-label", text: "Label (optional)" }), label,
+      h("div", { class: "sleep-choices" }, [3, 5, 10, 15, 30].map(m =>
+        h("button", { class: "app-pick", type: "button", onclick: async () => {
+          const res = await start(m);
+          if (res !== true) { $("#modal-error").textContent = res; $("#modal-error").hidden = false; }
+        } }, h("span", { text: plainMinutes(m) })))),
+      h("label", { class: "field-label", for: "countdown-minutes", text: "Or a number of minutes (1 to 180)" }), minutes),
+    ok: "Start",
+    onOk: async () => {
+      const m = Number(minutes.value);
+      if (!minutes.value || !Number.isInteger(m) || m < 1 || m > 180) return "Choose between 1 and 180 minutes";
+      return start(m);
+    },
+  });
+  setTimeout(() => label.focus(), 30);
+}
+
+async function stopCountdown(id, name) {
+  if (await callDone("stop_countdown", id)) toast(name ? `Countdown ${name} stopped` : "Countdown stopped");
+  refresh(true);
+}
+
+async function doneCountdown(id) {
+  await callDone("done_countdown", id);
+  refresh(true);
 }
 
 /** Home → Breathe: a short breathing exercise in light (breathe.py). */
@@ -3734,6 +3814,7 @@ function bindStatic() {
   $("#all-power").addEventListener("click", () => toggleStrip("__all"));
   $("#sleep-timer").addEventListener("click", openSleepTimer);
   $("#focus-timer").addEventListener("click", openFocus);
+  $("#countdown").addEventListener("click", openCountdown);
   $("#breathe").addEventListener("click", openBreathe);
   bindSlider($("#master-slider"), "__all", v => send(null, { brightness: v }, "bri:all"));
   $("#sheet-close").addEventListener("click", closeSheet);
@@ -3924,6 +4005,10 @@ function searchItems() {
   if (d.cycle) add(0, "Stop presets in turn", stopCycle);
   add(0, "Start a focus timer", openFocus, "pomodoro work study break concentrate timer");
   if (d.focus) add(0, "Stop the focus timer", stopFocus);
+  add(0, "Countdown", openCountdown, "kitchen timer tea pizza oven laundry minutes alarm egg cooking");
+  const timers = (d.countdown && d.countdown.items) || [];
+  if (timers.some(c => c.state === "ringing")) add(0, "Done: stop the countdown ringing", () => doneCountdown());
+  if (timers.some(c => c.state === "running")) add(0, "Stop the countdown", () => stopCountdown(null, ""));
   add(0, "Breathe with your lights", openBreathe, "breathe breathing calm relax box 4-7-8 478 meditation exercise anxiety");
   if (d.breathe && d.breathe.phase !== "done") add(0, "Stop the breathing exercise", stopBreathe);
   if (d.autoPaused) add(0, "Resume automatic looks", resumeAutomatic);
@@ -4110,6 +4195,19 @@ async function runCommand(a, label) {
       if (!r || r.ok === false) return toast((r && r.error) || "Couldn't start", true);
       refresh(true);
       return toast(`Breathing exercise started: ${plainMinutes(minutes)}`);
+    }
+    case "countdown": {
+      const r = await callRaw("start_countdown", a.minutes, a.label || "");
+      if (!r || r.ok === false) return toast((r && r.error) || "Couldn't start the countdown", true);
+      refresh(true);
+      return toast(`Countdown started: ${a.label ? a.label + ", " : ""}${Commands.minutesText(a.minutes)}`);
+    }
+    case "countdownStop": {
+      const items = (S.data.countdown && S.data.countdown.items) || [];
+      if (!items.length) return toast("No countdown is running");
+      if (items.some(c => c.state === "ringing")) { await callDone("done_countdown", null); refresh(true); return; }
+      const done = await callDone("stop_countdown", null); refresh(true);
+      return done ? toast("Countdown stopped") : undefined;
     }
     case "breatheStop":
       return S.data.breathe && S.data.breathe.phase !== "done" ? stopBreathe() : toast("No breathing exercise is running");
@@ -4440,6 +4538,7 @@ async function start() {
   requestAnimationFrame(liveTiles);
   await refresh(true);
   setTimeout(pollState, 1000);
+  setInterval(tickCountdowns, 1000);
   const page = new URLSearchParams(location.search).get("page");   // (the README's screenshots)
   go(["home", "presets", "show", "setup"].includes(page) ? page : "home");
   tourDue = true;

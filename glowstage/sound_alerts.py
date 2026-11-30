@@ -5,7 +5,8 @@ microwave: a microphone you choose listens, Google's YAMNet (the sound classifie
 already uses, see genre.py) says which household sound it hears, and the lights give the same soft
 pulse as for a program that wants your attention (attention.notify), in a color of its own for each
 kind. An alarm pulses five times, a doorbell three. Off until you switch it on; so is every kind you
-don't want.
+don't want. With "Color-blind friendly signals" on (signals.py) the phone's green is a bluish green
+that doesn't get lost among the other kinds' reds and ambers; a color you picked is always kept.
 
 Privacy: the sound is analyzed on this PC as it comes in and thrown away. The last second of it is
 kept in memory to be analyzed and replaced twice a second; nothing is recorded, saved or sent, and
@@ -37,6 +38,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from . import signals
 from .attention import clean_lights
 from .audio import DEFAULT_MIC, FOLLOW_SECONDS, RATE
 from .genre import _ANTI_ALIAS, CLASS_MAP, MODEL, SR, load_yamnet, to_16k
@@ -474,10 +476,19 @@ class SoundAlerts:
 
     # ---- the lights ---------------------------------------------------------------------------
 
+    def shown_color(self, key: str) -> str:
+        """The color of a kind's pulse: the one saved, except that a phone still in its own green is
+        a bluish green with "Color-blind friendly signals" on (green sits among the reds and ambers of
+        the other kinds). A color you picked yourself is never changed."""
+        color = self.settings["kinds"][key]["color"]
+        if key == "phone" and signals.active(self.m) and color.lower() == BY_KEY[key].color.lower():
+            return signals.hex_color("sound_phone", {signals.SETTING: True})
+        return color
+
     def alert(self, key: str) -> int:
         """An alert: remember it (the name and the time, nothing of the sound) and pulse the lights.
         How many lights pulse; 0 when none can (they're off or left alone, or the light show has them)."""
-        kind, color = BY_KEY[key], self.settings["kinds"][key]["color"]
+        kind, color = BY_KEY[key], self.shown_color(key)
         self.last = (key, time.time())
         log.info("Sound alert: %s", kind.label)
         quiet = getattr(self.m, "quiet", None)
@@ -497,7 +508,7 @@ class SoundAlerts:
         """Setup → Test: the pulse of one kind, whether or not the switch is on. ValueError when no light can show it."""
         if key not in BY_KEY:
             raise ValueError(UNKNOWN)
-        return self.m.attention.notify(self.settings["kinds"][key]["color"], self.lights(), BY_KEY[key].rounds)
+        return self.m.attention.notify(self.shown_color(key), self.lights(), BY_KEY[key].rounds)
 
     # ---- for the window and the report ----------------------------------------------------
 
@@ -510,7 +521,7 @@ class SoundAlerts:
         return {"on": s["on"], "mic": s["mic"], "lights": self.pick(), "listening": self.listening,
                 "missing": self.missing, "device": self.device, "error": self.error, "last": last,
                 "groups": [g["name"] for g in self.m.my_groups()],
-                "kinds": [{"key": k.key, "label": k.label, "on": s["kinds"][k.key]["on"], "color": s["kinds"][k.key]["color"],
+                "kinds": [{"key": k.key, "label": k.label, "on": s["kinds"][k.key]["on"], "color": self.shown_color(k.key),
                            "rounds": k.rounds} for k in KINDS]}
 
     def summary(self) -> str:

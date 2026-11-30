@@ -2,9 +2,11 @@
 
 While the focus timer or the sleep timer runs, the F-keys of a per-key keyboard show how much of it
 is left: F1 to F12 lit at the start, emptying from F12 towards F1 as the minutes go, the last key lit
-as far as its part is left. Warm white while you work, the focus timer's soft green during a break,
-amber for the sleep timer (which fades the keyboard out with the rest, and the keys with it). When
-both run, the focus timer is shown. When no timer runs the keys simply show the keyboard's own look.
+as far as its part is left. Warm white while you work, the focus timer's soft green during a break
+(a soft sky blue with "Color-blind friendly signals" on, signals.py), amber for the sleep timer
+(which fades the keyboard out with the rest, and the keys with it). When both run, the focus timer
+is shown. When neither runs but a countdown does (countdown.py), the one that ends first is shown,
+in its own orange. When no timer runs the keys simply show the keyboard's own look.
 
 The keys are found and drawn the way volume.py shows the volume on the number row (and lockkeys.py
 Caps Lock): on top of any look in every frame, and for a keyboard that shows a plain color by sending
@@ -18,7 +20,9 @@ import logging
 import threading
 import time
 
+from . import signals
 from .colors import RGB, hex_to_rgb, scale
+from .countdown import COLOR as COUNTDOWN_COLOR
 from .focus import BREAK_COLOR
 from .lockkeys import find_leds
 from .volume import bar
@@ -30,6 +34,7 @@ STEPS = 48              # the bar is redrawn on a plain-color keyboard when it m
 WORK: RGB = (255, 206, 150)       # focus, working: a warm white
 BREAK: RGB = hex_to_rgb(BREAK_COLOR)
 SLEEP: RGB = (255, 120, 20)        # the sleep timer: amber
+COUNTDOWN: RGB = hex_to_rgb(COUNTDOWN_COLOR)      # a countdown: its own orange
 
 # The F-row in the order it fills: key -> (virtual key, OpenRGB names, Razer grid spot (row, column)).
 ROW = tuple(f"F{i}" for i in range(1, 13))
@@ -97,11 +102,15 @@ class TimerKeys:
         focus = getattr(self.m, "focus", None)
         if focus is not None and getattr(focus, "phase", ""):
             minutes = focus.work if focus.phase == "work" else focus.rest
-            color = WORK if focus.phase == "work" else BREAK
+            color = WORK if focus.phase == "work" else signals.pick("break", signals.active(self.m))
             return color, left_of(focus.at - minutes * 60, focus.at, now)
         sleep = getattr(self.m, "sleep", None)
         if sleep is not None and getattr(sleep, "until", 0) > 0:
             return SLEEP, left_of(sleep.started, sleep.until, now)
+        countdown = getattr(self.m, "countdown", None)
+        left = countdown.closest() if countdown is not None else None     # (on its own clock: monotonic, see countdown.py)
+        if left is not None:
+            return COUNTDOWN, left
         return None
 
     def wanted(self) -> bool:

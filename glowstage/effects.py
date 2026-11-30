@@ -11,7 +11,7 @@ import time
 
 import numpy as np
 
-from . import appcolor, breathe, keys, paintkeys, show, sun
+from . import appcolor, breathe, keys, paintkeys, show, signals, sun
 from .audio import FLASH_GAP, quiet
 from .colors import RGB, hex_to_rgb, hsv, kelvin_to_rgb, lerp, scale
 from .elite import LENGTH as ED_LENGTH
@@ -1923,8 +1923,13 @@ class LeagueOfLegends(Effect):
         return _rgb(out)
 
 
-_RADIANT = np.array([40.0, 225.0, 70.0])      # Dota: Radiant, a clear green
-_DIRE = np.array([255.0, 35.0, 25.0])         # ... and Dire, a clear red
+def _sig(name: str, blind: bool) -> np.ndarray:
+    """A signal's color (signals.py) as the arrays the looks use: the usual one, or the color-blind friendly one."""
+    return np.array(signals.pick(name, blind), dtype=float)
+
+
+_RADIANT = _sig("side_radiant", False)        # Dota: Radiant, a clear green
+_DIRE = _sig("side_dire", False)              # ... and Dire, a clear red
 _DAWN = np.array([255.0, 205.0, 130.0])       # the warm light of the day
 _DUSK = np.array([50.0, 80.0, 255.0])         # ... and the blue of the night
 _MANA = np.array([40.0, 120.0, 255.0])
@@ -1933,7 +1938,7 @@ _ROSHAN = np.array([150.0, 50.0, 255.0])      # Roshan and the aegis: purple, tu
 
 class Dota2(Effect):
     """Dota 2, as the game tells it (games.DotaState): the room in your side's color (Radiant a
-    clear green, Dire a clear red) that follows the map's day and night (the day brighter and warmer,
+    clear green, Dire a clear red; blue and orange with "Color-blind friendly signals", signals.py) that follows the map's day and night (the day brighter and warmer,
     the night dimmer and bluer), your health as a bar across the stage, your mana as a blue bar on
     the PC's own lights, a dim cold grey while you're dead with the respawn bar filling back up,
     a gold flash for your kill, a purple flash turning gold when your team kills Roshan or you pick
@@ -1953,6 +1958,8 @@ class Dota2(Effect):
 
     def render(self, t, n, st, mem, ctx):
         g = ctx.get("dota") or {}
+        blind = bool(ctx.get("blind"))        # (Color-blind friendly signals: the two sides are blue and orange, not green and red)
+        radiant, dire = _sig("side_radiant", blind), _sig("side_dire", blind)
         start, end, _ = ctx.get("span", (0.0, 1.0, "front"))
         x = start + (end - start) * (np.arange(n) + 0.5) / n      # where each pixel sits: 0 left .. 1 right
         ago = g.get("ago") or {}
@@ -1960,12 +1967,12 @@ class Dota2(Effect):
         result = next((k for k in ("win", "lose") if ago.get(k, 99) < self.RESULT_HOLD + self.RESULT_FADE), None)
         if not g.get("inMatch") and result is None:   # no match: both sides' colors drift slowly across the room
             u = (0.5 + 0.5 * np.sin(2 * np.pi * (x * 0.8 - t * 0.05)))[:, None]
-            return _rgb((_RADIANT * u + _DIRE * (1 - u)) * (0.35 + 0.08 * math.sin(t * 0.8)))
+            return _rgb((radiant * u + dire * (1 - u)) * (0.35 + 0.08 * math.sin(t * 0.8)))
         # Day and night: eased, so the room slowly turns with the map instead of jumping.
         want = 1.0 if g.get("daytime", True) else 0.0
         day = want if "day" not in mem else mem["day"] + (want - mem["day"]) * min(1.0, max(0.0, t - mem["t"]) * 0.8)
         mem["day"], mem["t"] = day, t
-        base = {"radiant": _RADIANT, "dire": _DIRE}.get(g.get("team"), _NEUTRAL)
+        base = {"radiant": radiant, "dire": dire}.get(g.get("team"), _NEUTRAL)
         team = (base * 0.82 + _DAWN * 0.18) * day + (base * 0.78 + _DUSK * 0.22) * 0.6 * (1 - day)
         if g.get("alive") is False:           # dead: dim grey, and the respawn bar fills with your side's color
             back = np.tile(_COLD * (0.10 + 0.02 * math.sin(t * 1.5)), (n, 1))
@@ -2091,28 +2098,32 @@ class RocketLeague(Effect):
         return _rgb(out)
 
 
-_GREEN_LED = np.array([0.0, 255.0, 40.0])             # racing: the rev lights of a real wheel, low to high
-_YELLOW_LED = np.array([255.0, 205.0, 0.0])
-_RED_LED = np.array([255.0, 15.0, 10.0])
+_GREEN_LED = _sig("rev_low", False)                   # racing: the rev lights of a real wheel, low to high
+_YELLOW_LED = _sig("rev_mid", False)
+_RED_LED = _sig("rev_high", False)
+_BLIND_REVS = (_sig("rev_low", True), _sig("rev_mid", True), _sig("rev_high", True))   # blue, yellow, orange
 _LIMIT_BLUE = np.array([20.0, 60.0, 255.0])            # at the limiter
 _AMBER = np.array([255.0, 140.0, 0.0])                 # a yellow flag, a safety car
-_DRS_GREEN = np.array([0.0, 255.0, 80.0])
+_DRS_GREEN = _sig("drs", False)
 _PURPLE = np.array([170.0, 40.0, 255.0])               # a fastest lap
 _START_RED = np.array([255.0, 0.0, 0.0])
 
 
-def _rev_colors(x: np.ndarray) -> np.ndarray:
-    """The color of the rev lights at each place on the stage (0 left .. 1 right): green, then yellow, then red near the top."""
+def _rev_colors(x: np.ndarray, blind: bool = False) -> np.ndarray:
+    """The color of the rev lights at each place on the stage (0 left .. 1 right): green, then yellow, then red near the top
+    (blue, yellow and orange with `blind`: "Color-blind friendly signals")."""
+    first, second, third = _BLIND_REVS if blind else (_GREEN_LED, _YELLOW_LED, _RED_LED)
     to_yellow = np.clip((x - 0.5) / 0.15, 0.0, 1.0)[:, None]
     to_red = np.clip((x - 0.75) / 0.15, 0.0, 1.0)[:, None]
-    low = _GREEN_LED * (1 - to_yellow) + _YELLOW_LED * to_yellow
-    return low * (1 - to_red) + _RED_LED * to_red
+    low = first * (1 - to_yellow) + second * to_yellow
+    return low * (1 - to_red) + third * to_red
 
 
 class Racing(Effect):
     """Racing games, as they tell it (racing.RacingState: Forza, the F1 games, iRacing and Assetto Corsa): rev lights like a
     real wheel's, the engine's revs filling the stage from left to right in green, then yellow, then
-    red near the top. At the limiter the whole bar pulses blue. F1 start lights: one to five red
+    red near the top (blue, yellow and orange, and an ice white DRS edge, with "Color-blind friendly
+    signals" on, signals.py). At the limiter the whole bar pulses blue. F1 start lights: one to five red
     blocks as they come on, all gone together at lights out. A yellow flag or a safety car: an amber
     band pulsing slowly. DRS open: a green edge on both ends. Your fastest lap: a purple sweep. The
     chequered flag: a slow black and white checker scrolling by.
@@ -2133,6 +2144,7 @@ class Racing(Effect):
 
     def render(self, t, n, st, mem, ctx):
         g = ctx.get("racing") or {}
+        blind = bool(ctx.get("blind"))    # (Color-blind friendly signals: the revs run blue, yellow, orange)
         start, end, _ = ctx.get("span", (0.0, 1.0, "front"))
         x = start + (end - start) * (np.arange(n) + 0.5) / n      # where each pixel sits: 0 left .. 1 right
         ago = g.get("ago") or {}
@@ -2161,15 +2173,16 @@ class Racing(Effect):
             mem["f"] = f if "f" not in mem else mem["f"] + (f - mem["f"]) * k
             mem["t"] = t
             level = mem["f"]
-            out = np.tile(_rev_colors(np.array([level]))[0] * (0.35 + 0.55 * level), (n, 1))
+            out = np.tile(_rev_colors(np.array([level]), blind)[0] * (0.35 + 0.55 * level), (n, 1))
         else:
             lit = np.clip((f - x) / 0.03 + 0.5, 0.0, 1.0)
-            out = _rev_colors(x) * (0.05 + 0.95 * lit)[:, None]
-        if g.get("drs") and n > 1 and not slow:                   # DRS is open: a green edge on both ends
+            out = _rev_colors(x, blind) * (0.05 + 0.95 * lit)[:, None]
+        drs = _sig("drs", blind)
+        if g.get("drs") and n > 1 and not slow:                   # DRS is open: a green edge on both ends (ice white with `blind`)
             edge = np.clip((0.1 - np.minimum(x, 1 - x)) / 0.03 + 0.5, 0.0, 1.0)
-            out = _mix(out, _DRS_GREEN, edge)
+            out = _mix(out, drs, edge)
         elif g.get("drs"):
-            out = _mix(out, _DRS_GREEN, 0.25)
+            out = _mix(out, drs, 0.25)
         if g.get("caution"):              # a yellow flag or the safety car: an amber band, breathing slowly
             breathe = 0.5 + 0.5 * math.sin(2 * math.pi * t * 0.5)
             if n == 1 or slow:
@@ -2299,29 +2312,30 @@ def _rgb(arr: np.ndarray) -> list[RGB]:
 
 
 _WT_OLIVE = np.array([95.0, 120.0, 30.0])      # War Thunder: the calm base, olive
-_WT_KHAKI = np.array([195.0, 172.0, 70.0])     # ... warming up to khaki
-_WT_ORANGE = np.array([255.0, 120.0, 20.0])    # ... orange
-_WT_RED = np.array([255.0, 30.0, 15.0])        # ... and a red edge at the top
+_WT_ORANGE = np.array([255.0, 120.0, 20.0])    # ... orange on the way to the top (the low, middle and top colors: signals.py)
 _WT_HOT = np.array([255.0, 238.0, 205.0])      # WEP, the afterburner: white-hot
 _WT_AMBER = np.array([255.0, 160.0, 0.0])      # low fuel
 _WT_LOST = np.array([255.0, 15.0, 10.0])       # you were lost: red
 
 
-def _wt_colors(x: np.ndarray) -> np.ndarray:
-    """The color of the bar at each place on the stage (0 left .. 1 right): olive, khaki, orange, red near the top."""
+def _wt_colors(x: np.ndarray, blind: bool = False) -> np.ndarray:
+    """The color of the bar at each place on the stage (0 left .. 1 right): olive, khaki, orange, red near the top
+    (blue, pale blue, orange and orange-red with `blind`: "Color-blind friendly signals")."""
     x = np.asarray(x, dtype=float)
+    low, mid, high = (_sig("wt_low", blind), _sig("wt_mid", blind), _sig("wt_high", blind))
     to_khaki = np.clip(x / 0.45, 0.0, 1.0)[:, None]
     to_orange = np.clip((x - 0.45) / 0.3, 0.0, 1.0)[:, None]
     to_red = np.clip((x - 0.8) / 0.15, 0.0, 1.0)[:, None]
-    out = _WT_OLIVE * (1 - to_khaki) + _WT_KHAKI * to_khaki
+    out = low * (1 - to_khaki) + mid * to_khaki
     out = out * (1 - to_orange) + _WT_ORANGE * to_orange
-    return out * (1 - to_red) + _WT_RED * to_red
+    return out * (1 - to_red) + high * to_red
 
 
 class WarThunder(Effect):
     """War Thunder, as the game tells it (warthunder.WtState): your throttle (aircraft) or engine
     revs (tank) as a bar across the stage, olive while it is low, warmer as it rises, a red edge near
-    the top; over 100% throttle (WEP, the afterburner) the top turns white-hot. Low fuel (under 15%):
+    the top (blue, pale blue, orange and an orange-red edge with "Color-blind friendly signals" on,
+    signals.py); over 100% throttle (WEP, the afterburner) the top turns white-hot. Low fuel (under 15%):
     a slow amber blink. Your kill: a gold flash. You were shot down, destroyed or crashed: a red
     flash fading to dark, which stays until you are in your next vehicle. In the hangar, a menu, or
     while the game doesn't answer: a slow calm olive glow. Kills and losses only show once you've
@@ -2339,6 +2353,7 @@ class WarThunder(Effect):
 
     def render(self, t, n, st, mem, ctx):
         g = ctx.get("wt") or {}
+        blind = bool(ctx.get("blind"))    # (Color-blind friendly signals: the bar runs from blue to orange, not olive to red)
         start, end, _ = ctx.get("span", (0.0, 1.0, "front"))
         x = start + (end - start) * (np.arange(n) + 0.5) / n      # where each pixel sits: 0 left .. 1 right
         ago = g.get("ago") or {}
@@ -2356,12 +2371,12 @@ class WarThunder(Effect):
             k = 1.0 if last is None else 1 - math.exp(-max(0.0, min(1.0, t - last)) / 0.5)
             mem["f"] = f if "f" not in mem else mem["f"] + (f - mem["f"]) * k
             mem["t"] = t
-            out = np.tile(_wt_colors(np.array([mem["f"]]))[0] * (0.3 + 0.6 * mem["f"]), (n, 1))
+            out = np.tile(_wt_colors(np.array([mem["f"]]), blind)[0] * (0.3 + 0.6 * mem["f"]), (n, 1))
             if wep:
                 out = _mix(out, _WT_HOT, 0.6)
         else:
             lit = np.clip((f - x) / 0.03 + 0.5, 0.0, 1.0)
-            out = _wt_colors(x) * (0.06 + 0.94 * lit)[:, None]
+            out = _wt_colors(x, blind) * (0.06 + 0.94 * lit)[:, None]
             if wep:                       # WEP: the top of the bar white-hot
                 out = _mix(out, _WT_HOT, np.clip((x - 0.7) / 0.2, 0.0, 1.0) * lit * 0.9)
         if g.get("lowFuel"):              # under 15% fuel: amber, slowly breathing

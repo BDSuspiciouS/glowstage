@@ -325,7 +325,7 @@ def openrgb_task_current(exe: Path) -> bool:
 
 def tree_hash(folder: Path) -> str | None:
     """One SHA-256 over every file in a folder and its name in it; None when the folder is far too big
-    for OpenRGB. The copy in Program Files is checked against this (see openrgb_task_script, which
+    for OpenRGB or a file in it can't be read. The copy in Program Files is checked against this (see openrgb_task_script, which
     works it out the same way, to the letter)."""
     files, total = [], 0
     try:
@@ -343,8 +343,9 @@ def tree_hash(folder: Path) -> str | None:
 
 
 def _ps(text: str) -> str:
-    """A PowerShell string that is taken as it is."""
-    return "'" + text.replace("'", "''") + "'"
+    """A PowerShell string that is taken as it is. PowerShell reads the typographic single quotes
+    (U+2018, U+2019, U+201A, U+201B) as quotes too, so those are doubled like the plain one."""
+    return "'" + "".join(c * 2 if c in "'‘’‚‛" else c for c in text) + "'"
 
 
 def openrgb_task_script(source: Path, exe_name: str, arguments: str, user: str, task: str, expect: str,
@@ -421,7 +422,8 @@ def create_openrgb_task(exe: Path, args: list[str], timeout: float = 120.0) -> b
     it didn't work (a folder far too big to be OpenRGB's, a copy that doesn't match, no task)."""
     expect = tree_hash(exe.parent)
     if expect is None:
-        log.warning("OpenRGB's folder %s is far too big to copy into Program Files", exe.parent)
+        log.warning("OpenRGB's folder %s can't be copied into Program Files: far too big, or a file in it "
+                    "can't be read", exe.parent)
         return False
     user = f"{os.environ.get('USERDOMAIN', '')}\\{os.environ.get('USERNAME', '')}".lstrip("\\")
     arguments = task_arguments(args)

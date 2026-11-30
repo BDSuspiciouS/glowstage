@@ -6,7 +6,7 @@ from pathlib import Path
 
 from glowstage.config import Config
 from glowstage.devices.base import Device
-from glowstage.focus import BREAK_COLOR
+from glowstage.focus import BREAK_COLOR, BREAK_COLOR_BLIND
 from glowstage.manager import DeviceManager
 
 T0 = 1_000_000.0
@@ -496,6 +496,42 @@ class TheOtherModes(Base):
         self.assertFalse(self.f.active)                # following the wallpaper too
         self.f.start(25, 5, 2, "", now=T0)
         self.assertFalse(self.m.wallpaper.active)
+
+
+class ColourBlindFriendly(Base):
+    """"Color-blind friendly signals": the break is a soft sky blue, not green (it sits next to a warm white)."""
+
+    def blind(self, on):
+        self.config["settings"]["colorblind_signals"] = on
+
+    def test_the_break_is_blue_with_the_setting_and_keeps_the_brightness(self):
+        self.blind(True)
+        self.f.start(25, 5, 3, "", now=T0)
+        self.f.tick(T0 + WORK)
+        self.assertEqual({i: (st.mode, st.color) for i, st in self.m.states.items()},
+                         {i: ("color", BREAK_COLOR_BLIND) for i in ("lamp", "strip", "case")})
+        self.assertEqual(BREAK_COLOR_BLIND, "#56b4e9")
+        self.assertNotEqual(BREAK_COLOR_BLIND, BREAK_COLOR)
+        self.assertEqual(self.m.states["lamp"].brightness, 40)
+        self.assertEqual(self.m.states["strip"].brightness, 70)
+
+    def test_the_words_follow(self):
+        self.f.start(25, 5, 3, "", now=T0)
+        self.assertIn("soft green", self.f.describe(now=T0)["text"])
+        self.blind(True)
+        self.assertIn("soft blue", self.f.describe(now=T0)["text"])
+
+    def test_switching_the_setting_in_a_break_recolors_it_and_the_work_look_still_comes_back(self):
+        self.go_to_break()
+        self.assertEqual(set(self.colors().values()), {BREAK_COLOR})
+        self.blind(True)
+        self.f.tick(T0 + WORK + 10)
+        self.assertEqual(set(self.colors().values()), {BREAK_COLOR_BLIND})
+        self.blind(False)
+        self.f.tick(T0 + WORK + 20)
+        self.assertEqual(set(self.colors().values()), {BREAK_COLOR})
+        self.f.tick(T0 + WORK + REST)                           # the break is over: the lights are as before the break
+        self.assertEqual(set(self.colors().values()), {"#123456"})
 
 
 if __name__ == "__main__":

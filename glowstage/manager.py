@@ -28,6 +28,7 @@ from .sound_alerts import SoundAlerts
 from .cycle import PresetCycle
 from .breathe import BreatheTimer
 from .newyear import NewYearCountdown
+from .countdown import Countdown
 from .focus import FocusTimer
 from .night import NightLimit
 from .oktowake import OkToWake
@@ -250,6 +251,7 @@ class DeviceManager:
         self.wake = WakeUp(self)
         self.cycle = PresetCycle(self)
         self.focus = FocusTimer(self)
+        self.countdown = Countdown(self)    # kitchen timers that pulse the lights when they end (countdown.py)
         self.breathe = BreatheTimer(self)
         self.newyear = NewYearCountdown(self)   # the countdown to the new year and the fireworks (newyear.py)
         self.wallpaper = WallpaperFollow(self)
@@ -304,6 +306,7 @@ class DeviceManager:
         self.wake.stop()
         self.cycle.stop()
         self.focus.stop()
+        self.countdown.stop()
         self.breathe.stop()
         self.newyear.stop()
         self.wallpaper.stop()
