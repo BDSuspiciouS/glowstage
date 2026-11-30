@@ -62,11 +62,12 @@ OWN_CALLS = ("hotkey_keys", "show_input", "obs_scenes", "weather_place", "sound_
 NAME_MOST = 40      # the window's name fields (a preset, a light) stop at 40 letters
 
 
-def _short(name, what: str) -> str:
-    """A name typed in a field: text, 40 letters at most (the field stops there too)."""
+def _short(name, what: str, kept=()) -> str:
+    """A name typed in a field: text, 40 letters at most (the field stops there too). A name that is
+    there already may stay (an older version let a longer one through: "... copy" from Duplicate)."""
     if not isinstance(name, str):
         raise ValueError(f"Give the {what} a name")
-    if len(name.strip()) > NAME_MOST:
+    if len(name.strip()) > NAME_MOST and name.strip() not in kept:
         raise ValueError(f"A {what} name can be {NAME_MOST} letters at most")
     return name
 
@@ -660,11 +661,11 @@ class Api:
 
     @_safe
     def save_preset(self, name, ids=None):
-        self._m.save_preset(_short(name, "preset"), ids)
+        self._m.save_preset(_short(name, "preset", self._m.preset_names()), ids)
 
     @_safe
     def rename_preset(self, old, new):
-        self._m.rename_preset(old, _short(new, "preset"))
+        self._m.rename_preset(old, _short(new, "preset", [old]))
 
     @_safe
     def move_preset(self, name, step):
@@ -795,7 +796,8 @@ class Api:
 
     @_safe
     def rename(self, dev_id, name):
-        self._m.rename(self._light(dev_id), _short(name, "light"))
+        light = self._light(dev_id)
+        self._m.rename(light, _short(name, "light", [self._m.config["names"].get(light, "")]))
 
     @_safe
     def set_hidden(self, dev_id, hidden):

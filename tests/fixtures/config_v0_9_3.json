@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "devices": {
+    "wled:192.168.1.50": {
+      "kind": "wled",
+      "host": "192.168.1.50",
+      "port": 80
+    },
+    "hue:bridge:7": {
+      "kind": "hue",
+      "host": "192.168.1.9",
+      "port": 80,
+      "token": "hue-secret"
+    }
+  },
+  "names": {
+    "lamp": "Bed lamp"
+  },
+  "hidden": [
+    "case"
+  ],
+  "states": {
+    "desk": {
+      "on": true,
+      "brightness": 40,
+      "mode": "color",
+      "color": "#ff8800",
+      "color2": "#00e5ff",
+      "effect": "rainbow",
+      "speed": 50,
+      "native": null,
+      "palette": null
+    },
+    "lamp": {
+      "on": false,
+      "brightness": 70,
+      "mode": "color",
+      "color": "#ffb46b",
+      "color2": "#00e5ff",
+      "effect": "rainbow",
+      "speed": 50,
+      "native": null,
+      "palette": null
+    },
+    "wled:192.168.1.50": {
+      "on": true,
+      "brightness": 100,
+      "mode": "color",
+      "color": "#00ff00",
+      "color2": "#00e5ff",
+      "effect": "rainbow",
+      "speed": 50,
+      "native": null,
+      "palette": null
+    }
+  },
+  "presets": [
+    {
+      "name": "Focus",
+      "all": {
+        "on": true,
+        "brightness": 90,
+        "mode": "color",
+        "color": "#eaf1ff"
+      }
+    },
+    {
+      "name": "Rainbow",
+      "all": {
+        "on": true,
+        "brightness": 100,
+        "mode": "effect",
+        "effect": "rainbow",
+        "speed": 40
+      }
+    },
+    {
+      "name": "Warm white",
+      "all": {
+        "on": true,
+        "brightness": 70,
+        "mode": "color",
+        "color": "#ffb46b"
+      }
+    },
+    {
+      "name": "Reading",
+      "room": {
+        "on": true,
+        "brightness": 90,
+        "mode": "color",
+        "color": "#ffdcb0"
+      },
+      "pc": {
+        "on": true,
+        "brightness": 12,
+        "mode": "color",
+        "color": "#ffb46b"
+      }
+    },
+    {
+      "name": "Cozy",
+      "room": {
+        "on": true,
+        "brightness": 45,
+        "mode": "color",
+        "color": "#ff8f3f"
+      },
+      "pc": {
+        "on": true,
+        "brightness": 35,
+        "mode": "effect",
+        "effect": "breathing",
+        "color": "#ff6a1a",
+        "speed": 12
+      }
+    },
+    {
+      "name": "Gaming",
+      "pc": {
+        "on": true,
+        "brightness": 100,
+        "mode": "effect",
+        "effect": "rainbow",
+        "speed": 55
+      },
+      "room": {
+        "on": true,
+        "brightness": 55,
+        "mode": "effect",
+        "effect": "wave",
+        "color": "#3a00ff",
+        "color2": "#00d0ff",
+        "speed": 30
+      }
+    },
+    {
+      "name": "Chill",
+      "all": {
+        "on": true,
+        "brightness": 60,
+        "mode": "effect",
+        "effect": "wave",
+        "color": "#5b2bff",
+        "color2": "#00b8ff",
+        "speed": 22
+      }
+    },
+    {
+      "name": "Cyberpunk",
+      "all": {
+        "on": true,
+        "brightness": 100,
+        "mode": "effect",
+        "effect": "wave",
+        "color": "#ff0090",
+        "color2": "#00f0ff",
+        "speed": 45
+      }
+    },
+    {
+      "name": "Late night",
+      "all": {
+        "on": true,
+        "brightness": 45,
+        "mode": "effect",
+        "effect": "wave",
+        "color": "#2a3cff",
+        "color2": "#8a2cff",
+        "speed": 15
+      }
+    },
+    {
+      "name": "Festival",
+      "all": {
+        "on": true,
+        "brightness": 100,
+        "mode": "effect",
+        "effect": "music_show",
+        "speed": 70
+      }
+    },
+    {
+      "name": "Party",
+      "all": {
+        "on": true,
+        "brightness": 100,
+        "mode": "effect",
+        "effect": "music_party",
+        "speed": 60
+      }
+    },
+    {
+      "name": "Club",
+      "all": {
+        "on": true,
+        "brightness": 100,
+        "mode": "effect",
+        "effect": "music_ripple",
+        "speed": 55
+      }
+    },
+    {
+      "name": "Slow jam",
+      "all": {
+        "on": true,
+        "brightness": 70,
+        "mode": "effect",
+        "effect": "music_romantic",
+        "color": "#0a1aff",
+        "color2": "#b0002e",
+        "speed": 35
+      }
+    },
+    {
+      "name": "Movie",
+      "all": {
+        "on": true,
+        "brightness": 70,
+        "mode": "effect",
+        "effect": "screen"
+      }
+    },
+    {
+      "name": "Mijn \"avond\" \u2615",
+      "states": {
+        "desk": {
+          "on": true,
+          "brightness": 33,
+          "mode": "color",
+          "color": "#123456",
+          "color2": "#00e5ff",
+          "effect": "rainbow",
+          "speed": 50,
+          "native": null,
+          "palette": null
+        },
+        "lamp": {
+          "on": true,
+          "brightness": 20,
+          "mode": "color",
+          "color": "#654321",
+          "color2": "#00e5ff",
+          "effect": "rainbow",
+          "speed": 50,
+          "native": null,
+          "palette": null
+        }
+      }
+    }
+  ],
+  "openrgb": {
+    "auto_launch": true,
+    "elevated": false,
+    "path": "",
+    "port": 6742,
+    "zone_sizes": {}
+  },
+  "show_layout": {
+    "desk": [
+      0.0,
+      0.5,
+      "front"
+    ],
+    "lamp": [
+      0.9,
+      0.4,
+      "back"
+    ]
+  },
+  "show_sync": {
+    "": 90
+  },
+  "show_excluded": [
+    "lamp"
+  ],
+  "online": {},
+  "schedules": [
+    {
+      "time": "07:30",
+      "days": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "action": "preset:Mijn \"avond\" \u2615",
+      "enabled": true
+    },
+    {
+      "time": "23:00",
+      "days": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "action": "off",
+      "enabled": false
+    }
+  ],
+  "games": {
+    "cs2": true,
+    "port": 3333,
+    "token": "cs2-token"
+  },
+  "settings": {
+    "close_to_tray": false,
+    "start_minimized": false,
+    "restore_on_launch": true,
+    "lights_on_at_startup": true,
+    "pc_lights_off_at_shutdown": true,
+    "room_lights_off_at_shutdown": true,
+    "show_strobe": true,
+    "setup_done": true,
+    "active_preset": "Warm white",
+    "hotkeys": true,
+    "check_updates": true,
+    "auto_show": true,
+    "auto_game": "preset:Gaming",
+    "auto_video": "screen",
+    "first_run": "2026-05-01",
+    "support_asked": "never",
+    "presets_version": 2
+  }
+}

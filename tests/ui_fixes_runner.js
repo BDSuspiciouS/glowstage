@@ -41,7 +41,7 @@ if (input.case === "signature") {
   const ST = { pending: {} };
   const gates = [];
   const ctx = {
-    ST, toast() {}, refresh: async () => {}, renderStage() {},
+    ST, S: { data: { stage: {} } }, toast() {}, refresh: async () => {}, renderStage() {},
     callRaw: () => new Promise(res => gates.push(res)),
   };
   vm.createContext(ctx);

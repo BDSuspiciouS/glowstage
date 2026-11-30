@@ -20,6 +20,9 @@ const ST = {
   hudSig: "",
 };
 
+/** The light picked in Arrange mode, while it is still a light you can see (a hidden or removed one has no place to move). */
+const focusLight = () => { const d = ST.focus && byId(ST.focus); return d && !d.hidden ? d : null; };
+
 const stageOf = d => ST.pending[d.id] || (S.data.stage && S.data.stage[d.id]) || { start: 0, end: 1, layer: "front", custom: false };
 
 function fixtureType(d) {
@@ -122,7 +125,9 @@ function layoutStage() {
 
 function drawStage(ts) {
   requestAnimationFrame(drawStage);
-  if (!S.data || !ST.ctx || !ST.w) return;
+  if (!S.data || !ST.ctx) return;
+  if (ST.fit && (window.devicePixelRatio || 1) !== ST.dpr) ST.fit();      // (zoom, or the window moved to a screen with another scale: the canvas must follow or it blurs)
+  if (!ST.w) return;
   const busy = Object.keys(ST.live).length || ST.drag;
   if (ts - ST.lastDraw < (busy && !STILL.matches ? 33 : 250)) return;
   ST.lastDraw = ts;
@@ -390,13 +395,17 @@ function renderInspector() {
       : "Your lights on the stage, as seen from your chair");
   }
   if (!S.arrange) return;
-  const d = ST.focus && byId(ST.focus);
+  const d = focusLight();
   const sig = d ? JSON.stringify([d.id, d.name, stageOf(d)]) : "none";
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
+  const kept = box.contains(document.activeElement) ? document.activeElement.getAttribute("data-act") : null;
+  // (the buttons are drawn anew when the light changes: the one you pressed must keep the focus, or a keyboard and a screen reader start over)
+  const keepFocus = () => { if (kept !== null) (box.querySelector(`[data-act="${kept}"]`) || box.querySelector('[data-act="move"]') || cv).focus(); };
   if (!d) {
     fill(box, h("span", { class: "hint",
       text: "Click a light to pick it, drag it sideways to move it, drag its ends to make it wider or narrower. Lights on the back wall glow together as one wash behind you. With the keyboard: Tab to the stage, Up and Down pick a light, Left and Right move it, Plus and Minus make it wider or narrower." }));
+    keepFocus();
     return;
   }
   const s = stageOf(d), type = fixtureType(d), back = s.layer === "back";
@@ -405,12 +414,13 @@ function renderInspector() {
     h("span", { class: "tape", text: back ? "Back wall" : "In front of you" }),
     h("span", { class: "inspector-name", text: d.name }),
     h("span", { class: "spacer" }),
-    !back && type !== "bulb" ? h("button", { class: "btn", type: "button", text: "Flip direction", title: "The light runs the other way",
+    !back && type !== "bulb" ? h("button", { class: "btn", type: "button", "data-act": "flip", text: "Flip direction", title: "The light runs the other way",
       onclick: () => put([s.end, s.start, s.layer]) }) : null,
-    h("button", { class: "btn", type: "button", text: back ? "Move to the front" : "Move to the back wall",
-      onclick: () => put(back ? [0.3, 0.7, "front"] : [0, 1, "back"]) }),
-    s.custom ? h("button", { class: "btn btn-quiet", type: "button", text: "Auto place", title: "Put it where Glowstage would",
+    h("button", { class: "btn", type: "button", "data-act": "move", text: back ? "Move to the front" : "Move to the back wall",
+      onclick: () => put(back ? (type === "bulb" ? [0.465, 0.535, "front"] : [0.3, 0.7, "front"]) : [0, 1, "back"]) }),
+    s.custom ? h("button", { class: "btn btn-quiet", type: "button", "data-act": "auto", text: "Auto place", title: "Put it where Glowstage would",
       onclick: () => put(null) }) : null);
+  keepFocus();
 }
 
 /** Where a light stands, in words: the stage drawing has no text of its own for a screen reader. */
@@ -437,6 +447,9 @@ async function setStage(id, span) {
   const r = await callRaw("set_stage", id, span);
   if (!r.ok) { release(); toast(r.error, true); }
   await refresh(true);
+  // (a poll that was already on its way answers with the old place: keep the marker until the window has the new one, or the light jumps back for a moment)
+  const shown = () => { const t = S.data && S.data.stage && S.data.stage[id]; return !!t && t.layer === mine.layer && Math.abs(t.start - mine.start) < 0.002 && Math.abs(t.end - mine.end) < 0.002; };
+  if (r.ok && mine && ST.pending[id] === mine && !shown()) await refresh(true);
   release();
   renderStage();
 }
@@ -465,7 +478,9 @@ function bindStage() {
     ST.canvas.width = Math.round(r.width * ST.dpr);
     ST.canvas.height = Math.round(r.height * ST.dpr);
     ST.lastDraw = 0;
+    if (ST.drag) ST.drag.rebase = true;      // (the stage is another size now: the drag goes on from where the light is, not from where the pointer was)
   };
+  ST.fit = fit;
   new ResizeObserver(fit).observe(floor);
   fit();
 
@@ -479,17 +494,19 @@ function bindStage() {
       else selectStrip("__all");
       return;
     }
+    if (ST.drag || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;     // (a second finger or the right button doesn't take another light)
     ST.focus = f ? f.d.id : null;
     renderInspector();
     if (!f) return;
     const s = stageOf(f.d);
     let mode = "move";
     if (f.layer !== "back" && f.type !== "bulb") {
-      if (Math.abs(x - f.x0) < 9) mode = "left";
-      else if (Math.abs(x - f.x1) < 9) mode = "right";
+      const dl = Math.abs(x - f.x0), dr = Math.abs(x - f.x1);     // (on a narrow light both ends are close: the nearer one)
+      if (dl < 9 && dl <= dr) mode = "left";
+      else if (dr < 9) mode = "right";
     }
-    ST.drag = { id: f.d.id, mode, x0: x, a: f.a, b: f.b, rev: f.rev, layer: f.layer, type: f.type, moved: false, start: s };
-    ST.canvas.setPointerCapture(e.pointerId);
+    ST.drag = { id: f.d.id, pointerId: e.pointerId, mode, x0: x, y0: y, a: f.a, b: f.b, rev: f.rev, layer: f.layer, type: f.type, moved: false, start: s };
+    try { ST.canvas.setPointerCapture(e.pointerId); } catch { /* the drag still follows the pointer over the canvas */ }
     floor.classList.add("is-dragging");
   });
   ST.canvas.addEventListener("pointermove", e => {
@@ -502,34 +519,46 @@ function bindStage() {
       } else ST.canvas.style.cursor = fixtureAt(x, y) ? "pointer" : "";
       return;
     }
-    const g = ST.drag, dx = (x - g.x0) / ST.bands.usable;
-    if (Math.abs(x - g.x0) > 2) g.moved = true;
+    const g = ST.drag;
+    if (e.pointerId !== g.pointerId || !ST.bands || !(ST.bands.usable > 0)) return;      // (another finger; or a stage with no width to measure on: the page is hidden)
+    if (g.rebase) {
+      const p = ST.pending[g.id];
+      if (p) { g.a = Math.min(p.start, p.end); g.b = Math.max(p.start, p.end); g.layer = p.layer; }
+      g.x0 = x; g.rebase = false;
+    }
+    if (!g.moved && Math.hypot(x - g.x0, y - g.y0) < 4) return;       // a click, not a drag: a hand shakes a pixel or two
+    g.moved = true;
+    const dx = (x - g.x0) / ST.bands.usable;
     const toBack = y < ST.bands.backBottom + 8;
     let a = g.a, b = g.b, layer = toBack ? "back" : "front";
     if (g.layer === "back" && layer === "front") {           // pulled off the wall: give it a place in front
       const w = g.type === "bulb" ? 0.07 : 0.34, c = toStage(x);
       a = clamp(c - w / 2, 0, 1 - w); b = a + w;
-      g.moved = true;
     } else if (layer === "back") {
       a = 0; b = 1;
-      g.moved = true;
     } else if (g.mode === "move") {
       const w = b - a; a = clamp(a + dx, 0, 1 - w); b = a + w;
     } else if (g.mode === "left") a = clamp(a + dx, 0, b - 0.04);
     else b = clamp(b + dx, a + 0.04, 1);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return;
     ST.pending[g.id] = g.rev ? { start: b, end: a, layer, custom: true } : { start: a, end: b, layer, custom: true };
     ST.lastDraw = 0;
   });
-  const end = async () => {
+  const end = async e => {
     const g = ST.drag;
+    if (!g || (e && e.pointerId !== undefined && e.pointerId !== g.pointerId)) return;
     ST.drag = null;
     floor.classList.remove("is-dragging");
-    if (!g || !g.moved || !ST.pending[g.id]) { delete ST.pending[g && g.id]; return; }
-    const p = ST.pending[g.id];
+    ST.lastDraw = 0;
+    if (!g.moved) return;                    // (a click: nothing moved, nothing to save)
+    const p = ST.pending[g.id], s0 = g.start;
+    const same = p && p.layer === s0.layer && Math.abs(p.start - s0.start) < 0.0005 && Math.abs(p.end - s0.end) < 0.0005;
+    if (!p || same) { delete ST.pending[g.id]; return; }
     await setStage(g.id, [p.start, p.end, p.layer]);
   };
   ST.canvas.addEventListener("pointerup", end);
   ST.canvas.addEventListener("pointercancel", end);
+  ST.canvas.addEventListener("lostpointercapture", end);      // (the pointer was taken away without a pointerup, say the page was hidden: the light must not stay grabbed)
   // The keyboard (Arrange mode): Up and Down pick a light, Left and Right move it along the stage.
   ST.canvas.addEventListener("keydown", async e => {
     if (!S.arrange || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -546,7 +575,7 @@ function bindStage() {
       stageSay(stageWords(byId(ST.focus)));
       return;
     }
-    const d = ST.focus && byId(ST.focus);
+    const d = focusLight();
     const grow = { "+": 1, "=": 1, "-": -1, "_": -1 }[e.key];        // (the ends of a light can be dragged wider or narrower: this is the same without a mouse)
     if (d && grow) {
       e.preventDefault();
@@ -565,7 +594,8 @@ function bindStage() {
     e.preventDefault();
     const s = stageOf(d), step = e.shiftKey ? 0.01 : 0.03;
     if (s.layer === "back") { stageSay(`${d.name} is on the back wall and glows as one wash. Use Move to the front to place it.`); return; }
-    const a = Math.min(s.start, s.end), b = Math.max(s.start, s.end), w = b - a;
+    const lo = Math.min(s.start, s.end), hi = Math.max(s.start, s.end), bulb = fixtureType(d) === "bulb";
+    const w = bulb ? 0.07 : hi - lo, a = bulb ? (lo + hi) / 2 - w / 2 : lo;      // (a bulb is drawn as a small dot around its middle, whatever width it was saved with)
     const na = clamp(a + dir * step, 0, 1 - w), nb = na + w;
     await setStage(d.id, s.start > s.end ? [nb, na, s.layer] : [na, nb, s.layer]);
     stageSay(stageWords(d));

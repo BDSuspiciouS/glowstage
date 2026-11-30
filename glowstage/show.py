@@ -1104,10 +1104,27 @@ def stage_spans(devices, overrides: dict | None = None) -> dict[str, tuple[float
     for d in devices:   # anything else: bulbs wash the room from behind, strips and bars span the front
         if d.id not in spans:
             spans[d.id] = (0.0, 1.0, "back" if d.pixel_count <= 1 else "front")
-    for dev_id, span in (overrides or {}).items():
-        if isinstance(span, (list, tuple)) and len(span) in (2, 3):
-            spans[dev_id] = (float(span[0]), float(span[1]), str(span[2]) if len(span) == 3 else "front")
+    for dev_id, span in (overrides.items() if isinstance(overrides, dict) else ()):
+        clean = _saved_span(span)
+        if clean is not None and dev_id in spans:    # (a light that is gone leaves its place behind in the file: it isn't a light of the show)
+            spans[dev_id] = clean
     return spans
+
+
+def _saved_span(span) -> tuple[float, float, str] | None:
+    """One saved place as (start, end, layer), or None when it can't be read: a file from an older
+    version or edited by hand may hold text, nothing, NaN, numbers outside 0..1 or another layer,
+    and the show must go on with the place Glowstage would give."""
+    if not isinstance(span, (list, tuple)) or len(span) not in (2, 3):
+        return None
+    try:
+        a, b = float(span[0]), float(span[1])
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(a) and math.isfinite(b)):
+        return None
+    layer = "back" if len(span) == 3 and span[2] == "back" else "front"
+    return (min(1.0, max(0.0, a)), min(1.0, max(0.0, b)), layer)
 
 
 # ---- rendering ---------------------------------------------------------------------------------

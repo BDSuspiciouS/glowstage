@@ -786,8 +786,11 @@ class Games:
     def racing_ports(self) -> tuple[int, int, int]:
         """(Forza's port, the F1 and DiRT games' port, OutGauge's port) as set; the defaults for anything that isn't a good port."""
         s = self.racing_settings()
-        return (_port(s.get("forza_port")) or racing.FORZA_PORT, _port(s.get("f1_port")) or racing.F1_PORT,
-                _port(s.get("outgauge_port")) or racing.OUTGAUGE_PORT)
+        forza, f1 = _port(s.get("forza_port")) or racing.FORZA_PORT, _port(s.get("f1_port")) or racing.F1_PORT
+        gauge = _port(s.get("outgauge_port")) or racing.OUTGAUGE_PORT
+        while gauge in (forza, f1) and gauge < 65535:    # (a file from before OutGauge: its new default may be a port you gave Forza or F1)
+            gauge += 1
+        return forza, f1, gauge
 
     def racing_gt7(self) -> str:
         """The Gran Turismo 7 console's address as set ("" = off, also for anything that isn't a private address)."""
