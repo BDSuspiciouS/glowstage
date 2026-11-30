@@ -512,6 +512,8 @@ const Commands = (() => {
       words: "music start light show automatically beat by itself" },
     { name: "When you step away", where: "Setup · Automatic", go: "away_lights",
       words: "away lock locked screen off sleep idle pc lights off leave" },
+    { name: "When you're idle: dim the lights", where: "Setup · Automatic", go: "idle_dim",
+      words: "idle dim dimmer inactive afk away keyboard mouse input screensaver screen saver brightness lower fade minutes" },
     { name: "A look while an app is open", where: "Setup · Automatic", go: "app-looks",
       words: "app apps program programs photoshop focus per app exe window open look" },
     // Setup -> Games

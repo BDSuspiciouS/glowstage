@@ -2,12 +2,106 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import re
 import select
 import socket
 import time
 import urllib.error
 import urllib.request
+
+# ---- the address someone types for a light -----------------------------------------------------
+
+_EXAMPLE = "type it like 192.168.1.40"
+_SCHEME = re.compile(r"^([A-Za-z][A-Za-z0-9+.\-]*)://")
+_LABEL = re.compile(r"^[A-Za-z0-9_]([A-Za-z0-9_\-]{0,61}[A-Za-z0-9_])?$")
+
+
+def _not_an_address() -> ValueError:
+    return ValueError(f"That doesn't look like an address: {_EXAMPLE}")
+
+
+def _port_number(text: str) -> int:
+    if not (text.isascii() and text.isdigit()) or not 1 <= int(text) <= 65535:
+        raise ValueError("The port must be a number from 1 to 65535")
+    return int(text)
+
+
+def parse_port(value, default: int) -> int:
+    """A port sent on its own (not typed inside the address): `default` when it is empty, else a
+    number from 1 to 65535."""
+    text = str(value if value is not None else "").strip()
+    return _port_number(text) if text else default
+
+
+def parse_address(text, default_port: int, ipv6: bool = True) -> tuple[str, int]:
+    """The (host, port) of an address as someone types it in "Add a light": 192.168.1.40, with a port
+    (192.168.1.40:80), a name (my-strip.local), an IPv6 address (fe80::1 or [fe80::1]:80), with
+    http:// or https:// in front, and with a slash and a path behind (the path is ignored). The host
+    comes back without brackets and as typed (no case change), so an id built from it stays what it
+    was. Raises ValueError with a plain message for what can't be an address. `ipv6=False` is for
+    lights that are only reached over IPv4 (their streaming socket is IPv4): IPv6 is refused."""
+    raw = str(text if text is not None else "").strip()
+    if not raw:
+        raise ValueError(f"Enter the address: {_EXAMPLE}")
+    if any(ch.isspace() for ch in raw):
+        raise ValueError(f"An address has no spaces in it: {_EXAMPLE}")
+    scheme = _SCHEME.match(raw)
+    if scheme:
+        if scheme.group(1).lower() not in ("http", "https"):
+            raise ValueError(f"Only http:// or https:// can start an address: {_EXAMPLE}")
+        raw = raw[scheme.end():]
+    for mark in "/?#":                       # a path (or query) behind the address is ignored
+        raw = raw.split(mark, 1)[0]
+    if not raw or "@" in raw or "\\" in raw:
+        raise _not_an_address()
+
+    port_text = ""
+    if raw.startswith("["):                  # [fe80::1] or [fe80::1]:80
+        host, close, rest = raw[1:].partition("]")
+        if not close or ":" not in host or (rest and not (rest.startswith(":") and len(rest) > 1)):
+            raise _not_an_address()
+        port_text = rest[1:]
+    elif raw.count(":") >= 2:                # fe80::1 (a bare IPv6 address has no port)
+        host = raw
+    else:
+        host, colon, port_text = raw.partition(":")
+        if colon and not port_text:
+            raise _not_an_address()
+    port = _port_number(port_text) if port_text else default_port
+
+    if ":" in host:
+        try:
+            ipaddress.IPv6Address(host)
+        except ValueError:
+            raise _not_an_address() from None
+        if not ipv6:
+            raise ValueError(f"This light is reached over IPv4, so {_EXAMPLE}")
+        return host, port
+
+    host = host[:-1] if host.endswith(".") else host      # (one trailing dot)
+    if not host or len(host) > 253:
+        raise _not_an_address()
+    if re.fullmatch(r"[0-9.]+", host):       # only digits and dots: it has to be a real IPv4 address
+        try:
+            ipaddress.IPv4Address(host)
+        except ValueError:
+            raise _not_an_address() from None
+        return host, port
+    if not all(_LABEL.match(label) for label in host.split(".")):
+        raise _not_an_address()
+    return host, port
+
+
+def url_host(host: str) -> str:
+    """`host` as it goes into a URL: an IPv6 address needs [brackets] (http://[fe80::1]:80/). A
+    name, an IPv4 address and "host:port" (older saved lights) are left as they are."""
+    host = str(host)
+    if host.count(":") >= 2 and not host.startswith("["):
+        return f"[{host}]"
+    return host
+
 
 
 def local_ipv4s() -> list[str]:

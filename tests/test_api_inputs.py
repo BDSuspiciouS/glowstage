@@ -97,6 +97,8 @@ def table(m):
         "set_stage": ["desk", [0.1, 0.6, "front"]],
         "set_schedules": [[{"time": "23:00", "days": [0, 1], "action": "off", "enabled": True},
                            {"time": "sunset", "offset": -30, "action": f"preset:{preset}"}]],
+        "skip_next_schedule": [0, {"time": "23:00", "days": [0, 1], "action": "off", "enabled": True}],
+        "unskip_schedule": [0, {"time": "23:00", "days": [0, 1], "action": "off", "enabled": True}],
         "start_sleep_timer": [5],
         "start_cycle": [two, 5, False],
         "start_focus": [25, 5, 4, ""],

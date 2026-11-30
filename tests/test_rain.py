@@ -181,6 +181,22 @@ class TheWindow(unittest.TestCase):
         self.assertEqual(self.judge([0]), ("unknown", None))
         self.assertEqual(judge({"current": 0.0, "offset": None, "steps": []}, BASE, BASE), ("unknown", None))
 
+    def test_a_pc_clock_that_is_far_off_cannot_place_the_steps(self):
+        steps = [(W0 + 900 * k, 0.5 if k == 5 else 0.0) for k in range(8)]       # (rain in the quarter hour that ends 75 minutes after W0)
+        data = {"current": 0.0, "offset": 3600, "at": float(W0), "steps": steps}
+        self.assertEqual(judge(data, BASE, BASE)[0], "dry")                      # (a right clock: it is far off)
+        self.assertEqual(judge(data, BASE + 3600, BASE + 3600), ("unknown", None))     # (an hour ahead: it would say "rain soon")
+        self.assertEqual(judge(data, BASE - 3600, BASE - 3600), ("unknown", None))     # (an hour behind)
+        self.assertEqual(judge(data, BASE + 600, BASE + 600)[0], "dry")           # (a few minutes off is nothing)
+        self.assertEqual(judge(data, BASE - 300, BASE - 300)[0], "dry")
+
+    def test_an_answer_without_its_own_now_is_judged_by_the_clock_alone(self):
+        self.assertEqual(self.judge([0, 0, 0, 0, 0, 0, 0, 0]), ("dry", None))
+        self.assertNotIn("at", parse({"current": {"precipitation": 0.0}, "minutely_15": {"time": [W0], "precipitation": [0.0]}}))
+        self.assertEqual(parse({"current": {"precipitation": 0.0, "time": W0}})["at"], float(W0))
+        for bad in (None, "x", True, float("nan"), -5):
+            self.assertNotIn("at", parse({"current": {"precipitation": 0.0, "time": bad}}), bad)
+
     def test_the_time_is_told_in_the_places_own_time(self):
         self.assertEqual(rainwatch.clock_text(W0 + 900, 3600), "09:15")        # (08:15 UTC, an hour east)
         self.assertEqual(rainwatch.clock_text(W0 + 900, -18000), "03:15")
@@ -558,6 +574,22 @@ class ChangedMeanwhile(Setup):
         self.look(300)
         self.assertEqual(len(self.sent), 1)
         self.assertIs(self.m.micmute.effective(self.lamp.id, self.m.states[self.lamp.id]), self.m.states[self.lamp.id])
+
+    def test_choosing_another_light_after_changing_the_first_gives_the_rain_a_light(self):
+        other = lk.Keyboard("wled:2", "wled", 10)
+        self.m._register(other)
+        self.m.workers[other.id] = SimpleNamespace(submit=lambda st, instant=False: self.sent.append(st))
+        self.m.states[other.id] = LightState.from_dict({"on": True, "mode": "color", "color": "#0000ff", "brightness": 80})
+        self.rain_in_ten_minutes()
+        self.look(5)
+        self.assertEqual(self.rw.painted, self.lamp.id)
+        self.m.states[self.lamp.id] = self.m.states[self.lamp.id].patched({"color": "#123456"})      # (you change the light that shows it)
+        self.look(5)
+        self.assertIsNone(self.rw.painted)
+        self.settings(rain_watch_light=other.id)                                                 # (and then choose another one: it's raining)
+        self.rw.changed()
+        self.assertEqual(self.rw.painted, other.id)
+        self.assertEqual(self.sent[-1].color, BLUE)
 
     def test_the_next_rain_shows_again_after_a_dry_spell(self):
         self.m.states[self.lamp.id] = self.m.states[self.lamp.id].patched({"color": "#0000ff"})

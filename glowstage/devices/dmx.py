@@ -30,6 +30,7 @@ from ..state import LightState
 from . import registry
 from .base import Device
 from .hub import Hub
+from .net import parse_address
 
 log = logging.getLogger(__name__)
 
@@ -359,8 +360,12 @@ class Driver(registry.Driver):
         protocol = str(values.get("protocol") or "artnet").strip().lower()
         if protocol not in ("artnet", "sacn"):
             raise ValueError("Protocol must be artnet or sacn")
+        port = SACN_PORT if protocol == "sacn" else ARTNET_PORT
         host = str(values.get("host") or "").strip()
-        if host:
+        if host:     # (empty is fine: it means broadcast or multicast)
+            host, typed_port = parse_address(host, port, ipv6=False)
+            if typed_port != port:
+                raise ValueError(f"{protocol} always uses port {port}: leave the port out")
             try:
                 ipaddress.IPv4Address(host)
             except ValueError:
@@ -373,7 +378,6 @@ class Driver(registry.Driver):
         lo, hi = (1, 63999) if protocol == "sacn" else (0, 32767)
         if not lo <= universe <= hi:
             raise ValueError(f"Universe must be between {lo} and {hi} for {protocol}")
-        port = SACN_PORT if protocol == "sacn" else ARTNET_PORT
         return registry.Found("dmx", f"dmx:{protocol}:{host or 'broadcast'}:{universe}", host, port,
                               f"DMX universe {universe}",
                               {"protocol": protocol, "universe": universe, "fixtures": []})

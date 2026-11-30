@@ -124,6 +124,7 @@ class NetWatch:
         self._seen = None                  # the state that light had when we took it
         self._since: float | None = None   # when the internet was first seen down (this time)
         self._yielded = False              # the light was changed meanwhile: not taken back until the internet is
+        self._yielded_on = ""              # ... that light (choosing another one gives the warning a light you haven't touched)
         self._said = False                 # "Internet is down" is in the log
         self._told: list[str] = []         # the light "Why did my lights change?" was told shows it (its end is told too)
         self._thread: threading.Thread | None = None
@@ -245,6 +246,8 @@ class NetWatch:
     def _settle(self, now: float) -> None:
         """Make the light match what is known: the warning when the internet has been down long enough,
         its own look otherwise."""
+        if self._yielded and self._yielded_on != self.light_id():
+            self._yielded = False           # (another light was chosen: that one hasn't been changed by you)
         target = self.light_id() if self._due(now) and not self._yielded and self.wanted() else ""
         if self.painted and self.painted != target:
             self._give_back()
@@ -258,7 +261,7 @@ class NetWatch:
                     self._seen = st                 # (the light show started: the warning stays on top)
                     self._send(target, self.color())
                 else:
-                    self.painted, self._yielded = None, True     # (changed meanwhile: that is what shows)
+                    self.painted, self._yielded, self._yielded_on = None, True, target     # (changed meanwhile: that is what shows)
             return
         if self._takeable(target) and self._send(target, self.color()):
             self.painted = target

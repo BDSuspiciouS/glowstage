@@ -21,7 +21,7 @@ from ..state import LightState
 from . import registry
 from .base import Device
 from .hub import Hub, NotPairedError
-from .net import HttpError
+from .net import HttpError, url_host
 
 PAIRING = ("Create a long-lived access token in Home Assistant (your profile → Security → "
            "Long-lived access tokens) and add it here.")
@@ -204,7 +204,7 @@ class HAHub(Hub):
         super().__init__(hub_id, entry)
         self.name = entry.get("label") or "Home Assistant"
         self.token = entry.get("token") or ""
-        url = entry.get("url") or f"http://{entry.get('host', '')}:{entry.get('port') or 8123}"
+        url = entry.get("url") or f"http://{url_host(entry.get('host', ''))}:{entry.get('port') or 8123}"
         self.api = _Api(url, self.token)
         self.uuid = str(entry.get("uuid") or "")
         self.host = self.api.host or self.host
@@ -402,7 +402,7 @@ class Driver(registry.Driver):
 
     def from_mdns(self, service, name, host, port, props):
         props = props or {}
-        url = props.get("internal_url") or props.get("base_url") or f"http://{host}:{port}"
+        url = props.get("internal_url") or props.get("base_url") or f"http://{url_host(host)}:{port}"
         uuid = str(props.get("uuid") or "")   # (stays the same when the address changes)
         return registry.Found("homeassistant", f"homeassistant:{uuid or f'{host}:{port}'}", host, port,
                               props.get("location_name") or "Home Assistant",

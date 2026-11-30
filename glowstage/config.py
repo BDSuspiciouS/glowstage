@@ -164,6 +164,9 @@ DEFAULTS = {
                  "auto_live": "",        # streaming or recording in OBS (obs.py): "" or "preset:<name>"
                  "obs_scenes": {},       # a look per OBS scene: {scene name: "preset:<name>" or ""}; the scene on the program wins over auto_live
                  "away_lights": "",      # locked, screen off or asleep: "" nothing, "pc" or "all" off (away.py)
+                 "idle_dim": 0,          # no key or mouse move for this many minutes (5, 10, 15 or 30; 0 = off): the lights dim (idledim.py)
+                 "idle_dim_lights": "pc",   # ... which: "pc" (the PC's lights) or "all"
+                 "idle_dim_level": 20,   # ... to this percent of their own brightness (10, 20, 30 or 50)
                  "weather_place": {},    # the town "Weather outside" asks Open-Meteo about: {"name", "lat", "lon"}, {} = the middle of your country (weather.py)
                  "app_color_other": "icon",   # "The app you're in": what a program that isn't in the table gets: "icon" (its icon's color) or "color" (the one below) (appcolor.py)
                  "app_color_pick": "#3a6bff",   # ... the one color you pick

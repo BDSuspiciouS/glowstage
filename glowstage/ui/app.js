@@ -4029,8 +4029,20 @@ async function openAutomatic() {
     h("div", { class: "automatic-text" },
       h("span", { class: "history-what", text: it.title }),
       h("span", { class: "automatic-detail", text: it.detail })),
-    h("button", { class: "btn btn-sm", type: "button", text: "Change", "aria-label": `Change: ${it.title}`,
-      onclick: () => { closeModal(); jumpToAutomatic(it.go); } }));
+    h("div", { class: "automatic-buttons" },
+      // (the next schedule that really runs can be skipped from here: just that one time, Setup → Schedule has the Undo)
+      it.skip ? h("button", { class: "btn btn-sm", type: "button", text: "Skip the next one", "aria-label": `Skip the next one: ${it.skip.label}`,
+        onclick: async () => {
+          const r = await callRaw("skip_next_schedule", it.skip.index, it.skip.entry);
+          if (!r || r.ok === false) { toast((r && r.error) || "Couldn't skip it", true); return; }
+          closeModal();
+          toast(`Skipped: ${it.skip.label}.`);
+          S.settingsSig = "";
+          refresh(true);
+          openAutomatic();
+        } }) : null,
+      h("button", { class: "btn btn-sm", type: "button", text: "Change", "aria-label": `Change: ${it.title}`,
+        onclick: () => { closeModal(); jumpToAutomatic(it.go); } })));
   const body = !list.length
     ? h("p", { class: "hint", text: "Nothing automatic is on. Your lights change only when you change them." })
     : h("div", {},

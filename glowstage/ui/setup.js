@@ -958,7 +958,30 @@ function automaticSection() {
     pick("auto_show", "When music plays", [["", "Nothing"], ["show", "Start the light show"]], s.auto_show ? "show" : ""),
     pick("away_lights", "When you step away: the PC is locked, its screen goes off or it sleeps",
       [["", "Nothing"], ["pc", "Switch the PC's lights off"], ["all", "Switch all lights off"]], s.away_lights || ""),
+    ...idleDimRows(pick),
     appLooks());
+}
+
+/* "When you're idle: dim the lights": after 5, 10, 15 or 30 minutes without a key or mouse move the PC's lights (or all of
+   them) glide down to a share of their own brightness, and back at the first key or mouse move. Off until switched on; the
+   other two rows show once it is. A dim is never saved as a brightness (idledim.py). */
+function idleDimRows(pick) {
+  const s = S.data.settings, after = Number(s.idle_dim) || 0;
+  const out = [pick("idle_dim", "When you're idle: dim the lights",
+    [["0", "Never"], ...[5, 10, 15, 30].map(n => [String(n), `After ${n} minutes`])], String(after))];
+  if (!after) return out;
+  const row = (key, label, options, value) => h("label", { class: "toggle-row" }, h("span", { text: label }),
+    h("select", { class: "auto-look", onchange: async e => {
+      const r = await callRaw("set_setting", key, e.target.value);
+      if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+      S.settingsSig = "";
+      refresh(true);
+    } }, options.map(([v, t]) => h("option", { value: v, text: t, selected: v === value }))));
+  out.push(
+    row("idle_dim_lights", "Dim these lights", [["pc", "The PC's lights"], ["all", "All lights"]], s.idle_dim_lights || "pc"),
+    row("idle_dim_level", "Dim to", [10, 20, 30, 50].map(n => [String(n), `${n}% of their brightness`]), String(s.idle_dim_level || 20)),
+    h("p", { class: "hint", text: `After ${after} minutes without the keyboard or mouse the lights glide down, and they glide back the moment you touch a key or the mouse. Nothing is saved: a dim is never your new brightness. It waits for a call, a game or video in full screen, the light show and the timers, and leaves lights that move with the music, lights you leave alone and lights showing a signal as they are.` }));
+  return out;
 }
 
 /* "Pulse when a program wants your attention": the lights give a soft pulse in the program's color when its
@@ -1302,7 +1325,33 @@ function scheduleSection() {
     if (s.ran) return `Ran on ${niceDate(p)}`;
     return s.date < todayIso ? `Didn't run on ${niceDate(p)}, Glowstage wasn't running then. Remove it, or pick a new date.` : "";
   };
-  const setDate = (s, parts) => { s.date = makeDate(parts); delete s.ran; save(); };
+  const setDate = (s, parts) => { s.date = makeDate(parts); delete s.ran; delete s.skip; save(); };
+  // Skip the next one: the entry's next time doesn't run, then it is normal again by itself (manager.skip_next_schedule).
+  // The server keeps the day it skips ("skip": "2026-12-01") and drops it when the time or days change or the day has passed.
+  // An entry for one date has only one time: for that the On switch is the way (so no button).
+  const canSkip = s => s.enabled !== false && !s.ran && !(hasDate(s) && String(s.date).length === 10);
+  const skipWhen = s => {            // "23:00 tomorrow", "08:00 on Friday", "sunset tomorrow"; "" when there is no skip, or it has passed
+    if (!s.skip || !canSkip(s)) return "";
+    const [y, m, d] = s.skip.split("-").map(Number), day = new Date(y, m - 1, d), days = Math.round((day - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
+    const clock = isSun(s) ? (days === 0 ? sunToday(s) : s.time) : s.time;
+    if (days < 0 || (days === 0 && /^\d\d:\d\d$/.test(clock) && clock <= `${pad(now.getHours())}:${pad(now.getMinutes())}`)) return "";
+    return `${clock} ` + (days === 0 ? "today" : days === 1 ? "tomorrow" : days < 7 ? "on " + DAY_NAMES[(day.getDay() + 6) % 7] : "on " + niceDate({ year: y, month: m, day: d }));
+  };
+  const sameEntry = s => { const { skip, ran, ...rest } = s; return rest; };
+  const skipCall = async (i, s, method) => {
+    const r = await callRaw(method, i, sameEntry(s));       // (the entry goes along: if the list changed, the server finds the right one, or does nothing)
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't change the schedule", true);
+    S.settingsSig = "";
+    await refresh(true);
+    return r && r.ok !== false ? r.result : null;
+  };
+  const skipNext = async (i, s) => {
+    const got = await skipCall(i, s, "skip_next_schedule");
+    if (!got) return;
+    if (got.paused) return toast("That entry runs only once, so it is switched off now. The switch brings it back.");
+    const when = skipWhen({ ...s, skip: got.skip });
+    toast(when ? `Skips ${when}.` : "Skipped.", false, { label: "Undo skip", run: () => skipCall(i, s, "unskip_schedule") });
+  };
   const dateControls = s => {
     const p = dateParts(s);
     const years = [...new Set([...Array.from({ length: 6 }, (_, k) => now.getFullYear() + k), p.year].filter(Boolean))].sort();
@@ -1368,7 +1417,13 @@ function scheduleSection() {
       else { delete s.date; delete s.ran; }
       save();
     } }, [["days", "Days"], ["date", "Date"]].map(([v, t]) => h("option", { value: v, text: t, selected: v === (hasDate(s) ? "date" : "days") }))),
-    hasDate(s) ? dateControls(s) : dayChips(s)),
+    hasDate(s) ? dateControls(s) : dayChips(s),
+    canSkip(s) ? (skipWhen(s)
+      ? h("button", { class: "btn btn-sm sched-skip", type: "button", text: "Undo skip", "aria-label": `Undo skip of ${s.time}`,
+          onclick: () => skipCall(i, s, "unskip_schedule") })
+      : h("button", { class: "btn btn-sm sched-skip", type: "button", text: "Skip the next one", "aria-label": `Skip the next ${s.time}`,
+          onclick: () => skipNext(i, s) })) : null),
+    skipWhen(s) ? h("p", { class: "muted sched-status", text: `Skips ${skipWhen(s)}` }) : null,
     dateStatus(s) ? h("p", { class: "muted sched-status", text: dateStatus(s) }) : null,
     fadeStatus(s) ? h("p", { class: "muted sched-status", text: fadeStatus(s) }) : null,
     groupGone(s) ? h("p", { class: "muted sched-status", text: "That group is removed, so this does nothing. Pick other lights, or remove it." }) : null);

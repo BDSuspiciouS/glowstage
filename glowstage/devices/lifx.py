@@ -23,6 +23,7 @@ from ..colors import RGB, rgb_to_hsv
 from ..state import LightState
 from . import registry
 from .base import Device
+from .net import parse_address
 
 PORT = 56700
 HEADER_SIZE = 36
@@ -332,9 +333,9 @@ class Driver(registry.Driver):
             sock.close()
 
     def probe(self, values: dict, port: int = PORT) -> registry.Found:
-        host = values.get("host", "").strip()
-        if not host:
+        if not str(values.get("host") or "").strip():
             raise ValueError("Enter the IP address of the LIFX light")
+        host, port = parse_address(values.get("host"), port, ipv6=False)
         source = _new_source()
         sock = _udp_socket()
         try:

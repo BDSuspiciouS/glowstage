@@ -15,7 +15,7 @@ from ..state import LightState
 from . import registry
 from .base import Device
 from .hub import NotPairedError
-from .net import HttpError, http_json
+from .net import HttpError, http_json, parse_address
 
 STREAM_PORT = 60222
 HEARTBEAT = 10.0   # seconds between the checks on the panels while they are streamed
@@ -215,14 +215,14 @@ class Driver(registry.Driver):
         return registry.Found("nanoleaf", f"nanoleaf:{props.get('id', host).upper()}", host, port or 16021, name)
 
     def probe(self, values):
-        host = values.get("host", "").strip()
+        host, port = parse_address(values.get("host"), 16021, ipv6=False)
         try:   # without a token the controller answers 401: that's enough to know it's there
-            http_json("GET", f"http://{host}:16021/api/v1/", timeout=4.0)
+            http_json("GET", f"http://{host}:{port}/api/v1/", timeout=4.0)
         except HttpError:
             pass
         except Exception as e:
             raise ValueError(f"No Nanoleaf answered at {host} ({e})") from None
-        return registry.Found("nanoleaf", f"nanoleaf:{host}", host, 16021, "Nanoleaf")
+        return registry.Found("nanoleaf", f"nanoleaf:{host}", host, port, "Nanoleaf")
 
     def create(self, dev_id, entry):
         return NanoleafDevice(dev_id, entry.get("label") or "Nanoleaf", entry["host"],

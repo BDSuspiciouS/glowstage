@@ -18,7 +18,7 @@ from ..colors import RGB
 from ..state import LightState
 from . import registry
 from .base import Device
-from .net import udp_search
+from .net import parse_address, parse_port, udp_search
 
 CONTROL_PORT = 55443
 SSDP_ADDR = ("239.255.255.250", 1982)
@@ -306,14 +306,6 @@ class YeelightDevice(Device):
         return {"host": self.host, "label": f"Yeelight · {self.model}" if self.model else "Yeelight"}
 
 
-def _split_host(raw: str, default_port: int) -> tuple[str, int]:
-    raw = raw.strip().removeprefix("http://").rstrip("/")
-    host, sep, port = raw.rpartition(":")
-    if sep and port.isdigit():
-        return host, int(port)
-    return raw, default_port
-
-
 class Driver(registry.Driver):
     kind, title = "yeelight", "Yeelight"
     pairing = PAIRING
@@ -326,11 +318,11 @@ class Driver(registry.Driver):
             return []
 
     def probe(self, values):
-        host, port = _split_host(values.get("host", ""), CONTROL_PORT)
-        if values.get("port"):
-            port = int(values["port"])
-        if not host:
+        if not str(values.get("host") or "").strip():
             raise ValueError("Enter the light's IP address")
+        host, port = parse_address(values.get("host"), CONTROL_PORT, ipv6=False)
+        if values.get("port"):
+            port = parse_port(values["port"], port)
         try:   # a unicast search tells us the id and model; plenty of lights answer it
             found = discover(1.5, (host, SSDP_ADDR[1]))
         except Exception:

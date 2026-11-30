@@ -18,7 +18,7 @@ from ..colors import RGB, hex_to_rgb, rgb_to_hex
 from ..state import LightState
 from . import registry
 from .base import Device
-from .net import http_json
+from .net import http_json, parse_address, url_host
 
 DNRGB = 4
 REALTIME_TIMEOUT_S = 255   # 255 = stay in realtime mode until told otherwise
@@ -36,9 +36,10 @@ class WledDevice(Device):
     hardware_brightness = True
     max_fps = 50
 
-    def __init__(self, dev_id: str, name: str, host: str):
+    def __init__(self, dev_id: str, name: str, host: str, port: int = 80):
         super().__init__(dev_id, name)
         self.host = host
+        self.port = port      # (the web port; lights saved before this was kept have "host:port" in the host)
         self.version = ""
         self.udp_port = 21324
         self.heartbeat = HEARTBEAT
@@ -50,8 +51,13 @@ class WledDevice(Device):
         self._palettes: list[dict] = []
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
+    @property
+    def _base(self) -> str:
+        host = url_host(self.host)
+        return f"http://{host}" if self.port == 80 else f"http://{host}:{self.port}"
+
     def _post(self, payload: dict, timeout: float = 3.0) -> None:
-        url = f"http://{self.host}/json/state"
+        url = f"{self._base}/json/state"
         try:
             http_json("POST", url, payload, timeout=timeout)
         except ConnectionError:  # WLED sometimes drops a connection on weak WiFi; once more
@@ -59,7 +65,7 @@ class WledDevice(Device):
             http_json("POST", url, payload, timeout=timeout)
 
     def connect(self) -> None:
-        data = http_json("GET", f"http://{self.host}/json", timeout=4.0)
+        data = http_json("GET", f"{self._base}/json", timeout=4.0)
         info, state = data["info"], data["state"]
         self.reported_name = info.get("name") or "WLED"
         self.pixel_count = int(info["leds"]["count"])
@@ -129,7 +135,7 @@ class WledDevice(Device):
         while not stop.wait(self.heartbeat):
             try:
                 try:
-                    info = http_json("GET", f"http://{self.host}/json/info", timeout=3.0)
+                    info = http_json("GET", f"{self._base}/json/info", timeout=3.0)
                 except Exception:
                     misses += 1      # (a strip busy with a fast stream can miss one: two in a row is gone)
                     if misses < 2:
@@ -189,15 +195,17 @@ class Driver(registry.Driver):
         return registry.Found("wled", f"wled:{mac or host}", host, port, name)
 
     def probe(self, values):
-        host = values.get("host", "").strip().removeprefix("http://").rstrip("/")
+        host, port = parse_address(values.get("host"), 80, ipv6=False)
+        shown = host if port == 80 else f"{host}:{port}"
         try:
-            info = http_json("GET", f"http://{host}/json/info", timeout=4.0)
+            info = http_json("GET", f"http://{host}:{port}/json/info", timeout=4.0)
         except Exception as e:
-            raise ValueError(f"No WLED answered at {host} ({e})") from None
+            raise ValueError(f"No WLED answered at {shown} ({e})") from None
         if not isinstance(info, dict):   # (a web page or an empty answer: something is there, but it isn't WLED)
-            raise ValueError(f"No WLED answered at {host}")
+            raise ValueError(f"No WLED answered at {shown}")
         mac = str(info.get("mac", "")).lower().replace(":", "")
-        return registry.Found("wled", f"wled:{mac or host}", host, 80, info.get("name") or "WLED")
+        # (without a MAC the id is the address as typed, with its port when it isn't 80: as before)
+        return registry.Found("wled", f"wled:{mac or shown}", host, port, info.get("name") or "WLED")
 
     def create(self, dev_id, entry):
-        return WledDevice(dev_id, entry.get("label") or "WLED", entry["host"])
+        return WledDevice(dev_id, entry.get("label") or "WLED", entry["host"], int(entry.get("port") or 80))

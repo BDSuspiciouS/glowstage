@@ -38,7 +38,7 @@ from ..colors import RGB, rgb_to_hex
 from ..state import LightState
 from . import registry
 from .base import Device
-from .net import HttpError, http_json
+from .net import HttpError, http_json, parse_address, parse_port, url_host
 
 PORT = 80
 PAIRING = "Found automatically once Restricted login is off in the Shelly app"
@@ -157,7 +157,7 @@ class ShellyDevice(Device):
     # ---- requests ---------------------------------------------------------------------------
 
     def _url(self, path: str) -> str:
-        return f"http://{self.host}:{self.port}{path}"
+        return f"http://{url_host(self.host)}:{self.port}{path}"
 
     def _request(self, method: str, path: str, payload=None, timeout: float | None = None):
         """One request, never more than one at a time, and none while the light is being left alone
@@ -362,18 +362,10 @@ class ShellyDevice(Device):
 
 # ---- driver ------------------------------------------------------------------------------
 
-def _split_host(raw: str, default_port: int) -> tuple[str, int]:
-    raw = raw.strip().removeprefix("http://").rstrip("/")
-    host, sep, port = raw.rpartition(":")
-    if sep and port.isdigit():
-        return host, int(port)
-    return raw, default_port
-
-
 def inspect(host: str, port: int, timeout: float = TIMEOUT) -> dict:
     """Ask a device who it is. Raises on no answer; raises ValueError when it isn't a Shelly. Returns
     {mac, gen, model, name, color (can it show colors), auth (does it want a login)}."""
-    info = http_json("GET", f"http://{host}:{port}/shelly", timeout=timeout)
+    info = http_json("GET", f"http://{url_host(host)}:{port}/shelly", timeout=timeout)
     mac = clean_mac(info.get("mac")) if isinstance(info, dict) else ""
     if not mac:
         raise ValueError("not a Shelly")
@@ -385,7 +377,7 @@ def inspect(host: str, port: int, timeout: float = TIMEOUT) -> dict:
         if not color and not auth:    # an app name that says nothing: look at its outputs
             try:
                 body = {"id": 1, "method": "Shelly.GetStatus"}
-                result = (http_json("POST", f"http://{host}:{port}/rpc", body, timeout=timeout) or {}).get("result")
+                result = (http_json("POST", f"http://{url_host(host)}:{port}/rpc", body, timeout=timeout) or {}).get("result")
                 color = gen2_component(result if isinstance(result, dict) else {}) is not None
             except Exception:
                 color = False
@@ -423,11 +415,11 @@ class Driver(registry.Driver):
         return self._found(host, port, who) if who["color"] else None
 
     def probe(self, values):
-        host, port = _split_host(values.get("host", ""), PORT)
-        if values.get("port"):
-            port = int(values["port"])
-        if not host:
+        if not str(values.get("host") or "").strip():
             raise ValueError("Enter the IP address of the Shelly")
+        host, port = parse_address(values.get("host"), PORT)
+        if values.get("port"):
+            port = parse_port(values["port"], port)
         try:
             who = inspect(host, port, 4.0)
         except ValueError:

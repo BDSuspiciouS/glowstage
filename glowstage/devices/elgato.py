@@ -17,7 +17,7 @@ from ..colors import RGB, rgb_to_hsv
 from ..state import LightState
 from . import registry
 from .base import Device
-from .net import http_json
+from .net import http_json, parse_address, parse_port, url_host
 
 PORT = 9123
 STREAM_FAIL_LIMIT = 3     # failed streamed sends in a row before the light counts as unreachable
@@ -44,7 +44,7 @@ class ElgatoDevice(Device):
         self._fails = 0       # streamed sends that failed in a row (the sender thread counts)
 
     def _url(self, path: str) -> str:
-        return f"http://{self.host}:{self.port}/elgato/{path}"
+        return f"http://{url_host(self.host)}:{self.port}/elgato/{path}"
 
     def _put(self, light: dict, timeout: float = 3.0) -> None:
         http_json("PUT", self._url("lights"), {"numberOfLights": 1, "lights": [light]}, timeout=timeout)
@@ -167,14 +167,6 @@ class ElgatoDevice(Device):
         return {"host": self.host, "label": f"Elgato · {self.product}" if self.product else "Elgato"}
 
 
-def _split_host(raw: str, default_port: int) -> tuple[str, int]:
-    raw = raw.strip().removeprefix("http://").rstrip("/")
-    host, sep, port = raw.rpartition(":")
-    if sep and port.isdigit():
-        return host, int(port)
-    return raw, default_port
-
-
 def _found(host: str, port: int, info: dict, fallback_id: str = "", fallback_name: str = "") -> registry.Found:
     serial = str(info.get("serialNumber") or "").strip()
     label = info.get("displayName") or info.get("productName") or fallback_name or "Elgato"
@@ -194,19 +186,19 @@ class Driver(registry.Driver):
     def from_mdns(self, service, name, host, port, props):
         port = port or PORT
         try:
-            info = http_json("GET", f"http://{host}:{port}/elgato/accessory-info", timeout=2.0) or {}
+            info = http_json("GET", f"http://{url_host(host)}:{port}/elgato/accessory-info", timeout=2.0) or {}
         except Exception:
             info = {}
         return _found(host, port, info, str(props.get("id") or ""), name)
 
     def probe(self, values):
-        host, port = _split_host(values.get("host", ""), PORT)
-        if values.get("port"):
-            port = int(values["port"])
-        if not host:
+        if not str(values.get("host") or "").strip():
             raise ValueError("Enter the light's IP address")
+        host, port = parse_address(values.get("host"), PORT)
+        if values.get("port"):
+            port = parse_port(values["port"], port)
         try:
-            info = http_json("GET", f"http://{host}:{port}/elgato/accessory-info", timeout=4.0)
+            info = http_json("GET", f"http://{url_host(host)}:{port}/elgato/accessory-info", timeout=4.0)
         except Exception as e:
             raise ValueError(f"No Elgato light answered at {host} ({e})") from None
         if not isinstance(info, dict):

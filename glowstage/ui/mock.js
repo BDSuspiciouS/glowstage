@@ -74,7 +74,8 @@
     showExcluded: [],
     locked: /[?&]locked\b/.test(location.search) ? ["wiz:a8bb50123456"] : [],   // ?locked: the bedside lamp is left alone
     appLooks: [{ exe: "photoshop.exe", name: "Adobe Photoshop 2025", action: "preset:Focus" }],
-    schedules: [{ time: "23:00", days: [0, 1, 2, 3, 4, 5, 6], action: "preset:Late night", enabled: true },
+    // (the first one has its next time skipped: "skip" is the day it is due, "Skips 23:00 tomorrow" in its row)
+    schedules: [{ time: "23:00", days: [0, 1, 2, 3, 4, 5, 6], action: "preset:Late night", enabled: true, skip: mockDay(1) },
       { time: "sunset", offset: -30, days: [0, 1, 2, 3, 4, 5, 6], action: "preset:Focus", enabled: true },
       { time: "01:00", days: [0, 1, 2, 3, 6], action: "off", enabled: true },
       // a fade off (the sleep timer, started by a schedule) and on or off for some lights: "pc", "room" or "group:<name>" (shows "(group removed)" without ?groups)
@@ -295,6 +296,7 @@
       game_keys: /[?&]gamekeys\b/.test(location.search), game_keys_more: [], game_keys_color: "",
       attention: /[?&]attention/.test(location.search), attention_lights: "", attention_color: "#ffb000", attention_glow: false, attention_glow_light: "", attention_full_screen: true,
       lights_on_at_startup: true, pc_lights_off_at_shutdown: true, room_lights_off_at_shutdown: true, away_lights: "", flow: false,
+      idle_dim: /[?&]idledim\b/.test(location.search) ? 10 : 0, idle_dim_lights: "pc", idle_dim_level: 20,   // (?idledim: on, after 10 minutes)
       setup_done: !/[?&]tour\b/.test(location.search) },
   };
   // The internet watch: what netwatch.py tells the window, from the switch, the light and the flag in the address.
@@ -457,13 +459,17 @@
     if (apps.length) add("app_looks", "A look while an app is open", `${apps.length} app${apps.length === 1 ? "" : "s"}: ${apps.map(a => a.name).join(", ")}.`, "app-looks");
     if (s.auto_show) add("auto_show", "When music plays", "The light show starts by itself.", "auto_show");
     if (s.away_lights) add("away_lights", "When you step away", `When the PC locks, its screen goes off or it sleeps, ${s.away_lights === "pc" ? "the PC's lights" : "all your lights"} go off.`, "away_lights");
+    if (s.idle_dim) add("idle_dim", "Dim when you're idle", `After ${s.idle_dim} minutes without the keyboard or mouse, ${s.idle_dim_lights === "all" ? "all your lights" : "the PC's lights"} dim to ${s.idle_dim_level}% of their brightness, and come back when you touch a key or the mouse.`, "idle_dim");
     if (s.attention) add("attention", "Pulse when a program wants you", "A soft pulse on all lights when a program flashes its taskbar button.", "attention");
     if (s.net_watch) add("net_watch", "Internet is down", `${light(s.net_watch_light)} turns a dim warning color while the PC has no internet.`, "net-watch");
     if (s.rain_watch) add("rain_watch", "Rain on the way", `${light(s.rain_watch_light)} turns a soft blue while rain is expected in the next 30 minutes.`, "rain-watch");
     const mine = (data.schedules || []).filter(x => x.enabled !== false);
     if (mine.length) {
-      const next = mine.find(x => /^\d\d:\d\d$/.test(x.time)) || mine[0], what = next.action.startsWith("preset:") ? next.action.slice(7) : next.action === "off" ? "All off" : "All on";
-      add("schedules", "Schedules", `${mine.length} schedule${mine.length === 1 ? "" : "s"}. Next: ${what} at ${next.time}.`, "schedules");
+      const name = x => x.action.startsWith("preset:") ? x.action.slice(7) : x.action === "off" ? "All off" : "All on";
+      const next = mine.find(x => /^\d\d:\d\d$/.test(x.time) && !x.skip) || mine[0], skipped = mine.filter(x => x.skip);
+      add("schedules", "Schedules", `${mine.length} schedule${mine.length === 1 ? "" : "s"}. Next: ${name(next)} at ${next.time}.`
+        + (skipped.length ? ` Skipping ${name(skipped[0])} at ${skipped[0].time} tomorrow${skipped.length > 1 ? ` (and ${skipped.length - 1} more)` : ""}.` : ""), "schedules");
+      if (!/^\d{4}-/.test(next.date || "")) out[out.length - 1].skip = { index: data.schedules.indexOf(next), entry: next, label: `${name(next)} at ${next.time}` };
     }
     if (data.night.on) add("night_limit", "Night limit", `From ${data.night.from} to ${data.night.to} no light goes above ${data.night.max}%.`, "night-limit");
     if (data.quietHours.on) add("quiet_hours", "Quiet hours", `From ${data.quietHours.hours[0]} to ${data.quietHours.hours[1]} nothing flashes your lights by itself.`, "quiet-hours");
@@ -804,7 +810,7 @@
     set_weather_place: p => { data.settings.weather_place = { name: p.name, lat: p.lat, lon: p.lon };
       Object.assign(data.weather, { place: p.name, chosen: true }); data.revision++; return ok(data.weather); },
     set_setting: (k, v) => {
-      data.settings[k] = v;
+      data.settings[k] = k === "idle_dim" || k === "idle_dim_level" ? Number(v) : v;   // (the lists give texts; the real call saves numbers)
       if (k === "auto_update" && v && data.update && !data.updating.ready)   // the quiet download
         setTimeout(() => { data.updating.ready = data.update.version; data.revision++; }, 1500);
       if (k.startsWith("lock_keys")) Object.assign(data.lockKeys, { on: !!data.settings.lock_keys, which: data.settings.lock_keys_which, color: data.settings.lock_keys_color });
@@ -1014,6 +1020,17 @@
     },
     support_answer: () => ok(), check_online: () => ok(),
     set_schedules: items => { data.schedules = items; data.revision++; return ok(); },
+    // skip the next time of an entry (the entry goes along; the real app finds it again when the list changed)
+    skip_next_schedule: (i, entry) => {
+      const s = data.schedules[i];
+      if (!s || s.time !== entry.time || s.action !== entry.action) return Promise.resolve({ ok: false, error: "The schedule changed, so nothing was skipped. Look at the list again." });
+      if (s.enabled === false) return Promise.resolve({ ok: false, error: "This entry is switched off, so it doesn't run anyway. Switch it on first." });
+      data.revision++;
+      if (/^\d{4}-/.test(s.date || "")) { s.enabled = false; return ok({ paused: true }); }
+      s.skip = mockDay(1);
+      return ok({ skip: s.skip });
+    },
+    unskip_schedule: (i, entry) => { const s = data.schedules[i]; if (s && s.time === entry.time && s.action === entry.action) { delete s.skip; data.revision++; } return ok(); },
     set_app_looks: items => { data.appLooks = items; data.revision++; return ok(); },
     open_apps: () => ok([{ exe: "obs64.exe", name: "OBS Studio" }, { exe: "photoshop.exe", name: "Adobe Photoshop 2025" },
       { exe: "spotify.exe", name: "Spotify" }, { exe: "code.exe", name: "Visual Studio Code" }]),

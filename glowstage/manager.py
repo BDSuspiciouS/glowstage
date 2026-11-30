@@ -17,6 +17,7 @@ from .config import Config
 from .devices import asrock_gpu, dmx, qmk_keyboard
 from .automations import Automations, clean_app_looks
 from .away import Away
+from .idledim import IdleDim
 from .drops import DropLog
 from .lockkeys import LockKeys
 from .micmute import MicMute
@@ -268,6 +269,7 @@ class DeviceManager:
         self.newyear = NewYearCountdown(self)   # the countdown to the new year and the fireworks (newyear.py)
         self.wallpaper = WallpaperFollow(self)
         self.night = NightLimit(self)
+        self.idledim = IdleDim(self)        # the lights dim while nobody touches the keyboard or mouse (idledim.py)
         self.oktowake = OkToWake(self)      # one lamp amber at bedtime, green at wake time (oktowake.py)
         self.quiet = QuietHours(self)       # what flashes the lights by itself stays dark at night (quiet.py)
         self.presence = Presence(self)
@@ -283,7 +285,7 @@ class DeviceManager:
         self.steelseries.start()
         self.discovery.start()
         self.engine.start()
-        for name in ("games", "obs", "mqtt", "automations", "night", "oktowake", "presence", "reminders", "attention", "soundalerts", "newyear", "netwatch", "rainwatch"):
+        for name in ("games", "obs", "mqtt", "automations", "night", "oktowake", "presence", "reminders", "idledim", "attention", "soundalerts", "newyear", "netwatch", "rainwatch"):
             try:                    # (one part failing to start mustn't keep the rest from starting)
                 getattr(self, name).start()
             except Exception:
@@ -326,6 +328,7 @@ class DeviceManager:
         self.newyear.stop()
         self.wallpaper.stop()
         self.night.stop()
+        self.idledim.stop()
         self.oktowake.stop()
         self.presence.stop()
         self.reminders.stop()
@@ -632,6 +635,11 @@ class DeviceManager:
         one, but only for the night. It has no lock of its own to take: this is asked with the manager's lock held."""
         return self.oktowake.held_ids()
 
+    def cap_for(self, dev_id: str) -> int | None:
+        """The ceiling for one light now: the lowest of the night limit's (night.py) and the dim for being idle's (idledim.py)."""
+        caps = [c for c in (self.night.cap_for(dev_id), self.idledim.cap_for(dev_id)) if c is not None]
+        return min(caps) if caps else None
+
     def left_alone_ids(self) -> set[str]:
         """Lights that nothing automatic changes: the ones you leave alone, and the one OK to wake holds."""
         return self.locked_ids() | self.held_ids()
@@ -658,7 +666,7 @@ class DeviceManager:
             self.config.data["locked"] = ids
             # The night limit is a ceiling for the lights Glowstage drives: a light you leave alone
             # is yours (a reading lamp at full is what you set), so it gets no ceiling.
-            dev.cap = self.night.cap_for(dev_id)
+            dev.cap = self.cap_for(dev_id)
             st = self.states.get(dev_id)
             again = self.workers.get(dev_id) if st is not None and st.on and dev.online else None
             if again is not None:
@@ -707,6 +715,7 @@ class DeviceManager:
                     self.config["states"][dev_id] = st.to_dict()
                 self._applied.add(dev_id)
                 self._touches[dev_id] = self._touches.get(dev_id, 0) + 1
+                self.idledim.touched(dev_id)    # (a light dimmed for being idle is its own again: this is its look now)
                 self.workers[dev_id].submit(st)
             self.config["settings"]["active_preset"] = preset
             if changed:
@@ -1471,9 +1480,16 @@ class DeviceManager:
             return min(1439, max(0, minute))
         return int(kind[:2]) * 60 + int(kind[3:5])
 
-    def set_schedules(self, items) -> None:
+    def set_schedules(self, items, now: datetime.datetime | None = None) -> None:
         clean = []
-        today = datetime.datetime.now()
+        today = now or datetime.datetime.now()
+        skips = set()       # (a skip is kept only for the entry it was set on, as it was)
+        for s in self.config.data.get("schedules") or []:
+            try:
+                if isinstance(s, dict) and s.get("skip"):
+                    skips.add((self._moment_key(s), s["skip"]))
+            except (TypeError, ValueError):       # (a damaged entry in the file: its skip is just not kept)
+                pass
         known_once = {str(s["date"]) for s in self.config.data.get("schedules") or []
                       if isinstance(s, dict) and s.get("date")}      # (a missed "once" entry stays, a new one for a past day is refused)
         for s in items or []:
@@ -1499,6 +1515,10 @@ class DeviceManager:
             if extra:
                 item["days"] = list(range(7))       # (a date entry has no weekdays)
                 item.update(extra)
+            skip = s.get("skip")
+            if skip and item["enabled"] and not schedule_dates.once_day(str(item.get("date", ""))):
+                if self._clean_skip(skip, today.date()) and (self._moment_key(item), skip) in skips:
+                    item["skip"] = skip       # (one in the past is dropped, and so is one for an entry whose time or days changed since)
             clean.append(item)
 
         def when(s):    # in order of when they happen today; a sun time that doesn't happen today goes last
@@ -1507,6 +1527,109 @@ class DeviceManager:
         self.config.data["schedules"] = sorted(clean, key=when)
         self.config.save_soon()
         self._changed()
+
+    # ---- skip the next one: an entry's next moment doesn't run, then it is normal again --------------
+    #
+    # A skip is the day the entry is due, "skip": "2026-12-01", kept on the entry itself so it survives
+    # a restart. The day is the entry's own day (the one its weekday or date matches), also for a wake-up
+    # that starts the evening before. skip_next_schedule() sets it; set_schedules() keeps it only while the
+    # entry's time and days are what they were; due_schedules() honors it and then clears it.
+
+    @staticmethod
+    def _clean_skip(value, today: datetime.date) -> bool:
+        """Whether `value` is a day, "YYYY-MM-DD", that is today or still to come."""
+        try:
+            return isinstance(value, str) and re.fullmatch(r"\d{4}-\d\d-\d\d", value) is not None \
+                and datetime.date.fromisoformat(value) >= today
+        except ValueError:
+            return False
+
+    @staticmethod
+    def _moment_key(s: dict) -> tuple:
+        """What decides when an entry happens: its time (with the sun offset), days or date, and how
+        early a wake-up starts. A skip belongs to this; the action or the lights can change under it."""
+        sun = s.get("time") in ("sunrise", "sunset")
+        return (str(s.get("time")), int(s.get("offset", 0)) if sun else 0, tuple(sorted(s.get("days", range(7)))),
+                str(s.get("date") or ""), wake_minutes(s))
+
+    @classmethod
+    def _identity(cls, s: dict) -> tuple:
+        """An entry as the window saw it: its moment, what it does and for which lights."""
+        return (*cls._moment_key(s), str(s.get("action", "")), str(s.get("lights", "all")))
+
+    def schedule_moments(self, s: dict, now: datetime.datetime, started: bool = False):
+        """The coming moments of one entry, in order, as (day, start, at): `day` is the day the entry
+        is due, `at` its time and `start` when it begins (a wake-up starts earlier, so just after
+        midnight that's the evening before). Only moments that start after `now`, or with `started`
+        whose time is after `now` (a wake-up that has begun still counts). A weekday entry looks a
+        week ahead, a date entry a year."""
+        date = s.get("date")
+        if date and s.get("ran"):
+            return
+        wake = wake_minutes(s)
+        days = s["days"] if isinstance(s.get("days"), list) else range(7)
+        for ahead in range(400 if date else 8):
+            day = now + datetime.timedelta(days=ahead)
+            if date:
+                if not schedule_dates.matches(str(date), day.date()):
+                    continue
+            elif day.weekday() not in days:
+                continue
+            minute = self.schedule_minute(s, day)
+            if minute is None:
+                continue
+            at = day.replace(hour=0, minute=0, second=0, microsecond=0) + datetime.timedelta(minutes=minute)
+            start = at - datetime.timedelta(minutes=wake)
+            if (at if started else start) > now:
+                yield day.date(), start, at
+
+    def _schedule_for(self, index, entry, nothing: str) -> dict:
+        """The entry the window means: the one at `index` when it is still what the window saw, else the
+        only one that looks like it. The list may have changed between drawing it and the click; then
+        nothing is touched, and `nothing` says so."""
+        items = self.config.data.get("schedules") or []
+        if not isinstance(entry, dict):
+            raise ValueError(nothing)
+        try:
+            want = self._identity(entry)
+            if isinstance(index, int) and not isinstance(index, bool) and 0 <= index < len(items) and self._identity(items[index]) == want:
+                return items[index]
+            same = [s for s in items if isinstance(s, dict) and self._identity(s) == want]
+        except (TypeError, ValueError, KeyError):
+            raise ValueError(nothing) from None
+        if len(same) != 1:
+            raise ValueError(nothing)
+        return same[0]
+
+    def skip_next_schedule(self, index, entry, now: datetime.datetime | None = None) -> dict:
+        """Make an entry's next moment not run. Answers {"skip": "2026-12-01"}, the day it skips; or
+        {"paused": True} for an entry for one date ("once"): it has just that one moment, so skipping
+        it pauses it (the switch brings it back). A paused entry has nothing to skip."""
+        s = self._schedule_for(index, entry, "The schedule changed, so nothing was skipped. Look at the list again.")
+        if not s.get("enabled", True):
+            raise ValueError("This entry is switched off, so it doesn't run anyway. Switch it on first.")
+        now = now or datetime.datetime.now()
+        if schedule_dates.once_day(str(s.get("date") or "")):
+            if s.get("ran"):
+                raise ValueError("That entry has already run.")
+            s["enabled"] = False
+            result = {"paused": True}
+        else:
+            day = next((d for d, _start, _at in self.schedule_moments(s, now)), None)
+            if day is None:
+                raise ValueError("This entry has no next time to skip.")
+            s["skip"] = day.isoformat()
+            result = {"skip": s["skip"]}
+        self.config.save_soon()
+        self._changed()
+        return result
+
+    def unskip_schedule(self, index, entry) -> None:
+        """Take a skip back: the entry's next moment runs after all."""
+        s = self._schedule_for(index, entry, "The schedule changed, so nothing was changed. Look at the list again.")
+        if s.pop("skip", None) is not None:
+            self.config.save_soon()
+            self._changed()
 
     def _schedule_lights_field(self, value) -> str:
         """The "lights" of an on or off entry, checked: "all", "pc", "room" or "group:<name>". A group
@@ -1587,6 +1710,10 @@ class DeviceManager:
         due = []
         for s in list(self.config.data.get("schedules") or []):
             try:
+                if s.get("skip") and not self._clean_skip(s["skip"], now.date()):
+                    s.pop("skip")         # (a skip for a day that has passed: the entry is normal again)
+                    self.config.save_soon()
+                    self._changed()
                 if not s.get("enabled", True):
                     continue
                 date = s.get("date")
@@ -1614,6 +1741,12 @@ class DeviceManager:
                 continue
             if late is not None and 0 <= late < 120 and fired.get(key) != now.date():
                 fired[key] = now.date()
+                if s.get("skip") == day.date().isoformat():
+                    s.pop("skip")          # (this was the moment you skipped: from now on it runs as usual)
+                    self.config.save_soon()
+                    self._changed()
+                    log.info("Schedule %s skipped: skipped by you", self.schedule_name(s))
+                    continue
                 due.append(s)
                 if date and schedule_dates.once_day(str(date)):
                     s["ran"] = str(date)  # (saved now: after a restart it doesn't run again)

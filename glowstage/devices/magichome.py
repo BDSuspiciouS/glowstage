@@ -17,6 +17,7 @@ from ..colors import RGB, rgb_to_hex, scale
 from ..state import LightState
 from . import registry
 from .base import Device
+from .net import parse_address
 
 PORT = 5577
 DISCOVERY_PORT = 48899
@@ -362,10 +363,10 @@ class Driver(registry.Driver):
         return None
 
     def probe(self, values: dict) -> registry.Found:
-        host = str(values.get("host", "")).strip()
-        if not host:
+        if not str(values.get("host") or "").strip():
             raise ValueError("Enter the controller's IP address")
-        device = MagicHomeDevice("probe", "Magic Home", host, self.port)
+        host, port = parse_address(values.get("host"), self.port, ipv6=False)
+        device = MagicHomeDevice("probe", "Magic Home", host, port)
         try:
             status = device._query_status(3.0)
         except OSError as e:
@@ -376,9 +377,9 @@ class Driver(registry.Driver):
             raise ValueError(f"{host} accepted a connection but didn't answer like a Magic Home controller")
         item = self._lookup(host)
         if item is not None:
-            item.host, item.port = host, self.port
+            item.host, item.port = host, port
             return item
-        return registry.Found("magichome", f"magichome:{host}", host, self.port, "Magic Home", {"model": ""})
+        return registry.Found("magichome", f"magichome:{host}", host, port, "Magic Home", {"model": ""})
 
     def create(self, dev_id: str, entry: dict) -> MagicHomeDevice:
         model = str(entry.get("model") or "")

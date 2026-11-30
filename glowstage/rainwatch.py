@@ -15,6 +15,9 @@ on and pick a light.
     first good answer brings back the 10 minutes.
   - Rain means at least 0.1 mm in a 15-minute step that touches the next 30 minutes, or rain right now. The
     light goes back as soon as the forecast says it is dry (not when you step outside: only the forecast).
+  - The forecast's times are real (UTC) seconds, compared with this PC's clock. A PC clock that is more than a
+    quarter hour from the "now" Open-Meteo answers with can't place them, so the setting says "Can't tell right
+    now" and the light keeps its own look, rather than show rain an hour early or late.
   - The color is a steady (no pulse), soft blue, never above 30% of the light and never above the light's own
     brightness (signals.py "rain"). Blue is fine with every kind of color blindness, so the color-blind setting
     changes nothing here.
@@ -61,7 +64,8 @@ BACKOFF_MAX = 60 * 60   # the longest wait after failures
 TICK = 5.0              # seconds between two looks at what is known (no question is asked for that)
 WINDOW = 30 * 60        # "on the way" means within this many seconds
 STEP = 15 * 60          # the forecast's steps are the rain of the 15 minutes before their time
-THRESHOLD = 0.1         # mm in a step (or now) that counts as rain
+CLOCK_SLACK = 15 * 60   # how far this PC's clock may be from Open-Meteo's "now" before the forecast can't be placed
+THRESHOLD = 0.1       # mm in a step (or now) that counts as rain
 MAX_MM = 1000.0         # (anything above is no measurement)
 
 
@@ -96,13 +100,21 @@ def parse(answer) -> dict | None:
         return None
     offset = answer.get("utc_offset_seconds")
     offset = int(offset) if isinstance(offset, int) and not isinstance(offset, bool) and abs(offset) <= 14 * 3600 else None
-    return {"current": current, "steps": steps, "offset": offset}
+    out = {"current": current, "steps": steps, "offset": offset}
+    at = cur.get("time") if isinstance(cur, dict) else None
+    if not isinstance(at, bool) and isinstance(at, (int, float)) and math.isfinite(at) and 0 < at < 4e9:
+        out["at"] = float(at)               # (the quarter hour Open-Meteo calls now: tells a PC clock that is far off)
+    return out
 
 
 def judge(data: dict, wall: float, fetched: float) -> tuple[str, float | None]:
     """("now" | "soon" | "dry" | "unknown", when the rain starts: seconds since 1970) for an answer that was
     fetched at `fetched` (wall clock), looked at at `wall`. "unknown" when the answer says nothing about the
-    next half hour (every step is past, or there are no steps and it isn't raining)."""
+    next half hour (every step is past, or there are no steps and it isn't raining), and when this PC's clock
+    is so far from Open-Meteo's "now" that the steps can't be placed (they would show rain an hour early or late)."""
+    at = data.get("at")
+    if at is not None and not -CLOCK_SLACK <= fetched - at <= STEP + CLOCK_SLACK:
+        return "unknown", None
     if data["current"] is not None and data["current"] >= THRESHOLD and 0 <= wall - fetched <= STEP:
         return "now", wall
     first, covered = None, False
@@ -146,7 +158,8 @@ class RainWatch:
         self._next: float = 0.0                # the earliest time of the next question
         self._fails = 0                        # questions failed in a row
         self._around: str = ""                 # "17:45", when the state is "soon"
-        self._yielded = False                  # the light was changed meanwhile: not taken back until the rain is over
+        self._yielded = False                  # the light was changed meanwhile: not taken back until the rain is over ...
+        self._yielded_on = ""                  # ... that light (choosing another one gives the rain a light you haven't touched)
         self._said = False                     # "Rain on the way" is in the log
         self._told: list[str] = []             # the light "Why did my lights change?" was told shows it
         self._thread: threading.Thread | None = None
@@ -310,6 +323,8 @@ class RainWatch:
 
     def _settle(self) -> None:
         """Make the light match what is known: the blue while rain is on the way, its own look otherwise."""
+        if self._yielded and self._yielded_on != self.light_id():
+            self._yielded = False                   # (another light was chosen: that one hasn't been changed by you)
         target = self.light_id() if self.state in ("soon", "now") and not self._yielded and self.wanted() else ""
         if self.painted and self.painted != target:
             self._give_back()
@@ -323,7 +338,7 @@ class RainWatch:
                     self._seen = st                 # (the light show started: the blue stays on top)
                     self._send(target, self.color())
                 else:
-                    self.painted, self._yielded = None, True     # (changed meanwhile: that is what shows)
+                    self.painted, self._yielded, self._yielded_on = None, True, target     # (changed meanwhile: that is what shows)
             return
         if self._takeable(target) and self._send(target, self.color()):
             self.painted = target

@@ -21,7 +21,7 @@ from ..colors import RGB
 from ..state import LightState
 from . import registry
 from .base import Device
-from .net import HttpError, udp_search
+from .net import HttpError, parse_address, parse_port, udp_search
 
 UDP_PORT = 7777
 DISCOVER_ADDR = ("255.255.255.255", 5555)
@@ -191,14 +191,6 @@ class TwinklyDevice(Device):
         return {"host": self.host, "label": f"Twinkly · {self.product}" if self.product else "Twinkly"}
 
 
-def _split_host(raw: str, default_port: int) -> tuple[str, int]:
-    raw = raw.strip().removeprefix("http://").rstrip("/")
-    host, sep, port = raw.rpartition(":")
-    if sep and port.isdigit():
-        return host, int(port)
-    return raw, default_port
-
-
 class Driver(registry.Driver):
     kind, title = "twinkly", "Twinkly"
     beta = True
@@ -210,11 +202,11 @@ class Driver(registry.Driver):
             return []
 
     def probe(self, values):
-        host, port = _split_host(values.get("host", ""), 80)
-        if values.get("port"):
-            port = int(values["port"])
-        if not host:
+        if not str(values.get("host") or "").strip():
             raise ValueError("Enter the lights' IP address")
+        host, port = parse_address(values.get("host"), 80, ipv6=False)
+        if values.get("port"):
+            port = parse_port(values["port"], port)
         dev = TwinklyDevice(f"twinkly:{host}", "Twinkly", host, port)
         try:
             info = dev._raw("GET", "gestalt") or {}   # answered without logging in

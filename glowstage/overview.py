@@ -17,7 +17,7 @@ import datetime
 import logging
 import time
 
-from . import sound_alerts
+from . import schedule_dates, sound_alerts
 from .show import colors_source
 
 log = logging.getLogger(__name__)
@@ -211,6 +211,14 @@ def stepping_away(c: Ctx):
                     + ("the PC's lights" if away == "pc" else "all your lights") + " go off.", "away_lights")
 
 
+def idle_dim(c: Ctx):
+    s = c.m.idledim.settings
+    if s["after"]:
+        return item("idle_dim", "Dim when you're idle",
+                    f"After {s['after']} minutes without the keyboard or mouse, {'all your lights' if s['lights'] == 'all' else 'the PC' + chr(39) + 's lights'} "
+                    f"dim to {s['level']}% of their brightness, and come back when you touch a key or the mouse.", "idle_dim")
+
+
 def attention(c: Ctx):
     if c.s.get("attention"):
         text = f"A soft pulse on {_lights(c.m, c.s.get('attention_lights'))} when a program flashes its taskbar button"
@@ -298,27 +306,35 @@ def _action_text(s: dict) -> str:
     return {"show": "Light show"}.get(action, "")
 
 
-def next_schedule(manager, now: datetime.datetime):
-    """When the next schedule happens (a week ahead at most) and which: (datetime, schedule) or None."""
-    best = None
+def _outlook(manager, now: datetime.datetime):
+    """What the schedules do next: (the next one that will really run, the ones whose next moment you
+    skipped). Each is (datetime, schedule); a skipped one's moment is left out of the first, so "Next"
+    is never something that won't happen."""
+    best, skipped = None, []
     for s in _list(manager.config.data.get("schedules")):
         try:
             if not isinstance(s, dict) or s.get("enabled", True) is False:
                 continue
-            days = s["days"] if isinstance(s.get("days"), list) else range(7)
-            for ahead in range(8):
-                day = now + datetime.timedelta(days=ahead)
-                minute = manager.schedule_minute(s, day) if day.weekday() in days else None
-                if minute is None:
-                    continue
-                at = day.replace(hour=minute // 60, minute=minute % 60, second=0, microsecond=0)
-                if at > now:
-                    if best is None or at < best[0]:
-                        best = (at, s)
+            coming = []
+            for moment in manager.schedule_moments(s, now, started=True):
+                coming.append(moment)
+                if len(coming) == 2:
                     break
+            if coming and s.get("skip") == coming[0][0].isoformat():
+                skipped.append((coming[0][2], s))
+                coming = coming[1:]
+            if coming and (best is None or coming[0][2] < best[0]):
+                best = (coming[0][2], s)
         except Exception:       # (one damaged entry: skipped, like the scheduler does)
             continue
-    return best
+    return best, sorted(skipped, key=lambda x: x[0])
+
+
+def next_schedule(manager, now: datetime.datetime):
+    """When the next schedule that will really run happens (a week ahead at most, a date entry a year)
+    and which: (datetime, schedule) or None. An entry whose next moment you skipped counts from its
+    moment after that."""
+    return _outlook(manager, now)[0]
 
 
 def _when(at: datetime.datetime, now: datetime.datetime) -> str:
@@ -330,14 +346,31 @@ def _schedules(c: Ctx) -> list[dict]:
     return [s for s in _list(c.data.get("schedules")) if isinstance(s, dict) and s.get("enabled", True) is not False]
 
 
+def _skippable(s: dict) -> bool:
+    """An entry the window can skip the next moment of: not one for a single date (skipping that is pausing it)."""
+    return not schedule_dates.once_day(str(s.get("date") or ""))
+
+
 def schedules(c: Ctx):
     mine = _schedules(c)
     if mine:
         text = _plural(len(mine), "schedule", "schedules") + "."
-        nxt = next_schedule(c.m, c.now)
+        nxt, skipped = _outlook(c.m, c.now)
+        label = ""
         if nxt and _action_text(nxt[1]):
-            text += f" Next: {_action_text(nxt[1])} at {_when(nxt[0], c.now)}."
-        return item("schedules", "Schedules", text, "schedules")
+            label = f"{_action_text(nxt[1])} at {_when(nxt[0], c.now)}"
+            text += f" Next: {label}."
+        # (the skipped one says "today" too: next to a "Next" that is tomorrow, a bare time would read as the same day)
+        named = [f"{_action_text(s)} at {_when(at, c.now)}" + (" today" if at.date() == c.now.date() else "") for at, s in skipped if _action_text(s)]
+        if named:
+            text += f" Skipping {named[0]}" + (f" (and {len(named) - 1} more)" if len(named) > 1 else "") + "."
+        got = item("schedules", "Schedules", text, "schedules")
+        if label and _skippable(nxt[1]):     # (a button next to Change: skip just that one)
+            items = _list(c.data.get("schedules"))
+            at = next((i for i, x in enumerate(items) if x is nxt[1]), None)
+            if at is not None:
+                got["skip"] = {"index": at, "entry": dict(nxt[1]), "label": label}
+        return got
 
 
 def wake_up(c: Ctx):
@@ -424,7 +457,7 @@ ITEMS = (countdown, focus, sleep_timer, waking, breathe, cycle, wallpaper, light
          games, full_screen_look("auto_game", "A game in full screen", "a game is full screen"),
          full_screen_look("auto_video", "A video in full screen", "a video is full screen"),
          full_screen_look("auto_call", "A call", "your camera or microphone is on"),
-         on_air, obs_scenes, app_looks, music, stepping_away, attention, sounds, mic_mute, internet_down, rain_on_the_way, lock_keys,
+         on_air, obs_scenes, app_looks, music, stepping_away, idle_dim, attention, sounds, mic_mute, internet_down, rain_on_the_way, lock_keys,
          volume_keys, timer_keys, game_keys, hotkey_glow,
          schedules, wake_up, night_limit, quiet_hours, ok_to_wake, break_reminders, presence, new_year,
          phone, home_assistant, hotkeys, updates)

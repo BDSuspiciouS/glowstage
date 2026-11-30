@@ -14,7 +14,7 @@ from pathlib import Path
 
 import webview
 
-from . import attention, automations, backups, commandline, diagnostics, genre_install, online, overview, paintkeys, palette, palette_text, screen, setup_check, show, wallpaper, weather, webfix, whatsnew, winutil
+from . import attention, automations, backups, commandline, diagnostics, genre_install, idledim, online, overview, paintkeys, palette, palette_text, screen, setup_check, show, wallpaper, weather, webfix, whatsnew, winutil
 from .devices import openrgb_install as installer
 from .manager import DeviceManager, friendly_error
 from .paths import APP_NAME, DONATE, REPO, VERSION
@@ -253,6 +253,17 @@ class Api:
     @_safe
     def set_schedules(self, items):
         self._m.set_schedules(items)
+
+    @_safe
+    def skip_next_schedule(self, index, entry):
+        """The entry's next time doesn't run. `entry` is the entry as the window shows it: if the list
+        changed since (another place saved it), the one that matches is used, or nothing happens."""
+        return self._m.skip_next_schedule(index, entry)
+
+    @_safe
+    def unskip_schedule(self, index, entry):
+        """Take that skip back. Same way of finding the entry as skip_next_schedule."""
+        self._m.unskip_schedule(index, entry)
 
     @_safe
     def start_sleep_timer(self, minutes):
@@ -1025,6 +1036,8 @@ class Api:
                 raise ValueError("Choose a look from the list")
         if key == "away_lights" and value not in SCOPES:
             raise ValueError("Choose what happens from the list")
+        if key in idledim.KEYS:   # the time, which lights and how low (idledim.py)
+            value = idledim.check(key, value)
         if key == "theme":   # "dark", "light" or "system": the window follows by itself, the title bar is set here
             if value not in winutil.THEMES:
                 raise ValueError("Choose a look from the list")
@@ -1073,6 +1086,8 @@ class Api:
             value = clean_color(value)
         self._app.config["settings"][key] = value
         self._app.config.save_soon()
+        if key in idledim.KEYS:
+            self._m.idledim.changed()
         if key.startswith("lock_keys"):
             self._m.locks.changed()
         if key.startswith("mic_mute"):

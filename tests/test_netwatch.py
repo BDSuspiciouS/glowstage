@@ -370,6 +370,21 @@ class ChangedMeanwhile(Setup):
         self.assertEqual(self.sent[-1].color, ORANGE_RED)
         self.assertEqual(self.sent[-1].brightness, DIM)
 
+    def test_choosing_another_light_after_changing_the_first_gives_the_warning_a_light(self):
+        other = lk.Keyboard("wled:2", "wled", 10)
+        self.m._register(other)
+        self.m.workers[other.id] = SimpleNamespace(submit=lambda st, instant=False: self.sent.append(st))
+        self.m.states[other.id] = LightState.from_dict({"on": True, "mode": "color", "color": "#0000ff", "brightness": 80})
+        self.down_for(25)
+        self.assertEqual(self.nw.painted, self.lamp.id)
+        self.m.states[self.lamp.id] = self.m.states[self.lamp.id].patched({"color": "#123456"})    # (you change the light that shows it)
+        self.look(5)
+        self.assertIsNone(self.nw.painted)
+        self.settings(net_watch_light=other.id)                     # (and then choose another one: the internet is still down)
+        self.look(5)
+        self.assertEqual(self.nw.painted, other.id)
+        self.assertEqual(self.sent[-1].color, ORANGE_RED)
+
     def test_switching_the_light_off_meanwhile_keeps_it_off(self):
         self.down_for(25)
         self.m.states[self.lamp.id] = self.m.states[self.lamp.id].patched({"on": False})

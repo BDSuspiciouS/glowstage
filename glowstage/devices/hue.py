@@ -34,7 +34,7 @@ from ..state import LightState
 from . import registry
 from .base import Device
 from .hub import Hub, NotPairedError
-from .net import HttpError, http_json
+from .net import HttpError, http_json, parse_address, url_host
 
 log = logging.getLogger(__name__)
 
@@ -280,7 +280,7 @@ class HueBridge(Hub):
     # -- plain requests (one connection per request) --
 
     def _url(self, path: str = "") -> str:
-        return f"http://{self.host}:{self.port}/api/{self.token}/{path}"
+        return f"http://{url_host(self.host)}:{self.port}/api/{self.token}/{path}"
 
     def request(self, method: str, path: str, payload=None, timeout: float = 3.0):
         try:
@@ -293,7 +293,7 @@ class HueBridge(Hub):
 
     def pair(self) -> str:
         """Ask the bridge for a username. The link button must have been pressed."""
-        data = http_json("POST", f"http://{self.host}:{self.port}/api", {"devicetype": DEVICETYPE}, timeout=5.0)
+        data = http_json("POST", f"http://{url_host(self.host)}:{self.port}/api", {"devicetype": DEVICETYPE}, timeout=5.0)
         for item in data if isinstance(data, list) else []:
             if not isinstance(item, dict):
                 continue
@@ -430,15 +430,6 @@ class HueBridge(Hub):
 
 # ---- discovery and pairing ------------------------------------------------------------------------------
 
-def _split_host(text: str) -> tuple[str, int]:
-    host = text.strip().removeprefix("http://").rstrip("/")
-    if host.count(":") == 1:
-        name, _, port = host.partition(":")
-        if port.isdigit():
-            return name, int(port)
-    return host, 80
-
-
 def parse_ssdp(data: bytes, addr: str) -> registry.Found | None:
     """A Hue bridge's SSDP reply carries a 'hue-bridgeid' header."""
     headers = {}
@@ -496,9 +487,9 @@ class Driver(registry.Driver):
         return list(found.values())
 
     def probe(self, values):
-        host, port = _split_host(values.get("host", ""))
+        host, port = parse_address(values.get("host"), 80)
         try:
-            cfg = http_json("GET", f"http://{host}:{port}/api/config", timeout=4.0)
+            cfg = http_json("GET", f"http://{url_host(host)}:{port}/api/config", timeout=4.0)
         except Exception as e:
             raise ValueError(f"No Hue bridge answered at {host} ({e})") from None
         if not isinstance(cfg, dict) or not cfg.get("bridgeid"):

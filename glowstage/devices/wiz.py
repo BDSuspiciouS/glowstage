@@ -41,6 +41,7 @@ from ..colors import RGB, kelvin_to_rgb, rgb_to_hex
 from ..state import LightState
 from . import registry
 from .base import Device
+from .net import parse_address
 
 PORT = 38899
 PAIRING = "Found automatically once Allow local communication is on in the WiZ app"
@@ -414,9 +415,9 @@ class Driver(registry.Driver):
                               {"mac": mac, "module": module, "firmware": firmware})
 
     def probe(self, values: dict, port: int = PORT) -> registry.Found:
-        host = values.get("host", "").strip()
-        if not host:
+        if not str(values.get("host") or "").strip():
             raise ValueError("Enter the IP address of the WiZ light")
+        host, port = parse_address(values.get("host"), port, ipv6=False)
         sock = _udp_socket()
         try:
             msg = exchange(sock, (host, port), "getPilot", None, 1.0, 1)

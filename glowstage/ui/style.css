@@ -424,6 +424,7 @@ body.cb .note-ringing { border-left-width: 9px; }
 .sched-date .sched-year { width: 5.5em; }
 .sched-year-label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 .sched-status { margin: 0; font-size: 12.5px; }
+.sched-skip { margin-left: auto; flex: none; }      /* (the right end of the second line, under the switch) */
 .sched-row.is-done { opacity: .75; }
 .auto-look { flex: 0 0 220px; }
 .app-looks { border-top: 1px solid var(--line); padding-top: 12px; }
@@ -481,6 +482,7 @@ body.cb .note-ringing { border-left-width: 9px; }
 .automatic-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .automatic-detail { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 .automatic-row .btn { flex: none; }
+.automatic-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: none; }
 .change-row { cursor: default; }
 .change-row .history-time { white-space: normal; text-align: right; }
 .change-kind { display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid currentColor; border-radius: 8px; font-size: 11px; line-height: 16px; }

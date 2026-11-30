@@ -138,7 +138,7 @@ class NightLimit:
 
     def fit(self, dev) -> None:
         """A light that just came: the ceiling of now."""
-        dev.cap = self.cap_for(dev.id)
+        dev.cap = self.manager.cap_for(dev.id)      # (together with the dim for being idle: idledim.py)
 
     def tick(self, now: float | None = None) -> bool:
         """Look at the clock: when the ceiling changed, give it to every light and send the lights
@@ -151,7 +151,7 @@ class NightLimit:
             self.applied = top
             with m.lock:
                 for dev in m.devices.values():
-                    dev.cap = self.cap_for(dev.id)
+                    dev.cap = m.cap_for(dev.id)
                 again = [(m.workers[i], m.micmute.effective(i, st)) for i, st in m.states.items()
                          if st.on and i in m.devices and i in m.workers and m.devices[i].online]
             log.info("Night limit: %s", f"lights at most {top}%" if top is not None else "over")

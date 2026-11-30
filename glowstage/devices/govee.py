@@ -23,6 +23,7 @@ from ..colors import RGB, kelvin_to_rgb, rgb_to_hex
 from ..state import LightState
 from . import registry
 from .base import Device
+from .net import parse_address
 
 log = logging.getLogger(__name__)
 
@@ -386,9 +387,11 @@ class Driver(registry.Driver):
             return []
 
     def probe(self, values: dict) -> registry.Found:
-        host = str(values.get("host", "")).strip()
-        if not host:
+        if not str(values.get("host") or "").strip():
             raise ValueError("Enter the light's IP address")
+        host, port = parse_address(values.get("host"), self.control_port, ipv6=False)
+        if port != self.control_port:     # (Govee's LAN control always listens on the one port)
+            raise ValueError(f"Govee lights always use port {self.control_port}: leave the port out")
         try:
             socket.inet_aton(host)
         except OSError:
