@@ -3153,7 +3153,6 @@ function showNote(show, audio) {
 const inShow = d => !(S.data.showExcluded || []).includes(d.id);
 const showLights = () => visible().filter(d => d.online && inShow(d));
 const runningShow = () => visible().filter(d => d.state.on && d.state.mode === "effect" && d.state.effect === "music_show");
-const showRunning = () => runningShow().length > 0;
 
 /** Why Start the show can't do anything right now ("" when it can): none answering, or every light sits it out (no lights at all is noLights()). */
 function showStartProblem() {

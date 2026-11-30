@@ -739,11 +739,6 @@ class Api:
         return self._m.set_group_brightness(name, _number(value, 1, 100, "Brightness"), undo=False)
 
     @_safe
-    def group_look(self, name, patch):
-        """A color or an effect for a group's lights, as one change."""
-        return self._m.set_group_look(name, _look(patch))
-
-    @_safe
     def use_look_on(self, dev_id, where, with_brightness):
         """One light's look on other lights, as one change that Undo takes back: where is
         {"kind": "all" | "pc" | "room"}, {"kind": "group", "name"} or {"kind": "lights", "ids"}.
@@ -812,11 +807,6 @@ class Api:
     def identify(self, dev_id):
         """Flash one light for a few seconds so you can see which one it is."""
         self._m.identify(dev_id)
-
-    @_safe
-    def get_balance(self, dev_id):
-        """A light's white balance and what full brightness means for it."""
-        return self._m.balance(dev_id)
 
     @_safe
     def set_balance(self, dev_id, warmth, top):
@@ -1178,10 +1168,6 @@ class Api:
     def stop_automation(self):
         """"Put my lights back": undo the automatic look (game, video, music) now."""
         self._app.manager.automations.release()
-
-    @_safe
-    def hide_window(self):
-        self._app.hide_window()
 
     @_safe
     def restart_app(self):

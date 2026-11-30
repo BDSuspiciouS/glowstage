@@ -83,6 +83,29 @@ class GlowOn(Cases, Pulses):
         self.assertEqual(self.sent[-1][0].brightness, GLOW)
 
 
+class TheBalanceWindowWins(Pulses):
+    """While a light's Balance window shows its white, that white is what you look at: no red over it."""
+
+    def test_an_overlay_resend_keeps_the_white(self):
+        self.mute()
+        self.m.show_white(self.kb.id, True)
+        for part in self.overlays():
+            self.sent.clear()
+            part.reapply()
+            if self.sent:
+                self.assertEqual(self.sent[-1][0].color, "#ffffff", type(part).__name__)
+
+    def test_a_mute_while_it_is_open_waits_until_it_closes(self):
+        self.settings(mic_mute_light=self.kb.id)
+        self.m.show_white(self.kb.id, True)
+        self.m.micmute.mic = type("Mic", (), {"muted": staticmethod(lambda: True)})()
+        self.sent.clear()
+        self.m.micmute._show(True)
+        self.assertNotIn("#ff0000", [st.color for st, _ in self.sent])
+        self.m.show_white(self.kb.id, False)
+        self.assertEqual(self.sent[-1][0].color, "#ff0000")     # (closed: the mute shows)
+
+
 class NothingPainted(Pulses):
     def test_without_either_the_light_gets_its_own_look(self):
         self.m._flash(self.kb.id, 0.0)

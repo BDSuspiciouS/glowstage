@@ -507,8 +507,6 @@
       for (const d of free) d.state.on = !!on; data.revision++; return here.length - free.length; }),
     group_brightness: (name, value) => grp(() => { const here = groupDevices(findGroup(name)), free = here.filter(d => !data.locked.includes(d.id));
       for (const d of free) if (d.state.on) d.state.brightness = Math.max(1, Math.min(100, value)); return here.length - free.length; }),
-    group_look: (name, patch) => grp(() => { const here = groupDevices(findGroup(name)), free = here.filter(d => !data.locked.includes(d.id));
-      for (const d of free) Object.assign(d.state, patch); data.revision++; return here.length - free.length; }),
     // (one light's look on others, as the app does: locked ones only when named, offline ones left out, a look a light can't show becomes a plain color)
     use_look_on: (id, where, withBrightness) => {
       const fail = error => Promise.resolve({ ok: false, error });
@@ -580,7 +578,6 @@
     apply_preset: name => { data.activePreset = name; data.revision++; return ok(); }, save_preset: (name, ids) => ok(), delete_preset: () => ok(),
     pair_nanoleaf: () => Promise.resolve({ ok: false, error: "The panels aren't in pairing mode." }),
     add_device: () => ok(), rename: () => ok(), set_hidden: () => ok(), forget: () => ok(), identify: () => ok(), resize_zone: () => ok(),
-    get_balance: id => { const d = data.devices.find(x => x.id === id); return ok(d && d.balance || { warmth: 0, max: 100, order: "RGB" }); },
     set_balance: (id, warmth, max) => { const d = data.devices.find(x => x.id === id);
       if (d) { d.balance = { warmth: Math.round(Math.max(-50, Math.min(50, warmth))), max: Math.round(Math.max(20, Math.min(100, max))),
         order: d.balance && d.balance.order || "RGB" }; data.revision++; } return ok(); },
@@ -779,7 +776,6 @@
     games_rl_connect: () => { Object.assign(data.games.rl, { connected: true, fileThere: true }); data.revision++; return ok(); },
     games_rl_disconnect: () => { Object.assign(data.games.rl, { connected: false, fileThere: false, receiving: false, inMatch: false }); data.revision++; return ok(); },
     games_disconnect: () => { Object.assign(data.games.cs2, { connected: false, receiving: false, inMatch: false }); data.revision++; return ok(); },
-    hide_window: () => ok(),
     get_live: () => ok(live()),
     set_stage: (id, span) => {
       if (span) data.stage[id] = { start: span[0], end: span[1], layer: span[2], custom: true };

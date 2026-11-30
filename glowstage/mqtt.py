@@ -44,7 +44,6 @@ from .remote import LOOKS
 log = logging.getLogger(__name__)
 
 DEFAULT_PORT = 1883
-TLS_PORT = 8883
 KEEPALIVE = 30                   # seconds: the broker hears from us at least this often
 CONNECT_TIMEOUT = 5.0
 READ_TIMEOUT = 0.5               # how often a quiet connection looks whether it should end

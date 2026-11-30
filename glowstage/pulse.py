@@ -13,7 +13,6 @@ import math
 
 from .audio import beat_age
 
-DEFAULT_STRENGTH = 40      # what the switch starts at
 FLOOR = 0.3                # the dimmest the light ever gets, however strong
 DEPTH_AT_DEFAULT = 0.35    # at strength 40 the light dips to 65% between beats
 DEPTH_MAX = 0.7            # at strength 100: down to 30%

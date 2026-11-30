@@ -56,7 +56,6 @@ log = logging.getLogger(__name__)
 
 CFG_NAME = "gamestate_integration_glowstage.cfg"
 ALIVE = 15.0            # seconds without a message after which CS2 counts as closed (it sends a heartbeat every 10 s)
-BOMB_SECONDS = 40.0     # the C4 timer
 CS2_APP, DOTA_APP = 730, 570   # Steam's app ids: what a message's provider says (and how the listener tells the games apart)
 
 # Dota's flashes, strongest first, and how long each lasts (seconds). Like League's (lol.py): the next

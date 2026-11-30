@@ -20,9 +20,6 @@ import winreg
 from collections import Counter
 from pathlib import Path
 
-from openrgb import OpenRGBClient
-from openrgb.utils import ModeColors, OpenRGBDisconnected, RGBColor
-
 from .. import winutil
 from ..colors import RGB, hex_to_rgb, rgb_to_hex, scale
 from ..paths import APP_NAME, DATA_DIR, INSTALL_DIR
@@ -32,6 +29,28 @@ from . import commander_core
 from .base import Device
 
 log = logging.getLogger(__name__)
+
+_OPENRGB_NAMES = ("OpenRGBClient", "ModeColors", "OpenRGBDisconnected", "RGBColor")
+
+
+def _load_openrgb() -> None:
+    """The OpenRGB library (about 45 ms to import) loads when a light or a connection first needs it, so
+    a start without OpenRGB running skips it. Its names land here as module attributes (a patch that set
+    one first keeps it)."""
+    if all(name in globals() for name in _OPENRGB_NAMES):
+        return
+    import openrgb
+    from openrgb import utils
+    for name, source in (("OpenRGBClient", openrgb), ("ModeColors", utils),
+                         ("OpenRGBDisconnected", utils), ("RGBColor", utils)):
+        globals().setdefault(name, getattr(source, name))
+
+
+def __getattr__(name: str):      # (module.OpenRGBClient and the rest, for whoever asks before anything loaded them)
+    if name in _OPENRGB_NAMES:
+        _load_openrgb()
+        return globals()[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 # OpenRGB next to the app (a source checkout's tools folder), or the copy the app downloaded.
 BUNDLED_DIRS = [INSTALL_DIR / "tools" / "OpenRGB", DATA_DIR / "OpenRGB"]
@@ -122,6 +141,7 @@ class OpenRGBDevice(Device):
     max_fps = 25
 
     def __init__(self, provider: "OpenRGBProvider", key: str, dev):
+        _load_openrgb()
         # "Corsair Commander Core" -> "Commander Core": the vendor is noise on a fader label.
         vendor = (dev.metadata.vendor or "").strip()
         short = dev.name[len(vendor):].strip() if vendor and dev.name.lower().startswith(vendor.lower() + " ") else dev.name
@@ -539,6 +559,7 @@ class OpenRGBProvider:
 
     def _try_connect(self) -> bool:
         # The port it moved to first, then its own: an OpenRGB you started yourself listens there.
+        _load_openrgb()
         client = None
         for port in dict.fromkeys((self.port, self.home_port)):
             try:

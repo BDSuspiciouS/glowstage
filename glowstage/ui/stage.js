@@ -32,11 +32,6 @@ function fixtureType(d) {
   if (d.group === "pc") return "pc";
   return "strip";
 }
-function hashTilt(id) {
-  let x = 0;
-  for (const ch of id) x = (x * 31 + ch.charCodeAt(0)) >>> 0;
-  return ((x % 5) - 2) * 0.012;      // a hand-stuck look: about ±1.4°
-}
 
 /* ---- colors ---- */
 

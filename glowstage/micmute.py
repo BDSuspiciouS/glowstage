@@ -245,10 +245,6 @@ class Microphone:
         return target if self.set_muted(target) else None
 
 
-def toggle_mute(microphone=None) -> bool | None:
-    return (microphone or Microphone()).toggle()
-
-
 # ---- the lights ------------------------------------------------------------------------------
 
 class MicMute:
@@ -432,7 +428,8 @@ class MicMute:
             worker, st = m.workers.get(dev_id), m.states.get(dev_id)
         if worker is None or st is None:
             return False
-        worker.submit(st if color is None else self._red(st, color), instant=True)
+        if dev_id not in getattr(m, "_white", {}):      # (its Balance window is open: the red comes when it closes)
+            worker.submit(st if color is None else self._red(st, color), instant=True)
         return True
 
     def _red(self, st, color: RGB):
@@ -443,7 +440,11 @@ class MicMute:
     def effective(self, dev_id: str, st):
         """What this light shows now: the red of the mute while it is the light that shows it, else its own
         state. The other key overlays send a light "its state again" when their keys change; for this light
-        that has to be the red one, or the first Caps Lock would give it its own look back."""
+        that has to be the red one, or the first Caps Lock would give it its own look back. A light whose
+        Balance window shows a white or a test color keeps that: it's what you are looking at."""
+        white = getattr(self.m, "_white", {}).get(dev_id)
+        if white is not None:
+            return white
         if st is not None and dev_id == self.painted:
             return self._red(st, self.color())
         attention = getattr(self.m, "attention", None)      # (a light that glows for a program keeps the glow the same way)
