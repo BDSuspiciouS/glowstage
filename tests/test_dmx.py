@@ -202,6 +202,9 @@ class SenderTests(unittest.TestCase):
         hub.universe = 7                                  # (put right, it sends again by itself)
         packet = rx.recv(1024)
         self.assertEqual(struct.unpack(">H", packet[113:115])[0], 7)
+        deadline = time.monotonic() + 3                   # (the packet can arrive before the sender clears its error)
+        while hub.error and time.monotonic() < deadline:
+            time.sleep(0.01)
         self.assertIsNone(hub.error)
 
     def test_multicast_destination(self):

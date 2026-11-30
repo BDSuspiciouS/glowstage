@@ -444,7 +444,10 @@ class MicMute:
         """What this light shows now: the red of the mute while it is the light that shows it, else its own
         state. The other key overlays send a light "its state again" when their keys change; for this light
         that has to be the red one, or the first Caps Lock would give it its own look back."""
-        return self._red(st, self.color()) if st is not None and dev_id == self.painted else st
+        if st is not None and dev_id == self.painted:
+            return self._red(st, self.color())
+        attention = getattr(self.m, "attention", None)      # (a light that glows for a program keeps the glow the same way)
+        return attention.effective(dev_id, st) if attention is not None else st
 
     def repaint(self, dev_id: str) -> None:
         """The light that shows the mute came back (it was off line): red again, over the state it got."""

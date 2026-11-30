@@ -382,6 +382,7 @@ class Attention:
         self._pulses: dict[str, Pulse] = {}
         self._glow: Glow | None = None
         self._painted: frozenset = frozenset()     # (read by the engine's thread: kept as one value, no lock)
+        self._shown: dict[str, tuple] = {}         # light -> (its state when we took it, the plain color we sent it): see effective()
         self.failed = False                # Windows refused the hook (until the switch is turned again)
         self._lock = threading.RLock()
         self._wake = threading.Event()
@@ -618,6 +619,7 @@ class Attention:
         if self._glow is not None and self._glow.painted:
             ids.add(self._glow.dev_id)
         self._painted = frozenset(ids)
+        self._shown = {k: v for k, v in self._shown.items() if k in ids}     # (only what is still ours)
 
     def active(self) -> bool:
         with self._lock:
@@ -659,7 +661,7 @@ class Attention:
         glow = self._glow
         if glow is not None:
             state = self._status(glow.dev_id, glow.st)
-            if now >= glow.until or state != "ok":
+            if now >= glow.until or state not in ("ok", "offline"):
                 self._end_glow(give_back=state != "changed")
             elif now >= glow.armed and not glow.painted and glow.dev_id not in self._pulses:
                 self._paint_glow(glow)
@@ -670,14 +672,15 @@ class Attention:
 
     def _status(self, dev_id: str, st) -> str:
         """"ok" (the light is there, on, unlocked, and in the state we found), "changed" (you changed
-        its state meanwhile: let it go, it is showing your change) or "gone" (offline, off or locked)."""
+        its state meanwhile: let it go, it is showing your change), "offline" (not there for now: the
+        glow waits for it, see repaint) or "gone" (off, locked, or the light that shows the mute)."""
         m = self.m
         if m.states.get(dev_id) is not st:
             return "changed"
         dev = m.devices.get(dev_id)
-        if dev is None or not dev.online or not st.on or m.is_locked(dev_id):
-            return "gone"
-        return "ok"
+        if dev is None or not st.on or m.is_locked(dev_id) or dev_id == m.micmute.painted:
+            return "gone"           # (the mute is red on its light: nothing of ours goes over it, see _send)
+        return "ok" if dev.online else "offline"
 
     def _paint_glow(self, glow: Glow) -> None:
         glow.painted = True
@@ -688,6 +691,24 @@ class Attention:
         if glow is not None and glow.painted and give_back and glow.dev_id not in self._pulses:
             self._send(glow.dev_id, None)
 
+    def effective(self, dev_id: str, st):
+        """What this light shows now: the plain color we hold it in while it is ours (and still in the
+        state we found), else its own state. The key overlays send a light "its state again" when
+        their keys change; for a light that glows for a program that has to be the glow, or the first Caps
+        Lock would give it its own look back (see micmute.effective, which asks this)."""
+        held = self._shown.get(dev_id)
+        return held[1] if held is not None and st is not None and held[0] is st else st
+
+    def repaint(self, dev_id: str) -> None:
+        """A light that is ours came back (it was off line) and got its state again: our color over it again.
+        Takes no lock of ours: the manager calls it with its own lock held."""
+        m = self.m
+        with m.lock:
+            worker, st = m.workers.get(dev_id), m.states.get(dev_id)
+            shown = self.effective(dev_id, st)
+            if worker is not None and shown is not st and dev_id != m.micmute.painted:
+                worker.submit(shown, instant=True)
+
     def release(self) -> None:
         """Give every light back: its own state again."""
         with self._lock:
@@ -697,6 +718,7 @@ class Attention:
             self._pulses.clear()
             self._glow = None
             self._painted = frozenset()
+            self._shown = {}
             for dev_id in ids:
                 self._send(dev_id, None)
 
@@ -710,12 +732,16 @@ class Attention:
             worker, st = m.workers.get(dev_id), m.states.get(dev_id)
             if worker is None or st is None or (color is not None and expected is not None and st is not expected):
                 return False
+            if color is not None and dev_id == m.micmute.painted:
+                return False            # (the mute is red on this light: no pulse goes over it)
             try:
                 if color is None:
-                    worker.submit(st, instant=True)
+                    self._shown.pop(dev_id, None)
+                    worker.submit(m.micmute.effective(dev_id, st), instant=True)     # (red again, when this light shows the mute)
                 else:
-                    worker.submit(st.patched({"on": True, "mode": "color", "color": color, "pulse": 0,
-                                              "brightness": brightness}), instant=True)
+                    shown = st.patched({"on": True, "mode": "color", "color": color, "pulse": 0, "brightness": brightness})
+                    self._shown[dev_id] = (st, shown)
+                    worker.submit(shown, instant=True)
             except Exception:
                 log.debug("attention: a light wouldn't take it", exc_info=True)
                 return False

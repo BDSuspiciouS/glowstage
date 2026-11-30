@@ -490,6 +490,12 @@ def find_effect(text) -> str | None:
     return None
 
 
+def has_color(dev) -> bool:
+    """False for a light that only dims (a white Hue bulb, a Home Assistant light without color): Home
+    Assistant must not offer it a color picker or looks. A light that doesn't say is taken as colored."""
+    return getattr(dev, "has_color", True) is not False and getattr(dev, "color", True) is not False
+
+
 def _int(value, low: int, high: int):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or abs(value) == float("inf"):
         return None
@@ -849,36 +855,50 @@ class HomeAssistant:
         with m.lock:
             ids = [i for i in m.visible_ids() if i in m.states]
             for i in ids:
-                out.append((i, safe_id(i), m.devices[i].name, self._payload([m.states[i]])))
+                out.append((i, safe_id(i), m.devices[i].name, self._payload([m.states[i]], color=has_color(m.devices[i]))))
             free = [m.states[i] for i in m.targets() if i in m.states and m.devices[i].online]
             if len(ids) > 1:
-                out.append((None, "all", "All lights", self._payload(free, group=True)))
+                out.append((None, "all", "All lights", self._payload(free, group=True, color=self._colored(None))))
         return out
 
+    def _colored(self, dev_id) -> bool:
+        """Can this light (None: any of the lights) show a color?"""
+        m = self.manager
+        with m.lock:
+            ids = [dev_id] if dev_id is not None else [i for i in m.visible_ids() if i in m.states]
+            return any(has_color(m.devices[i]) for i in ids if i in m.devices)
+
     @staticmethod
-    def _payload(states: list, group: bool = False) -> dict:
+    def _payload(states: list, group: bool = False, color: bool = True) -> dict:
         lit = [st for st in states if st.on]
         st = lit[0] if lit else (states[0] if states else None)
         if st is None:
-            return {"state": "OFF", "color_mode": "rgb", "brightness": 0, "color": {"r": 0, "g": 0, "b": 0}, "effect": None}
+            return ({"state": "OFF", "color_mode": "rgb", "brightness": 0, "color": {"r": 0, "g": 0, "b": 0}, "effect": None}
+                    if color else {"state": "OFF", "color_mode": "brightness", "brightness": 0})
         r, g, b = hex_to_rgb(st.color)
         look = None
         if st.mode == "effect" and st.effect in LOOK_IDS and all(s.mode == "effect" and s.effect == st.effect for s in lit):
             look = effects.EFFECTS[st.effect].name
         level = sum(s.brightness for s in lit) / len(lit) if lit else st.brightness
+        if not color:
+            return {"state": "ON" if lit else "OFF", "color_mode": "brightness", "brightness": round(level * 255 / 100)}
         return {"state": "ON" if lit else "OFF", "color_mode": "rgb", "brightness": round(level * 255 / 100),
                 "color": {"r": r, "g": g, "b": b}, "effect": look}
 
     def _config(self, dev_id, segment: str, name: str) -> dict:
         base, node = self.base(), self._node()
         slug = f"glowstage_{segment}"
-        return {"name": name, "unique_id": f"glowstage_{node}_{segment}", "object_id": slug,
+        color = self._colored(dev_id)
+        out = {"name": name, "unique_id": f"glowstage_{node}_{segment}", "object_id": slug,
                 "device": {"identifiers": [f"glowstage_{node}"], "name": f"Glowstage on {self.pc()}",
                            "manufacturer": "Glowstage", "sw_version": _version()},
                 "availability_topic": base + "/status", "payload_available": "online", "payload_not_available": "offline",
                 "schema": "json", "command_topic": f"{base}/light/{segment}/set", "state_topic": f"{base}/light/{segment}/state",
-                "supported_color_modes": ["rgb"], "brightness": True, "brightness_scale": 255,
-                "effect": True, "effect_list": list(effect_names())}
+                "supported_color_modes": ["rgb"] if color else ["brightness"], "brightness": True,
+                "brightness_scale": 255, "effect": color}
+        if color:
+            out["effect_list"] = list(effect_names())
+        return out
 
     def _flush(self) -> float | None:
         """Make what Home Assistant knows match what is true now: announce new lights, remove gone ones,
@@ -894,14 +914,15 @@ class HomeAssistant:
             for dev, seg, name, _p in lights:
                 want[f"{DISCOVERY}/light/glowstage_{self._node()}_{seg}/config"] = json.dumps(self._config(dev, seg, name), sort_keys=True)
             self._segments = segments
-            for topic in [t for t in self._configs if t not in want]:       # (a light that's gone)
+            prefix = f"{DISCOVERY}/light/glowstage_{self._node()}_"
+            # (a light that's gone, also one that went while Glowstage wasn't running: the kept list knows it)
+            for topic in sorted((set(self._configs) | set(self.settings.get("known") or [])) - set(want)):
                 client.publish(topic, b"", qos=1, retain=True)
-                del self._configs[topic]
-                seg = topic.rsplit("glowstage_" + self._node() + "_", 1)[-1][:-len("/config")]
-                state_topic = f"{self.base()}/light/{seg}/state"
-                if state_topic in self._sent:
+                self._configs.pop(topic, None)
+                if topic.startswith(prefix) and topic.endswith("/config"):
+                    state_topic = f"{self.base()}/light/{topic[len(prefix):-len('/config')]}/state"
                     client.publish(state_topic, b"", qos=1, retain=True)
-                    del self._sent[state_topic]
+                    self._sent.pop(state_topic, None)
             for topic, text in want.items():
                 if self._configs.get(topic) != text:
                     client.publish(topic, text, qos=1, retain=True)

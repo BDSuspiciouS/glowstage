@@ -450,6 +450,7 @@ class DeviceManager:
                 self._applied.add(dev.id)
                 self.workers[dev.id].submit(self.states[dev.id])
                 self.micmute.repaint(dev.id)     # (the light that shows the muted microphone is red again, not its own look)
+                self.attention.repaint(dev.id)   # (and the light that glows for a program glows again)
             elif not has_saved:
                 current = dev.read_state()
                 if current:

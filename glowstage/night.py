@@ -152,7 +152,7 @@ class NightLimit:
             with m.lock:
                 for dev in m.devices.values():
                     dev.cap = self.cap_for(dev.id)
-                again = [(m.workers[i], st) for i, st in m.states.items()
+                again = [(m.workers[i], m.micmute.effective(i, st)) for i, st in m.states.items()
                          if st.on and i in m.devices and i in m.workers and m.devices[i].online]
             log.info("Night limit: %s", f"lights at most {top}%" if top is not None else "over")
         for worker, state in again:

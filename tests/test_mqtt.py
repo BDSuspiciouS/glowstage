@@ -442,6 +442,36 @@ class Bridge(unittest.TestCase):
         self.broker.inject(mqtt.BIRTH, "online")
         self.assertTrue(wait_for(lambda: len(self.broker.sent(f"homeassistant/light/glowstage_{mqtt.short(PC)}_desk/config")) > before))
 
+    def test_a_light_that_went_while_glowstage_was_off_is_cleared_at_the_next_start(self):
+        self.m._register(FakeLight("strip", "room"))
+        self.up()
+        self.assertTrue(wait_for(lambda: self.broker.config("strip") is not None and self.broker.state("strip") is not None))
+        self.ha.stop()                                  # (quitting keeps the lights announced)
+        self.assertIsNotNone(self.broker.config("strip"))
+        self.config["hidden"].append("strip")           # (gone while Glowstage was off)
+        self.ha = HomeAssistant(self.m, self.config, retry=0.05, gap=self.gap, coalesce=0.02, pc=PC)
+        self.ha.start()
+        self.assertTrue(wait_for(lambda: self.broker.config("strip") is None))
+        self.assertTrue(wait_for(lambda: self.broker.state("strip") is None))
+        self.assertIsNotNone(self.broker.config("desk"))
+
+    def test_a_light_that_only_dims_gets_no_color_and_no_looks(self):
+        bulb = FakeLight("bulb", "room")
+        bulb.has_color = False
+        self.m._register(bulb)
+        self.m.update(["bulb"], {"on": True, "brightness": 50})
+        self.up()
+        self.assertTrue(wait_for(lambda: self.broker.config("bulb") is not None and self.broker.state("bulb") is not None))
+        cfg = self.broker.config("bulb")
+        self.assertEqual(cfg["supported_color_modes"], ["brightness"])
+        self.assertFalse(cfg["effect"])
+        self.assertNotIn("effect_list", cfg)
+        s = self.broker.state("bulb")
+        self.assertEqual((s["color_mode"], s["state"], s["brightness"]), ("brightness", "ON", 128))
+        self.assertNotIn("color", s)
+        self.assertEqual(self.broker.config("desk")["supported_color_modes"], ["rgb"])      # (the others stay as they were)
+        self.assertEqual(self.broker.state("desk")["color_mode"], "rgb")
+
     # ---- state --------------------------------------------------------------------------------
 
     def test_state_of_a_light_and_of_all_lights(self):
