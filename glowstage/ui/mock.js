@@ -23,7 +23,7 @@
     ["comet", "Comet", ["speed", "color", "color2", "palette"]], ["twinkle", "Starlight", ["speed", "color", "color2", "palette"]],
     ["fire", "Fire", ["speed"]], ["aurora", "Aurora", ["speed"]], ["candle", "Candle", ["speed"]], ["ocean", "Ocean", ["speed"]],
     ["lava", "Lava lamp", ["speed"]], ["storm", "Thunderstorm", ["speed"]],
-    ["snow", "Snowfall", ["speed"]], ["string_lights", "Holiday lights", ["speed", "palette"]], ["candy_cane", "Candy cane", ["speed", "color", "color2", "palette"]], ["fireworks", "Fireworks", ["speed", "palette"]], ["fireflies", "Fireflies", ["speed"]], ["rain", "Rain", ["speed"]], ["matrix", "Matrix", ["speed", "palette"]], ["starfield", "Starfield", ["speed", "palette"]], ["disco_ball", "Disco ball", ["speed", "palette"]], ["plasma", "Plasma", ["speed", "color", "color2", "palette"]], ["sunset", "Sunset", ["speed"]], ["typing", "Typing ripples", ["speed", "color", "color2"]], ["key_heat", "Key heat", ["speed", "palette"]], ["my_keyboard", "My keyboard", []], ["pc_load", "PC load", ["color", "color2"]], ["daylight", "Follow the sun", []], ["weather", "Weather outside", []], ["app_color", "The app you're in", []], ["windows_accent", "Windows accent color", []], ["screen", "Screen sync", []], ["screen_sound", "Screen + sound", []],
+    ["snow", "Snowfall", ["speed"]], ["string_lights", "Holiday lights", ["speed", "palette"]], ["candy_cane", "Candy cane", ["speed", "color", "color2", "palette"]], ["fireworks", "Fireworks", ["speed", "palette"]], ["fireflies", "Fireflies", ["speed"]], ["rain", "Rain", ["speed"]], ["matrix", "Matrix", ["speed", "palette"]], ["starfield", "Starfield", ["speed", "palette"]], ["disco_ball", "Disco ball", ["speed", "palette"]], ["plasma", "Plasma", ["speed", "color", "color2", "palette"]], ["sunset", "Sunset", ["speed"]], ["typing", "Typing ripples", ["speed", "color", "color2"]], ["key_heat", "Key heat", ["speed", "palette"]], ["my_keyboard", "My keyboard", []], ["pc_load", "PC load", ["color", "color2"]], ["daylight", "Follow the sun", []], ["weather", "Weather outside", []], ["app_color", "The app you're in", []], ["album_colors", "Album colors", ["speed"]], ["windows_accent", "Windows accent color", []], ["screen", "Screen sync", []], ["screen_sound", "Screen + sound", []],
     ["music_show", "Light show", ["speed"], "music"],
     ["music_party", "Party", ["speed"], "music"], ["music_ripple", "Bass ripple", ["speed"], "music"],
     ["music_spectrum", "Spectrum", ["speed"], "music"], ["music_pulse", "Beat pulse", ["speed", "color", "color2"], "music"],
@@ -33,7 +33,7 @@
     ["music_fire", "Music fire", ["speed"], "music"], ["music_aurora", "Northern lights", ["speed"], "music"],
     ["music_heart", "Heartbeat", ["speed", "color", "color2"], "music"]]
     .map(([id, name, uses, group]) => ({ id, name, uses, group: group || "animation",
-      flows: ["rainbow", "spectrum", "breathing", "wave", "gradient", "comet", "aurora", "ocean", "lava", "storm", "snow", "string_lights", "candy_cane", "fireworks", "fireflies", "rain", "matrix", "starfield", "disco_ball", "plasma", "sunset", "pc_load", "weather"].includes(id) }));
+      flows: ["rainbow", "spectrum", "breathing", "wave", "gradient", "comet", "aurora", "ocean", "lava", "storm", "snow", "string_lights", "candy_cane", "fireworks", "fireflies", "rain", "matrix", "starfield", "disco_ball", "plasma", "sunset", "pc_load", "weather", "album_colors"].includes(id) }));
   // the keys of the MCHOSE GX87, as the app tells them (paintkeys.py): [pixel, label, x, y, width], in key widths
   const gx87Keys = [[0,"Esc",0.0,0.2,1.0],[7,"F1",1.211,0.2,1.0],[12,"F2",2.27,0.2,1.0],[18,"F3",3.248,0.2,1.0],[23,"F4",4.225,0.2,1.0],[29,"F5",5.529,0.2,1.0],[35,"F6",6.507,0.2,1.0],[40,"F7",7.484,0.2,1.0],[45,"F8",8.462,0.2,1.0],[51,"F9",9.766,0.2,1.0],[57,"F10",10.743,0.2,1.0],[63,"F11",11.721,0.2,1.0],[68,"F12",12.78,0.2,1.0],[74,"Extra light 1",14.002,0.2,1.0],[76,"Print Screen",15.224,0.2,1.0],[81,"Scroll Lock",16.283,0.2,1.0],[87,"Pause",17.261,0.2,1.0],[1,"`",0.0,1.7,1.0],[6,"1",0.967,1.7,1.0],[11,"2",2.026,1.7,1.0],[17,"3",3.003,1.7,1.0],[22,"4",3.981,1.7,1.0],[27,"5",5.04,1.7,1.0],[32,"6",6.018,1.7,1.0],[38,"7",6.996,1.7,1.0],[43,"8",7.973,1.7,1.0],[48,"9",9.032,1.7,1.0],[53,"0",10.01,1.7,1.0],[59,"-",10.988,1.7,1.0],[65,"=",11.965,1.7,1.0],[71,"Backspace",13.013,1.7,2.0],[77,"Insert",15.224,1.7,1.0],[82,"Home",16.283,1.7,1.0],[88,"Page Up",17.261,1.7,1.0],[3,"Tab",0.0,2.7,1.5],[9,"Q",1.537,2.7,1.0],[14,"W",2.515,2.7,1.0],[20,"E",3.492,2.7,1.0],[25,"R",4.47,2.7,1.0],[30,"T",5.529,2.7,1.0],[36,"Y",6.507,2.7,1.0],[41,"U",7.484,2.7,1.0],[46,"I",8.462,2.7,1.0],[50,"O",9.521,2.7,1.0],[56,"P",10.499,2.7,1.0],[62,"[",11.477,2.7,1.0],[66,"]",12.536,2.7,1.0],[72,"\\",13.508,2.7,1.5],[78,"Delete",15.224,2.7,1.0],[83,"End",16.283,2.7,1.0],[89,"Page Down",17.261,2.7,1.0],[4,"Caps Lock",0.021,3.7,1.75],[10,"A",1.781,3.7,1.0],[16,"S",2.759,3.7,1.0],[21,"D",3.737,3.7,1.0],[26,"F",4.714,3.7,1.0],[31,"G",5.773,3.7,1.0],[37,"H",6.751,3.7,1.0],[42,"J",7.729,3.7,1.0],[47,"K",8.788,3.7,1.0],[52,"L",9.766,3.7,1.0],[58,";",10.743,3.7,1.0],[64,"'",11.721,3.7,1.0],[70,"Enter",12.725,3.7,2.25],[75,"Extra light 2",14.247,3.7,1.0],[79,"Extra light 3",15.224,3.7,1.0],[84,"Extra light 4",16.283,3.7,1.0],[90,"Extra light 5",17.261,3.7,1.0],[5,"Left Shift",0.016,4.7,2.25],[13,"Z",2.27,4.7,1.0],[19,"X",3.248,4.7,1.0],[24,"C",4.225,4.7,1.0],[28,"V",5.285,4.7,1.0],[33,"B",6.262,4.7,1.0],[39,"N",7.24,4.7,1.0],[44,"M",8.218,4.7,1.0],[49,",",9.277,4.7,1.0],[55,".",10.254,4.7,1.0],[60,"/",11.232,4.7,1.0],[69,"Right Shift",12.231,4.7,2.75],[85,"Up",16.283,4.7,1.0],[2,"Left Ctrl",0.027,5.7,1.25],[8,"Left Win",1.249,5.7,1.25],[15,"Left Alt",2.471,5.7,1.25],[34,"Space",3.719,5.7,6.25],[54,"Right Alt",9.967,5.7,1.25],[61,"Right Win",11.27,5.7,1.25],[67,"Menu",12.492,5.7,1.25],[73,"Right Ctrl",13.714,5.7,1.25],[80,"Left",15.224,5.7,1.0],[86,"Down",16.283,5.7,1.0],[91,"Right",17.261,5.7,1.0]];
   const paintKeys = () => {
@@ -74,6 +74,10 @@
     schedules: [{ time: "23:00", days: [0, 1, 2, 3, 4, 5, 6], action: "preset:Late night", enabled: true },
       { time: "sunset", offset: -30, days: [0, 1, 2, 3, 4, 5, 6], action: "preset:Focus", enabled: true },
       { time: "01:00", days: [0, 1, 2, 3, 6], action: "off", enabled: true },
+      // a fade off (the sleep timer, started by a schedule) and on or off for some lights: "pc", "room" or "group:<name>" (shows "(group removed)" without ?groups)
+      { time: "23:30", days: [0, 1, 2, 3, 4, 5, 6], action: "sleep:30", enabled: true },
+      { time: "23:45", days: [4, 5], action: "off", lights: "room", enabled: true },
+      { time: "07:30", days: [0, 1, 2, 3, 4], action: "on", lights: "group:Desk", enabled: true },
       // for a date: "03-14" every year, "2026-12-24" once (and "ran" once it has)
       { time: "08:00", days: [0, 1, 2, 3, 4, 5, 6], date: "03-14", action: "preset:Focus", enabled: true },
       { time: "sunset", offset: 0, days: [0, 1, 2, 3, 4, 5, 6], date: mockDay(10), action: "preset:Late night", enabled: true },
@@ -113,6 +117,7 @@
       ["govee", "Govee", "Turn on LAN Control for the light in the Govee Home app (device settings → LAN Control).", true],
       ["lifx", "LIFX", "", true], ["yeelight", "Yeelight", "Turn on LAN Control for the light in the Yeelight app.", true],
       ["wiz", "WiZ", "Found automatically once Allow local communication is on in the WiZ app", true],
+      ["shelly", "Shelly", "Found automatically once Restricted login is off in the Shelly app", true],
       ["elgato", "Elgato", "", true], ["twinkly", "Twinkly", "", true], ["magichome", "Magic Home", "", true]]
       .map(([kind, title, pairing, beta]) => ({ kind, title, hub: kind === "hue", pairing: pairing || "", beta: !!beta,
         fields: [{ key: "host", label: "IP address", placeholder: "192.168.1.40" }] }))
@@ -231,6 +236,9 @@
     wallpaper: /[?&]wallpaper/.test(location.search) ? { since: Date.now() / 1000 - 120 } : null,
     wake: /[?&]wake/.test(location.search) ? { until: Date.now() / 1000 + 900, minutes: 30 } : null,
     appColor: { name: "Discord", color: "#5865f2", other: "icon", pick: "#3a6bff" },
+    // ?album: a song plays (Album colors shows it and the cover's colors); without it nothing has played yet
+    album: /[?&]album/.test(location.search) ? { text: "Golden Hour – Lena Marsh", playing: true, colors: ["#e0a13c", "#b8466e", "#3b5ba8", "#f1dcc0"] }
+      : { text: "", playing: false, colors: [] },
     weather: { place: "the Netherlands", chosen: false, text: "Light rain, 7 °C", kind: "rain" },
     sun: { place: "Netherlands", sunrise: "08:18", sunset: "16:31", phase: "golden hour", kelvin: 3640, level: 0.9 },
     updateResult: (location.search.match(/[?&]result=(updated|update-failed)/) || [])[1] || "",

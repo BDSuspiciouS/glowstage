@@ -37,6 +37,12 @@ class Driver:
     fields: tuple[dict, ...] = ({"key": "host", "label": "IP address", "placeholder": "192.168.1.40"},)
     beta = False                   # written to the protocol but not yet confirmed on real hardware
 
+    def wants(self, service: str, name: str) -> bool:
+        """Whether an announcement by this name could be one of ours, before its address is asked
+        for: a driver that listens to a service every web server announces ("_http._tcp") says no
+        to the printers and NAS boxes here, so they cost no lookup."""
+        return True
+
     def from_mdns(self, service: str, name: str, host: str, port: int, props: dict) -> Found | None:
         """Turn an mDNS announcement into a Found (None to ignore it)."""
         return None
@@ -67,7 +73,7 @@ class Driver:
                 "fields": list(self.fields), "beta": self.beta}
 
 
-MODULES = ("wled", "nanoleaf", "hue", "govee", "lifx", "yeelight", "wiz", "elgato", "twinkly", "magichome",
+MODULES = ("wled", "nanoleaf", "hue", "govee", "lifx", "yeelight", "wiz", "elgato", "twinkly", "magichome", "shelly",
            "homeassistant", "dmx")
 
 

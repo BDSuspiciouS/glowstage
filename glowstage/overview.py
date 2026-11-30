@@ -268,12 +268,26 @@ def hotkey_glow(c: Ctx):
 
 # ---- what follows the clock ----------------------------------------------------------------------------------
 
-def _action_text(action: str) -> str:
+def _action_text(s: dict) -> str:
+    """What a schedule does, in a few words: "Cozy", "Wake-up", "Fade off", "Room lights off"."""
+    action = str(s.get("action", ""))
     if action.startswith("preset:"):
         return action[7:]
     if action.startswith("wake:"):
         return "Wake-up"
-    return {"off": "All off", "on": "All on", "show": "Light show"}.get(action, "")
+    if action.startswith("sleep:"):
+        return "Fade off"
+    if action in ("on", "off"):
+        lights = str(s.get("lights", "all"))
+        if lights == "all":
+            return "All " + action
+        who = {"pc": "PC lights", "room": "Room lights"}.get(lights)
+        if who:
+            return f"{who} {action}"
+        if lights.startswith("group:"):
+            return f"{lights[6:]} lights {action}"
+        return ""
+    return {"show": "Light show"}.get(action, "")
 
 
 def next_schedule(manager, now: datetime.datetime):
@@ -313,8 +327,8 @@ def schedules(c: Ctx):
     if mine:
         text = _plural(len(mine), "schedule", "schedules") + "."
         nxt = next_schedule(c.m, c.now)
-        if nxt and _action_text(str(nxt[1].get("action", ""))):
-            text += f" Next: {_action_text(str(nxt[1]['action']))} at {_when(nxt[0], c.now)}."
+        if nxt and _action_text(nxt[1]):
+            text += f" Next: {_action_text(nxt[1])} at {_when(nxt[0], c.now)}."
         return item("schedules", "Schedules", text, "schedules")
 
 

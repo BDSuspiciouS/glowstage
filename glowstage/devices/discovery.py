@@ -88,13 +88,16 @@ class Discovery:
         pass
 
     def _resolve(self, zc, type_: str, name: str) -> None:
+        label = name[: -len(type_) - 1] if name.endswith(type_) else name
+        wanted = [d for d in self._by_service.get(type_, []) if d.wants(type_, label)]
+        if not wanted:
+            return      # (a printer's web page on "_http._tcp": no lookup, no waiting)
         info = zc.get_service_info(type_, name, timeout=3000)
         if not info or not info.addresses:
             return
         host = socket.inet_ntoa(info.addresses[0])
         props = {k.decode(): (v.decode(errors="replace") if v else "") for k, v in info.properties.items()}
-        label = name[: -len(type_) - 1] if name.endswith(type_) else name
-        for d in self._by_service.get(type_, []):
+        for d in wanted:
             try:
                 found = d.from_mdns(type_, label, host, info.port, props)
                 if found:

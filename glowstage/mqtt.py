@@ -73,6 +73,8 @@ DISCOVERY = "homeassistant"
 BIRTH = DISCOVERY + "/status"    # Home Assistant says "online" here when it starts: then discovery is sent again
 LOOK_IDS = tuple(i for i, _ in LOOKS)
 COMMAND_MAX = 256                # bytes: a command on the control topics is a preset's name, ON, OFF or PRESS
+LIGHT_COMMAND_MAX = 1024         # bytes: a light's command is a short JSON object (state, brightness, color, effect)
+SEGMENT_MAX = 60                 # the longest topic level a light's id may make
 CONTROLS = ("preset", "show", "all_off", "all_on")      # the entities next to the lights, as topic levels
 CONTROL_DOMAIN = {"preset": "select", "show": "switch", "all_off": "button", "all_on": "button"}
 
@@ -503,11 +505,12 @@ def short(text: str) -> str:
 
 def safe_id(dev_id: str) -> str:
     """A light's id as one topic level: cleaned up, with a short hash when that changed something (two
-    different ids must stay different) and always for "all", which is the All lights entity."""
+    different ids must stay different) and always for "all", which is the All lights entity. An id too long
+    for a topic level gets the hash too: cut off at the end alone, two long ids that start alike would meet."""
     base = clean(dev_id)
-    if not base or base != dev_id or base == "all" or base in ("control_" + k for k in CONTROLS):
+    if not base or base != dev_id or base == "all" or base in ("control_" + k for k in CONTROLS) or len(base) > SEGMENT_MAX:
         base = (base or "light")[:40] + "_" + short(dev_id)[:6]
-    return base[:60]
+    return base[:SEGMENT_MAX]
 
 
 def default_base(pc: str) -> str:
@@ -807,13 +810,16 @@ class HomeAssistant:
                 log.debug("MQTT: a command for a light that isn't there (%s)", segment)
                 return
             dev_id = self._segments[segment]
+        if len(payload) > LIGHT_COMMAND_MAX:
+            log.debug("MQTT: a command for a light that is too long (%d bytes)", len(payload))
+            return
         text = payload.decode("utf-8", "replace").strip()
         if text.upper() in ("ON", "OFF"):
             data = {"state": text.upper()}
         else:
             try:
                 data = json.loads(text)
-            except ValueError:
+            except (ValueError, RecursionError):        # (not JSON, or nested too deep: not a command)
                 return
         if isinstance(data, dict):
             self.command(dev_id, data)
@@ -886,7 +892,7 @@ class HomeAssistant:
             if data.get("effect") not in (None, ""):
                 look = find_effect(data["effect"])
                 if look is None:
-                    log.debug("MQTT: no look called %r", data["effect"])
+                    log.debug("MQTT: no look called %r", str(data["effect"])[:60])
                     return False
                 patch.update(mode="effect", effect=look)        # (a look wins over a color sent with it)
             if state == "ON" or patch:
@@ -935,8 +941,13 @@ class HomeAssistant:
         out = []
         with m.lock:
             ids = [i for i in m.visible_ids() if i in m.states]
+            used = {"all"}
             for i in ids:
-                out.append((i, safe_id(i), m.devices[i].name, self._payload([m.states[i]], color=has_color(m.devices[i]))))
+                segment = safe_id(i)
+                while segment in used:          # (two ids made the same topic level: the second gets its own)
+                    segment = segment[:SEGMENT_MAX - 9] + "_" + short(i + segment)[:8]
+                used.add(segment)
+                out.append((i, segment, m.devices[i].name, self._payload([m.states[i]], color=has_color(m.devices[i]))))
             free = [m.states[i] for i in m.targets() if i in m.states and m.devices[i].online]
             if len(ids) > 1:
                 out.append((None, "all", "All lights", self._payload(free, group=True, color=self._colored(None))))

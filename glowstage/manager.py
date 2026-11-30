@@ -80,7 +80,9 @@ class Step(NamedTuple):
 
 BLUETOOTH_SYNC_MS = 200          # a typical Bluetooth delay (SBC/AAC: 150-250 ms)
 SYNC_MIN_MS, SYNC_MAX_MS = -100, 400
-MAX_GROUPS, GROUP_NAME = 12, 24       # your own groups of lights: how many, and the longest name
+SCHEDULE_ACTIONS = ("off", "on", "show", "wake:15", "wake:30", "wake:45",
+                    "sleep:15", "sleep:30", "sleep:45", "sleep:60")     # (and "preset:<name>")
+MAX_GROUPS, GROUP_NAME = 12, 24      # your own groups of lights: how many, and the longest name
 
 
 def is_network(dev: Device) -> bool:
@@ -1104,6 +1106,10 @@ class DeviceManager:
             here = s.get("presence")
             if isinstance(here, dict) and isinstance(here.get("groups"), list):
                 s["presence"] = {**here, "groups": [new if same(g) else g for g in here["groups"]]}
+            for sched in self.config.data.get("schedules") or []:      # (an on or off entry for the group)
+                if isinstance(sched, dict) and isinstance(sched.get("lights"), str) \
+                        and sched["lights"].startswith("group:") and same(sched["lights"][6:]):
+                    sched["lights"] = "group:" + new
             last = s.get("breathe_last")
             if isinstance(last, dict) and same(last.get("group")):
                 s["breathe_last"] = {**last, "group": new}
@@ -1464,12 +1470,15 @@ class DeviceManager:
             elif not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t):
                 raise ValueError(f"{t or 'A time'} isn't a time of day (like 23:30), sunrise or sunset")
             action = str(s.get("action", ""))
-            if action not in ("off", "on", "show", "wake:15", "wake:30", "wake:45") and not action.startswith("preset:"):
+            if action not in SCHEDULE_ACTIONS and not action.startswith("preset:"):
                 raise ValueError("Choose what should happen")
+            lights = self._schedule_lights_field(s.get("lights", "all")) if action in ("on", "off") else "all"
             days = sorted({int(d) for d in s.get("days", range(7)) if 0 <= int(d) <= 6})
             item = {"time": t, "days": days, "action": action, "enabled": bool(s.get("enabled", True))}
             if t in ("sunrise", "sunset"):
                 item["offset"] = offset
+            if lights != "all":
+                item["lights"] = lights       # (all lights is the default: an entry for it keeps the old shape)
             extra = schedule_dates.clean_entry_fields(s, today.date(), known_once)
             if extra:
                 item["days"] = list(range(7))       # (a date entry has no weekdays)
@@ -1483,9 +1492,38 @@ class DeviceManager:
         self.config.save_soon()
         self._changed()
 
+    def _schedule_lights_field(self, value) -> str:
+        """The "lights" of an on or off entry, checked: "all", "pc", "room" or "group:<name>". A group
+        that isn't there (any more) is accepted: the entry then runs on nothing and the window shows
+        it, so the rest of the schedule can still be saved and the entry fixed."""
+        bad = "Choose which lights: all, the PC's, the room's or one of your groups"
+        if not isinstance(value, str):
+            raise ValueError(bad)
+        value = value.strip()
+        if value in ("all", "pc", "room"):
+            return value
+        if value.startswith("group:") and value[6:].strip():
+            name = value[6:].strip()
+            if len(name) > GROUP_NAME:
+                raise ValueError(f"A group name can be {GROUP_NAME} letters at most")
+            return "group:" + (self.find_group(name) or name)
+        raise ValueError(bad)
+
     @staticmethod
     def schedule_name(s: dict) -> str:
-        """A schedule's time for the log: "23:00", "sunset-30", "sunrise+15", "sunset"."""
+        """A schedule's time for the log: "23:00", "sunset-30", "sunrise+15", "sunset"; with what it
+        does when that isn't plain: "23:00 fade off 30 min", "23:30 room off", "23:30 Desk on"."""
+        name = DeviceManager._schedule_time_name(s)
+        action, lights = str(s.get("action", "")), str(s.get("lights", "all"))
+        if action.startswith("sleep:"):
+            return f"{name} fade off {action[6:]} min"
+        if action in ("on", "off") and lights != "all":
+            who = {"pc": "PC", "room": "room"}.get(lights) or lights[6:]
+            return f"{name} {who} {action}"
+        return name
+
+    @staticmethod
+    def _schedule_time_name(s: dict) -> str:
         off = s.get("offset", 0) if s.get("time") in ("sunrise", "sunset") else 0
         name = f"{s['time']}{off:+d}" if off else str(s["time"])
         early = wake_minutes(s)
@@ -1519,7 +1557,10 @@ class DeviceManager:
             log.info("Schedule %s: %s", self.schedule_name(s), s["action"])
             try:
                 with self.cause(f"Schedule {self.schedule_name(s)}"):
-                    self.run_action(s["action"])
+                    if s.get("lights", "all") == "all":
+                        self.run_action(s["action"])
+                    else:
+                        self.run_action(s["action"], str(s["lights"]))
             except Exception:
                 log.exception("Schedule %s failed", self.schedule_name(s))
 
@@ -1564,17 +1605,41 @@ class DeviceManager:
                     self._changed()
         return sorted(due, key=lambda s: bool(s.get("date")))
 
-    def run_action(self, action: str) -> None:
-        if action == "off":
-            self.set_power_all(False)
-        elif action == "on":
-            self.set_power_all(True)
+    def run_action(self, action: str, lights: str = "all") -> None:
+        if action in ("off", "on"):
+            self._schedule_power(action == "on", lights)
+        elif action.startswith("sleep:"):
+            try:
+                self.sleep.start(int(action[len("sleep:"):]))       # (the same fade as the sleep timer you start by hand)
+            except ValueError as e:
+                log.info("Schedule fade off: nothing started: %s", e)     # (no light is on: nothing to fade)
         elif action == "show":
             self.start_show()
         elif action.startswith("preset:"):
             self.apply_preset(action[len("preset:"):])
         elif action.startswith("wake:"):
             self.wake.start(int(action[len("wake:"):]))
+
+    def _schedule_power(self, on: bool, lights: str) -> None:
+        """A schedule's on or off for all lights, the PC's, the room's or one of your groups. Lights
+        you leave alone stay as they are. A group that is gone, or has no light to switch right now,
+        does nothing and says so in the log."""
+        word = "on" if on else "off"
+        if lights == "all":
+            self.set_power_all(on)
+        elif lights in ("pc", "room"):
+            self.set_power_group(lights, on)
+        elif lights.startswith("group:"):
+            name = lights[6:]
+            if self.find_group(name) is None:
+                log.warning("Schedule: the group %s is gone, so nothing was switched %s", name, word)
+                return
+            try:
+                self.set_group_power(name, on)
+            except ValueError as e:
+                log.info("Schedule: nothing switched %s in %s: %s", word, name, e)
+        else:
+            log.warning("Schedule: don't know the lights %r, nothing switched", lights)
 
     def resume_after_shutdown_called_off(self) -> None:
         """Windows asked to shut down, the lights went off and the effects stopped, and then it didn't

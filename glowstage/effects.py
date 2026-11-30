@@ -11,7 +11,7 @@ import time
 
 import numpy as np
 
-from . import appcolor, breathe, keys, paintkeys, show, signals, sun
+from . import albumcolors, appcolor, breathe, keys, paintkeys, show, signals, sun
 from .audio import FLASH_GAP, quiet
 from .colors import RGB, hex_to_rgb, hsv, kelvin_to_rgb, lerp, scale
 from .elite import LENGTH as ED_LENGTH
@@ -2464,6 +2464,32 @@ class AppYoureIn(Effect):
         return [tuple(got.get("rgb") or hex_to_rgb(appcolor.START))] * n
 
 
+class AlbumColors(Effect):
+    """The colors of the cover art of what the PC is playing (albumcolors.py): a slow, calm flow of the
+    cover's three to five colors along the light, drifting like Plasma's fields but never fast. When the
+    song changes the colors glide over to the new cover's over about two seconds; with nothing playing the
+    last cover's colors stay; before any cover is known it is a quiet warm palette. Speed: how fast the
+    colors drift (slowly at its fastest: a color takes a few seconds to pass). The colors are the cover's,
+    so your own colors don't apply. With Flow one drift runs across the whole stage. It is the same on
+    every light at the same time (no seed), and a light and a dark color never change places faster than
+    _own_pace allows, so nothing flashes."""
+    id, name = "album_colors", "Album colors"
+    uses = ("speed",)
+    flows = True
+
+    def render(self, t, n, st, mem, ctx):
+        if n == 0:
+            return []
+        got = ctx.get("album") or {}
+        colors = got.get("colors") or albumcolors.neutral_slots()
+        tau = 2 * math.pi
+        r = _own_pace(rate(st.speed) * 0.1, len(colors))      # (rounds of the colors a second: 0.003 to 0.3)
+        u = _places_mid(n, ctx)
+        x = (u * 0.7 + t * r) % 1.0      # (a little under one round of the colors along the light)
+        glow = 0.88 + 0.12 * np.sin(tau * (u * 1.3 - t * r * 0.8))      # (a soft swell of light, so one color alone still lives)
+        return _rgb(_through(colors, x, True) * glow[:, None])
+
+
 # ---- three more everyday looks: falling code, a flight through space and a mirror ball ----------
 
 
@@ -2708,7 +2734,7 @@ class MyKeyboard(Effect):
 
 
 EFFECTS: dict[str, Effect] = {e.id: e for e in (
-    Rainbow(), Spectrum(), Breathing(), Breathe(), Wave(), Gradient(), Comet(), Twinkle(), Fire(), Aurora(), Candle(), Ocean(), Lava(), Storm(), Snow(), StringLights(), CandyCane(), Fireworks(), Fireflies(), Rain(), Matrix(), Starfield(), DiscoBall(), Plasma(), Sunset(), Typing(), KeyHeat(), MyKeyboard(), PcLoad(), Daylight(), WeatherOutside(), AppYoureIn(), WindowsAccent(), Countdown(),
+    Rainbow(), Spectrum(), Breathing(), Breathe(), Wave(), Gradient(), Comet(), Twinkle(), Fire(), Aurora(), Candle(), Ocean(), Lava(), Storm(), Snow(), StringLights(), CandyCane(), Fireworks(), Fireflies(), Rain(), Matrix(), Starfield(), DiscoBall(), Plasma(), Sunset(), Typing(), KeyHeat(), MyKeyboard(), PcLoad(), Daylight(), WeatherOutside(), AppYoureIn(), AlbumColors(), WindowsAccent(), Countdown(),
     Screen(), ScreenSound(),
     LightShow(), Party(), BassRipple(), MusicSpectrum(), BeatPulse(), VuMeter(), Romantic(),
     ColorOrgan(), CenterBloom(), Sparkle(), Meteor(), MusicFire(), NorthernLights(), Heartbeat(), CS2(), LeagueOfLegends(), Dota2(), RocketLeague(), Racing(), EliteDangerous(), WarThunder(),

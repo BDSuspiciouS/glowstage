@@ -7,6 +7,7 @@ import logging
 import threading
 import time
 
+from .albumcolors import AlbumColors
 from .appcolor import AppColor
 from .audio import AudioAnalyzer, BeatFilter
 from .colors import scale_all
@@ -51,6 +52,7 @@ class EffectEngine:
         self.keys = KeyWatcher()
         self.load = LoadWatcher()
         self.appcolor = AppColor(lambda: manager.config["settings"])
+        self.album = AlbumColors()          # (its media reader runs only while a light shows "Album colors": albumcolors.py)
         self.weather = Weather(lambda: manager.config["settings"])
         self.show = ShowDirector(DiscogsDetector(self.audio))
         self.show_active = False
@@ -72,6 +74,7 @@ class EffectEngine:
     def stop(self) -> None:
         self._stop.set()
         self._kick.set()
+        self.album.stop()      # (the media reader goes with the app; the frame loop does it again when it ends, in case a frame was in progress)
 
     def poke(self) -> None:
         """Something changed that may put a light on a look (a new state, a light that started streaming):
@@ -138,6 +141,7 @@ class EffectEngine:
             if next_at < now - 0.1:  # fell far behind (sleep/hibernate): start a fresh schedule
                 next_at = now
             time.sleep(max(0.0, next_at - now))
+        self.album.release()      # (stopped: a frame that was in progress may have started the media reader again)
 
     def _frame(self, now: float) -> bool:
         """Draws one frame. False when no light shows a look (the engine may sleep, see _run)."""
@@ -145,6 +149,9 @@ class EffectEngine:
                    for dev, st in self.manager.stream_targets()]    # (a pulsing plain color is drawn as a look of its own)
         show = [st for _, st in targets if st.effect == "music_show"]
         self.show_active = bool(show)
+        album = any(st.effect == "album_colors" for _, st in targets)
+        if not album:
+            self.album.release()      # (no light shows the look: the media reader goes; this costs nothing when it isn't running)
         if not targets:
             return False
         t = now - self._epoch
@@ -181,6 +188,8 @@ class EffectEngine:
             ctx["load"] = self.load.request(now)
         if any(st.effect == "app_color" for _, st in targets):
             ctx["appcolor"] = self.appcolor.request(now)     # (looks at the window in front four times a second, only while a light shows the look: appcolor.py)
+        if album:
+            ctx["album"] = self.album.request(now)           # (starts the media reader if it isn't running and keeps it going: albumcolors.py)
         if any(st.effect == "weather" for _, st in targets):
             ctx["weather"] = self.weather.request(now)       # (asks Open-Meteo at most every 15 minutes, on its own thread: weather.py)
         pulsing = any(pulses(st) for _, st in targets)

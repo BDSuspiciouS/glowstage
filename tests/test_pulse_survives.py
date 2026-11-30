@@ -4,7 +4,10 @@ Same fakes as test_overlays_together: no Windows, workers that record what they 
 
 import datetime
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 
+from glowstage import night as night_module
 from glowstage.attention import duration, glow_level
 from glowstage.state import LightState
 from tests.test_overlays_together import Together
@@ -94,7 +97,9 @@ class OverlaysResend(Pulses):
     def test_the_night_limit_does_not_wipe_the_glow(self):
         self.pulse_then_glow()
         self.sent.clear()
-        self.m.night.configure(True, "23:00", "07:00", 30)
+        noon = datetime.datetime(2026, 1, 5, 12, 0).timestamp()
+        with mock.patch.object(night_module, "time", SimpleNamespace(time=lambda: noon)):     # (configure looks at the clock: noon, not the real night)
+            self.m.night.configure(True, "23:00", "07:00", 30)
         self.assertTrue(self.m.night.tick(datetime.datetime(2026, 1, 5, 23, 30).timestamp()))
         self.assertEqual({(st.color, st.brightness) for st, _ in self.sent}, {(SLACK, GLOW)})
 

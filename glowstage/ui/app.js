@@ -911,6 +911,7 @@ const FX_LOOK = {
   daylight: "linear-gradient(90deg, #ff9a45, #ffe0c7, #ffb06a)",
   weather: "linear-gradient(90deg, #ffd68c, #ffe6b4 30%, #8a9fc0 55%, #6f86b0 70%, #c8ced8)",
   app_color: "linear-gradient(90deg, #5865f2, #1db954 35%, #2f80ed 65%, #ff7139)",
+  album_colors: "linear-gradient(90deg, #c98a4b, #b0647a 50%, #e8cfa8)",
   windows_accent: "linear-gradient(90deg, #0078d4, #4cc2ff 50%, #0078d4)",
   candle: "linear-gradient(90deg, #6b2200, #ff7a10, #ffc13a, #ff8a14, #7a2800)",
   ocean: "linear-gradient(90deg, #00125a, #0046a0, #0096a5, #d2f6fa 52%, #0096a5, #00125a)",
@@ -1377,6 +1378,7 @@ const PRESET_PALETTES = {
   daylight: ["#ffe6cc", "#ff8a3a", "#ffc27a", "#c2541a"],
   weather: ["#ffd68c", "#8a9fc0", "#6f86b0", "#c8ced8"],
   app_color: ["#5865f2", "#1db954", "#2f80ed", "#ff7139"],
+  album_colors: ["#c98a4b", "#b0647a", "#e8cfa8"],
   windows_accent: ["#0078d4", "#4cc2ff", "#005a9e"],
   fire: ["#ffd25a", "#ff5a00", "#8a1500"], music_fire: ["#ffd25a", "#ff5a00", "#8a1500"],
   aurora: ["#2bff9a", "#2bd3ff", "#8a4bff"], music_aurora: ["#2bff9a", "#2bd3ff", "#8a4bff"],
@@ -2620,6 +2622,14 @@ const PREVIEW = {
     const k = (t / 3) % own.length, i = Math.floor(k);
     return Array(n).fill(now ? hexToRgb(now) : lerp(hexToRgb(own[i]), hexToRgb(own[(i + 1) % own.length]), clamp(k - i - 0.7, 0, 0.3) / 0.3));
   },
+  album_colors: (t, n) => {   /* the cover's colors when known, else the quiet warm ones: a slow drift along the light */
+    const have = S.data && S.data.album && S.data.album.colors && S.data.album.colors.length ? S.data.album.colors : ["#c98a4b", "#b0647a", "#e8cfa8"];
+    const cols = have.map(hexToRgb).filter(Boolean);
+    return Array.from({ length: n }, (_, i) => {
+      const k = ((((i + 0.5) / n) * 0.7 + t * 0.03) % 1) * cols.length, j = Math.floor(k);
+      return lerp(cols[j % cols.length], cols[(j + 1) % cols.length], k - j);
+    });
+  },
   daylight: (t, n) => {
     const k = (t * 1.0) % SUN_DAY.length, i = Math.floor(k);
     return Array(n).fill(lerp(SUN_DAY[i], SUN_DAY[(i + 1) % SUN_DAY.length], k - i));
@@ -2969,6 +2979,7 @@ function renderEffects() {
     : fx.id === "weather" ? "Your room shows the weather outside: warm light when it's sunny, soft shade drifting when it's partly cloudy, grey-blue when overcast, rain, snow or a thunderstorm when it comes, and pale white in fog. Dimmer and bluer at night, a touch bluer in the cold and warmer in the heat."
     : fx.id === "windows_accent" ? "Your lights take Windows' own accent color, the one of the Start menu and the taskbar. Change it in Windows (Settings, Personalization, Colors), or let Windows pick it from your wallpaper, and your lights glide over to the new one within a few seconds."
     : fx.id === "app_color" ? "Your lights take the color of the program you're in: Discord's blurple while you chat, Spotify's green, VS Code's blue. Other programs show the main color of their own icon. When you switch programs the color glides over, and nothing flashes. Glowstage looks at which program is in front a few times a second while this runs, and keeps and sends nothing."
+    : fx.id === "album_colors" ? "Your lights take the colors of the cover of what your PC is playing, whether it's Spotify, YouTube in a browser, Apple Music or anything else that shows up in Windows' media flyout. The colors drift slowly along the light, and when the song changes they glide over to the new cover's over about two seconds. With nothing playing the last cover's colors stay. Glowstage only reads what that flyout already shows, sends nothing anywhere, and keeps the cover in one file in its data folder that is overwritten for each song. It only looks while a light shows this look."
     : fx.id === "gradient" ? "A still blend from the first color to the second along each light, through the colors between them. With Flow on, one blend runs across your whole setup and every light takes the part where it stands."
     : fx.id === "key_heat" ? "Your keyboard as a heat map of your typing: every key you press warms its spot a little, the keys you use most glow warm, and the heat cools slowly, about a minute. It runs from deep blue through teal and yellow to orange-red; your other lights show the board left to right. Speed sets how fast it cools. Glowstage only keeps where your keys sit, in memory while this runs, and saves and sends nothing."
     : fx.id === "typing" ? "Every key you press lights up and sends a ripple across your keyboard; your other lights glow where the key sits, left to right. Speed sets how quickly it fades. Glowstage only looks at which key is down while this runs, keeps that for three seconds, and saves and sends nothing."
@@ -2996,8 +3007,19 @@ function renderEffects() {
   renderScreenPick(fx);
   renderWeatherPick(fx);
   renderAppColorPick(fx);
+  renderAlbumPick(fx);
   renderPaintCard();
   renderPaintRow();
+}
+
+/* Album colors: what plays now (the song and artist Windows shows) and the cover's colors. */
+function renderAlbumPick(fx) {
+  const box = $("#fx-album"), wanted = !!fx && fx.id === "album_colors";
+  box.hidden = !wanted;
+  if (!wanted) return;
+  const a = (S.data && S.data.album) || {}, colors = (a.colors || []).filter(c => hexToRgb(c));
+  setText($("#fx-album-now"), a.playing && a.text ? `Now: ${a.text}` : "Nothing playing right now");
+  fill($("#fx-album-dots"), colors.map(c => h("span", { class: "fx-dot", role: "img", "aria-label": `A color of the cover: ${c}`, style: `background:${c}` })));
 }
 
 /* The app you're in: the program in front and its color, and what other programs get. */

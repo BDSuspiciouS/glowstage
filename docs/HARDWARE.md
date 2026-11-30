@@ -24,3 +24,11 @@ Synced effects stream over UDP (DNRGB). The stream never times out on the strip:
 ## Nanoleaf
 
 Press **Pair** on its fader, hold the controller's power button for 5-7 seconds until the panels flash, then press **Pair** in the dialog.
+
+## Shelly
+
+Shelly color lights *(beta)* are found by themselves on your network and driven locally, with no Shelly cloud and no account. Supported: Gen1 Shelly Bulb RGBW and RGBW2 (in color mode), and Gen2 and newer (Plus, Pro, Gen3, Gen4) outputs set up as RGB or RGBW, such as the Plus RGBW PM. You get colors, brightness, switching on and off, every Glowstage look and the light show. White-only Shellys (dimmers, relays, the Duo) are not color lights and are left out. Shellys are slow, so effects reach them a few times a second and the light show gives them calmer looks.
+
+**Login:** a Shelly with *Restricted login* switched on needs a password, and Glowstage doesn't handle passwords. It still finds the light but shows "Restricted login is on". Switch it off in the Shelly app (device settings); Glowstage looks again every couple of minutes. An RGBW2 must be in color mode, not white mode.
+
+Not tested on real Shelly hardware yet: if your model misbehaves, please open an issue.

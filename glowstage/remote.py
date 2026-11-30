@@ -13,8 +13,11 @@ networks.
 
 from __future__ import annotations
 
+import base64
 import functools
+import hashlib
 import hmac
+import http.client
 import json
 import logging
 import math
@@ -44,6 +47,12 @@ GROUPS = (("pc", "PC"), ("room", "Room"))
 ICON_SIZES = ("180", "192", "512")   # the home screen icon: iPhone, Android, and the large one
 MINE = "g:"                     # the key of one of your own groups on the phone: "g:" and its name
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
+HEAD_MAX = 16 * 1024            # the request line and headers of one request: a phone sends a few hundred bytes
+CONNECTION_DEADLINE = 30.0      # seconds one connection may last in all: a client that drips a byte at a time is cut off
+# What every answer tells the browser (the page holds the key, so nothing may frame it, cache it or pass it on):
+# no framing (clickjacking), no guessing at types, no Referer, nothing stored.
+BASE_POLICY = ("default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; "
+               "form-action 'none'")
 
 # The looks the phone offers: the everyday animations, the calm ones, the two that follow the world
 # outside (the weather, the app you're in) and Screen sync, with the colors the tile is drawn in.
@@ -79,6 +88,7 @@ LOOKS = (
     ("weather", ("#ffd98a", "#7fa6d6", "#5b6d8c")),
     ("windows_accent", ("#0078d4", "#4cc2ff", "#005a9e")),
     ("app_color", ("#5865f2", "#1db954", "#0078d4")),
+    ("album_colors", ("#c98a4b", "#b0647a", "#5865a8")),
     ("screen", ("#3a6bff", "#ff8a3a", "#2bd3c4")),
 )
 FOCUS_ACTIONS = ("start", "skip", "stop")
@@ -98,9 +108,53 @@ def whole(value) -> int | None:
         return value
     if isinstance(value, float):
         return int(value) if math.isfinite(value) and value == int(value) else None
-    if isinstance(value, str) and value.strip().lstrip("-").isdigit() and len(value.strip()) <= 9:
+    if isinstance(value, str) and re.fullmatch(r"-?[0-9]{1,9}", value.strip()):     # (plain digits: "--5" or "²" must be a "no", not an error)
         return int(value.strip())
     return None
+
+
+class HeadTooBig(http.client.HTTPException):
+    """The request line and headers are longer than HEAD_MAX (answered with 431)."""
+
+
+class _HeadReader:
+    """The reading side of a connection, cut off when the request line and the headers together pass
+    `limit` bytes: Python allows 100 headers of 64 KB each, enough for a flood of connections to eat memory.
+    The body after the headers is read as before (its own limit is Content-Length)."""
+
+    def __init__(self, raw, limit: int):
+        self._raw, self._left, self._in_head = raw, limit, True
+
+    def readline(self, size: int = -1):
+        if not self._in_head:
+            return self._raw.readline(size)
+        most = self._left + 1
+        line = self._raw.readline(most if size is None or size < 0 else min(size, most))
+        self._left -= len(line)
+        if self._left < 0:
+            raise HeadTooBig("The request head is too long")
+        if line in (b"\r\n", b"\n", b""):
+            self._in_head = False
+        return line
+
+    def read(self, size: int = -1):
+        self._in_head = False
+        return self._raw.read(size)
+
+    def __getattr__(self, name):
+        return getattr(self._raw, name)
+
+
+def page_policy(html: bytes) -> str:
+    """The Content-Security-Policy of the phone page: its one inline script is allowed by its hash (so
+    an injected script isn't), nothing loads from anywhere but this PC, and it can't be framed. The
+    page's own styles stay inline. The hash is made from the page as shipped, so it follows every edit."""
+    text = html.replace(b"\r\n", b"\n").replace(b"\r", b"\n")      # (a browser reads line ends as \n)
+    hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(code).digest()).decode() + "'"
+                      for code in re.findall(rb"<script>(.*?)</script>", text, re.S))
+    return ("default-src 'none'; script-src " + (hashes or "'none'") + "; style-src 'unsafe-inline'; "
+            "img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'; "
+            "base-uri 'none'; form-action 'none'")
 
 
 def lan_ip() -> str:
@@ -192,18 +246,52 @@ class Remote:
         class Handler(BaseHTTPRequestHandler):
             timeout = 10        # (a connection that sends half a request is closed, not kept forever)
 
+            def setup(self):
+                super().setup()
+                self.rfile = _HeadReader(self.rfile, HEAD_MAX)
+                # (every wait above is 10 seconds, but a client can drip a byte in each: the connection as a whole ends too)
+                self._cut = threading.Timer(CONNECTION_DEADLINE, self._cut_off)
+                self._cut.daemon = True
+                self._cut.start()
+
+            def _cut_off(self):
+                try:
+                    self.connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+            def finish(self):
+                self._cut.cancel()
+                super().finish()
+
+            def handle_one_request(self):
+                try:
+                    super().handle_one_request()
+                except HeadTooBig:      # (the request line itself was too long: the headers are answered by parse_request)
+                    self.close_connection = True
+                    self.request_version, self.requestline, self.command = "HTTP/1.0", "", None
+                    self.send_error(431, "Request header too large")
+                except OSError:         # (the client went away, or the connection was cut off: nothing to answer, nothing to print)
+                    self.close_connection = True
+
+            def end_headers(self):
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Frame-Options", "DENY")
+                self.send_header("Content-Security-Policy", getattr(self, "_policy", None) or BASE_POLICY)
+                super().end_headers()
+
             def _key_ok(self) -> bool:
                 key = (parse_qs(urlparse(self.path).query).get("k") or [""])[0]
                 token = remote.settings.get("token") or ""
                 return bool(token) and hmac.compare_digest(key.encode(), token.encode())
 
-            def _send(self, code: int, body: bytes, kind: str) -> None:
+            def _send(self, code: int, body: bytes, kind: str, policy: str = "") -> None:
+                self._policy = policy
                 self.send_response(code)
                 self.send_header("Content-Type", kind)
                 self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Referrer-Policy", "no-referrer")
-                self.send_header("X-Content-Type-Options", "nosniff")
                 self.end_headers()
                 self.wfile.write(body)
 
@@ -217,7 +305,8 @@ class Remote:
                 if path.startswith("/do/"):
                     return self._link(path)
                 if path == "/":
-                    return self._send(200, remote.page(), "text/html; charset=utf-8")
+                    page = remote.page()
+                    return self._send(200, page, "text/html; charset=utf-8", page_policy(page))
                 if path == "/api/state":
                     return self._json(remote.state())
                 if path == "/api/changes":
@@ -236,9 +325,14 @@ class Remote:
                 if size is None:
                     self.close_connection = True
                     return self._json({"ok": False, "error": "Too much"}, 413)
-                body = self.rfile.read(size) if size else b""   # (read first: an answer before that resets the connection)
                 if not self._key_ok():
+                    # (what a phone with the old link sent is a small body: read first, so it sees the answer and not a
+                    # reset. A big body from a stranger isn't read at all: it gets the answer and the connection is closed)
+                    if size <= MAX_BODY:
+                        self.rfile.read(size)
+                    self.close_connection = True
                     return self._json({"ok": False, "error": "This link is no longer valid"}, 403)
+                body = self.rfile.read(size) if size else b""   # (read first: an answer before that resets the connection)
                 if path.startswith("/do/"):
                     return self._link(path)
                 if path == PHOTO_PATH:
@@ -250,8 +344,12 @@ class Remote:
                 if path != "/api/do":
                     return self._send(404, b"", "text/plain")
                 try:
-                    remote.act(json.loads(body or b"{}"))
-                except (ValueError, TypeError) as e:
+                    req = json.loads(body or b"{}")
+                except (ValueError, RecursionError):        # (not JSON, not UTF-8, or nested too deep: no Python words in the answer)
+                    return self._json({"ok": False, "error": "That isn't something the remote asks"}, 400)
+                try:
+                    remote.act(req)
+                except ValueError as e:                     # (our own words: "Brightness goes from 1 to 100")
                     return self._json({"ok": False, "error": str(e)}, 400)
                 except Exception:           # (anything else a strange request causes: an answer, never a dropped connection)
                     log.exception("Phone remote: a request failed")
@@ -422,6 +520,8 @@ class Remote:
             return self._act_sound(req)
         if what == "findme":
             return self._find_me()
+        if what == "preset" and str(req.get("name", "")) not in m.preset_names():
+            raise ValueError("There's no such preset")      # (before remember(): a refused one keeps Undo and Redo as they were)
         if what in ("power", "preset", "show"):
             m.remember({"power": "All on" if req.get("on") else "All off", "preset": f"Preset {req.get('name', '')}",
                         "show": "Light show"}[what])    # (undo works for the phone's changes too)

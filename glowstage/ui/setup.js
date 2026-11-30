@@ -1218,8 +1218,27 @@ function scheduleSection() {
   };
   const actions = [["off", "Lights off"], ["on", "Lights on"],
     ["wake:15", "Wake up slowly (15 min)"], ["wake:30", "Wake up slowly (30 min)"], ["wake:45", "Wake up slowly (45 min)"],
+    ["sleep:15", "Fade off over 15 minutes"], ["sleep:30", "Fade off over 30 minutes"],
+    ["sleep:45", "Fade off over 45 minutes"], ["sleep:60", "Fade off over 60 minutes"],
     ["show", "Start the light show"],
     ...(S.data.presets || []).map(p => ["preset:" + p.name, p.name])];
+  // "Lights off" and "Lights on" can reach all lights, the PC's, the room's or one of your groups (a "lights" field: "all" is the default).
+  const myGroups = (S.data.groups || []).map(g => g.name);
+  const takesLights = s => s.action === "on" || s.action === "off";
+  const groupGone = s => takesLights(s) && String(s.lights || "").startsWith("group:")
+    && !myGroups.some(n => n.toLowerCase() === s.lights.slice(6).toLowerCase());
+  const lightChoices = s => [["all", "All lights"], ["pc", "PC lights"], ["room", "Room lights"],
+    ...myGroups.map(n => ["group:" + n, n]),
+    ...(groupGone(s) ? [[s.lights, `${s.lights.slice(6)} (group removed)`]] : [])];
+  const sameLights = (s, v) => v === (s.lights || "all") || (v.startsWith("group:") && v.toLowerCase() === String(s.lights).toLowerCase());
+  // A fade off starts at its time and the lights are off that many minutes later (a wake-up starts early, to be ready at its time).
+  const fadeStatus = s => {
+    if (!/^sleep:\d+$/.test(s.action)) return "";
+    const min = +s.action.slice(6);
+    if (!/^\d\d:\d\d$/.test(s.time)) return `Starts fading at the time above, and the lights are off ${min} minutes later.`;
+    const end = (+s.time.slice(0, 2) * 60 + +s.time.slice(3, 5) + min) % 1440;
+    return `Starts fading at ${s.time}, and the lights are off at ${pad(Math.floor(end / 60))}:${pad(end % 60)}.`;
+  };
   const sunNow = S.data.sun || {};
   const isSun = s => s.time === "sunrise" || s.time === "sunset";
   // Today's time for a sun schedule, with its offset, kept within the day; "" when the sun doesn't rise or set today.
@@ -1301,8 +1320,17 @@ function scheduleSection() {
         sunToday(s) ? null : h("span", { class: "muted sched-hint", text: "not today" })]
       : h("input", { class: "text-input sched-time", type: "time", value: s.time, "aria-label": "Time",
           onchange: e => { if (e.target.value) { s.time = e.target.value; save(); } } }),
-    h("select", { class: "sched-action", "aria-label": "What happens", onchange: e => { s.action = e.target.value; save(); } },
+    h("select", { class: "sched-action", "aria-label": "What happens", onchange: e => {
+      s.action = e.target.value;
+      if (!takesLights(s)) delete s.lights;        // (which lights only means something for on and off)
+      save();
+    } },
       actions.map(([v, t]) => h("option", { value: v, text: t, selected: v === s.action }))),
+    takesLights(s)
+      ? h("select", { class: "sched-lights", "aria-label": "Which lights",
+          onchange: e => { if (e.target.value === "all") delete s.lights; else s.lights = e.target.value; save(); } },
+          lightChoices(s).map(([v, t]) => h("option", { value: v, text: t, selected: sameLights(s, v) })))
+      : null,
     h("input", { type: "checkbox", class: "switch", checked: s.enabled !== false, "aria-label": "On",
       title: s.enabled !== false ? "On" : "Paused", onchange: e => { s.enabled = e.target.checked; save(); } }),
     h("button", { class: "icon-btn", type: "button", "aria-label": `Remove ${s.time}`, title: "Remove",
@@ -1314,7 +1342,9 @@ function scheduleSection() {
       save();
     } }, [["days", "Days"], ["date", "Date"]].map(([v, t]) => h("option", { value: v, text: t, selected: v === (hasDate(s) ? "date" : "days") }))),
     hasDate(s) ? dateControls(s) : dayChips(s)),
-    dateStatus(s) ? h("p", { class: "muted sched-status", text: dateStatus(s) }) : null);
+    dateStatus(s) ? h("p", { class: "muted sched-status", text: dateStatus(s) }) : null,
+    fadeStatus(s) ? h("p", { class: "muted sched-status", text: fadeStatus(s) }) : null,
+    groupGone(s) ? h("p", { class: "muted sched-status", text: "That group is removed, so this does nothing. Pick other lights, or remove it." }) : null);
   return h("section", { class: "set-section", id: "set-schedule" },
     mark(h("h3", { text: "Schedule" }), "schedules"),
     h("p", { class: "hint", text: "Your lights change by themselves at these times, as long as Glowstage runs (in the tray is enough). A time can follow weekdays, or a date: every year (a birthday, Christmas Eve) or just once. When a date and a weekday are due at the same time, the date goes last, so its look is the one that stays." }),

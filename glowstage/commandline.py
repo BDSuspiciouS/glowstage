@@ -127,7 +127,9 @@ class Parsed:
 
 
 def _name(value) -> str | None:
-    value = value.strip() if isinstance(value, str) else ""
+    """A preset, look or group name: control characters (a newline, a tab, an escape) become spaces, so a
+    name can't forge a line in the log or the Undo history; cut at MAX_NAME."""
+    value = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", " ", value).strip() if isinstance(value, str) else ""
     return value[:MAX_NAME] if value else None
 
 

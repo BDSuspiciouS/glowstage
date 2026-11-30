@@ -553,6 +553,8 @@ const Commands = (() => {
       words: "weather town city place location rain sun sunny storm snow forecast temperature outside look" },
     { name: "The color of the app you're in", where: "Color & effects", go: "fx:app_color",
       words: "app color colour program window discord spotify blurple icon foreground active look the app you're in" },
+    { name: "Lights in the colors of the album cover", where: "Color & effects", go: "fx:album_colors",
+      words: "album cover art song music playing spotify youtube apple media now playing colors colours look" },
     { name: "Desktop shortcut for a preset", where: "Presets", go: "shortcut",
       words: "desktop shortcut icon preset launcher link command" },
   ];

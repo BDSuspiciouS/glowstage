@@ -203,6 +203,7 @@ class Api:
                  "sun": SUN.describe(),
                  "weather": self._m.engine.weather.describe(),
                  "appColor": self._m.engine.appcolor.describe(),
+                 "album": self._m.engine.album.describe(),
                  "sleep": self._m.sleep.describe(),
                  "wake": self._m.wake.describe(),
                  "cycle": self._m.cycle.describe(),
