@@ -1,3 +1,4 @@
+import contextlib
 import unittest
 
 from glowstage import automations
@@ -17,6 +18,9 @@ class FakeManager:
 
     def looks(self):
         return {k: dict(v) for k, v in self.look.items()}
+
+    def origin(self, text):         # (the phone's links say where an Undo step came from)
+        return contextlib.nullcontext()
 
     def restore_looks(self, looks, preset):
         self.look = {k: dict(v) for k, v in looks.items()}

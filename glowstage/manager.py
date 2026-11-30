@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import datetime
 import logging
 import re
 import threading
 import time
-from typing import Callable
+from typing import Callable, NamedTuple
 
 from . import apploopback, genre_install
 from .audio import DEFAULT_MIC, clean_source
@@ -44,6 +45,7 @@ from .devices.razer_chroma import RazerChroma
 from .devices.steelseries import SteelSeriesProvider
 from .devices.registry import Found, drivers
 from .colors import RGB, hex_to_rgb, scale
+from . import paintkeys
 from .effects import EFFECTS, _rgb, blend
 from .engine import EffectEngine
 from .show import SLOW_FPS, stage_spans
@@ -51,6 +53,18 @@ from .sun import SUN
 from .state import LightState
 
 log = logging.getLogger(__name__)
+
+UNDO_STEPS = 10                  # how many big changes Undo can go back through (in memory: a restart starts fresh)
+
+
+class Step(NamedTuple):
+    """One change Undo can take back: the lights (and the preset) from before it, what the change
+    was in a few words, when, and a number to pick it by."""
+    looks: dict
+    preset: str
+    what: str
+    at: float
+    id: int
 
 BLUETOOTH_SYNC_MS = 200          # a typical Bluetooth delay (SBC/AAC: 150-250 ms)
 SYNC_MIN_MS, SYNC_MAX_MS = -100, 400
@@ -192,7 +206,10 @@ class DeviceManager:
         self._white: dict[str, LightState] = {}   # lights showing a plain white (or a test color) while their Balance window is open
         self._tests: dict[str, threading.Event] = {}   # lights running the color test (set: stop it)
         self._test_step: dict[str, str] = {}      # which color of the test each of them shows right now
-        self._undo: tuple[dict, str] | None = None   # the lights before the last big change by hand
+        self._steps: list[Step] = []         # Undo: the last big changes by hand, oldest first (see remember())
+        self._redo: list[tuple[dict, str, Step]] = []   # Redo: what Undo took back, the one to redo first on top
+        self._step_seq = 0
+        self._origin = threading.local()     # who is changing the lights ("From your phone"), for the words of a step
         self._connecting: set[str] = set()
         self.force_on = False                # set when started with Windows: lights come on
         self._forced: set[str] = set()
@@ -583,6 +600,10 @@ class DeviceManager:
         """Change lights: no preset is showing any more. by_hand: the window or the phone names
         these lights themselves (not "all lights" or a group), so locked ones change too."""
         targets = self.targets(ids, by_hand)
+        if patch.get("effect") == paintkeys.EFFECT and patch.get("mode", "effect") == "effect":
+            targets = [i for i in targets if paintkeys.has_keys(self.devices[i])]    # (My keyboard: only for lights that have keys)
+            if not targets:
+                return
         if not targets and self.locked_ids():
             return              # (everything it named is left alone: nothing changed, so the preset keeps showing)
         # (switching lights off and on again doesn't change the look: the preset stays)
@@ -617,25 +638,139 @@ class DeviceManager:
             self.config.save_soon()
         self._changed()
 
-    # ---- undo: back to the lights as they were before the last big change by hand -------------
+    # ---- undo: back through the last big changes by hand, one step at a time ----------------
 
-    def remember(self) -> None:
-        """Before a big change by hand (a preset, everything on or off, an effect): how the
-        lights look now, for undo(). Automatic looks and schedules don't: they put back their own."""
+    @property
+    def _undo(self) -> Step | None:
+        """The newest step (looks first), or None. Setting None forgets the whole history."""
+        return self._steps[-1] if self._steps else None
+
+    @_undo.setter
+    def _undo(self, value) -> None:
         with self.lock:
-            self._undo = (self.looks(), self.config["settings"].get("active_preset", ""))
+            self._steps = []
+            self._redo = []
+            if value is not None:
+                self._step_seq += 1
+                self._steps.append(Step(value[0], value[1], "A change", time.time(), self._step_seq))
+
+    @contextlib.contextmanager
+    def origin(self, text: str):
+        """Steps remembered inside this block start with `text` ("From your phone: Preset Cozy")."""
+        before = getattr(self._origin, "text", "")
+        self._origin.text = text
+        try:
+            yield
+        finally:
+            self._origin.text = before
+
+    def describe_change(self, ids: list[str] | None, patch: dict, group: str = "") -> str:
+        """A change to lights in a few words, for the history: "Color on Desk", "All off",
+        "Look Fire on all lights". ids None (or every light there is) is all lights; group: the
+        name of the group these lights are."""
+        with self.lock:
+            free = self.targets()
+            if group:
+                who, everyone = group, False
+            elif not ids or (len(ids) > 1 and set(free) <= set(ids)):
+                who, everyone = "all lights", True
+            elif len(ids) == 1:
+                who, everyone = (self.devices[ids[0]].name if ids[0] in self.devices else "a light"), False
+            else:
+                who, everyone = f"{len(ids)} lights", False
+        if patch.get("mode") == "effect" or "effect" in patch:
+            fx = patch.get("effect")
+            return f"Look {EFFECTS[fx].name if fx in EFFECTS else fx or 'effect'} on {who}"
+        if "mode" in patch or "color" in patch:
+            return f"Color on {who}"
+        if "on" in patch:
+            state = "on" if patch["on"] else "off"
+            return f"All {state}" if everyone else f"{who} {state}"
+        return f"A change on {who}"
+
+    def remember(self, what: str = "") -> None:
+        """Before a big change by hand (a preset, everything on or off, an effect): how the
+        lights look now, with `what` the change is in a few words, as a step for undo(). The last
+        ten steps are kept, in memory only. Automatic looks and schedules don't: they put back
+        their own. A step before which the lights looked the same as now changed nothing: it goes
+        (the new step takes its words when it has none of its own). A new change ends Redo."""
+        with self.lock:
+            looks, preset = self.looks(), self.config["settings"].get("active_preset", "")
+            gone = None
+            while self._steps and (self._steps[-1].looks, self._steps[-1].preset) == (looks, preset):
+                gone = self._steps.pop()
+            if what or not gone:
+                origin = getattr(self._origin, "text", "")
+                words = (f"{origin}: " if origin else "") + (what or "A change")
+            else:
+                words = gone.what
+            words = words[:80]
+            self._step_seq += 1
+            self._steps.append(Step(looks, preset, words, time.time(), self._step_seq))
+            del self._steps[:-UNDO_STEPS]
+            self._redo.clear()
+
+    def _live_steps(self) -> list[Step]:
+        """The steps Undo can still use: not the newest ones before which the lights look just
+        as they do now (a change that was refused, or made by hand again)."""
+        with self.lock:
+            now = (self.looks(), self.config["settings"].get("active_preset", ""))
+            steps = list(self._steps)
+        while steps and (steps[-1].looks, steps[-1].preset) == now:
+            steps.pop()
+        return steps
 
     def can_undo(self) -> bool:
-        return self._undo is not None
+        return bool(self._live_steps())
+
+    def can_redo(self) -> bool:
+        with self.lock:
+            return bool(self._redo)
+
+    def undo_history(self) -> dict:
+        """What the window shows: "steps" (newest first: what the change was, when, and an id for
+        undo_to) and "redo" (what Redo would bring back, the next one first)."""
+        steps = self._live_steps()
+        with self.lock:
+            redo = [step for _, _, step in reversed(self._redo)]
+        shown = lambda s: {"id": s.id, "what": s.what, "at": s.at}
+        return {"steps": [shown(s) for s in reversed(steps)], "redo": [shown(s) for s in redo]}
 
     def undo(self) -> bool:
-        """The lights as they were before the last big change; undo again to redo it."""
+        """The lights as they were before the newest step; again goes one step further back."""
+        return self.undo_to(None)
+
+    def undo_to(self, step_id: int | None) -> bool:
+        """The lights as they were just before step `step_id` (None: the newest step), which
+        takes back every step after it too. Redo can bring them back, one at a time."""
+        steps = self._live_steps()
         with self.lock:
-            saved = self._undo
-            if saved is None:
+            if step_id is None:
+                at = len(steps) - 1
+            else:
+                at = next((k for k, s in enumerate(steps) if s.id == step_id), -1)
+            if at < 0:
                 return False
-            self._undo = (self.looks(), self.config["settings"].get("active_preset", ""))
-        self.restore_looks(*saved)
+            undone = steps[at:]
+            now = (self.looks(), self.config["settings"].get("active_preset", ""))
+            # (each step can be redone to the lights as they were when the next one began)
+            after = [(n.looks, n.preset) for n in undone[1:]] + [now]
+            self._redo.extend((*a, s) for a, s in reversed(list(zip(after, undone))))
+            del self._redo[:-UNDO_STEPS]
+            self._steps = steps[:at]
+        self.restore_looks(undone[0].looks, undone[0].preset)
+        return True
+
+    def redo(self) -> bool:
+        """One step forward again, after Undo (until a new change is made)."""
+        with self.lock:
+            if not self._redo:
+                return False
+            looks, preset, step = self._redo.pop()
+            now = (self.looks(), self.config["settings"].get("active_preset", ""))
+            self._steps.append(step._replace(looks=now[0], preset=now[1]))
+            del self._steps[:-UNDO_STEPS]
+        self.restore_looks(looks, preset)
         return True
 
     def nudge_brightness(self, delta: int) -> None:
@@ -822,7 +957,7 @@ class DeviceManager:
         """A group's lights on or off, as one change that Undo takes back. How many of its lights
         it left alone (locked), for the window to say."""
         ids, left = self._group_targets(name)
-        self.remember()
+        self.remember(f"{name} {'on' if on else 'off'}")
         self.update(ids, {"on": bool(on)})
         return left
 
@@ -835,7 +970,7 @@ class DeviceManager:
             ids = [i for i in ids if i in self.states and self.states[i].on]
         if ids:
             if undo:
-                self.remember()
+                self.remember(f"Brightness {value}% on {name}")
             self.update(ids, {"brightness": value})
         return left
 
@@ -843,13 +978,12 @@ class DeviceManager:
         """A color or an effect (a patch like {"mode": "color", "color": "#ff8800"}) for the
         group's lights, as one change that Undo takes back."""
         ids, left = self._group_targets(name)
-        self.remember()
+        self.remember(self.describe_change(ids, patch, name))
         self.update(ids, dict(patch))
         return left
 
     def set_power_all(self, on: bool) -> None:
         self.update(None, {"on": on})
-
     def quick_look(self, patch: dict) -> None:
         """A color or a look from the tray: on the lights that are on, as one change; with every
         light off, on all of them (switched on): a click on "Warm white" should give light."""
@@ -1476,7 +1610,7 @@ class DeviceManager:
         """The desktop wallpaper's colors on the lights (Undo like a preset): the colors and a small
         picture of it for the window. The hotkey and the window both come here."""
         colors, img = wallpaper_look.look()
-        self.remember()
+        self.remember("Colors from your wallpaper")
         if not self.light_from_colors(colors):
             raise ValueError("Switch a light on first, then try again")
         return colors, img
@@ -1489,7 +1623,7 @@ class DeviceManager:
             return
         now = self.config["settings"].get("active_preset", "")
         at = names.index(now) + step if now in names else (0 if step > 0 else -1)
-        self.remember()
+        self.remember(f"Preset {names[at % len(names)]}")
         self.apply_preset(names[at % len(names)])
 
     def save_preset(self, name: str, ids: list[str] | None = None) -> None:
@@ -1679,6 +1813,7 @@ class DeviceManager:
                 d["state"] = self.states[dev_id].to_dict()
                 d["hidden"] = dev_id in hidden
                 d["balance"] = self.balance(dev_id)
+                d["keys"] = paintkeys.has_keys(dev)      # (a keyboard whose keys Glowstage knows: My keyboard, paintkeys.py)
                 devices.append(d)
         devices.sort(key=lambda d: (d["group"] != "pc", d["name"].lower()))
         return {

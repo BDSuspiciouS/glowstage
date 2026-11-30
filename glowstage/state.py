@@ -25,6 +25,10 @@ class LightState:
     # "Pulse with the music" (pulse.py): 0 = off, 1..100 = how far the light dips between beats.
     # Old states have none and load as off.
     pulse: int = 0
+    # "My keyboard" (paintkeys.py): the colors painted on a per-key keyboard, by pixel: {"12": "#ff0000"},
+    # and the color of every key that isn't painted. Old states have none and load as a plain dim white.
+    paint: dict = field(default_factory=dict)
+    paint_base: str = "#505050"
 
     @classmethod
     def from_dict(cls, data: dict | None) -> "LightState":
@@ -51,6 +55,8 @@ class LightState:
             self.pulse = int(max(0, min(100, int(self.pulse))))
         except (TypeError, ValueError):     # (a damaged setting means off, it never stops a light from loading)
             self.pulse = 0
+        self.paint = clean_paint(self.paint)
+        self.paint_base = clean_paint_base(self.paint_base)
         return self
 
     @property
@@ -74,3 +80,33 @@ def clean_my_colors(colors) -> list[str]:
         if re.fullmatch(r"#[0-9a-f]{6}", c) and c not in out:
             out.append(c)
     return out[:MY_COLORS_MAX] if len(out) >= MY_COLORS_MIN else []
+
+
+PAINT_BASE = "#505050"      # the color of a key nobody painted: a dim white
+PAINT_MAX = 1024            # the most keys a painted look holds (a keyboard has about a hundred)
+
+
+def clean_paint_base(value) -> str:
+    """The color of the keys that aren't painted: #rrggbb in lower case, else the dim white."""
+    value = str(value or "").strip().lower()
+    return value if re.fullmatch(r"#[0-9a-f]{6}", value) else PAINT_BASE
+
+
+def clean_paint(paint) -> dict[str, str]:
+    """Whatever a saved state holds for the painted keys, made safe: {"pixel number": "#rrggbb"} with a
+    whole pixel number from 0 up, the colors in lower case, in the order of the pixels. Anything else is
+    dropped, and a damaged setting never stops a light from loading: it just means nothing is painted."""
+    if not isinstance(paint, dict):
+        return {}
+    found: dict[int, str] = {}
+    for key, color in paint.items():
+        try:
+            i = int(key) if not isinstance(key, bool) else -1
+        except (TypeError, ValueError):
+            continue
+        color = str(color).strip().lower()
+        if 0 <= i < PAINT_MAX and re.fullmatch(r"#[0-9a-f]{6}", color):
+            found[i] = color
+        if len(found) >= PAINT_MAX:
+            break
+    return {str(i): found[i] for i in sorted(found)}

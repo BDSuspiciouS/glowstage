@@ -230,6 +230,7 @@ class Listening(unittest.TestCase):
 
     def test_only_the_program_is_heard(self):
         win = FakeWindows(descriptions={200: "Spotify"})
+        win.reads = 40                                              # (a fresh start holds back the first half second)
         a, sc = analyzer_with(win)
         self.listen(a, sc)
         self.assertEqual([c.pid for c in win.opened], [200])

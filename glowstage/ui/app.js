@@ -774,6 +774,7 @@ const FX_LOOK = {
   daylight: "linear-gradient(90deg, #ff9a45, #ffe0c7, #ffb06a)",
   weather: "linear-gradient(90deg, #ffd68c, #ffe6b4 30%, #8a9fc0 55%, #6f86b0 70%, #c8ced8)",
   app_color: "linear-gradient(90deg, #5865f2, #1db954 35%, #2f80ed 65%, #ff7139)",
+  windows_accent: "linear-gradient(90deg, #0078d4, #4cc2ff 50%, #0078d4)",
   candle: "linear-gradient(90deg, #6b2200, #ff7a10, #ffc13a, #ff8a14, #7a2800)",
   ocean: "linear-gradient(90deg, #00125a, #0046a0, #0096a5, #d2f6fa 52%, #0096a5, #00125a)",
   lava: "linear-gradient(90deg, #1a0406, #aa0818, #ff6908 35%, #e11478 62%, #aa0818 80%, #1a0406)",
@@ -815,6 +816,11 @@ function fillFor(d) {
   if (live) return live.length > 1 ? `linear-gradient(90deg, ${live.join(", ")})` : live[0];
   const mineFill = fxMineColors(st);
   if (mineFill) return `linear-gradient(90deg in oklch, ${mineFill.join(", ")})`;      // (a look in your own colors)
+  if (st.mode === "effect" && st.effect === "my_keyboard") {      // (the painted keys, side by side)
+    const painted = [...new Set(Object.values(st.paint || {}).filter(c => hexToRgb(c)))].slice(0, 8);
+    if (painted.length > 1) return `linear-gradient(90deg, ${painted.join(", ")})`;
+    return painted[0] || (hexToRgb(st.paint_base) ? st.paint_base : "#505050");
+  }
   if (st.mode === "effect" && FX_LOOK[st.effect]) return FX_LOOK[st.effect];
   // (the Gradient look blends through the hues between its colors, as CSS does in oklch)
   if (st.mode === "effect" && st.effect === "gradient") return `linear-gradient(90deg in oklch, ${st.color}, ${st.color2 || st.color})`;
@@ -1221,6 +1227,7 @@ const PRESET_PALETTES = {
   daylight: ["#ffe6cc", "#ff8a3a", "#ffc27a", "#c2541a"],
   weather: ["#ffd68c", "#8a9fc0", "#6f86b0", "#c8ced8"],
   app_color: ["#5865f2", "#1db954", "#2f80ed", "#ff7139"],
+  windows_accent: ["#0078d4", "#4cc2ff", "#005a9e"],
   fire: ["#ffd25a", "#ff5a00", "#8a1500"], music_fire: ["#ffd25a", "#ff5a00", "#8a1500"],
   aurora: ["#2bff9a", "#2bd3ff", "#8a4bff"], music_aurora: ["#2bff9a", "#2bd3ff", "#8a4bff"],
   music_organ: ["#ff2a2a", "#2aff5a", "#2a6bff"], music_show: ["#00e5ff", "#ff00c8", "#2a4bff", "#ff0040"],
@@ -2307,6 +2314,11 @@ const PREVIEW = {
       return lerp(scaleRgb(ramp(x), 0.85 + 0.15 * noise(u * 2.5 - t * p * 0.2, seed + 5)), sun, 0.55 * Math.exp(-0.5 * ((u - at) / 0.14) ** 2));
     });
   },
+  my_keyboard: (t, n, st) => {   /* the painted keys in a row (a few made-up ones before anything is painted) */
+    const own = Object.entries(st.paint || {}).sort((a, b) => a[0] - b[0]).map(e => hexToRgb(e[1])).filter(Boolean);
+    const list = own.length ? own : ["#ff3b5c", "#ffb03b", "#3bff8a", "#3bc8ff", "#8a5bff"].map(hexToRgb);
+    return Array.from({ length: n }, (_, i) => list[Math.floor(i / n * list.length)]);
+  },
   typing: (t, n, st) => {   /* someone typing: a key every 0.17 s, with pauses between words */
     const c = hexToRgb(st.color), bg = scaleRgb(hexToRgb(st.color2), 0.08), tau = 1.6 * Math.pow(0.12, st.speed / 100);
     const level = new Array(n).fill(0), step = 0.17, last = Math.floor(t / step);
@@ -2336,6 +2348,7 @@ const PREVIEW = {
       : kind === "overcast" ? scaleRgb([112, 134, 166], 0.88 + 0.2 * noise(u(i) * 1.4 + t * 0.02, 91))
       : [140, 144, 151]);
   },
+  windows_accent: (t, n) => Array(n).fill(lerp([0, 120, 212], [76, 194, 255], 0.5 + 0.5 * Math.sin(t * 0.6))),   /* (Windows' blue: the real one shows on the lights) */
   app_color: (t, n) => {   /* the program in front: its color when known, else a slow round of well-known ones */
     const now = S.data && S.data.appColor && S.data.appColor.color, own = ["#5865f2", "#1db954", "#2f80ed", "#ff7139"];
     const k = (t / 3) % own.length, i = Math.floor(k);
@@ -2493,7 +2506,9 @@ function buildEffects() {
   S.fxBuilt = sig;
   const card = e => h("button", {
     class: "fx-card" + (e.group === "music" ? " fx-music" : ""), type: "button", "data-fx": e.id,
-    onclick: () => sendTargets({ mode: "effect", on: true, effect: e.id }, "fx"),
+    onclick: () => e.id === PAINT_ID      // (My keyboard goes to the keyboards only)
+      ? send(paintKeyboards().map(d => d.id), { mode: "effect", on: true, effect: e.id }, "fx", !!S.selected)
+      : sendTargets({ mode: "effect", on: true, effect: e.id }, "fx"),
   }, h("canvas", { height: "14" }), h("span", { class: "fx-name", text: e.name, title: e.name }));
   const anim = S.data.effects.filter(e => e.group !== "music" && e.group !== "game" && e.group !== "timer");
   const music = S.data.effects.filter(e => e.group === "music");
@@ -2619,9 +2634,11 @@ function renderEffects() {
     : fx.id === "screen_sound" ? `Follows your screen, and every shot or explosion in the game flashes the lights on the side it came from. Listening to ${audio.device || "your PC's sound output"}.`
     : fx.id === "daylight" ? sunNote(S.data.sun)
     : fx.id === "weather" ? "Your room shows the weather outside: warm light when it's sunny, soft shade drifting when it's partly cloudy, grey-blue when overcast, rain, snow or a thunderstorm when it comes, and pale white in fog. Dimmer and bluer at night, a touch bluer in the cold and warmer in the heat."
+    : fx.id === "windows_accent" ? "Your lights take Windows' own accent color, the one of the Start menu and the taskbar. Change it in Windows (Settings, Personalization, Colors), or let Windows pick it from your wallpaper, and your lights glide over to the new one within a few seconds."
     : fx.id === "app_color" ? "Your lights take the color of the program you're in: Discord's blurple while you chat, Spotify's green, VS Code's blue. Other programs show the main color of their own icon. When you switch programs the color glides over, and nothing flashes. Glowstage looks at which program is in front a few times a second while this runs, and keeps and sends nothing."
     : fx.id === "gradient" ? "A still blend from the first color to the second along each light, through the colors between them. With Flow on, one blend runs across your whole setup and every light takes the part where it stands."
     : fx.id === "typing" ? "Every key you press lights up and sends a ripple across your keyboard; your other lights glow where the key sits, left to right. Speed sets how quickly it fades. Glowstage only looks at which key is down while this runs, keeps that for three seconds, and saves and sends nothing."
+    : fx.id === "my_keyboard" ? "Your keyboard shows the colors you paint on its keys, and the keys you don't paint show the color you choose for them. Brightness, the night limit and the lights for Caps Lock, the volume and your timers work as always."
     : fx.id === "candle" ? "A candle flame on every light, each one flickering on its own, with a gust now and then that makes it dip and recover. Speed sets how lively the flame is."
     : fx.id === "ocean" ? "Slow waves of deep blue and teal roll along your lights, with a little foam on the crests. With Flow on, the waves roll across your whole setup."
     : fx.id === "lava" ? "Warm blobs of red, orange and magenta drift, merge and part on a dark background. It uses its own colors. With Flow on, the blobs wander across your whole setup."
@@ -2645,6 +2662,8 @@ function renderEffects() {
   renderScreenPick(fx);
   renderWeatherPick(fx);
   renderAppColorPick(fx);
+  renderPaintCard();
+  renderPaintRow();
 }
 
 /* The app you're in: the program in front and its color, and what other programs get. */
@@ -2658,6 +2677,215 @@ function renderAppColorPick(fx) {
   if (document.activeElement !== other) other.value = a.other || "icon";
   pick.hidden = a.other !== "color";
   if (document.activeElement !== pick && a.pick) pick.value = a.pick;
+}
+
+/* ---- My keyboard: paint the keys of a per-key keyboard (glowstage/paintkeys.py) ----
+   The look "My keyboard" is offered for lights the app knows the keys of (their snapshot says keys: true). The painted colors
+   are the light's own state: paint ({"pixel": "#rrggbb"}) and paint_base (the color of the keys nobody painted). */
+
+const PAINT_ID = "my_keyboard";
+const PAINT_SHORT = { "Print Screen": "PrtSc", "Scroll Lock": "ScrLk", Backspace: "Bksp", Insert: "Ins", Delete: "Del", "Page Up": "PgUp",
+  "Page Down": "PgDn", "Caps Lock": "Caps", "Left Shift": "Shift", "Right Shift": "Shift", "Left Ctrl": "Ctrl", "Right Ctrl": "Ctrl",
+  "Left Win": "Win", "Right Win": "Win", "Left Alt": "Alt", "Right Alt": "Alt", Up: "↑", Down: "↓", Left: "←", Right: "→" };
+const paintShort = label => /^Extra light/.test(label) ? "•" : PAINT_SHORT[label] || label;
+/** The lights the panel is for that have keys. */
+const paintKeyboards = () => targetIds().map(byId).filter(d => d && d.keys);
+/** ... and run "My keyboard" now (they are the ones to paint). */
+const paintRunners = () => paintKeyboards().filter(d => d.state.mode === "effect" && d.state.effect === PAINT_ID);
+/** Black or white writing for a key of this color. */
+const paintInk = hex => { const c = hexToRgb(hex) || [0, 0, 0]; return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2] > 140 ? "#111" : "#fff"; };
+
+/** The card of the look shows only while a light that has keys is among the lights the panel is for. */
+function renderPaintCard() {
+  const card = document.querySelector(`#fx-grid [data-fx="${PAINT_ID}"]`);
+  if (card) card.hidden = !paintKeyboards().length;
+}
+
+/** The button that opens the keys, for each keyboard that runs the look. */
+function renderPaintRow() {
+  const list = paintRunners(), box = $("#fx-paint"), holder = $("#fx-paint-list");
+  box.hidden = !list.length;
+  if (!list.length) return;
+  const sig = JSON.stringify(list.map(d => [d.id, d.name]));
+  if (holder.dataset.sig === sig) return;
+  holder.dataset.sig = sig;
+  fill(holder, list.map(d => h("button", { class: "btn", type: "button", text: list.length > 1 ? `Paint ${d.name}…` : "Paint the keys…",
+    onclick: () => openPaintKeys(d.id) })));
+}
+
+/** The key to move to from `cur` with an arrow key (the next in that row, or the nearest in the row above or below); null at the edge. */
+function paintNeighbour(keys, cur, dx, dy) {
+  const mid = k => [k.x + k.w / 2, k.y + k.h / 2], [cx, cy] = mid(cur);
+  let best = null, bestScore = Infinity;
+  for (const k of keys) {
+    if (k === cur) continue;
+    const [x, y] = mid(k), ox = (x - cx) * dx, oy = (y - cy) * dy;
+    if (dx ? !(ox > 0.2 && Math.abs(y - cy) < 0.6) : !(oy > 0.3)) continue;
+    const score = dx ? ox : oy * 4 + Math.abs(x - cx);
+    if (score < bestScore) { best = k; bestScore = score; }
+  }
+  return best;
+}
+
+async function openPaintKeys(id) {
+  const dev = byId(id);
+  if (!dev) return;
+  const r = await callRaw("paint_keys", id);
+  if (!r || r.ok === false) { toast((r && r.error) || "Couldn't read the keys of that keyboard", true); return; }
+  const map = r.result;
+  const own = { ...(dev.state.paint || {}) };          // the painted keys: pixel number -> #rrggbb
+  const view = { color: S.paintColor || ((S.data.settings || {}).recent_colors || [])[0] || "#ff3b5c", tool: "paint", down: false, last: null,
+    base: hexToRgb(dev.state.paint_base) ? dev.state.paint_base : "#505050", focus: map.keys.length ? map.keys[0].pixel : null };
+  const els = new Map(), byPixel = new Map(map.keys.map(k => [k.pixel, k]));
+  const status = h("p", { class: "hint paint-status", role: "status" });
+  const say = text => { status.textContent = text; };
+  const colorOf = pixel => own[pixel] || view.base;
+  const commit = () => send([id], { paint: { ...own } }, "paint:" + id, true);       // (while you paint: a few times a second, the keyboard follows)
+  const draw = pixel => {
+    const el = els.get(pixel);
+    if (!el) return;
+    const c = colorOf(pixel);
+    el.style.background = c;
+    el.style.color = paintInk(c);
+    el.title = `${byPixel.get(pixel).label}: ${own[pixel] ? c : "not painted, " + c}`;
+  };
+  const drawAll = () => { for (const k of map.keys) draw(k.pixel); };
+
+  const colorInput = h("input", { type: "color", value: view.color, "aria-label": "Color to paint with" });
+  colorInput.addEventListener("input", () => { view.color = colorInput.value; S.paintColor = view.color; });
+  colorInput.addEventListener("change", () => { rememberColor(colorInput.value); drawRecent(); });
+  const tools = [["paint", "Paint"], ["erase", "Erase"], ["pick", "Pick from a key"]];
+  const toolButtons = new Map(tools.map(([key, name]) => [key, h("button", { type: "button", role: "radio", "aria-checked": String(key === view.tool), text: name,
+    onclick: () => setTool(key) })]));
+  const toolBox = h("div", { class: "seg paint-tools", role: "radiogroup", "aria-label": "What a click on a key does" }, [...toolButtons.values()]);
+  function setTool(key) {
+    view.tool = key;
+    for (const [k, b] of toolButtons) b.setAttribute("aria-checked", String(k === key));
+    rovingRadios(toolBox);
+  }
+  rovingRadios(toolBox);
+
+  const touch = pixel => {                             // one key, with the tool in hand; whether anything changed
+    if (view.tool === "pick") {
+      view.color = colorOf(pixel); colorInput.value = view.color; S.paintColor = view.color; setTool("paint");
+      say(`Picked ${view.color} from ${byPixel.get(pixel).label}`);
+      return false;
+    }
+    if (view.tool === "erase") { if (!(pixel in own)) return false; delete own[pixel]; }
+    else { if (own[pixel] === view.color) return false; own[pixel] = view.color; }
+    draw(pixel);
+    return true;
+  };
+  const touchMany = (pixels, what) => {
+    if (view.tool === "pick") { say("Choose Paint or Erase first"); return; }
+    let changed = false;
+    for (const p of pixels) changed = touch(p) || changed;
+    if (changed) { commit(); say(`${view.tool === "erase" ? "Cleared" : "Painted"} ${what}`); }
+  };
+
+  const recent = h("div", { class: "paint-recent" });
+  function drawRecent() {
+    fill(recent, ...((S.data.settings || {}).recent_colors || []).map(c => h("button", {
+      class: "swatch", type: "button", title: c, "aria-label": `Paint with ${c}`, style: `background:${c}`,
+      onclick: () => { view.color = c; colorInput.value = c; S.paintColor = c; setTool("paint"); say(`Painting with ${c}`); } })));
+    recent.hidden = !recent.children.length;
+  }
+  drawRecent();
+  const pipette = "EyeDropper" in window ? h("button", { class: "btn btn-sm", type: "button", text: "Pick from screen", onclick: async () => {
+    let picked;
+    try { picked = (await new EyeDropper().open()).sRGBHex; } catch { return; }
+    const rgb = hexToRgb(picked) || (String(picked).match(/\d+/g) || []).slice(0, 3).map(Number);
+    if (rgb.length !== 3) return;
+    view.color = rgbToHex(rgb); colorInput.value = view.color; S.paintColor = view.color; rememberColor(view.color); drawRecent(); setTool("paint");
+  } }) : null;
+
+  const everyKey = map.keys.map(k => k.pixel);
+  const groupRow = h("div", { class: "paint-groups", role: "group", "aria-label": "Groups of keys" },
+    map.groups.map(g => h("button", { class: "btn btn-sm", type: "button", text: g.name, "aria-label": `${g.name}: paint these keys`,
+      onclick: () => touchMany(g.pixels, g.name.toLowerCase()) })),
+    h("button", { class: "btn btn-sm", type: "button", text: "Fill all", "aria-label": "Fill all keys with the chosen color",
+      onclick: () => touchMany(everyKey, "all keys") }),
+    h("button", { class: "btn btn-sm btn-quiet", type: "button", text: "Clear all", "aria-label": "Clear all painted keys",
+      onclick: () => { if (!Object.keys(own).length) return; for (const k of Object.keys(own)) delete own[k]; drawAll(); commit(); say("Every key is back to the base color"); } }));
+
+  const board = h("div", { class: "paint-board", role: "group", "aria-label": "Keyboard, a button for each key. Arrow keys move, Space paints",
+    style: `aspect-ratio: ${map.width} / ${map.height}` });
+  for (const k of map.keys) {
+    const el = h("button", { class: "paint-key", type: "button", "data-pixel": String(k.pixel), "aria-label": k.label,
+      tabindex: k.pixel === view.focus ? "0" : "-1",
+      style: `left:${k.x / map.width * 100}%;top:${k.y / map.height * 100}%;width:${k.w / map.width * 100}%;height:${k.h / map.height * 100}%` },
+      h("span", { class: "paint-key-text", "aria-hidden": "true", text: paintShort(k.label) }));
+    els.set(k.pixel, el);
+    board.append(el);
+  }
+  drawAll();
+  const focusKey = pixel => {                          // one tab stop for the whole board: the key that has the focus
+    const was = els.get(view.focus), el = els.get(pixel);
+    if (was) was.tabIndex = -1;
+    view.focus = pixel;
+    el.tabIndex = 0;
+    el.focus();
+  };
+  const keyAt = (x, y) => {
+    const el = document.elementFromPoint(x, y), key = el && el.closest && el.closest(".paint-key");
+    return key && board.contains(key) ? Number(key.dataset.pixel) : null;
+  };
+  const stroke = e => {                                // (a fast drag skips between two moves: the keys on the way are painted too)
+    const from = view.at, to = [e.clientX, e.clientY];
+    view.at = to;
+    const steps = from ? Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / 6)) : 1;
+    let changed = false;
+    for (let i = 1; i <= steps; i++) {
+      const pixel = from ? keyAt(from[0] + (to[0] - from[0]) * i / steps, from[1] + (to[1] - from[1]) * i / steps) : keyAt(to[0], to[1]);
+      if (pixel == null || pixel === view.last) continue;
+      view.last = pixel;
+      changed = touch(pixel) || changed;
+    }
+    if (changed) commit();
+  };
+  board.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    const pixel = keyAt(e.clientX, e.clientY);
+    if (pixel == null) return;
+    e.preventDefault();                                // (no text selection, no drag of a button)
+    view.down = true; view.last = null; view.at = null;
+    focusKey(pixel);
+    stroke(e);
+  });
+  board.addEventListener("pointermove", e => { if (view.down) stroke(e); });
+  const end = () => { view.down = false; view.last = null; view.at = null; };
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
+  board.addEventListener("click", e => {               // (Space or Enter on a key; a mouse click was painted on pointerdown)
+    const key = e.target.closest(".paint-key");
+    if (!key || e.detail !== 0) return;
+    const pixel = Number(key.dataset.pixel);
+    if (touch(pixel)) { commit(); say(`${view.tool === "erase" ? "Cleared" : "Painted"} ${byPixel.get(pixel).label}`); }
+  });
+  board.addEventListener("keydown", e => {
+    const move = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] }[e.key];
+    const key = e.target.closest(".paint-key");
+    if (!move || !key || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    const next = paintNeighbour(map.keys, byPixel.get(Number(key.dataset.pixel)), move[0], move[1]);
+    if (next) focusKey(next.pixel);
+  });
+
+  const baseInput = h("input", { type: "color", value: view.base, "aria-label": "Color of the keys you don't paint" });
+  baseInput.addEventListener("input", () => { view.base = baseInput.value; drawAll(); send([id], { paint_base: view.base }, "paintbase:" + id, true); });
+
+  openModal({
+    title: "Paint your keyboard", wide: true, ok: "Done", cancel: false,
+    body: h("div", { class: "paint" },
+      h("p", { class: "hint", text: "Pick a color, then click or drag over the keys. The keyboard follows as you paint." }),
+      h("div", { class: "paint-bar" },
+        h("label", { class: "color-well" }, colorInput, h("span", { text: "Color" })), pipette, toolBox),
+      recent, groupRow, board,
+      h("div", { class: "paint-bar" }, h("label", { class: "color-well" }, baseInput, h("span", { text: "Keys you don't paint" }))),
+      status),
+    onClose: () => { window.removeEventListener("pointerup", end); window.removeEventListener("pointercancel", end); S.quietUntil = 0; refresh(true); },
+  });
+  setTimeout(() => { const el = els.get(view.focus); if (el) el.focus(); }, 40);
 }
 
 /* Weather outside: what it asks and where, the weather now, and a town to look up. The matches live only
@@ -3154,22 +3382,75 @@ function trapFocus(e) {
 }
 
 function toast(msg, isError = false, action = null) {
+  const actions = [].concat(action || []);        // (one button, or a few: Undo and History)
   const t = h("div", { class: "toast" + (isError ? " is-error" : ""), role: isError ? "alert" : "status" },
     h("span", { text: msg }),
-    action ? h("button", { class: "toast-action", type: "button", text: action.label,
-      onclick: () => { t.remove(); action.run(); } }) : null);
+    ...actions.map(a => h("button", { class: "toast-action", type: "button", text: a.label,
+      onclick: () => { t.remove(); a.run(); } })));
   $("#toasts").append(t);
-  setTimeout(() => t.remove(), isError ? 6000 : action ? 6000 : 2600);
+  setTimeout(() => t.remove(), isError ? 6000 : actions.length ? 6000 : 2600);
 }
 
-/** A toast for a big change, with Undo: back to the lights as they were before it. */
+/* ===== Undo: back through the last ten big changes, one at a time ===== */
+
+/** The history the app keeps: {steps: newest first, redo: what Redo brings back, next first}. */
+const undoHistory = () => (S.data && S.data.history) || { steps: [], redo: [] };
+const stepTime = at => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+/** One step back (again: one further). The toast then offers Undo again, Redo and the history. */
 const undoNow = async () => {
   S.undoReady = false;
   const done = await callDone("undo");
-  S.quietUntil = 0; refresh(true);
-  if (done) toast("Your lights are back as they were");
+  S.quietUntil = 0;
+  await refresh(true);
+  if (!done) return;
+  const hist = undoHistory(), more = [];
+  if (hist.steps.length) more.push({ label: "Undo again", run: undoNow });
+  if (hist.redo.length) more.push({ label: "Redo", run: redoNow });
+  if (hist.steps.length || hist.redo.length) more.push({ label: "History", run: openHistory });
+  toast("Your lights are back as they were", false, more);
 };
-const undoable = msg => { S.undoReady = true; toast(msg, false, { label: "Undo", run: undoNow }); };
+const redoNow = async () => {
+  const done = await callDone("redo");
+  S.quietUntil = 0;
+  await refresh(true);
+  if (done) toast("Your lights are as they were after it", false, undoHistory().steps.length ? { label: "Undo", run: undoNow } : null);
+};
+/** Back to just before one step of the history, which takes back every step after it too. */
+const undoTo = async step => {
+  const done = await callDone("undo_to", step.id);
+  S.quietUntil = 0;
+  await refresh(true);
+  if (done) toast(`Your lights are back as they were before “${step.what}”`);
+};
+const undoable = msg => {
+  S.undoReady = true;
+  const actions = [{ label: "Undo", run: undoNow }];
+  if (undoHistory().steps.length) actions.push({ label: "History", run: openHistory });   // (this change makes two)
+  toast(msg, false, actions);
+};
+
+/** The last big changes, newest first: choose one to put the lights back as they were just before it. */
+async function openHistory() {
+  await refresh(true);
+  const hist = undoHistory();
+  const row = (step, label, run) => h("button", { class: "history-row", type: "button", role: "listitem",
+    onclick: () => { closeModal(); run(); } },
+    h("span", { class: "history-what", text: step.what }),
+    h("span", { class: "history-time", text: `${stepTime(step.at)} · ${label}` }));
+  const body = !hist.steps.length && !hist.redo.length
+    ? h("p", { class: "hint", text: "Nothing to go back to yet. Your last ten big changes show up here." })
+    : h("div", {},
+      hist.redo.length ? h("div", {},
+        h("h3", { class: "keys-head", text: "Undone" }),
+        h("div", { class: "history-list", role: "list" }, row(hist.redo[0], "Redo it", redoNow)),
+        hist.redo.length > 1 ? h("p", { class: "hint", text: `${hist.redo.length - 1} more after it: redo again for the next one.` }) : null) : null,
+      h("h3", { class: "keys-head", text: "Changes you made" }),
+      hist.steps.length ? h("p", { class: "hint", text: "Newest first. Choose one to put your lights back as they were just before it." }) : null,
+      h("div", { class: "history-list", role: "list" }, ...hist.steps.map(st => row(st, "Go back to before it", () => undoTo(st)))));
+  openModal({ title: "Undo history", body, ok: "Close", cancel: false, onOk: () => true });
+}
+/* ===== end of Undo ===== */
 
 /* ============================== wiring ============================== */
 
@@ -3422,6 +3703,8 @@ function searchItems() {
   add(0, runningShow().length ? "Stop the light show" : "Start the light show", () => $("#show-start").click());
   // (the window can't ask the app whether there is something to undo: it knows what it just offered Undo for)
   if (d.canUndo === undefined ? S.undoReady : d.canUndo) add(0, "Undo", undoNow);
+  if ((d.history || {}).redo && d.history.redo.length) add(0, "Redo", redoNow);
+  if (undoHistory().steps.length || undoHistory().redo.length) add(0, "Undo history", openHistory, "steps back earlier changes undone redo list");
   for (const g of d.groups || []) {       // (only found when you type: 24 more lines would crowd the first view)
     if (!myGroupIds(g).length) continue;
     add(0, `${g.name} on`, () => switchMyGroup(g.name, true)).quiet = true;
@@ -3431,10 +3714,10 @@ function searchItems() {
   add(0, "Keyboard shortcuts", openKeys, "keys hotkeys help list ?");
   for (const p of d.presets || []) add(1, p.name, () => applyPreset(p));
   for (const l of visible()) add(2, l.name, () => selectStrip(l.id, false));
-  for (const e of (d.effects || []).filter(e => e.group !== "timer")) add(3, e.name, () => {   // (the breathing look only runs from its exercise)
+  for (const e of (d.effects || []).filter(e => e.group !== "timer" && (e.id !== PAINT_ID || visible().some(l => l.keys)))) add(3, e.name, () => {   // (the breathing look only runs from its exercise; My keyboard only with a keyboard)
     S.selected = null;                                  // (every light, as with all lights chosen in Color & effects)
     sendTargets({ mode: "effect", on: true, effect: e.id }, "fx");
-    toast(`${e.name} is on for all lights`);
+    toast(e.id === PAINT_ID ? `${e.name} is on` : `${e.name} is on for all lights`);
   });
   for (const [name, page] of [["Home", "home"], ["Presets", "presets"], ["Light show", "show"], ["Setup", "setup"]]) {
     add(4, name, () => go(page));
@@ -3459,7 +3742,7 @@ function commandContext() {
     presets: (d.presets || []).map(p => p.name),
     groups: (d.groups || []).filter(g => myGroupIds(g).length).map(g => ({ name: g.name })),
     lights: visible().map(l => ({ id: l.id, name: l.name, group: l.group === "pc" ? "pc" : "room" })),
-    effects: (d.effects || []).filter(e => e.group !== "timer").map(e => ({ id: e.id, name: e.name, group: e.group })),
+    effects: (d.effects || []).filter(e => e.group !== "timer" && (e.id !== PAINT_ID || visible().some(l => l.keys))).map(e => ({ id: e.id, name: e.name, group: e.group })),
     showOn: runningShow().length > 0,
     focus: { lastWork: last.work, lastRest: last.rest },
   };
@@ -3803,7 +4086,7 @@ function bindSearch() {
 
 /* ===== keys in the window ===== */
 /* With the window in front and no text field in use: 1-9 a preset, L all on or off, S the light
-   show, + and - brightness, N the sleep timer, Z undo, ? the list of keys. */
+   show, + and - brightness, N the sleep timer, Z undo (Shift+Z redo), H the history, ? the list of keys. */
 
 const WINDOW_KEYS = [
   ["Ctrl+K", "Search presets, lights, effects and settings, or say what to do"],
@@ -3812,7 +4095,9 @@ const WINDOW_KEYS = [
   ["S", "Start or stop the light show"],
   ["+  −", "Every light that is on brighter or darker"],
   ["N", "Sleep timer"],
-  ["Z", "Undo"],
+  ["Z", "Undo (again: one step further back)"],
+  ["Shift+Z", "Redo"],
+  ["H", "The history of your last changes"],
   ["Esc", "Close a window or the color panel"],
   ["?", "This list"],
 ];
@@ -3856,7 +4141,9 @@ function windowKey(e) {
   } else if (k === "l") $("#all-power").click();
   else if (k === "s") $("#show-start").click();
   else if (k === "n") openSleepTimer();
+  else if (k === "z" && e.shiftKey) { if (undoHistory().redo.length) redoNow(); else toast("There's nothing to redo"); }
   else if (k === "z") { if (S.data.canUndo || S.undoReady) undoNow(); else toast("There's nothing to undo"); }
+  else if (k === "h") openHistory();
   else if (nudging) nudgeAll(k === "+" || k === "=" ? 10 : -10);
   else if (k === "?") openKeys();
   else return;

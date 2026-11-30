@@ -48,12 +48,13 @@ class Undo(Base):
         self.assertTrue(self.m.undo())
         self.assertEqual(self.look(), before)
 
-    def test_undo_twice_is_redo(self):
+    def test_redo_brings_it_back(self):
         self.m.remember()
         self.m.apply_preset("Warm white")
         after = self.look()
         self.m.undo()
-        self.m.undo()
+        self.assertFalse(self.m.undo())                 # (one step only: nothing further back)
+        self.m.redo()
         self.assertEqual(self.look(), after)
         self.assertEqual(self.m.config["settings"]["active_preset"], "Warm white")
 

@@ -251,7 +251,7 @@ class Presets(Base):
         self.assertTrue(self.m.undo())
         self.assertEqual(self.look("bedside")["brightness"], 10)
         self.assertEqual([self.look(i)["on"] for i in self.free()], [True] * 4)
-        self.m.undo()                                                       # (and redo)
+        self.m.redo()                                                       # (and redo)
         self.assertEqual(self.look("bedside")["brightness"], 10)
         self.assertEqual([self.look(i)["on"] for i in self.free()], [False] * 4)
 

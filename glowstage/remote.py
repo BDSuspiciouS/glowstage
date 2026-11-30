@@ -74,6 +74,7 @@ LOOKS = (
     ("fireworks", ("#05051a", "#ff3c5a", "#ffd24a", "#3cb4ff")),
     ("daylight", ("#ffe6cc", "#ff8a3a", "#ffc27a")),
     ("weather", ("#ffd98a", "#7fa6d6", "#5b6d8c")),
+    ("windows_accent", ("#0078d4", "#4cc2ff", "#005a9e")),
     ("app_color", ("#5865f2", "#1db954", "#0078d4")),
     ("screen", ("#3a6bff", "#ff8a3a", "#2bd3c4")),
 )
@@ -365,6 +366,10 @@ class Remote:
         return out
 
     def act(self, req: dict) -> None:
+        with self.manager.origin("From your phone"):      # (the words of the Undo step say where it came from)
+            return self._act(req)
+
+    def _act(self, req: dict) -> None:
         m, what = self.manager, str(req.get("do", ""))
         if what == "light_color":
             return self._light_color(req)
@@ -381,7 +386,8 @@ class Remote:
         if what == "findme":
             return self._find_me()
         if what in ("power", "preset", "show"):
-            m.remember()                      # (undo works for the phone's changes too)
+            m.remember({"power": "All on" if req.get("on") else "All off", "preset": f"Preset {req.get('name', '')}",
+                        "show": "Light show"}[what])    # (undo works for the phone's changes too)
         if what == "power":
             m.set_power_all(bool(req.get("on")))
         elif what == "brightness":
@@ -424,6 +430,10 @@ class Remote:
             raise ValueError("Unknown action")
 
     def photo(self, data: bytes) -> list[str]:
+        with self.manager.origin("From your phone"):
+            return self._photo(data)
+
+    def _photo(self, data: bytes) -> list[str]:
         """A photo from the phone: its main colors on the lights that are on, left to right as
         they stand on the stage, like Presets → From a picture in the window (Undo puts the
         lights back). The colors, for the phone to show."""
@@ -433,7 +443,7 @@ class Remote:
         colors = palette.main_colors(img)
         if not m.any_on():          # (checked before remember(): a refused photo keeps the last undo)
             raise ValueError("Switch a light on first, then try again")
-        m.remember()
+        m.remember("Colors from a photo")
         m.light_from_colors(colors)
         return colors
 
@@ -450,7 +460,7 @@ class Remote:
             raise ValueError("That light isn't answering")
         if not isinstance(color, str) or not HEX.fullmatch(color):
             raise ValueError("A color looks like #ff8800")
-        m.remember()
+        m.remember(m.describe_change([dev_id], {"mode": "color"}))
         m.update([dev_id], {"on": True, "mode": "color", "color": color.lower()}, by_hand=True)
 
     def _lit_ids(self) -> list[str]:
@@ -465,7 +475,7 @@ class Remote:
         ids = self._lit_ids()
         if not ids:                 # (checked before remember(): a refused change keeps the last undo)
             raise ValueError("Switch a light on first, then try again")
-        m.remember()
+        m.remember(m.describe_change(ids, patch))
         m.update(ids, patch)
 
     def _act_look(self, what: str, req: dict) -> None:
@@ -486,7 +496,7 @@ class Remote:
         if what not in FOCUS_ACTIONS:
             raise ValueError("Unknown focus action")
         if what == "start":
-            m.remember()                      # (the work light is a preset: Undo brings the lights back)
+            m.remember("Focus timer")         # (the work light is a preset: Undo brings the lights back)
             m.focus.start_last()
         elif what == "skip":
             m.focus.skip()
@@ -506,7 +516,7 @@ class Remote:
             raise ValueError("There's no such pattern")
         if isinstance(minutes, bool) or minutes not in LENGTHS:
             raise ValueError("Choose 1, 3, 5 or 10 minutes")
-        m.remember()                      # (the calm look is a change by hand: Undo brings the lights back)
+        m.remember("Breathing exercise")  # (the calm look is a change by hand: Undo brings the lights back)
         m.breathe.start(pattern_id(pattern) or c["pattern"], minutes, c["color"], c["group"])
 
     def _act_sound(self, req: dict) -> None:
@@ -537,6 +547,10 @@ class Remote:
     def link(self, parts: list[str]) -> tuple[int, dict]:
         """An action link, /do/<action>[/<value>]: the same calls as the tray and the hotkeys
         (so Undo covers it too). Gives the HTTP status and the answer."""
+        with self.manager.origin("From a link"):          # (the words of the Undo step say where it came from)
+            return self._link(parts)
+
+    def _link(self, parts: list[str]) -> tuple[int, dict]:
         m = self.manager
         while parts and parts[-1] == "":
             parts = parts[:-1]                      # (a slash at the end is fine)
@@ -555,8 +569,9 @@ class Remote:
             elif action in ("brighter", "darker"):
                 m.nudge_brightness(LINK_STEP if action == "brighter" else -LINK_STEP)
             else:
-                m.remember()
-                m.set_power_all(not m.any_on() if action == "toggle" else action == "on")
+                on = not m.any_on() if action == "toggle" else action == "on"
+                m.remember("All on" if on else "All off")
+                m.set_power_all(on)
         elif action == "preset" and len(args) == 1:
             names = m.preset_names()
             if args[0] not in names:        # typed by hand ("cozy" for Cozy): any case will do
@@ -564,13 +579,13 @@ class Remote:
                 if len(same) != 1:
                     return fail(404, f"No preset called {args[0]}")
                 args = same
-            m.remember()
+            m.remember(f"Preset {args[0]}")
             m.apply_preset(args[0])
         elif action == "brightness" and len(args) == 1:
             value = number(args[0])
             if value is None or value > 100:
                 return fail(400, "Brightness goes from 0 to 100")
-            m.remember()
+            m.remember(f"Brightness {value}%")
             m.set_brightness_on(value)              # (0 is the lowest light, not off)
         elif action == "color" and len(args) == 1:
             if not HEX.fullmatch("#" + args[0]):
@@ -598,7 +613,7 @@ class Remote:
         elif action == "resume" and not args:
             m.automations.resume()
         elif action == "show" and len(args) == 1 and args[0] in ("start", "stop"):
-            m.remember()
+            m.remember("Light show " + ("on" if args[0] == "start" else "off"))
             m.start_show() if args[0] == "start" else m.stop_show()
         elif action == "sleep" and len(args) == 1:
             if args[0] == "cancel":
@@ -691,7 +706,8 @@ class Remote:
                 raise ValueError("on must be true or false")
             if mine:
                 return m.set_group_power(mine, on)       # (remembers the lights itself, once the group is known to have some)
-            m.remember()                      # (one change, one undo)
+            m.remember(f"{'PC' if group == 'pc' else 'Room'} lights {'on' if on else 'off'}" if what == "group"
+                       else m.describe_change([dev_id], {"on": on}))      # (one change, one undo)
             if what == "group":
                 m.set_power_group(group, on)
             else:

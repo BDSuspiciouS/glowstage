@@ -817,7 +817,7 @@ class HomeAssistant:
                     return False
             was_on = any(m.states[i].on for i in ids)
         if "mode" in patch or patch.get("on") != was_on and "on" in patch:
-            m.remember()            # (Undo covers a color, a look or a switch; a brightness slider isn't a step)
+            m.remember("From Home Assistant: " + m.describe_change(ids if dev_id is not None else None, patch))   # (Undo covers a color, a look or a switch; a brightness slider isn't a step)
         m.update(ids, patch, by_hand=dev_id is not None)
         return True
 

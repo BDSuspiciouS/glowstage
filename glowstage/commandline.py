@@ -89,6 +89,23 @@ class Command:
     def to_dict(self) -> dict:
         return {f.name: getattr(self, f.name) for f in fields(self) if getattr(self, f.name) is not None}
 
+    def words(self) -> str:
+        """The command as it would be typed, for the history Undo keeps: "Command: --off --group room"."""
+        parts = []
+        if self.preset:
+            parts.append(f'--preset "{self.preset}"' if " " in self.preset else f"--preset {self.preset}")
+        if self.power:
+            parts.append("--" + self.power)
+        if self.brightness is not None:
+            parts.append(f"--brightness {self.brightness}")
+        if self.color:
+            parts.append(f"--color {self.color}")
+        if self.effect:
+            parts.append(f'--effect "{self.effect}"' if " " in self.effect else f"--effect {self.effect}")
+        if self.group:
+            parts.append(f'--group "{self.group}"' if " " in self.group else f"--group {self.group}")
+        return "Command: " + " ".join(parts)
+
     @classmethod
     def from_dict(cls, data) -> "Command":
         """From a file: checked again, since a file can be edited by hand. Bad parts are dropped."""
@@ -359,7 +376,7 @@ def _change(m, command: Command) -> bool:
     def change() -> None:       # (one Undo step for the whole command: remembered before the first change)
         nonlocal changed
         if not changed:
-            m.remember()
+            m.remember(command.words())
             changed = True
 
     if command.preset:

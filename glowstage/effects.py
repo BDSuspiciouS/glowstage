@@ -7,10 +7,11 @@ import bisect
 import functools
 import math
 import random
+import time
 
 import numpy as np
 
-from . import appcolor, breathe, keys, show, sun
+from . import appcolor, breathe, keys, paintkeys, show, sun
 from .audio import quiet
 from .colors import RGB, hex_to_rgb, hsv, kelvin_to_rgb, lerp, scale
 from .elite import LENGTH as ED_LENGTH
@@ -1140,6 +1141,58 @@ class Daylight(Effect):
 
     def render(self, t, n, st, mem, ctx):
         return [sun.color()] * n
+
+
+_ACCENT: list = [-1e9, None]           # (when Windows was last asked, the color it gave)
+ACCENT_FALLBACK: RGB = (255, 214, 170)  # a warm white when Windows has no accent color to give
+
+
+def parse_accent(value) -> RGB | None:
+    """Windows keeps the accent color as one number, alpha-blue-green-red from high to low."""
+    try:
+        v = int(value) & 0xFFFFFFFF
+    except (TypeError, ValueError):
+        return None
+    return (v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF)
+
+
+def accent_color(now: float | None = None, read=None) -> RGB:
+    """Windows' accent color (Settings → Personalization → Colors), asked at most every few seconds
+    however many lights show it. `read` gives the raw number (the registry; a fake in tests)."""
+    now = time.monotonic() if now is None else now
+    if now - _ACCENT[0] >= 2.0 or _ACCENT[1] is None:
+        _ACCENT[0] = now
+        try:
+            if read is None:
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM") as key:
+                    raw = winreg.QueryValueEx(key, "AccentColor")[0]
+            else:
+                raw = read()
+            _ACCENT[1] = parse_accent(raw) or ACCENT_FALLBACK
+        except (OSError, ImportError, ValueError):
+            _ACCENT[1] = ACCENT_FALLBACK
+    return _ACCENT[1]
+
+
+class WindowsAccent(Effect):
+    """Your lights in Windows' own accent color, the one of the Start menu and the taskbar: change it
+    in Windows (or let Windows take it from your wallpaper) and the lights glide over to the new one
+    within a few seconds. One calm color, nothing moves or flashes."""
+    id, name = "windows_accent", "Windows accent color"
+    uses = ()
+    GLIDE = 0.6                         # seconds a new accent color takes to settle
+
+    def render(self, t, n, st, mem, ctx):
+        target = np.array(accent_color(), dtype=float)
+        cur = mem.get("cur")
+        if cur is None:
+            cur = target
+        else:
+            k = 1 - math.exp(-max(0.0, t - mem.get("t", t)) / self.GLIDE)
+            cur = cur + (target - cur) * k
+        mem["cur"], mem["t"] = cur, t
+        return [tuple(int(round(x)) for x in cur)] * n
 
 
 class Screen(Effect):
@@ -2451,8 +2504,28 @@ class DiscoBall(Effect):
         return _rgb(bg + np.minimum(shape @ tints, 255.0))
 
 
+class MyKeyboard(Effect):
+    """The keys of a per-key keyboard in the colors you painted on them (paintkeys.py; state.paint, by pixel),
+    every key you didn't paint in the color you chose for those (state.paint_base). Nothing moves, so the
+    frame is worked out once and kept until the painting changes. A light with no painted keys, or one that
+    has no keys (it is only offered for keyboards, but a look can be carried over), shows the base color."""
+    id, name = paintkeys.EFFECT, "My keyboard"
+    uses = ()
+
+    def render(self, t, n, st, mem, ctx):
+        key = (n, tuple(st.paint.items()), st.paint_base)
+        if mem.get("key") != key:
+            base = hex_to_rgb(st.paint_base)
+            colors = [base] * n
+            for i, color in st.paint.items():
+                if int(i) < n:
+                    colors[int(i)] = hex_to_rgb(color)
+            mem["key"], mem["colors"] = key, colors
+        return mem["colors"]
+
+
 EFFECTS: dict[str, Effect] = {e.id: e for e in (
-    Rainbow(), Spectrum(), Breathing(), Breathe(), Wave(), Gradient(), Comet(), Twinkle(), Fire(), Aurora(), Candle(), Ocean(), Lava(), Storm(), Snow(), StringLights(), CandyCane(), Fireworks(), Fireflies(), Rain(), Matrix(), Starfield(), DiscoBall(), Plasma(), Sunset(), Typing(), PcLoad(), Daylight(), WeatherOutside(), AppYoureIn(), Countdown(),
+    Rainbow(), Spectrum(), Breathing(), Breathe(), Wave(), Gradient(), Comet(), Twinkle(), Fire(), Aurora(), Candle(), Ocean(), Lava(), Storm(), Snow(), StringLights(), CandyCane(), Fireworks(), Fireflies(), Rain(), Matrix(), Starfield(), DiscoBall(), Plasma(), Sunset(), Typing(), MyKeyboard(), PcLoad(), Daylight(), WeatherOutside(), AppYoureIn(), WindowsAccent(), Countdown(),
     Screen(), ScreenSound(),
     LightShow(), Party(), BassRipple(), MusicSpectrum(), BeatPulse(), VuMeter(), Romantic(),
     ColorOrgan(), CenterBloom(), Sparkle(), Meteor(), MusicFire(), NorthernLights(), Heartbeat(), CS2(), LeagueOfLegends(), Dota2(), RocketLeague(), Racing(), EliteDangerous(), WarThunder(),

@@ -248,7 +248,7 @@ class OneChange(Base):
         self.assertEqual(self.m.states["desk"].mode, "effect")
         self.assertTrue(self.m.undo())
         self.assertEqual(self.look("desk")[1:3], ("color", "#ff8800"))
-        self.assertTrue(self.m.undo())                         # (undo again redoes: the second look)
+        self.assertTrue(self.m.redo())                         # (and the second look comes back with Redo)
         self.assertEqual(self.m.states["desk"].mode, "effect")
 
     def test_unknown_group(self):

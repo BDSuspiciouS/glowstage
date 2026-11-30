@@ -214,15 +214,15 @@ class Tray:
         m = self.app.manager
         yield MenuItem(f"Open {APP_NAME}", lambda: self.app.show_window(), default=True)
         yield Menu.SEPARATOR
-        yield MenuItem("All lights on", lambda: (m.remember(), m.set_power_all(True)))
-        yield MenuItem("All lights off", lambda: (m.remember(), m.set_power_all(False)))
+        yield MenuItem("All lights on", lambda: (m.remember("All on"), m.set_power_all(True)))
+        yield MenuItem("All lights off", lambda: (m.remember("All off"), m.set_power_all(False)))
         yield MenuItem("Brightness", Menu(*self._brightness_items()), enabled=lambda item: bool(m.brightness_on()))
         groups = m.groups_present()
         mine = [g["name"] for g in m.groups_info() if g["lights"]]
         if groups or mine:
             yield MenuItem("Lights", Menu(*self._group_items(groups, mine)))
         yield MenuItem("Stop the light show" if m.show_running() else "Start the light show",
-                       lambda: (m.remember(), m.toggle_show()))
+                       lambda: (m.remember("Light show off" if m.show_running() else "Light show on"), m.toggle_show()))
         presets = m.preset_names()
         if presets:
             active = m.config["settings"].get("active_preset", "")
@@ -253,6 +253,7 @@ class Tray:
                 MenuItem("For 3 hours", lambda: m.automations.pause(180)),
                 MenuItem("Until tomorrow", lambda: m.automations.pause("tomorrow"))))
         yield MenuItem("Undo", lambda: m.undo(), enabled=lambda item: m.can_undo())
+        yield MenuItem("Redo", lambda: m.redo(), visible=lambda item: m.can_redo())
         yield Menu.SEPARATOR
         yield MenuItem(f"Restart {APP_NAME}", lambda: self.app.restart())
         yield MenuItem("Quit", lambda: self.app.quit())
@@ -265,7 +266,7 @@ class Tray:
 
     def _brightness_action(self, value: int):
         m = self.app.manager
-        return lambda: (m.remember(), m.set_brightness_on(value))
+        return lambda: (m.remember(f"Brightness {value}%"), m.set_brightness_on(value))
 
     def _group_items(self, groups, mine=()):
         for group, label in (("pc", "PC"), ("room", "Room")):
@@ -288,7 +289,8 @@ class Tray:
 
     def _group_action(self, group: str, on: bool):
         m = self.app.manager
-        return lambda: (m.remember(), m.set_power_group(group, on))
+        where = "PC" if group == "pc" else "Room"
+        return lambda: (m.remember(f"{where} lights {'on' if on else 'off'}"), m.set_power_group(group, on))
 
     def _sleep_items(self):
         sleep = self.app.manager.sleep
@@ -312,7 +314,7 @@ class Tray:
         """The focus timer with the choice you made last time."""
         m = self.app.manager
         try:
-            m.remember()
+            m.remember("Focus timer")
             m.focus.start_last()
         except ValueError:
             pass   # no lights on: nothing to show a break with
@@ -328,7 +330,7 @@ class Tray:
             m = self.app.manager
             c = m.breathe.last()
             try:
-                m.remember()
+                m.remember("Breathing exercise")
                 m.breathe.start(key, c["minutes"], c["color"], c["group"])
             except ValueError:
                 pass   # no lights on: nothing to breathe with
@@ -336,18 +338,18 @@ class Tray:
 
     def _quick_items(self):
         for name, color in QUICK_COLORS:
-            yield MenuItem(name, self._quick_action({"mode": "color", "color": color}))
+            yield MenuItem(name, self._quick_action({"mode": "color", "color": color}, f"Color {name}"))
         yield Menu.SEPARATOR
         for name, effect in QUICK_LOOKS:
-            yield MenuItem(name, self._quick_action({"mode": "effect", "effect": effect}))
+            yield MenuItem(name, self._quick_action({"mode": "effect", "effect": effect}, f"Look {name}"))
 
-    def _quick_action(self, patch: dict):
+    def _quick_action(self, patch: dict, words: str = "A look"):
         m = self.app.manager
-        return lambda: (m.remember(), m.quick_look(patch))
+        return lambda: (m.remember(words), m.quick_look(patch))
 
     def _preset_action(self, name: str):
         m = self.app.manager
-        return lambda: (m.remember(), m.apply_preset(name))  # pystray wants 0-2 positional args
+        return lambda: (m.remember(f"Preset {name}"), m.apply_preset(name))  # pystray wants 0-2 positional args
 
     def start(self) -> None:
         threading.Thread(target=self.icon.run, name="tray", daemon=True).start()

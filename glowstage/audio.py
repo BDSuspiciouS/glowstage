@@ -13,6 +13,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import logging
+import math
 import queue
 import threading
 import time
@@ -48,6 +49,25 @@ APP_LOOK_SECONDS = 3.0       # how often it looks for a program that isn't runni
 APP_RETRY_SECONDS = 30.0     # after listening to the PC instead (activation failed): when it tries the program again
 
 
+FLASH_GAP = 0.34             # never more than three flashes a second: the least between two beat-locked flashes
+
+
+def beat_age(mem: dict, a: dict, now: float) -> float:
+    """Seconds since the last beat that may flash the light: a beat less than FLASH_GAP after the one
+    before it doesn't count (the beat finder allows four a second). 99 without a beat. `mem` is the
+    caller's own memory between frames (which beats were seen, and which one counted)."""
+    ago = a.get("beats_ago")
+    if not ago:
+        return float(a.get("since_beat", 99.0))
+    for age in ago:                  # (oldest first)
+        at = now - age
+        if at > mem.get("seen", -1e9) + 0.01:    # (a beat not seen before; the list is the last six)
+            mem["seen"] = at
+            if at - mem.get("kept", -1e9) >= FLASH_GAP - 1e-6:
+                mem["kept"] = at
+    return now - mem["kept"] if "kept" in mem else float(a.get("since_beat", 99.0))
+
+
 def quiet() -> dict:
     """What effects see when nothing is playing (or before the first block arrives)."""
     return {"level": 0.0, "bands": [0.0] * BANDS, "bass": 0.0, "mid": 0.0, "treble": 0.0,
@@ -72,7 +92,7 @@ def estimate_tempo(onsets: np.ndarray) -> tuple[float, float, float, float]:
     if not ac[0] > 0:
         return 0.0, 0.0, 0.0, 0.0
     ac /= ac[0]
-    lo, hi = int(BLOCK_RATE * 60 / 190), int(BLOCK_RATE * 60 / 70) + 1
+    lo, hi = math.ceil(BLOCK_RATE * 60 / 190), int(BLOCK_RATE * 60 / 70) + 1   # (rounded up: never above 190)
     lags = np.arange(lo, hi)
     bpms = 60 * BLOCK_RATE / lags
     weight = np.exp(-0.5 * (np.log2(bpms / 120) / 0.9) ** 2)
@@ -181,11 +201,23 @@ class AudioAnalyzer:
         self._jobs: queue.Queue = queue.Queue()
         self._last_failure = ""      # the last reason listening failed (logged once)
         self._retry = 2.0
+        self._stream_key: tuple | None = None   # what the analysis is of (see _begin)
+        self._hold = 0                          # blocks still held back as silence after a fresh start
         self._snap = quiet()
         self._wanted_until = 0.0
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._reset()
+
+    def _begin(self, key: tuple) -> None:
+        """A stream opens: start the analysis fresh only when what is listened to really changed (the
+        fallback from one program to the PC's sound opens a stream every 30 s: the same one each time).
+        After a fresh start the first blocks read full scale (nothing is known of the loudness yet):
+        they are held back as silence for half a second while the gain settles."""
+        if key != self._stream_key:
+            self._reset()
+            self._stream_key = key
+            self._hold = int(0.5 * BLOCK_RATE)
 
     def _reset(self) -> None:
         self._buf = np.zeros(FFT_SIZE, dtype=np.float32)
@@ -276,10 +308,11 @@ class AudioAnalyzer:
         with self._lock:
             snap = dict(self._snap)
         now = time.monotonic()
-        snap["beats_ago"] = [now - b for b in self._beats]
-        snap["since_beat"] = snap["beats_ago"][-1] if self._beats else 99.0
-        snap["hit_ago"] = now - self._hits[-1] if self._hits else 99.0
-        snap["hat_ago"] = now - self._hats[-1] if self._hats else 99.0
+        beats, hits, hats = self._beats, self._hits, self._hats    # (once: the audio thread swaps them)
+        snap["beats_ago"] = [now - b for b in beats]
+        snap["since_beat"] = snap["beats_ago"][-1] if beats else 99.0
+        snap["hit_ago"] = now - hits[-1] if hits else 99.0
+        snap["hat_ago"] = now - hats[-1] if hats else 99.0
         grid = self._grid
         snap["grid_ago"] = now - grid[0] if grid and not snap["silent"] else None
         snap["grid_conf"] = grid[1] if grid else 0.0
@@ -333,7 +366,7 @@ class AudioAnalyzer:
         def job(sc):
             try:
                 speaker = sc.default_speaker()
-                mic = sc.get_microphone(id=str(speaker.name), include_loopback=True)
+                mic = sc.get_microphone(id=str(speaker.id), include_loopback=True)
                 with mic.recorder(samplerate=RATE, blocksize=BLOCK) as rec:
                     data = rec.record(numframes=int(RATE * 0.2))
                 box["result"] = {"device": str(speaker.name), "kind": output_kind(speaker),
@@ -381,6 +414,7 @@ class AudioAnalyzer:
         if not self.active:
             with self._lock:
                 self._snap = quiet()
+            self._stream_key = None     # (the next listening starts fresh)
             time.sleep(0.3)
             return
         try:
@@ -400,7 +434,11 @@ class AudioAnalyzer:
                 self.missing = True      # (a microphone that stops answering is gone, as far as we can tell)
             else:
                 self.device = ""
-            time.sleep(self._retry)
+            with self._lock:
+                self._snap = quiet()     # (the lights must not freeze on the last analysis while we wait)
+            self._stream_key = None
+            # (in short slices: questions are still answered, and a changed source or a stop ends the wait)
+            self._wait_for(sc, self._source_now(), self._retry)
             return
         self._last_failure = ""
 
@@ -420,13 +458,14 @@ class AudioAnalyzer:
         """The PC's sound. `source` is what the setting says now ("" or, when one program can't be
         listened to, that program: this is then its fallback, for `seconds` at most)."""
         speaker = sc.default_speaker()
-        mic = sc.get_microphone(id=str(speaker.name), include_loopback=True)
+        # (by the speaker's id, not its name: a loopback's id is its speaker's, and two outputs can share a name)
+        mic = sc.get_microphone(id=str(speaker.id), include_loopback=True)
         self.device_kind = output_kind(speaker)
         self.device = speaker.name
         self.missing = False
         self._agc = None
         log.info("Listening to %s (%s) for music effects", speaker.name, self.device_kind)
-        self._reset()
+        self._begin(("pc", str(speaker.id)))
         checked = started = time.monotonic()
         with mic.recorder(samplerate=RATE, blocksize=BLOCK) as rec:
             while self.active and self._source_now() == source and (
@@ -483,7 +522,7 @@ class AudioAnalyzer:
         self._note_output(sc)
         self._app_logged = ""
         log.info("Listening to %s (%s) for music effects", exe, self.device or "the default output")
-        self._reset()
+        self._begin(("app", exe, pid))
         pending = np.zeros((0, apploopback.CHANNELS), dtype=np.float32)
         step = BLOCK / RATE
         fed = checked = time.monotonic()
@@ -543,7 +582,7 @@ class AudioAnalyzer:
         self.device = str(mic.name)
         self._agc = MicGain()
         log.info("Listening to the microphone %s for music effects", mic.name)
-        self._reset()
+        self._begin(("mic", str(mic.id)))
         checked = time.monotonic()
         with mic.recorder(samplerate=RATE, blocksize=BLOCK) as rec:
             while self.active and self._source_now() == source:
@@ -557,6 +596,9 @@ class AudioAnalyzer:
                         break
 
     def _analyze(self, data: np.ndarray) -> None:
+        # (one NaN or infinite sample from a driver would poison the gain of every band, and the show's
+        # averages after it, until the app restarts)
+        data = np.nan_to_num(np.asarray(data, dtype=np.float32), nan=0.0, posinf=0.0, neginf=0.0)
         if self._agc is not None:
             data = self._agc.apply(data)       # (a microphone: brought to a usable level, room noise left alone)
         mono = data.mean(axis=1).astype(np.float32) if data.ndim == 2 else data.astype(np.float32)
@@ -571,7 +613,8 @@ class AudioAnalyzer:
         rms = float(np.sqrt(np.mean(mono ** 2)))
         if self._agc.heard if self._agc is not None else rms > SILENCE_RMS:
             self._last_sound = now
-        silent = now - self._last_sound > 0.6
+        silent = now - self._last_sound > 0.6 or self._hold > 0
+        self._hold = max(0, self._hold - 1)
 
         spectrum = np.abs(np.fft.rfft(self._buf * self._window))
         raw = np.array([spectrum[b].mean() if len(b) else 0.0 for b in self._band_bins])

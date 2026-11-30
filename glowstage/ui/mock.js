@@ -3,14 +3,14 @@
 (() => {
   const OFFLINE = /[?&]offline\b/.test(location.search);   // ?offline: two lights stop answering
   const st = (o = {}) => ({ on: true, brightness: 100, mode: "color", color: "#7c4dff", color2: "#00e5ff",
-    effect: "rainbow", speed: 50, native: null, palette: null, my_colors: [], pulse: 0, ...o });
+    effect: "rainbow", speed: 50, native: null, palette: null, my_colors: [], pulse: 0, paint: {}, paint_base: "#505050", ...o });
   const effects = [["rainbow", "Rainbow wave", ["speed", "palette"]], ["spectrum", "Spectrum cycle", ["speed", "palette"]],
     ["breathing", "Breathing", ["speed", "color", "color2", "palette"]], ["wave", "Color wave", ["speed", "color", "color2", "palette"]],
     ["gradient", "Gradient", ["color", "color2", "palette"]],
     ["comet", "Comet", ["speed", "color", "color2", "palette"]], ["twinkle", "Starlight", ["speed", "color", "color2", "palette"]],
     ["fire", "Fire", ["speed"]], ["aurora", "Aurora", ["speed"]], ["candle", "Candle", ["speed"]], ["ocean", "Ocean", ["speed"]],
     ["lava", "Lava lamp", ["speed"]], ["storm", "Thunderstorm", ["speed"]],
-    ["snow", "Snowfall", ["speed"]], ["string_lights", "Holiday lights", ["speed", "palette"]], ["candy_cane", "Candy cane", ["speed", "color", "color2", "palette"]], ["fireworks", "Fireworks", ["speed", "palette"]], ["fireflies", "Fireflies", ["speed"]], ["rain", "Rain", ["speed"]], ["matrix", "Matrix", ["speed", "palette"]], ["starfield", "Starfield", ["speed", "palette"]], ["disco_ball", "Disco ball", ["speed", "palette"]], ["plasma", "Plasma", ["speed", "color", "color2", "palette"]], ["sunset", "Sunset", ["speed"]], ["typing", "Typing ripples", ["speed", "color", "color2"]], ["pc_load", "PC load", ["color", "color2"]], ["daylight", "Follow the sun", []], ["weather", "Weather outside", []], ["app_color", "The app you're in", []], ["screen", "Screen sync", []], ["screen_sound", "Screen + sound", []],
+    ["snow", "Snowfall", ["speed"]], ["string_lights", "Holiday lights", ["speed", "palette"]], ["candy_cane", "Candy cane", ["speed", "color", "color2", "palette"]], ["fireworks", "Fireworks", ["speed", "palette"]], ["fireflies", "Fireflies", ["speed"]], ["rain", "Rain", ["speed"]], ["matrix", "Matrix", ["speed", "palette"]], ["starfield", "Starfield", ["speed", "palette"]], ["disco_ball", "Disco ball", ["speed", "palette"]], ["plasma", "Plasma", ["speed", "color", "color2", "palette"]], ["sunset", "Sunset", ["speed"]], ["typing", "Typing ripples", ["speed", "color", "color2"]], ["my_keyboard", "My keyboard", []], ["pc_load", "PC load", ["color", "color2"]], ["daylight", "Follow the sun", []], ["weather", "Weather outside", []], ["app_color", "The app you're in", []], ["windows_accent", "Windows accent color", []], ["screen", "Screen sync", []], ["screen_sound", "Screen + sound", []],
     ["music_show", "Light show", ["speed"], "music"],
     ["music_party", "Party", ["speed"], "music"], ["music_ripple", "Bass ripple", ["speed"], "music"],
     ["music_spectrum", "Spectrum", ["speed"], "music"], ["music_pulse", "Beat pulse", ["speed", "color", "color2"], "music"],
@@ -21,6 +21,18 @@
     ["music_heart", "Heartbeat", ["speed", "color", "color2"], "music"]]
     .map(([id, name, uses, group]) => ({ id, name, uses, group: group || "animation",
       flows: ["rainbow", "spectrum", "breathing", "wave", "gradient", "comet", "aurora", "ocean", "lava", "storm", "snow", "string_lights", "candy_cane", "fireworks", "fireflies", "rain", "matrix", "starfield", "disco_ball", "plasma", "sunset", "pc_load", "weather"].includes(id) }));
+  // the keys of the MCHOSE GX87, as the app tells them (paintkeys.py): [pixel, label, x, y, width], in key widths
+  const gx87Keys = [[0,"Esc",0.0,0.2,1.0],[7,"F1",1.211,0.2,1.0],[12,"F2",2.27,0.2,1.0],[18,"F3",3.248,0.2,1.0],[23,"F4",4.225,0.2,1.0],[29,"F5",5.529,0.2,1.0],[35,"F6",6.507,0.2,1.0],[40,"F7",7.484,0.2,1.0],[45,"F8",8.462,0.2,1.0],[51,"F9",9.766,0.2,1.0],[57,"F10",10.743,0.2,1.0],[63,"F11",11.721,0.2,1.0],[68,"F12",12.78,0.2,1.0],[74,"Extra light 1",14.002,0.2,1.0],[76,"Print Screen",15.224,0.2,1.0],[81,"Scroll Lock",16.283,0.2,1.0],[87,"Pause",17.261,0.2,1.0],[1,"`",0.0,1.7,1.0],[6,"1",0.967,1.7,1.0],[11,"2",2.026,1.7,1.0],[17,"3",3.003,1.7,1.0],[22,"4",3.981,1.7,1.0],[27,"5",5.04,1.7,1.0],[32,"6",6.018,1.7,1.0],[38,"7",6.996,1.7,1.0],[43,"8",7.973,1.7,1.0],[48,"9",9.032,1.7,1.0],[53,"0",10.01,1.7,1.0],[59,"-",10.988,1.7,1.0],[65,"=",11.965,1.7,1.0],[71,"Backspace",13.013,1.7,2.0],[77,"Insert",15.224,1.7,1.0],[82,"Home",16.283,1.7,1.0],[88,"Page Up",17.261,1.7,1.0],[3,"Tab",0.0,2.7,1.5],[9,"Q",1.537,2.7,1.0],[14,"W",2.515,2.7,1.0],[20,"E",3.492,2.7,1.0],[25,"R",4.47,2.7,1.0],[30,"T",5.529,2.7,1.0],[36,"Y",6.507,2.7,1.0],[41,"U",7.484,2.7,1.0],[46,"I",8.462,2.7,1.0],[50,"O",9.521,2.7,1.0],[56,"P",10.499,2.7,1.0],[62,"[",11.477,2.7,1.0],[66,"]",12.536,2.7,1.0],[72,"\\",13.508,2.7,1.5],[78,"Delete",15.224,2.7,1.0],[83,"End",16.283,2.7,1.0],[89,"Page Down",17.261,2.7,1.0],[4,"Caps Lock",0.021,3.7,1.75],[10,"A",1.781,3.7,1.0],[16,"S",2.759,3.7,1.0],[21,"D",3.737,3.7,1.0],[26,"F",4.714,3.7,1.0],[31,"G",5.773,3.7,1.0],[37,"H",6.751,3.7,1.0],[42,"J",7.729,3.7,1.0],[47,"K",8.788,3.7,1.0],[52,"L",9.766,3.7,1.0],[58,";",10.743,3.7,1.0],[64,"'",11.721,3.7,1.0],[70,"Enter",12.725,3.7,2.25],[75,"Extra light 2",14.247,3.7,1.0],[79,"Extra light 3",15.224,3.7,1.0],[84,"Extra light 4",16.283,3.7,1.0],[90,"Extra light 5",17.261,3.7,1.0],[5,"Left Shift",0.016,4.7,2.25],[13,"Z",2.27,4.7,1.0],[19,"X",3.248,4.7,1.0],[24,"C",4.225,4.7,1.0],[28,"V",5.285,4.7,1.0],[33,"B",6.262,4.7,1.0],[39,"N",7.24,4.7,1.0],[44,"M",8.218,4.7,1.0],[49,",",9.277,4.7,1.0],[55,".",10.254,4.7,1.0],[60,"/",11.232,4.7,1.0],[69,"Right Shift",12.231,4.7,2.75],[85,"Up",16.283,4.7,1.0],[2,"Left Ctrl",0.027,5.7,1.25],[8,"Left Win",1.249,5.7,1.25],[15,"Left Alt",2.471,5.7,1.25],[34,"Space",3.719,5.7,6.25],[54,"Right Alt",9.967,5.7,1.25],[61,"Right Win",11.27,5.7,1.25],[67,"Menu",12.492,5.7,1.25],[73,"Right Ctrl",13.714,5.7,1.25],[80,"Left",15.224,5.7,1.0],[86,"Down",16.283,5.7,1.0],[91,"Right",17.261,5.7,1.0]];
+  const paintKeys = () => {
+    const keys = gx87Keys.map(([pixel, label, x, y, w]) => ({ pixel, label, x, y, w, h: 1 }));
+    const pick = test => keys.filter(k => test(k.label)).map(k => k.pixel);
+    const groups = [["letters", "Letters", l => /^[A-Z]$/.test(l)], ["numbers", "Numbers", l => /^[0-9]$/.test(l)],
+      ["fkeys", "F-keys", l => /^F\d+$/.test(l)], ["wasd", "WASD", l => "WASD".includes(l) && l.length === 1],
+      ["arrows", "Arrows", l => ["Up", "Down", "Left", "Right"].includes(l)],
+      ["modifiers", "Modifiers", l => /Shift|Ctrl|Alt|Win|Caps Lock|Tab/.test(l)]]
+      .map(([id, name, test]) => ({ id, name, pixels: pick(test) }));
+    return { keys, groups, width: 18.26, height: 6.7 };
+  };
   const zones = [{ index: 0, name: "Pump", leds: 29, min: 29, max: 29, resizable: false, detected: -1 },
     ...[1, 2, 3, 4, 5, 6].map(i => ({ index: i, name: `Corsair Fan Header ${i}`, leds: i <= 3 ? 8 : 0, min: 0, max: 34,
       resizable: true, detected: i <= 3 ? 8 : null }))];
@@ -62,7 +74,7 @@
         hasNative: false, label: "Mousemat · 2 LEDs", zones: [], state: st({ color: "#ff0090" }), hidden: false },
       { id: "asrock_gpu:0", kind: "asrock_gpu", group: "pc", name: "Graphics card", online: true, error: null, pixels: 12,
         hasNative: false, label: "ASRock · 12 LEDs", state: st({ mode: "effect", effect: "music_show", speed: 70 }), hidden: false },
-      { id: "qmk:gx87", kind: "qmk", group: "pc", name: "Keyboard", online: true, error: null, pixels: 87,
+      { id: "qmk:gx87", kind: "qmk", group: "pc", name: "Keyboard", online: true, error: null, pixels: 92, keys: true,
         hasNative: false, label: "GX87 · 87 keys", state: st({ mode: "effect", effect: "music_show", speed: 70 }), hidden: false },
       { id: "wled:1", kind: "wled", group: "room", name: "Desk strip", online: true, error: null, pixels: 297, hasNative: true,
         label: "WLED 0.15.3", host: "192.168.1.26", state: st({ mode: "effect", effect: "music_show", speed: 70 }), hidden: false },
@@ -470,6 +482,16 @@
         if (list.length > 5) return Promise.resolve({ ok: false, error: "Pick up to 5 colors" });
         patch = { ...patch, my_colors: list.map(c => c.toLowerCase()) };
       }
+      // (My keyboard is only for lights that have keys; the painted keys are {"pixel": "#rrggbb"}, as the app keeps them)
+      let own = ids;
+      if (patch.effect === "my_keyboard") own = (ids || data.devices.map(d => d.id)).filter(i => (data.devices.find(d => d.id === i) || {}).keys);
+      if ("paint" in patch) {
+        const clean = {};
+        for (const [k, c] of Object.entries(patch.paint || {})) if (/^\d+$/.test(k) && /^#[0-9a-f]{6}$/i.test(String(c))) clean[k] = String(c).toLowerCase();
+        patch = { ...patch, paint: clean };
+      }
+      if ("paint_base" in patch && !/^#[0-9a-f]{6}$/i.test(String(patch.paint_base))) patch = { ...patch, paint_base: "#505050" };
+      ids = own;
       // (and "Pulse with the music": off, or a strength from 1 to 100)
       if ("pulse" in patch) patch = { ...patch, pulse: Math.max(0, Math.min(100, Math.round(Number(patch.pulse) || 0))) };
       for (const d of data.devices) if ((!ids || ids.includes(d.id)) && (named || !data.locked.includes(d.id))) Object.assign(d.state, patch);
@@ -477,6 +499,8 @@
     },
     set_locked: (id, locked) => grp(() => { if (!data.devices.some(d => d.id === id)) throw new Error("That light isn't there any more");
       data.locked = data.locked.filter(x => x !== id); if (locked) data.locked.push(id); data.revision++; }),
+    paint_keys: id => (data.devices.find(d => d.id === id) || {}).keys ? ok(paintKeys())
+      : Promise.resolve({ ok: false, error: "Glowstage doesn't know the keys of that light" }),
     native_options: () => ok({ effects: wledFx, palettes: [{ id: 0, name: "Default" }, { id: 6, name: "Party" }, { id: 11, name: "Rainbow" }] }),
     apply_preset: name => { data.activePreset = name; data.revision++; return ok(); }, save_preset: (name, ids) => ok(), delete_preset: () => ok(),
     pair_nanoleaf: () => Promise.resolve({ ok: false, error: "The panels aren't in pairing mode." }),
@@ -568,6 +592,8 @@
     cancel_wake: () => { data.wake = null; return ok(); },
     whats_new_seen: () => { data.whatsNew = null; return ok(); },
     undo: () => ok(),
+    undo_to: () => ok(),
+    redo: () => ok(),
     rename_preset: (o, n) => { const p = data.presets.find(x => x.name === o); if (p) p.name = n; data.revision++; return ok(); },
     move_preset: (name, step) => { const i = data.presets.findIndex(x => x.name === name); const [p] = data.presets.splice(i, 1);
       data.presets.splice(Math.max(0, Math.min(data.presets.length, i + step)), 0, p); data.revision++; return ok(); },

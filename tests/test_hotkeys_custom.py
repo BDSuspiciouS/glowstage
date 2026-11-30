@@ -342,7 +342,8 @@ class Actions(Base):
 
     def test_colors_from_the_wallpaper(self):
         with mock.patch.object(wallpaper, "look", return_value=(["#ff0000", "#0000ff"], object())), \
-                mock.patch.object(self.m, "light_from_colors", return_value=2) as put:
+                mock.patch.object(self.m, "light_from_colors",
+                                  side_effect=lambda colors: self.m.update(None, {"mode": "color", "color": "#ff0000"}) or 2) as put:
             self.hk._pressed("wallpaper")
         put.assert_called_once_with(["#ff0000", "#0000ff"])
         self.assertTrue(self.m.can_undo())

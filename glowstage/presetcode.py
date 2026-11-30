@@ -24,6 +24,7 @@ import json
 import re
 import zlib
 
+from . import paintkeys
 from .effects import EFFECTS
 from .state import LightState
 
@@ -42,6 +43,8 @@ _EFFECT_ID = re.compile(r"[a-z0-9_]{1,40}\Z")
 _FOUND = re.compile(r"GLOWSTAGE1:[A-Za-z0-9_-]+")
 
 
+PERSONAL = {paintkeys.EFFECT}     # looks that are about one keyboard's keys: shared as the light's plain color
+
 class PresetCodeError(ValueError):
     """The code can't be used: the message is meant to be shown as it is."""
 
@@ -52,7 +55,7 @@ def _run(state: dict) -> dict:
     """One light's look as a run: only the look fields, defaults left out."""
     s = LightState.from_dict(state)
     run: dict = {}
-    if s.mode == "effect" and s.effect in EFFECTS:
+    if s.mode == "effect" and s.effect in EFFECTS and s.effect not in PERSONAL:
         run.update(fx=s.effect, c=s.color.lower(), c2=s.color2.lower())
         if s.my_colors:
             run["mc"] = [c.lower() for c in s.my_colors]   # (the look in your own colors: "My colors")
@@ -123,7 +126,7 @@ def _read_run(raw) -> dict:
     fx = raw.get("fx")
     if fx is not None and (not isinstance(fx, str) or not _EFFECT_ID.match(fx)):
         raise PresetCodeError(BAD_CODE)
-    known = fx in EFFECTS
+    known = fx in EFFECTS and fx not in PERSONAL
     return {
         "w": _int(raw.get("w", 1), 1, MAX_WEIGHT),
         "off": bool(_int(raw.get("off", 0), 0, 1)),

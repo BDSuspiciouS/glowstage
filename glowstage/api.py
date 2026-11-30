@@ -12,7 +12,7 @@ from pathlib import Path
 
 import webview
 
-from . import attention, automations, backups, commandline, diagnostics, genre_install, online, palette, screen, setup_check, show, wallpaper, weather, webfix, whatsnew, winutil
+from . import attention, automations, backups, commandline, diagnostics, genre_install, online, paintkeys, palette, screen, setup_check, show, wallpaper, weather, webfix, whatsnew, winutil
 from .devices import openrgb_install as installer
 from .manager import friendly_error
 from .paths import APP_NAME, DONATE, REPO, VERSION
@@ -67,6 +67,7 @@ class Api:
         """Everything the window shows. With `since` (the revision the window has), and nothing
         changed since, only the parts that change all the time: a small answer every second
         instead of every light, preset and effect."""
+        history = self._m.undo_history()
         extra = {"settings": {**self._app.config["settings"], "autostart": winutil.autostart_enabled()},
                  "hotkeysTaken": [{"id": a, "label": self._app.hotkeys.label(a), "key": k}
                                   for a, k in self._app.hotkeys.taken.items()],
@@ -78,7 +79,8 @@ class Api:
                  "updating": self._app.updater.describe(),
                  "updateResult": self._app.update_result,
                  "recovered": self._app.config.recovered,
-                 "canUndo": self._m.can_undo(),
+                 "canUndo": bool(history["steps"]),
+                 "history": history,
                  "sun": SUN.describe(),
                  "weather": self._m.engine.weather.describe(),
                  "appColor": self._m.engine.appcolor.describe(),
@@ -133,7 +135,7 @@ class Api:
     @_safe
     def start_cycle(self, names, minutes, shuffle=False):
         """Presets in turn: the first one now, then the next every `minutes` (cycle.py)."""
-        self._m.remember()      # (the first one is a change by hand: Undo goes back to before it)
+        self._m.remember("Presets in turn")      # (the first one is a change by hand: Undo goes back to before it)
         self._m.cycle.start(names, minutes, shuffle)
 
     @_safe
@@ -143,13 +145,13 @@ class Api:
     @_safe
     def start_focus(self, work, rest, rounds, look=""):
         """Focus timer: work, a break the lights show in green, a few rounds (focus.py)."""
-        self._m.remember()      # (the work light is a change by hand: Undo goes back to before it)
+        self._m.remember("Focus timer")      # (the work light is a change by hand: Undo goes back to before it)
         self._m.focus.start(work, rest, rounds, look)
 
     @_safe
     def start_breathe(self, pattern="calm", minutes=3, color="", group=""):
         """Breathe with your lights: a short guided breathing exercise in light (breathe.py)."""
-        self._m.remember()      # (the calm look is a change by hand: Undo goes back to before it)
+        self._m.remember("Breathing exercise")      # (the calm look is a change by hand: Undo goes back to before it)
         self._m.breathe.start(pattern, minutes, color, group)
 
     @_safe
@@ -159,7 +161,7 @@ class Api:
     @_safe
     def try_newyear(self):
         """Count down ten seconds and see 30 seconds of fireworks right now (newyear.py)."""
-        self._m.remember()      # (the countdown is a change by hand: Undo goes back to before it)
+        self._m.remember("New year countdown")      # (the countdown is a change by hand: Undo goes back to before it)
         self._m.newyear.try_now()
 
     @_safe
@@ -420,7 +422,7 @@ class Api:
         # Everything (or a group) on or off, or a new effect: something to undo. (Not every step
         # of a slider, nor one light's own power button.)
         if "mode" in patch or "effect" in patch or (set(patch) <= {"on"} and (not ids or len(ids) > 1)):
-            self._m.remember()
+            self._m.remember(self._m.describe_change(ids or None, patch))
         # named: the window says these are the lights you picked yourself (a tile, its panel, a
         # command that names one), so a light you leave alone changes too. Without it (all lights,
         # a group) such a light is skipped.
@@ -433,9 +435,29 @@ class Api:
 
     @_safe
     def undo(self):
-        """Back to the lights as they were before the last big change by hand."""
+        """Back to the lights as they were before the last big change by hand (again: one more step back)."""
         if not self._m.undo():
             raise ValueError("There's nothing to undo")
+
+    @_safe
+    def undo_to(self, step_id):
+        """Back to the lights as they were just before one step of the history (and every step after it)."""
+        if isinstance(step_id, bool) or not isinstance(step_id, int) or not self._m.undo_to(step_id):
+            raise ValueError("That step isn't in the history any more")
+
+    @_safe
+    def redo(self):
+        """One step forward again after Undo."""
+        if not self._m.redo():
+            raise ValueError("There's nothing to redo")
+
+    @_safe
+    def paint_keys(self, dev_id):
+        """The keys of a keyboard, for painting it (paintkeys.py): where each is and which pixel it is."""
+        dev = self._m.devices.get(dev_id)
+        if dev is None or not paintkeys.has_keys(dev):
+            raise ValueError("Glowstage doesn't know the keys of that light")
+        return paintkeys.describe(dev)
 
     @_safe
     def native_options(self, dev_id):
@@ -443,7 +465,7 @@ class Api:
 
     @_safe
     def apply_preset(self, name):
-        self._m.remember()
+        self._m.remember(f"Preset {name}")
         self._m.apply_preset(name)
 
     @_safe
@@ -459,7 +481,7 @@ class Api:
         them under and a small copy of the picture for the window."""
         img = palette.read(str(path))
         colors = palette.main_colors(img)
-        self._m.remember()
+        self._m.remember("Colors from a picture")
         if not self._m.light_from_colors(colors):
             raise ValueError("Switch a light on first, then try again")
         stem = Path(str(path)).stem.replace("_", " ").strip()[:40]

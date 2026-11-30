@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import harmony
+from .audio import FLASH_GAP, beat_age
 from .colors import hex_to_rgb
 
 log = logging.getLogger(__name__)
@@ -227,6 +228,10 @@ class Frame:
 
 
 def _ema(prev: float, x: float, dt: float, tau: float) -> float:
+    if not math.isfinite(x):      # (one bad reading must not poison the average for good)
+        return prev if math.isfinite(prev) else 0.0
+    if not math.isfinite(prev):
+        return x
     return prev + (x - prev) * (1 - math.exp(-dt / tau))
 
 
@@ -313,6 +318,9 @@ class ShowDirector:
         self._hits: collections.deque[float] = collections.deque(maxlen=24)   # snare/clap times
         self._prev_hit_ago = 99.0
         self._last_snare = -99.0
+        self._kicks_seen: dict = {}    # which kicks may flash the light (see audio.beat_age)
+        self._hit_flash = -99.0       # the snare that last flashed the light (never more than three flashes a second)
+        self._strobe_on, self._strobe_at = False, -99.0   # the build-up strobe: lit now, and when its last flash began
         self._last_snare_beat = 0.0
         self._snare_gaps: collections.deque[int] = collections.deque(maxlen=12)   # beats between snares
         # The song's cue list, learned while it plays: per kind of part (groove, drop, break, calm)
@@ -437,6 +445,8 @@ class ShowDirector:
             at = self._beat - hit_ago * self.bpm / 60
             if min(at % 1, 1 - at % 1) < 0.15 or self.section == "build":
                 self._last_snare = now - hit_ago
+                if self._last_snare - self._hit_flash >= FLASH_GAP:    # (a roll of snares flashes the light at most 3 times a second)
+                    self._hit_flash = self._last_snare
                 f.hits += 1
                 gap = round(at - self._last_snare_beat)
                 if 1 <= gap <= 8:
@@ -452,7 +462,7 @@ class ShowDirector:
         f.bpm = self.bpm / div
         f.beat = (self._beat + lead - self._phrase_start) / div
         self._colors(f, style)
-        f.kick = 0.0 if silent else math.exp(-a.get("since_beat", 99.0) / 0.1)
+        f.kick = 0.0 if silent else math.exp(-beat_age(self._kicks_seen, a, now) / 0.1)    # (a kick within 0.34 s of the last isn't a new one)
         clock = math.exp(-(f.beat % 1) * f.beat_s / 0.09)       # the clock's beat, LEAD ahead
         f.offbeat = 0.0 if silent else math.exp(-((f.beat + 0.5) % 1) * f.beat_s / 0.09)
         locked = a.get("bpm_conf", 0.0) > 0.3 and self._lock_err < 0.1
@@ -462,7 +472,7 @@ class ShowDirector:
             f.pump = max(f.kick, 0.35 * clock)
         else:
             f.pump = clock if locked else max(f.kick, 0.5 * clock)
-        f.hit = 0.0 if silent else math.exp(-max(0.0, now - self._last_snare - LEAD / 2) / 0.06)
+        f.hit = 0.0 if silent else math.exp(-max(0.0, now - self._hit_flash - LEAD / 2) / 0.06)
         f.hat = 0.0 if silent else math.exp(-a.get("hat_ago", 99.0) / 0.04)
         f.treble = a.get("treble", 0.0)
         f.level = self._level
@@ -493,6 +503,7 @@ class ShowDirector:
             self._countdown(f, now, lead, strobe)
         else:
             f.build = 0.0
+            self._strobe_on = False
         return f
 
     def _countdown(self, f: Frame, now: float, lead: float, strobe: bool) -> None:
@@ -518,7 +529,15 @@ class ShowDirector:
         f.build = max(f.build, 0.3 * count + 0.7 * sound)
         remaining = self._drop_at - cur
         rate = 1 if remaining > 8 else 2 if remaining > 4 else 4
-        f.strobe = strobe and f.hard >= 0.3 and (cur * rate) % 1 < 0.3 and self.section == "build"
+        while rate * self.bpm / 60 > 1 / FLASH_GAP and rate > 0.25:
+            rate /= 2                # (flashes per beat, so that they stay on the beat and are never more than three a second)
+        lit = strobe and f.hard >= 0.3 and (cur * rate) % 1 < 0.3 and self.section == "build"
+        if lit and not self._strobe_on and now - self._strobe_at < FLASH_GAP:
+            lit = False              # (a flash that would follow the last one too soon, e.g. after the clock stepped back)
+        if lit and not self._strobe_on:
+            self._strobe_at = now
+        self._strobe_on = lit
+        f.strobe = lit
         # Once the music has gone quiet for the drop, the drop is fired exactly on the "one" of
         # the count instead of a moment after hearing it (if the bass then doesn't come within a
         # beat and a half, the show quietly goes back). Otherwise it fires on hearing the bass
@@ -599,6 +618,8 @@ class ShowDirector:
     def _half_time(self, style: Style) -> bool:
         """Half time when the snares come every four beats; until there are enough snares to
         tell, when this genre at this tempo usually is (trap at 140, dubstep at 140)."""
+        if self.bpm > 60 / FLASH_GAP:    # (beats closer than 0.34 s would flash the light more than three times a second)
+            return True
         gaps = sorted(self._snare_gaps)
         if len(gaps) >= 6:
             typical = gaps[len(gaps) // 2]
@@ -1008,7 +1029,7 @@ class ShowDirector:
 
     def _phrases(self) -> None:
         idx = self._phrase_now()
-        if idx != self._phrase_idx:
+        if idx > self._phrase_idx:     # (only forward: the beat clock can step back and cross the line again)
             self._phrase_idx = idx
             self._next_scene()
             style = STYLES[self.style_id]

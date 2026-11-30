@@ -419,14 +419,16 @@ class Hotkeys:
         action = self._OLD_NAMES.get(action) or (f"preset_{action}" if action.isdigit() else action)
         try:
             if action == "lights":
-                m.remember()
-                m.set_power_all(not m.any_on())
+                on = not m.any_on()
+                m.remember("All on" if on else "All off")
+                m.set_power_all(on)
             elif action in ("pc_power", "room_power"):
                 group = action[:-6]
-                m.remember()
-                m.set_power_group(group, not m.group_any_on(group))
+                on = not m.group_any_on(group)
+                m.remember(f"{'PC' if group == 'pc' else 'Room'} lights {'on' if on else 'off'}")
+                m.set_power_group(group, on)
             elif action == "show":
-                m.remember()
+                m.remember("Light show off" if m.show_running() else "Light show on")
                 m.toggle_show()
             elif action in ("brighter", "darker"):
                 m.nudge_brightness(STEP if action == "brighter" else -STEP)
@@ -447,7 +449,7 @@ class Hotkeys:
                     m.focus.cancel()
                 else:
                     try:
-                        m.remember()
+                        m.remember("Focus timer")
                         m.focus.start_last()
                     except ValueError:
                         pass            # no lights on: nothing to show a break with
@@ -456,7 +458,7 @@ class Hotkeys:
                     m.breathe.cancel()
                 else:
                     try:
-                        m.remember()
+                        m.remember("Breathing exercise")
                         m.breathe.start_last()
                     except ValueError:
                         pass            # no lights on: nothing to breathe with
@@ -478,12 +480,12 @@ class Hotkeys:
                 names = m.preset_names()
                 n = int(action[7:]) - 1
                 if n < len(names):
-                    m.remember()
+                    m.remember(f"Preset {names[n]}")
                     m.apply_preset(names[n])
             elif action.startswith(NAMED):
                 name = action[len(NAMED):]
                 if name in m.preset_names():
-                    m.remember()
+                    m.remember(f"Preset {name}")
                     m.apply_preset(name)
         except Exception:
             log.exception("Hotkey %s failed", action)

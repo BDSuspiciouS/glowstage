@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import math
 
+from .audio import beat_age
+
 DEFAULT_STRENGTH = 40      # what the switch starts at
 FLOOR = 0.3                # the dimmest the light ever gets, however strong
 DEPTH_AT_DEFAULT = 0.35    # at strength 40 the light dips to 65% between beats
@@ -64,7 +66,8 @@ def target(audio: dict, strength: int, soft: bool = False, slow: bool = False) -
 def level(mem: dict, now: float, audio: dict, strength: int, soft: bool = False, slow: bool = False) -> float:
     """The brightness factor this light shows now: `target`, glided to so it rises quickly (not
     instantly) and falls slower. `mem` is the light's own memory between frames."""
-    goal = target(audio, strength, soft, slow)
+    # (a second beat within 0.34 s of the one before is no new beat: never more than three swells a second)
+    goal = target(dict(audio, since_beat=beat_age(mem.setdefault("beats", {}), audio, now)), strength, soft, slow)
     last, now_level = mem.get("at"), mem.get("level", 1.0)
     dt = now - last if last is not None else -1.0
     if not 0 <= dt <= STALE:       # new, or not drawn for a while: start from the light's full brightness
