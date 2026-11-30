@@ -1,0 +1,97 @@
+"""What the scale test with fifty lights turned up: dimming a frame by a table gives the very same colors,
+a light that is slow to take its frames no longer holds up all the others, the blends of a look's own
+colors are worked out once, and a beat's age is never below nothing."""
+
+import random
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from glowstage import audio, effects
+from glowstage.colors import scale, scale_all
+from glowstage.config import Config
+from glowstage.manager import DeviceManager
+from glowstage.state import LightState
+from tests import test_lock_keys as lk
+
+
+class DimmingByTable(unittest.TestCase):
+    def test_the_same_colors_as_one_by_one(self):
+        rnd = random.Random(7)
+        colors = [(rnd.randrange(256), rnd.randrange(256), rnd.randrange(256)) for _ in range(2000)]
+        colors += [(0, 0, 0), (255, 255, 255), (1, 254, 128)]
+        for f in (0.0, 0.01, 0.13, 0.5, 0.7, 0.999, 1.0, 1.5, -1.0):
+            with self.subTest(f=f):
+                self.assertEqual(scale_all(colors, f), [scale(c, f) for c in colors])
+
+    def test_odd_colors_go_the_long_way(self):
+        for odd in ([(1.5, 2, 3)], [(300, 0, 0)], [(-4, 9, 9), (10, 20, 30)], [(1, 2, 3, 4)]):
+            with self.subTest(colors=odd):
+                self.assertEqual(scale_all(odd, 0.5), [scale(c, 0.5) for c in odd])
+
+    def test_nothing_to_dim(self):
+        self.assertEqual(scale_all([], 0.4), [])
+
+
+class SlowLight(lk.Keyboard):
+    def send_frame(self, colors):
+        time.sleep(0.04)
+        super().send_frame(colors)
+
+
+class ASlowLight(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.m = DeviceManager(Config(Path(self.tmp.name) / "config.json"))
+        self.slow, self.fast = SlowLight("slow", "openrgb", 10), lk.Keyboard("fast", "wled", 10)
+        for d in (self.slow, self.fast):
+            d.max_fps = 30
+            self.m._register(d)
+            d.streaming = True
+            self.m.states[d.id] = LightState.from_dict({"on": True, "mode": "effect", "effect": "rainbow"})
+
+    def tearDown(self):
+        self.m._stop.set()
+        self.tmp.cleanup()
+
+    def test_gets_fewer_frames_and_the_others_all_of_theirs(self):
+        start = time.monotonic() + 100
+        for k in range(30):                          # (a second, at 30 frames a second)
+            self.m.engine._frame(start + k / 30)
+        self.assertEqual(len(self.fast.frames), 30)
+        self.assertLessEqual(len(self.slow.frames), 10)        # (it rests three times as long as it took)
+        self.assertGreaterEqual(len(self.slow.frames), 3)      # (but it isn't dropped)
+
+    def test_one_that_is_quick_again_gets_every_frame_again(self):
+        start = time.monotonic() + 100
+        self.m.engine._frame(start)
+        self.assertIn("slow", self.m.engine._rest)
+        self.slow.send_frame = lambda colors: self.slow.frames.append(list(colors))
+        for k in range(1, 31):
+            self.m.engine._frame(start + 1 + k / 30)
+        self.assertNotIn("slow", self.m.engine._rest)
+        self.assertEqual(len(self.slow.frames), 31)
+
+
+class OwnColorBlends(unittest.TestCase):
+    def test_worked_out_once_and_the_same_as_before(self):
+        a, b = (17, 99, 201), [203, 41, 7]               # (a list too: from the settings)
+        first = effects.blend(a, b, [0.0, 0.5, 1.0])
+        hits = effects._oklch_of.cache_info().hits
+        again = effects.blend(a, tuple(b), [0.0, 0.5, 1.0])
+        self.assertEqual(first.tolist(), again.tolist())
+        self.assertGreaterEqual(effects._oklch_of.cache_info().hits - hits, 2)   # (other tests' lights may blend too)
+        self.assertEqual(first[0].round().tolist(), [17, 99, 201])
+        self.assertEqual(first[-1].round().tolist(), [203, 41, 7])
+
+
+class BeatAge(unittest.TestCase):
+    def test_never_below_nothing(self):
+        mem = {}
+        audio.beat_age(mem, {"beats_ago": [0.1]}, 100.0)
+        self.assertGreaterEqual(audio.beat_age(mem, {"beats_ago": [0.1]}, 90.0), 0.0)    # (a clock that went back)
+
+
+if __name__ == "__main__":
+    unittest.main()

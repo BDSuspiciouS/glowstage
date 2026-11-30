@@ -1212,6 +1212,7 @@ function scheduleSection() {
           save();
         } })),
     nightPart(),
+    quietPart(),
     awayPart(),
     newYearPart());
 }
@@ -1309,6 +1310,34 @@ function nightPart() {
       h("select", { class: "night-max", "aria-label": "Highest brightness at night", onchange: e => { fields.max = +e.target.value; save(); } },
         (n.choices || []).map(v => h("option", { value: v, text: `${v}%`, selected: v === n.max })))),
     h("p", { class: "hint", text: "Whatever switches a light on, a preset, a game, the light show or your phone, it stays at or below this. The brightness you set isn't changed, and a wake-up light still comes up to full." }));
+}
+
+/* Setup → Schedule → Quiet hours: in a time window, pulses and flashes that start by themselves stay dark (quiet.py). */
+function quietPart() {
+  const q = S.data.quietHours || { on: false, from: "23:00", to: "07:00", baby: true, scripts: false, same_as_night: false, nightOn: false, nightHours: ["23:00", "07:00"] };
+  const fields = { on: q.on, from: q.from, to: q.to, baby: q.baby, scripts: q.scripts, same: q.same_as_night };
+  const same = !!(q.same_as_night && q.nightOn);       // (the night limit's hours count only while the night limit is on)
+  const save = async () => {
+    const r = await callRaw("set_quiet_hours", fields.on, fields.from, fields.to, fields.baby, fields.scripts, fields.same);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save the quiet hours", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const time = key => h("input", { type: "time", class: "text-input night-time", value: same ? q.hours[key === "from" ? 0 : 1] : fields[key],
+    disabled: same, "aria-label": key === "from" ? "Quiet from" : "Quiet until",
+    onchange: e => { if (e.target.value) { fields[key] = e.target.value; save(); } } });
+  const check = (label, key, on) => h("label", { class: "toggle-row" }, h("span", { text: label }),
+    h("input", { type: "checkbox", checked: !!on, onchange: e => { fields[key] = e.target.checked; save(); } }));
+  return h("div", { class: "night-part quiet-part" },
+    mark(h("h4", { text: "Quiet hours" }), "quiet-hours"),
+    h("label", { class: "toggle-row" }, h("span", { text: "Keep my lights from flashing by themselves at night" }),
+      h("input", { type: "checkbox", checked: !!q.on, onchange: e => { fields.on = e.target.checked; save(); } })),
+    h("div", { class: "night-row" + (q.on ? "" : " is-off") },
+      h("span", { text: "From" }), time("from"), h("span", { text: "until" }), time("to")),
+    q.nightOn ? check(`Same hours as the night limit (${q.nightHours[0]} to ${q.nightHours[1]})`, "same", q.same_as_night) : null,
+    check("Still show the baby crying", "baby", q.baby),
+    check("Also hold back flashes from scripts and Home Assistant", "scripts", q.scripts),
+    h("p", { class: "hint", text: "In these hours the pulse for programs and your sound alerts stay dark, except the smoke or fire alarm, which always shows. Find me on your phone always works, and so does the Test button. What was held back isn't shown later. The night limit above is separate: it only keeps lights dim." }));
 }
 
 /* Setup → Phone remote: the lights from your phone, on the same Wi-Fi (remote.py). */
@@ -2078,6 +2107,13 @@ function openDmxEditor(hub) {
 /* ============================== the welcome tour ============================== */
 
 const WIZ_STEPS = ["Find lights", "PC lighting", "Place them", "Play music"];
+/** Where most people have fun first: [where (as showNew takes it), title, why]. */
+const WIZ_TRY = [
+  ["setup:games", "Games that play along", "Counter-Strike, racing games and more light up your room."],
+  ["pulse", "Pulse with the music", "Any look can swell gently on the beat."],
+  ["effect:weather", "The weather outside", "Your lights show the sky where you live."],
+  ["setup:phone", "Your phone as a remote", "Scan a code and dim the room from the couch."],
+];
 S.wiz = { open: false, step: 0, sig: "" };
 
 function openWizard() {
@@ -2129,7 +2165,7 @@ function renderWizard(force = false) {
         : null,
       h("div", { class: "scanning", text: devs.length ? "Still looking…" : "Looking for lights… this can take up to a minute." }),
       h("p", { class: "hint", style: "margin-top:14px; font-size:12px",
-        text: `Works with ${brands.join(", ")}, and the RGB in your PC through OpenRGB. Missing one? Add it by IP address later in Setup.` }));
+        text: `Works with ${brands.join(", ")}, and the RGB in your PC through OpenRGB. Missing one? Add it by IP address later in Setup. Nothing found yet? Press Next, you can come back to this any time.` }));
   } else if (step === 1) {
     const o = S.data.openrgb;
     const pc = devs.filter(d => d.group === "pc");
@@ -2161,7 +2197,12 @@ function renderWizard(force = false) {
           await finishWizard();
           go("show");
         } }),
-      h("p", { class: "hint", style: "margin-top:14px; font-size:12px", text: "Presets are on Home. Click any light to give it a color or an effect." }));
+      h("h3", { class: "wizard-try-title", text: "A few things to try" }),
+      h("ul", { class: "wizard-try" }, WIZ_TRY.map(([where, title, why]) => h("li", {},
+        h("button", { class: "link-btn", type: "button", text: title,
+          onclick: async () => { await finishWizard(); showNew(where); } }),
+        h("span", { class: "hint", text: " " + why })))),
+      h("p", { class: "hint", style: "margin-top:10px; font-size:12px", text: "Presets are on Home. Click any light to give it a color or an effect. You can open this tour again from Setup, under App." }));
   }
 }
 

@@ -658,6 +658,9 @@ class Remote:
             times = number(args[1]) if len(args) == 2 else 1
             if times is None or not 1 <= times <= 5:
                 return fail(400, "Times goes from 1 to 5")
+            quiet = getattr(m, "quiet", None)
+            if quiet is not None and quiet.holds("script"):
+                return fail(409, "Quiet hours hold back flashes from scripts now")
             try:
                 count = m.attention.notify("#" + args[0].lower(), None, times)
             except ValueError as e:

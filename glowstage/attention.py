@@ -44,6 +44,7 @@ from ctypes import wintypes as wt
 from dataclasses import dataclass
 
 from .lockkeys import clean_color
+from .quiet import PROGRAM
 
 log = logging.getLogger(__name__)
 
@@ -462,6 +463,9 @@ class Attention:
             return False
         if not self.enabled() or self._stop.is_set():
             return False
+        quiet = getattr(self.m, "quiet", None)
+        if quiet is not None and quiet.holds(PROGRAM):
+            return False                       # (quiet hours: a program's pulse stays dark)
         with self._lock:
             if self._pulses:
                 return False                    # (one pulse at a time: never more than three swells a second)
@@ -503,7 +507,8 @@ class Attention:
         doorbell, a finished download, a message from Home Assistant. The same soft swells in `color`,
         `rounds` times, on `ids` (None: every light), whether or not the switch for programs is on.
         It goes first: a program's pulse that runs is ended. Lights that are off or that you leave
-        alone are passed by, and the light show keeps its lights. How many lights pulse; ValueError
+        alone are passed by, and the light show keeps its lights. Quiet hours (quiet.py) are for the callers
+        to look at: a person's Find me and the Test buttons always show. How many lights pulse; ValueError
         when none can."""
         color = clean_color(color)
         if not color:

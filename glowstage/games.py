@@ -216,7 +216,9 @@ class CS2State:
             if me and st:
                 kills, hs = _count(st.get("round_kills", 0) or 0), _count(st.get("round_killhs", 0) or 0)
                 if kills is not None and hs is not None:      # (a field of the wrong type is ignored)
-                    if self.me and kills > self.kills:
+                    last_pop = max(self.events.get("kill", -1e9), self.events.get("headshot", -1e9))
+                    if self.me and kills > self.kills and now - last_pop >= MIN_GAP:
+                        # (a pop at least MIN_GAP after the last: never four a second)
                         self.events["headshot" if hs > self.headshots else "kill"] = now
                     self.kills, self.headshots = kills, hs
             self.me = me

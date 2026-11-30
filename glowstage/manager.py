@@ -29,6 +29,7 @@ from .breathe import BreatheTimer
 from .newyear import NewYearCountdown
 from .focus import FocusTimer
 from .night import NightLimit
+from .quiet import QuietHours
 from .presence import Presence
 from . import hotkeys, presetcode, wallpaper as wallpaper_look
 from .wallpaper import WallpaperFollow
@@ -242,6 +243,7 @@ class DeviceManager:
         self.newyear = NewYearCountdown(self)   # the countdown to the new year and the fireworks (newyear.py)
         self.wallpaper = WallpaperFollow(self)
         self.night = NightLimit(self)
+        self.quiet = QuietHours(self)       # what flashes the lights by itself stays dark at night (quiet.py)
         self.presence = Presence(self)
 
     # ---- lifecycle -------------------------------------------------------------------

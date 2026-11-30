@@ -448,6 +448,8 @@ const Commands = (() => {
       words: "call meeting zoom teams webcam camera mic microphone video call look" },
     { name: "Pulse when a program wants your attention", where: "Setup · Automatic", go: "attention",
       words: "attention notification notifications notify taskbar flash flashing message call discord whatsapp teams alert ping soft glow" },
+    { name: "Quiet hours: no flashes by themselves at night", where: "Setup · Schedule", go: "quiet-hours",
+      words: "quiet hours do not disturb night sleep silence no flash pulse alerts notifications hold back" },
     { name: "Show sounds as light: doorbell, smoke alarm, baby", where: "Setup · Automatic", go: "sound-alerts",
       words: "sound alerts doorbell door bell knock knocking smoke alarm fire alarm phone ringing baby crying dog barking beep deaf hard of hearing hearing headphones microphone" },
     { name: "Connect to OBS Studio", where: "Setup · Automatic", go: "obs",

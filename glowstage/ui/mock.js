@@ -175,6 +175,7 @@
     show: { style: "Techno", ai: true, aiError: "", confidence: 0.62, genres: ["Techno", "Electronic music"],
       mood: "Exciting", section: "drop", scene: "chase16", bpm: 128, half: false, chord: /[?&]mycolors/.test(location.search) ? "" : "Am in C", mine: /[?&]mycolors/.test(location.search) },
     autoPaused: /[?&]paused/.test(location.search) ? Date.now() / 1000 + 50 * 60 : 0,
+    quietHours: { on: false, from: "23:00", to: "07:00", baby: true, scripts: false, same_as_night: false, hours: ["23:00", "07:00"], active: false, nightOn: /[?&]night/.test(location.search), nightHours: ["23:00", "07:00"] },
     night: { on: /[?&]night/.test(location.search), from: "23:00", to: "07:00", max: 30, choices: [5, 10, 15, 20, 30, 40, 50, 60, 75],
       active: /[?&]night/.test(location.search), until: (() => { const d = new Date(); d.setDate(d.getDate() + (d.getHours() >= 7 ? 1 : 0)); d.setHours(7, 0, 0, 0); return d.getTime() / 1000; })() },
     // ?home: Someone's home mode is on (presence.py): the plan is what describe() says, made up here
@@ -561,6 +562,10 @@
       data.autoPaused = minutes === "tomorrow" ? d.getTime() / 1000 : now + minutes * 60; data.auto = null; data.revision++; return ok(data.autoPaused); },
     resume_automatic: () => { data.autoPaused = 0; data.revision++; return ok(); },
     set_night_limit: (on, from, to, max) => { Object.assign(data.night, { on, from, to, max }); data.revision++; return ok(); },
+    set_quiet_hours: (on, from, to, baby, scripts, same) => {
+      const q = data.quietHours, hours = same && data.night.on ? [data.night.from, data.night.to] : [from, to];
+      Object.assign(q, { on, from, to, baby, scripts, same_as_night: same, hours, nightOn: data.night.on, nightHours: [data.night.from, data.night.to] });
+      data.revision++; return ok(); },
     set_presence: (on, lights, groups, when, at, off) => {
       if (lights === "groups" && !(groups || []).length) return Promise.resolve({ ok: false, error: "Choose at least one group" });
       Object.assign(data.presence, { on, lights, groups: lights === "groups" ? groups : [], when, at, off });

@@ -12,7 +12,7 @@ import time
 import numpy as np
 
 from . import appcolor, breathe, keys, paintkeys, show, sun
-from .audio import quiet
+from .audio import FLASH_GAP, quiet
 from .colors import RGB, hex_to_rgb, hsv, kelvin_to_rgb, lerp, scale
 from .elite import LENGTH as ED_LENGTH
 from .games import DOTA_LENGTH
@@ -41,6 +41,17 @@ def _noise(x: float, seed: int) -> float:
     a, b = _hash01(i, seed), _hash01(i + 1, seed)
     f = f * f * (3 - 2 * f)
     return a + (b - a) * f
+
+
+STEPS_PER_SECOND = 2.5    # the most color changes a second that a look's own colors may make (they can be light and dark by turns)
+
+
+def _own_pace(cycles: float, steps: int) -> float:
+    """A look that runs through the person's own colors, `cycles` rounds a second with `steps` changes of
+    color in a round: slowed so that it never makes more than STEPS_PER_SECOND of them (a light and a dark
+    color by turns, one after the other, would be a flash each: three a second is the limit for people
+    sensitive to flashing light)."""
+    return min(cycles, STEPS_PER_SECOND / max(steps, 1))
 
 
 def _places(n: int, ctx: dict) -> list[float]:
@@ -74,10 +85,11 @@ class Rainbow(Effect):
     flows = True
 
     def render(self, t, n, st, mem, ctx):
-        shift = t * rate(st.speed) * 0.5
         own = own_colors(st)
         if own:
+            shift = t * _own_pace(rate(st.speed) * 0.5, len(own))
             return _rgb(_through(own, (np.array(_places(n, ctx), float) - shift) % 1.0, True))
+        shift = t * rate(st.speed) * 0.5
         return [hsv(u - shift) for u in _places(n, ctx)]
 
 
@@ -92,6 +104,7 @@ class Spectrum(Effect):
         hue = t * rate(st.speed) * 0.25
         own = own_colors(st)
         if own:
+            hue = t * _own_pace(rate(st.speed) * 0.25, len(own))
             u = np.array([hue - 0.5 * p for p in _places(n, ctx)] if ctx.get("flow") else [hue] * n, float) % 1.0
             return _rgb(_through(own, u, True))
         if ctx.get("flow"):                 # each light a step behind the one on its left
@@ -145,6 +158,7 @@ class Wave(Effect):
         shift = t * rate(st.speed) * 0.5
         own = own_colors(st)
         if own:     # the wave swings from your first color to your last and back, through the ones between
+            shift = t * _own_pace(rate(st.speed) * 0.5, 2 * (len(own) - 1))      # (a cycle goes up through the colors and back down)
             swing = np.array([(math.sin(2 * math.pi * (u - shift)) + 1) / 2 for u in _places(n, ctx)])
             return _rgb(_through(own, swing, False))
         a, b = hex_to_rgb(st.color), hex_to_rgb(st.color2)
@@ -167,6 +181,11 @@ GREY = 0.02     # colorfulness below which a color (white, grey, black) has no h
 
 
 def _oklch(rgb: RGB) -> tuple[float, float, float]:
+    return _oklch_of(tuple(rgb))
+
+
+@functools.lru_cache(maxsize=512)       # (a look blends the same few colors every frame)
+def _oklch_of(rgb: tuple) -> tuple[float, float, float]:
     c = np.array(rgb, float) / 255
     lin = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
     lab = _LAB @ np.cbrt(_LMS @ lin)
@@ -269,6 +288,7 @@ class Comet(Effect):
 class Twinkle(Effect):
     id, name = "twinkle", "Starlight"
     uses = ("speed", "color", "color2", "palette")
+    MAX_RATE = 2.9      # twinkles a second, for any star (three a second is the limit for people sensitive to flashing light)
 
     def render(self, t, n, st, mem, ctx):
         stars = mem.get("stars")
@@ -280,12 +300,12 @@ class Twinkle(Effect):
         if own:     # every star twinkles in one of your colors, a new pick each time, and glows faintly in it between
             out = []
             for i, (k, p) in enumerate(stars):
-                x = t * r * k + p
+                x = t * min(r * k, self.MAX_RATE) + p
                 pick = own[int(_hash01(i, math.floor(x + 0.25)) * len(own)) % len(own)]    # (the pick changes in the dark half of the twinkle)
                 out.append(scale(pick, 0.1 + 0.9 * max(0.0, math.sin(2 * math.pi * x)) ** 6))
             return out
         color, bg = hex_to_rgb(st.color), scale(hex_to_rgb(st.color2), 0.12)
-        return [lerp(bg, color, max(0.0, math.sin(2 * math.pi * (t * r * k + p))) ** 6) for k, p in stars]
+        return [lerp(bg, color, max(0.0, math.sin(2 * math.pi * (t * min(r * k, self.MAX_RATE) + p))) ** 6) for k, p in stars]
 
 
 FIRE = [(0, 0, 0), (120, 8, 0), (255, 50, 0), (255, 130, 10), (255, 210, 80)]
@@ -450,29 +470,40 @@ class Storm(Effect):
     flows = True
     HOLD = 0.3
 
-    def _strikes(self, mem: dict, t: float, speed: int) -> list[dict]:
-        """The schedule, made as far as t needs: a list of strikes in order."""
-        seed = mem.setdefault("seed", STORM_SEED)
-        strikes = mem.setdefault("strikes", [])
-        span = 15.5 - 12.0 * (speed - 1) / 99      # the gap is 4 s plus up to this much: 4..19 s slowest, 4..7.5 s fastest
-        while len(strikes) > 1 and strikes[1]["at"] < t - 2.0:
-            strikes.pop(0)      # (a storm left on for days mustn't keep every strike it ever made)
-        while not strikes or strikes[-1]["at"] <= t + 1.0:
-            k = mem["made"] = mem.get("made", 0) + 1
-            at = 2.0 + 4.0 * _hash01(0, seed) if not strikes else strikes[-1]["at"] + 4.0 + span * _hash01(k, seed + 1)
-            far = _hash01(k, seed + 2) < 0.3
-            if far:     # a far strike: two softer, slower flashes
-                offs, power, tau = [0.0, 0.16], [0.35, 0.22], 0.14
+    FIRST = 2.0     # the first block starts here
+    BLOCK = 6.0     # seconds: time is cut into blocks this long, each holding at most one strike
+
+    @staticmethod
+    def _strike(b: int, seed: int) -> dict:
+        """The strike of block b (a plain function of b and the seed, so t = 2.6e6 costs what t = 10 does)."""
+        at = Storm.FIRST + b * Storm.BLOCK + (Storm.BLOCK - 4.0) * _hash01(b, seed + 1)
+        far = _hash01(b, seed + 2) < 0.3
+        if far:     # a far strike: two softer, slower flashes
+            offs, power, tau = [0.0, 0.16], [0.35, 0.22], 0.14
+        else:
+            o1 = 0.13 + 0.04 * _hash01(b, seed + 3)
+            o2 = o1 + 0.13 + 0.06 * _hash01(b, seed + 4)
+            if _hash01(b, seed + 5) < 0.4:
+                offs, power = [0.0, o1], [1.0, 0.7]
             else:
-                o1 = 0.13 + 0.04 * _hash01(k, seed + 3)
-                o2 = o1 + 0.13 + 0.06 * _hash01(k, seed + 4)
-                if _hash01(k, seed + 5) < 0.4:
-                    offs, power = [0.0, o1], [1.0, 0.7]
-                else:
-                    offs, power = [0.0, o1, o2], [1.0, 0.55 + 0.2 * _hash01(k, seed + 6), 0.8]
-                tau = 0.07
-            strikes.append({"at": at, "offs": offs, "power": power, "tau": tau, "place": _hash01(k, seed + 7), "far": far})
-        return strikes
+                offs, power = [0.0, o1, o2], [1.0, 0.55 + 0.2 * _hash01(b, seed + 6), 0.8]
+            tau = 0.07
+        return {"at": at, "offs": offs, "power": power, "tau": tau, "place": _hash01(b, seed + 7), "far": far}
+
+    def _strikes(self, mem: dict, t: float, speed: int) -> list[dict]:
+        """The strikes that can be going on at t: those of the last two blocks, in order. Time is cut into
+        blocks of BLOCK seconds, each with a strike (or none: the slower the storm, the more blocks stay
+        quiet) in its first BLOCK - 4 seconds, so two strikes are always 4 s or more apart, whatever the
+        speed does. Like Fireworks' volleys, a plain function of the time and the run's seed."""
+        seed = mem.setdefault("seed", STORM_SEED)
+        b = math.floor((t - self.FIRST) / self.BLOCK)
+        key = (b, seed, speed)
+        if mem.get("block") != key:
+            span = 15.5 - 12.0 * (speed - 1) / 99      # the gap is 4 s plus up to this much, as it was: 4..19 s slowest, 4..7.5 s fastest
+            chance = min(1.0, self.BLOCK / (4.0 + span / 2))
+            mem["block"], mem["made"] = key, max(0, b + 1)
+            mem["strikes"] = [self._strike(k, seed) for k in (b - 1, b) if k >= 0 and _hash01(k, seed + 8) < chance]
+        return mem["strikes"]
 
     def render(self, t, n, st, mem, ctx):
         if n == 0:
@@ -481,6 +512,8 @@ class Storm(Effect):
         clouds = 0.55 * _noise_np(u * 1.8 + t * 0.05, 41) + 0.45 * _noise_np(u * 4.1 - t * 0.08, 42)
         base = CLOUD * (0.3 + 0.7 * clouds)[:, None]
         strikes = self._strikes(mem, t, st.speed)
+        if not strikes:
+            return _rgb(base)
         starts = [s["at"] for s in strikes]
         s = strikes[max(0, bisect.bisect_right(starts, t) - 1)]
         d = t - s["at"]
@@ -1018,6 +1051,8 @@ class Plasma(Effect):
             a, b = hex_to_rgb(st.color), hex_to_rgb(st.color2)
         u = _places_mid(n, ctx)
         r, tau = rate(st.speed) * 0.35, 2 * math.pi
+        if own:     # (five colors light and dark by turns, at the top speed, could flash four times a second)
+            r = _own_pace(r, len(own) - 1)
         p = [_hash01(i, seed + 8) for i in range(6)]
         f1 = np.sin(tau * (u * 1.3 + t * r * 0.6 + p[0]))
         f2 = np.sin(tau * (u * 2.1 - t * r * 0.45 + p[1]))
@@ -1070,6 +1105,27 @@ class Typing(Effect):
     uses = ("speed", "color", "color2")
     SPAN = 10.0     # a strip, a fan chain: as long as ten keys
 
+    @staticmethod
+    def _presses(t: float, n: int, mem: dict, presses) -> list:
+        """The presses to show. A bulb (two LEDs or fewer) gets the whole ring from every press, so a press
+        less than FLASH_GAP after the last one that counted is left out: never four flashes a second."""
+        if n > 2:
+            return presses
+        seen, last = mem.setdefault("seen", []), mem.setdefault("last", -1e9)     # [(when, counted)], when the last one that counted was
+        out = []
+        for age, x, y in sorted(presses, reverse=True):         # (oldest first)
+            at = t - age
+            known = next((c for w, c in seen if abs(w - at) < 0.003), None)
+            if known is None:
+                known = at - last >= FLASH_GAP - 1e-6
+                seen.append((at, known))
+                if known:
+                    last = mem["last"] = at
+            if known:
+                out.append((age, x, y))
+        seen[:] = [(w, c) for w, c in seen if t - w < 10.0]     # (the presses are kept a second or two)
+        return out
+
     def render(self, t, n, st, mem, ctx):
         if n == 0:
             return []
@@ -1084,7 +1140,7 @@ class Typing(Effect):
             mem["n"], mem["geo"], mem["board"] = n, geo, bool(geo and len(geo) == n)
         pts = mem["pts"]
         level = np.zeros(n)
-        for age, x, y in ctx.get("keys") or ():
+        for age, x, y in self._presses(t, n, mem, ctx.get("keys") or ()):
             if mem["board"]:
                 d = np.hypot(pts[:, 0] - x * keys.WIDTH, pts[:, 1] - y * keys.HEIGHT)
             else:
@@ -1195,6 +1251,37 @@ class WindowsAccent(Effect):
         return [tuple(int(round(x)) for x in cur)] * n
 
 
+class RiseGate:
+    """A one-way limiter for brightness, so a strobing picture or a pounding bass can't flash a light more
+    than three times a second (FLASH_GAP: the limit for people sensitive to flashing light). A LED that has
+    just made a big rise (BIG of the range or more) holds back the next big rise until FLASH_GAP has
+    passed; it may fall at once and rise in small steps, so a film's cuts, a few seconds apart, still show
+    the moment they happen. One per light (kept in the look's memory)."""
+    BIG = 0.4       # of the brightest channel's range: a bit under the half that counts as a flash
+
+    def __init__(self):
+        self.held = None
+        self.risen = None
+
+    def apply(self, target: np.ndarray, t: float) -> np.ndarray:
+        """The colors (an (n, 3) array, 0..255) a light may show at time t for what it is asked to show."""
+        if self.held is None or self.held.shape != target.shape:
+            self.held, self.risen = target.copy(), np.full(len(target), -1e9)
+            return self.held
+        big = (target.max(axis=1) - self.held.max(axis=1)) / 255.0 >= self.BIG
+        blocked = big & (t - self.risen < FLASH_GAP)
+        self.risen = np.where(big & ~blocked, t, self.risen)
+        self.held = np.where(blocked[:, None], self.held, target)
+        return self.held
+
+
+def _gated(mem: dict, target: np.ndarray, t: float) -> np.ndarray:
+    gate = mem.get("gate")
+    if gate is None:
+        gate = mem["gate"] = RiseGate()
+    return gate.apply(np.asarray(target, float), t)
+
+
 class Screen(Effect):
     id, name = "screen", "Screen sync"
     uses = ()
@@ -1208,6 +1295,7 @@ class Screen(Effect):
         else:
             start, end, _ = ctx.get("span", (0.0, 1.0, "front"))
             target = shot.colors(start, end, n)
+        target = _gated(mem, target, t)      # (a strobing video can't pass straight to the lights: RiseGate)
         cur = mem.get("colors")
         if cur is None or len(cur) != n:
             cur = target
@@ -1295,15 +1383,16 @@ class MusicSpectrum(MusicEffect):
             return [hsv(i / max(n, 1) * 0.78, 1, 0.12) for i in range(n)]
         if n == 1:  # one light: the color of the loudest band
             k = max(range(len(bands)), key=bands.__getitem__)
-            return [hsv(k / (len(bands) - 1) * 0.78, 1, 0.15 + 0.85 * a["level"])]
-        out = []
-        for i in range(n):
-            p = i / (n - 1)                       # bass on the left, treble on the right
-            f = p * (len(bands) - 1)
-            k = min(int(f), len(bands) - 2)
-            v = bands[k] + (bands[k + 1] - bands[k]) * (f - k)
-            out.append(hsv(p * 0.78, 1, 0.05 + 0.95 * v))
-        return out
+            out = [hsv(k / (len(bands) - 1) * 0.78, 1, 0.15 + 0.85 * a["level"])]
+        else:
+            out = []
+            for i in range(n):
+                p = i / (n - 1)                       # bass on the left, treble on the right
+                f = p * (len(bands) - 1)
+                k = min(int(f), len(bands) - 2)
+                v = bands[k] + (bands[k + 1] - bands[k]) * (f - k)
+                out.append(hsv(p * 0.78, 1, 0.05 + 0.95 * v))
+        return _rgb(_gated(mem, np.array(out, float), t))      # (a kick drum at 240 BPM lifts every band four times a second: RiseGate)
 
 
 def _glide(mem: dict, key: str, target: float, t: float, rise: float, fall: float | None = None) -> float:
@@ -1465,14 +1554,20 @@ class Sparkle(MusicEffect):
         sparks: dict = mem.setdefault("sparks", {})
         last = mem.get("beat", a["beat_count"])
         decay = 0.25 + 0.6 * (1 - st.speed / 100)
+        # On a bulb or a few LEDs one spark is the whole light: every start (a beat's burst, glitter) waits
+        # FLASH_GAP after the one before, so it never flashes four times a second.
+        free = n > 4 or t - mem.get("started", -1e9) >= FLASH_GAP
         if not a["silent"]:
-            if a["beat_count"] != last:                  # new beat: a burst of sparks
+            if a["beat_count"] != last and free:         # new beat: a burst of sparks
+                mem["started"], free = t, n > 4
                 for _ in range(max(1, int(n * (0.12 + 0.2 * a["bass"])))):
                     sparks[rnd.randrange(n)] = (t, rnd.random(), 1.0)
-            if rnd.random() < a["treble"] * 0.9:         # glitter rides the hi-hats
+            if rnd.random() < a["treble"] * 0.9 and free:    # glitter rides the hi-hats
+                mem["started"], free = t, n > 4
                 for _ in range(max(1, n // 40)):
                     sparks[rnd.randrange(n)] = (t, 0.0, 0.0)  # saturation 0 = white
-        elif rnd.random() < 0.05:
+        elif rnd.random() < 0.05 and free:
+            mem["started"] = t
             sparks[rnd.randrange(n)] = (t, rnd.random(), 0.6)
         mem["beat"] = a["beat_count"]
         base = 0.03 + (0.0 if a["silent"] else 0.06 * a["level"])
@@ -1649,9 +1744,10 @@ class CS2(Effect):
                 out = _mix(out, _RED, 0.85 * math.exp(-((t * 1.6) % 1.0) * 7))
         bomb = g.get("bomb")
         if bomb is not None:                 # the C4 blinks faster and faster: once a second at the
-            k = 0.88 / 40.0                  # plant, about eight a second at the end (the blink period
-            e = min(bomb, 40.0)              # shrinks with time, so its phase is the integral of 1/period)
-            phase = -math.log(1 - k * e) / k + max(0.0, bomb - 40.0) / 0.12
+            last = 1.0 / 2.8                 # plant, 2.8 a second at the end (under the three a second that
+            k = (1.0 - last) / 40.0          # people sensitive to flashing light can take). The blink period shrinks with
+            e = min(bomb, 40.0)              # time, so its phase is the integral of 1/period
+            phase = -math.log(1 - k * e) / k + max(0.0, bomb - 40.0) / last
             if phase % 1.0 < 0.3:
                 out = _mix(out, _RED, 0.75)
         if ago.get("exploded", 99) < 2.5:

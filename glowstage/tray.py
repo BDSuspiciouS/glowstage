@@ -126,6 +126,9 @@ def tray_lines(m, ids=None) -> list[str]:
     alerts = getattr(m, "soundalerts", None)
     if alerts is not None and alerts.enabled():
         out.append(alerts.tip())
+    quiet = getattr(m, "quiet", None)
+    if quiet is not None and quiet.active():
+        out.append(quiet.tip())
     if m.night.applied is not None:
         out.append(f"Night limit: at most {m.night.applied}%")
     gone = [i for i in (m.visible_ids() if ids is None else ids) if i in m.devices and not m.devices[i].online]

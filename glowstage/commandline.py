@@ -359,6 +359,10 @@ def run(m, command: Command) -> bool:
 
 
 def _flash(m, command: Command) -> None:
+    quiet = getattr(m, "quiet", None)
+    if quiet is not None and quiet.holds("script"):
+        log.info("Command: flash held back by quiet hours")
+        return
     try:
         ids, _ = _scope(m, command.group)
         if ids is not None and not ids:

@@ -464,6 +464,10 @@ class SoundAlerts:
         kind, color = BY_KEY[key], self.settings["kinds"][key]["color"]
         self.last = (key, time.time())
         log.info("Sound alert: %s", kind.label)
+        quiet = getattr(self.m, "quiet", None)
+        if quiet is not None and quiet.holds("sound:" + key):
+            log.info("Sound alert %s held back by quiet hours", key)       # (not shown later either)
+            return 0
         try:
             return self.m.attention.notify(color, self.lights(), kind.rounds)
         except ValueError as e:

@@ -8,8 +8,8 @@ import threading
 import time
 
 from .appcolor import AppColor
-from .audio import AudioAnalyzer
-from .colors import scale
+from .audio import AudioAnalyzer, BeatFilter
+from .colors import scale_all
 from . import pulse
 from .effects import EFFECTS, GAME_EFFECTS, HEARING_EFFECTS, PLAIN, SCREEN_EFFECTS
 from .soft import Softener
@@ -23,6 +23,7 @@ from .weather import Weather
 log = logging.getLogger(__name__)
 
 SHOW_FPS = 50   # the light show's chases need more frames than the other effects
+SLOW_SEND = 0.015   # seconds: a light that takes longer than this to take a frame holds up all the others
 
 
 def is_gpu(dev) -> bool:
@@ -45,6 +46,7 @@ class EffectEngine:
         self.screen = ScreenSampler(display=lambda: manager.config["settings"].get("screen_display") or "",
                                     skip_bars=lambda: manager.config["settings"].get("screen_bars", True))
         self.audio = AudioAnalyzer()
+        self.beats = BeatFilter()      # (the beats the music looks may flash to: never closer than FLASH_GAP)
         self.keys = KeyWatcher()
         self.load = LoadWatcher()
         self.appcolor = AppColor(lambda: manager.config["settings"])
@@ -54,6 +56,7 @@ class EffectEngine:
         self._epoch = time.monotonic()
         self._mem: dict[tuple[str, str], dict] = {}
         self._last: dict[str, float] = {}
+        self._rest: dict[str, float] = {}     # light -> when it may have its next frame, after a slow one (SLOW_SEND)
         self._live: dict[str, tuple[float, list]] = {}   # id -> (time, last frame), for the stage view
         self._failed: set[tuple[str, str]] = set()      # (light, look) that failed to draw once: logged once
         self._soft = Softener()                          # "Soften flashes" (soft.py)
@@ -167,7 +170,7 @@ class EffectEngine:
         if pulsing or any(st.effect in HEARING_EFFECTS for _, st in targets):
             heard = self.audio.request()  # one snapshot per frame keeps every light on the same beat
             sync = self.manager.show_sync()["ms"] / 1000
-            ctx["audio"] = self._delayed(now, heard, sync)
+            ctx["audio"] = self._delayed(now, self.beats.apply(heard, now), sync)     # (the show, below, takes the raw beats: it has its own rule)
             if show:  # one show for the whole room; its intensity is the speed of the lights running it
                 settings = self.manager.config["settings"]
                 intensity = sum(st.speed for st in show) / len(show) / 100
@@ -180,7 +183,7 @@ class EffectEngine:
         if show or screen or game or flow:   # where each light sits on the stage
             spans = stage_spans(list(self.manager.devices.values()), self.manager.config.data.get("show_layout"))
         for dev, st in targets:
-            due = now - self._last.get(dev.id, 0.0) >= 1 / dev.max_fps - 0.004
+            due = now - self._last.get(dev.id, 0.0) >= 1 / dev.max_fps - 0.004 and now >= self._rest.get(dev.id, 0.0)
             # Slow lights in the show are drawn every frame (only sent when due), so that their
             # hold catches the flashes that fall between two of their updates.
             slow = st.effect == "music_show" and dev.max_fps <= SLOW_FPS
@@ -199,11 +202,10 @@ class EffectEngine:
                     # can't follow each beat, so it gets a shallower, slower swell (pulse.py).
                     f = pulse.level(self._mem.setdefault((dev.id, "pulse"), {}), now, ctx.get("audio") or {},
                                     st.pulse, soft, dev.max_fps <= SLOW_FPS)
-                    colors = [scale(c, f) for c in colors]
+                    colors = scale_all(colors, f)
                 brightness = st.brightness if dev.cap is None else min(st.brightness, dev.cap)   # (the night limit)
                 if not dev.hardware_brightness and brightness < 100:
-                    f = brightness / 100
-                    colors = [scale(c, f) for c in colors]
+                    colors = scale_all(colors, brightness / 100)
                 paint = self.manager.overlay(dev, brightness)    # (Caps Lock and the like, the muted microphone, on a per-key keyboard: lockkeys.py, micmute.py)
                 if paint:
                     colors = list(colors)
@@ -227,8 +229,16 @@ class EffectEngine:
                 continue
             try:
                 if dev.streaming and dev.online:
+                    sent = time.monotonic()
                     dev.send_frame(dev.balanced_frame(colors))   # (_live above keeps the look, not the correction)
                     self._last[dev.id] = now
+                    took = time.monotonic() - sent
+                    # A light that keeps the frame waiting (a USB or TCP light that is slow to take it) rests
+                    # three times as long before its next one: it gets fewer frames, the others none late.
+                    if took > SLOW_SEND:
+                        self._rest[dev.id] = now + 3 * took
+                    else:
+                        self._rest.pop(dev.id, None)
             except Exception as e:
                 self.manager.report_error(dev, e)
             finally:

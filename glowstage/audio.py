@@ -65,7 +65,37 @@ def beat_age(mem: dict, a: dict, now: float) -> float:
             mem["seen"] = at
             if at - mem.get("kept", -1e9) >= FLASH_GAP - 1e-6:
                 mem["kept"] = at
-    return now - mem["kept"] if "kept" in mem else float(a.get("since_beat", 99.0))
+    return max(0.0, now - mem["kept"]) if "kept" in mem else float(a.get("since_beat", 99.0))
+
+
+class BeatFilter:
+    """The beats the looks may flash to: one filter for every music look, run once a frame by the engine
+    on the live analysis (the beat finder allows four a second, which would be four flashes a second). A
+    beat less than FLASH_GAP after the last one that counted is dropped from beats_ago and beat_count, and
+    since_beat counts from the last one that counted, so no look can flash faster than three times a second
+    to the beat. (The light show and pulse.py keep their own rule, which this one agrees with.)"""
+
+    def __init__(self):
+        self._seen = -1e9           # the newest beat looked at
+        self._kept: list[float] = []   # when the beats that counted were (the last six, like the analysis keeps)
+        self._count = 0
+
+    def apply(self, a: dict, now: float) -> dict:
+        ago = a.get("beats_ago") or []
+        if not ago and not self._kept:
+            return a                     # (no beat yet: nothing to filter)
+        for age in ago:                  # (oldest first)
+            at = now - age
+            if at > self._seen + 0.01:
+                self._seen = at
+                if not self._kept or at - self._kept[-1] >= FLASH_GAP - 1e-6:
+                    self._kept = (self._kept + [at])[-6:]
+                    self._count += 1
+        out = dict(a)
+        out["beats_ago"] = [now - at for at in self._kept]
+        out["since_beat"] = now - self._kept[-1] if self._kept else float(a.get("since_beat", 99.0))
+        out["beat_count"] = self._count
+        return out
 
 
 def quiet() -> dict:

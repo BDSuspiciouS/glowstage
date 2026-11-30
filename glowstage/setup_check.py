@@ -282,6 +282,18 @@ def check_sound_alerts(app, p: Probes) -> Result | None:
                   if alerts.listening else f"Sound alerts are on for {count(on, 'kind')} of sound; the microphone opens in a moment.")
 
 
+def check_quiet_hours(app, p: Probes) -> Result | None:
+    quiet = getattr(app.manager, "quiet", None)
+    if quiet is None or not quiet.settings["on"]:
+        return None
+    title = "Quiet hours"
+    start, end = quiet.hours()
+    if quiet.active():
+        return Result("quiet_hours", title, OK, f"Quiet hours are on until {quiet.until():%H:%M}: pulses for programs and most sound alerts stay dark. "
+                      "The smoke or fire alarm and the phone's Find me still show.")
+    return Result("quiet_hours", title, OK, f"Quiet hours are on, from {start} to {end}. It isn't that time now.")
+
+
 def check_screen(app, p: Probes) -> Result:
     title = "Screen sync"
     monitors = p.monitors()
@@ -414,6 +426,7 @@ CHECKS: tuple[tuple[str, str, Callable], ...] = (
     ("remote", "Phone remote", check_remote),
     ("sound", "Sound for the light show", check_sound),
     ("sound_alerts", "Sound alerts", check_sound_alerts),
+    ("quiet_hours", "Quiet hours", check_quiet_hours),
     ("screen", "Screen sync", check_screen),
     ("games", "Games", check_games),
     ("updates", "Updates", check_updates),

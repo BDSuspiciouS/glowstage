@@ -91,6 +91,7 @@ class Api:
                  "breathe": self._m.breathe.describe(),
                  "newYear": self._m.newyear.describe(),
                  "night": self._m.night.describe(),
+                 "quietHours": self._m.quiet.describe(),
                  "presence": self._m.presence.describe(),
                  "lockKeys": self._m.locks.describe(),
                  "micMute": self._m.micmute.describe(),
@@ -182,6 +183,11 @@ class Api:
     def set_night_limit(self, on, start, end, top):
         """The night limit: from `start` to `end` no light above `top` percent (night.py)."""
         self._m.night.configure(on, start, end, top)
+
+    @_safe
+    def set_quiet_hours(self, on, start, end, baby, scripts, same_as_night):
+        """Quiet hours: from `start` to `end` what flashes the lights by itself stays dark (quiet.py)."""
+        self._m.quiet.configure(on, start, end, baby, scripts, same_as_night)
 
     @_safe
     def sound_alert_inputs(self):

@@ -825,6 +825,9 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .wizard-body { padding: 22px 24px 8px; overflow: auto; min-height: 280px; user-select: text; }
 .wizard-body h2 { margin: 0 0 6px; font-family: var(--f-display); font-size: 26px; font-weight: 600; letter-spacing: -.015em; }
 .wizard-body > .hint { font-size: 14px; margin-bottom: 16px; }
+.wizard-try-title { margin: 18px 0 6px; font-size: 14px; font-weight: 600; }
+.wizard-try { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.wizard-try .hint { font-size: 12px; }
 .wizard-actions { display: flex; gap: 8px; padding: 14px 18px; border-top: 1px solid var(--line); }
 .found-list { display: flex; flex-direction: column; border-radius: 12px; overflow: hidden; background: var(--card-2); }
 .found-item { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 13.5px; }
