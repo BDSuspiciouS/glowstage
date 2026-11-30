@@ -22,6 +22,7 @@ from .micmute import MicMute
 from .volume import VolumeKeys
 from .timerkeys import TimerKeys
 from .hotkeyglow import HotkeyGlow
+from .gamekeys import GameKeys
 from .attention import Attention
 from .sound_alerts import SoundAlerts
 from .cycle import PresetCycle
@@ -234,6 +235,7 @@ class DeviceManager:
         self.volume = VolumeKeys(self)     # the volume on the number keys when it changes (volume.py)
         self.timerkeys = TimerKeys(self)   # the focus and sleep timers on the F-keys (timerkeys.py)
         self.hotkeyglow = HotkeyGlow(self)   # your Glowstage hotkeys light up while you hold their modifiers (hotkeyglow.py)
+        self.gamekeys = GameKeys(self)       # W, A, S and D (and more) glow while a game is on (gamekeys.py)
         self.attention = Attention(self)   # a soft pulse when a program flashes its taskbar button (attention.py)
         self.soundalerts = SoundAlerts(self)   # the doorbell, a smoke alarm, a crying baby as a pulse of light (sound_alerts.py)
         self.engine = EffectEngine(self)
@@ -292,6 +294,7 @@ class DeviceManager:
         self.volume.stop()
         self.timerkeys.stop()
         self.hotkeyglow.stop()
+        self.gamekeys.stop()
         self.attention.stop()
         self.soundalerts.stop()
         self.automations.stop()
@@ -324,6 +327,7 @@ class DeviceManager:
         self.volume.sync()
         self.timerkeys.sync()
         self.hotkeyglow.sync()
+        self.gamekeys.sync()
         for fn in list(self.listeners):
             try:
                 fn()
@@ -349,11 +353,11 @@ class DeviceManager:
             dev.overlay = self.overlay
 
     def overlay(self, dev: Device, level: int) -> dict[int, RGB] | None:
-        """The pixels to light on top of a look: the locks (lockkeys.py), the volume while it changes
-        (volume.py), a running timer on the F-keys (timerkeys.py), over them the muted microphone (micmute.py), and on top the hotkey keys
-        while you hold their modifiers (hotkeyglow.py). None when there is nothing
-        (nearly always)."""
-        parts = [p for p in (self.locks.overlay(dev, level), self.volume.overlay(dev, level),
+        """The pixels to light on top of a look: the game keys while you play (gamekeys.py), over them the locks
+        (lockkeys.py), the volume while it changes (volume.py), a running timer on the F-keys (timerkeys.py), over them the
+        muted microphone (micmute.py), and on top the hotkey keys while you hold their modifiers (hotkeyglow.py). Later wins
+        on a key they share. None when there is nothing (nearly always)."""
+        parts = [p for p in (self.gamekeys.overlay(dev, level), self.locks.overlay(dev, level), self.volume.overlay(dev, level),
                              self.timerkeys.overlay(dev, level), self.micmute.overlay(dev, level),
                              self.hotkeyglow.overlay(dev, level)) if p]
         if len(parts) > 1:
@@ -993,7 +997,29 @@ class DeviceManager:
         if found is None:
             raise ValueError("There's no such group")
         new = self._group_name(new, skip=found)
+        self._rename_in_settings(found, new)
         self._save_groups([{**g, "name": new} if g["name"] == found else g for g in self.my_groups()])
+
+    def _rename_in_settings(self, old: str, new: str) -> None:
+        """The settings that name a group (the pulse's lights, the sound alerts, Someone's home, the
+        breathing exercise) follow its rename: a name that no longer matches means "all lights" there."""
+        s = self.config["settings"]
+        same = lambda name: isinstance(name, str) and name.strip().casefold() == old.casefold()
+        with self.lock:
+            pulse = str(s.get("attention_lights") or "")
+            if pulse.startswith("group:") and same(pulse[6:]):
+                s["attention_lights"] = "group:" + new
+            alerts = s.get("sound_alerts")
+            if isinstance(alerts, dict) and str(alerts.get("lights", "")).startswith("group:") and same(alerts["lights"][6:]):
+                s["sound_alerts"] = {**alerts, "lights": "group:" + new}
+            here = s.get("presence")
+            if isinstance(here, dict) and isinstance(here.get("groups"), list):
+                s["presence"] = {**here, "groups": [new if same(g) else g for g in here["groups"]]}
+            last = s.get("breathe_last")
+            if isinstance(last, dict) and same(last.get("group")):
+                s["breathe_last"] = {**last, "group": new}
+        if same(self.breathe.group):
+            self.breathe.group = new
 
     def delete_group(self, name: str) -> None:
         """Removes the group only: its lights stay exactly as they are."""
@@ -1819,6 +1845,7 @@ class DeviceManager:
         self.focus.rename(old, new)
         self.automations.rename(old, new)
         with self.lock:
+            self._rename_held(old, new)
             for p in self.config["presets"]:
                 if p["name"] == old:
                     p["name"] = new
@@ -1834,6 +1861,21 @@ class DeviceManager:
                     item["action"] = f"preset:{new}"
         self.config.save_soon()
         self._changed()
+
+    def _rename_held(self, old: str, new: str) -> None:
+        """The places that keep a preset's name to show it again later follow its rename: Undo and
+        Redo, "Someone's home", the breathing exercise, the countdown, the wake-up and the wallpaper
+        (or they would put back a preset that is not there any more). Called with the lock held."""
+        swap = lambda name: new if name == old else name
+        self._steps = [st._replace(preset=swap(st.preset)) for st in self._steps]
+        self._redo = [(looks, swap(preset), st._replace(preset=swap(st.preset))) for looks, preset, st in self._redo]
+        s = self.config["settings"]
+        before = s.get("presence_before")
+        if isinstance(before, dict) and before.get("preset") == old:
+            s["presence_before"] = {**before, "preset": new}
+        for part in (self.breathe, self.newyear, self.wake, self.wallpaper):
+            if getattr(part, "_preset", None) == old:
+                part._preset = new
 
     def move_preset(self, name: str, step: int) -> None:
         """A preset earlier (-1) or later (+1) in the list: the tray, Home and hotkeys 1-9 follow it."""
@@ -1931,6 +1973,8 @@ class DeviceManager:
         if not placed:
             raise ValueError("That preset has nothing for the lights you have here")
         name = presetcode.clean_name(name) if name is not None and name.strip() else self._unique_preset_name(read["name"])
+        if not name:                    # (a name of only invisible characters is no name)
+            raise ValueError("Give the preset a name")
         if name in self.preset_names():
             raise ValueError(f"There's already a preset called {name}")
         with self.lock:

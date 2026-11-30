@@ -173,6 +173,11 @@ class FocusTimer:
         with self._lock:
             if self.look == old:
                 self.look = new
+            # (the preset to show again after the timer, and after a break)
+            for attr in ("_before", "_captured"):
+                kept = getattr(self, attr, None)
+                if kept and kept[1] == old:
+                    setattr(self, attr, (kept[0], new))
             last = self.manager.config["settings"].get("focus_last")
             if isinstance(last, dict) and last.get("look") == old:
                 self.manager.config["settings"]["focus_last"] = {**last, "look": new}

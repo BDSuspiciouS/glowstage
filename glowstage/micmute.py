@@ -1,4 +1,4 @@
-"""Mute the microphone with one key, and see it in the lights (Setup → App → Hotkeys, Show mute).
+"""Mute the microphone with one key, and see it in the lights (Setup → App: Change keys, and the mute rows).
 
 The hotkey "Mute microphone" (hotkeys.py, no key until you choose one) mutes or unmutes the PC's
 microphone for every program at once: the Windows mute of the default recording device. When the

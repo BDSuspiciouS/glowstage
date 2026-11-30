@@ -62,6 +62,8 @@ from . import calls
 log = logging.getLogger(__name__)
 
 RULES = ("scene", "live", "call", "cs2", "lol", "dota", "rl", "racing", "elite", "wt", "game", "video", "music")   # first wins; your apps ("app:<exe>") come after the games
+GAME_CHECKS = (("cs2", "active"), ("lol", "lol_active"), ("dota", "dota_active"), ("rl", "rl_active"),   # (games.py: in a match, in a race, the game runs)
+               ("racing", "racing_active"), ("elite", "elite_active"), ("wt", "wt_active"))
 APP_LOOKS_MAX = 30
 PAUSE_CHOICES = (60, 180)    # minutes, as offered; or "tomorrow": until MORNING the next morning
 MORNING = 6                  # o'clock: when "until tomorrow" is over
@@ -464,6 +466,28 @@ class Automations:
                 "wt": "game:wt" if _switch(self.manager.games.settings.get("wt")) else "", **apps,
                 "game": _look(s.get("auto_game")), "call": _look(s.get("auto_call")),
                 "video": _look(s.get("auto_video")), "music": "show" if s.get("auto_show") else ""}
+
+    # ---- are you playing? --------------------------------------------------------------------
+
+    def playing(self, now: float | None = None) -> str:
+        """What says you are playing right now, whether or not an automatic look is switched on for it:
+        a connected game ("cs2", "lol", "dota", "rl", "racing", "elite", "wt": the same checks as the rules
+        above), or "game" for a full-screen game; "" when none. Nothing is kept: a caller that wants the
+        few seconds of settling (gamekeys.py) does its own. Asks Windows and the games, so not for a hot loop."""
+        now = time.monotonic() if now is None else now
+        games = self.manager.games
+        for key, name in GAME_CHECKS:
+            try:
+                if getattr(games, name)(now):
+                    return key
+            except Exception as e:
+                log.debug("No %s state: %s", key, e)
+        try:
+            if full_screen()[0] == "game":
+                return "game"
+        except Exception as e:
+            log.debug("No full-screen state: %s", e)
+        return ""
 
     # ---- pausing ---------------------------------------------------------------------------
 

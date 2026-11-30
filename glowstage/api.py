@@ -18,6 +18,7 @@ from .devices import openrgb_install as installer
 from .manager import DeviceManager, friendly_error
 from .paths import APP_NAME, DONATE, REPO, VERSION
 from .away import SCOPES
+from .gamekeys import clean_more
 from .lockkeys import clean_color, clean_which
 from .micmute import clean_key as clean_mic_key, clean_light as clean_mic_light
 from .sun import SUN
@@ -102,6 +103,7 @@ class Api:
                  "volumeKeys": self._m.volume.describe(),
                  "timerKeys": self._m.timerkeys.describe(),
                  "hotkeyGlow": self._m.hotkeyglow.describe(),
+                 "gameKeys": self._m.gamekeys.describe(),
                  "attention": self._m.attention.describe(),
                  "soundAlerts": self._m.soundalerts.describe(),
                  "wallpaper": self._m.wallpaper.describe(),
@@ -764,7 +766,7 @@ class Api:
             value = str(value or "").strip().lower()
             if not re.fullmatch(r"#[0-9a-f]{6}", value):
                 raise ValueError("Choose a color from the list")
-        if key in ("lock_keys", "auto_update", "mic_mute_call", "volume_keys", "timer_keys", "hotkey_keys_glow", "attention", "attention_glow", "attention_full_screen", "newyear_countdown"):
+        if key in ("lock_keys", "auto_update", "mic_mute_call", "volume_keys", "timer_keys", "hotkey_keys_glow", "game_keys", "attention", "attention_glow", "attention_full_screen", "newyear_countdown"):
             value = bool(value)
         if key == "attention_lights":   # "" (all), "group:<name>" or "light:<id>"
             value = attention.clean_lights(value, [g["name"] for g in self._m.my_groups()], self._m.devices)
@@ -782,7 +784,9 @@ class Api:
             value = clean_color(value)
         if key == "lock_keys_which":   # a list of "caps", "num" and "scroll"
             value = clean_which(value)
-        if key in ("lock_keys_color", "volume_color"):   # "" (white) or #rrggbb
+        if key == "game_keys_more":   # a list of the groups of gamekeys.MORE
+            value = clean_more(value)
+        if key in ("lock_keys_color", "volume_color", "game_keys_color"):   # "" (white) or #rrggbb
             value = clean_color(value)
         self._app.config["settings"][key] = value
         self._app.config.save_soon()
@@ -796,6 +800,8 @@ class Api:
             self._m.newyear.set_enabled(bool(value))
         if key == "timer_keys":
             self._m.timerkeys.changed()
+        if key.startswith("game_keys"):
+            self._m.gamekeys.changed()
         if key in ("hotkey_keys_glow", "hotkeys"):
             self._m.hotkeyglow.changed()
         if key.startswith("attention"):

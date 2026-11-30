@@ -1695,6 +1695,36 @@ function timerKeysRows() {
   return out;
 }
 
+/* "Light up my game keys while I play": W, A, S and D glow while a game is on; a color and more keys to add (gamekeys.py). */
+const GAME_KEY_MORE = [["space", "Space"], ["shift", "Shift"], ["ctrl", "Ctrl"], ["qerf", "Q, E, R and F"], ["numbers", "1 to 5"], ["arrows", "the arrow keys"]];
+const GAME_KEY_COLORS = [["", "Warm white"], ["#ffb400", "Amber"], ["#00ff64", "Green"], ["#2d9cff", "Blue"], ["#ff3030", "Red"], ["#b45aff", "Purple"]];
+
+function gameKeysRows() {
+  const s = S.data.settings, gk = S.data.gameKeys || {}, boards = gk.keyboards || [];
+  const save = async (key, value) => {
+    const r = await callRaw("set_setting", key, value);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const more = Array.isArray(s.game_keys_more) ? s.game_keys_more : [];
+  const out = [h("label", { class: "toggle-row", "data-find": "game-keys" }, h("span", { text: "Light up W, A, S and D on my keyboard while I play a game" }),
+    h("input", { type: "checkbox", checked: !!s.game_keys, onchange: e => save("game_keys", e.target.checked) }))];
+  if (!s.game_keys) return out;
+  for (const [id, label] of GAME_KEY_MORE) {
+    out.push(h("label", { class: "toggle-row" }, h("span", { text: `Also ${label}` }),
+      h("input", { type: "checkbox", checked: more.includes(id),
+        onchange: e => save("game_keys_more", GAME_KEY_MORE.map(c => c[0]).filter(c => c === id ? e.target.checked : more.includes(c))) })));
+  }
+  out.push(h("label", { class: "toggle-row" }, h("span", { text: "Color of the keys" }),
+    h("select", { onchange: e => save("game_keys_color", e.target.value) },
+      GAME_KEY_COLORS.map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.game_keys_color || "") })))));
+  out.push(h("p", { class: "hint", text: boards.length
+    ? `Works on ${boards.map(b => b.name).join(", ")}. While a game is on, a full-screen game or one of the games connected under Games, the keys glow on top of your look, and a few seconds after the game is gone they are back to it. It needs no automatic look for games. Caps Lock, the volume, a timer, a muted microphone and your hotkey keys go before them on a key they share. Lights you leave alone and lights that are off are not touched.`
+    : "None of your lights is a keyboard Glowstage knows the keys of yet. It works on the MCHOSE GX87, on Razer keyboards through Synapse and on OpenRGB keyboards that name their keys." }));
+  return out;
+}
+
 /* "Show my Glowstage keys on the keyboard while I hold Ctrl+Alt+Shift": the keys with a hotkey light up (hotkeyglow.py). */
 function hotkeyGlowRows() {
   const s = S.data.settings, hg = S.data.hotkeyGlow || {}, boards = hg.keyboards || [], mods = hg.mods || "Ctrl+Alt+Shift";
@@ -1726,7 +1756,7 @@ function autoUpdateRows(s) {
           refresh(true);
         } })),
     !can ? h("p", { class: "hint", text: "This copy of Glowstage can't update itself (it isn't the installed app, or its folder can't be written to), so this setting does nothing." })
-      : s.auto_update ? h("p", { class: "hint", text: "New versions are downloaded and checked in the background. They go in when you quit Glowstage, or when this PC has had no keyboard or mouse use for 20 minutes and no light show, game or app look, call or focus timer is running. Never while you are using the window." }) : null,
+      : s.auto_update ? h("p", { class: "hint", text: "New versions are downloaded and checked in the background. They go in when you quit Glowstage, or when this PC has had no keyboard or mouse use for 20 minutes and no light show, game or app look, call, focus timer, breathing exercise, countdown or sleep timer is running (and only with “Restore my lights when the app starts” on, so your lights come back as they were). Never while you are using the window." }) : null,
   ];
 }
 
@@ -1774,6 +1804,7 @@ function appSection() {
     ...micMuteRows(),
     ...volumeRows(),
     ...timerKeysRows(),
+    ...gameKeysRows(),
     row("check_updates", "Check once a day for a new version (asks GitHub; sends nothing about you)"),
     ...autoUpdateRows(s),
     row("hotkeys", "Hotkeys from any program: your lights, presets and timers from a key, also in a game"),

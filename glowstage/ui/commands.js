@@ -397,6 +397,8 @@ const Commands = (() => {
       words: "volume sound loudness level mute muted bar keyboard keys 1 to 0 number row" },
     { name: "Show my focus and sleep timers on F1 to F12", where: "Setup · App", go: "timer-keys",
       words: "timer timers countdown function keys f-keys f1 f12 keyboard focus sleep pomodoro" },
+    { name: "Light up W, A, S and D on my keyboard while I play a game", where: "Setup · App", go: "game-keys",
+      words: "game games gaming play playing wasd movement fps highlight razer synapse icue keyboard" },
     { name: "Show my Glowstage keys on the keyboard while I hold Ctrl+Alt+Shift", where: "Setup · App", go: "hotkey-glow",
       words: "hotkey hotkeys shortcut shortcuts keys remind forget modifiers hold ctrl alt shift keyboard light up glow" },
     { name: "Show when my microphone is muted", where: "Setup · App", go: "mic-mute",

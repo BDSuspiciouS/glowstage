@@ -33,6 +33,8 @@ FINDS = {
     "timers f1": "timer-keys",
     "hold ctrl alt shift": "hotkey-glow",
     "keys light up": "hotkey-glow",
+    "wasd": "game-keys",
+    "light up wasd while i play": "game-keys",
     "mic mute": "mic-mute",
     "mute microphone": "mic-mute",
     "microphone muted": "mic-mute",
