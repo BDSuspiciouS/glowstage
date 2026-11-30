@@ -150,6 +150,8 @@ class HidDevice:
                     raise OSError(err, "HID transfer failed")
                 if k32.WaitForSingleObject(ov.hEvent, timeout_ms) != 0:
                     k32.CancelIo(self.handle)
+                    # Wait until the cancel is done: the kernel still holds `ov` and the buffer until then.
+                    k32.GetOverlappedResult(self.handle, ctypes.byref(ov), ctypes.byref(wt.DWORD()), True)
                     raise TimeoutError("The device did not answer")
             done = wt.DWORD()
             k32.GetOverlappedResult(self.handle, ctypes.byref(ov), ctypes.byref(done), True)

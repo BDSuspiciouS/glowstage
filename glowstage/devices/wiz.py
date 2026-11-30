@@ -48,7 +48,8 @@ MIN_DIMMING = 10                 # the lowest level the light takes; below it th
 TEMP_MIN, TEMP_MAX = 2200, 6500
 SPEED_MIN, SPEED_MAX = 10, 200   # a scene's own speed
 WHITE_DISTANCE = 28              # how close (0-255 per channel) a color must be to a white to be sent as one
-STALL_AFTER = 4.0                # seconds of no answer to a stream before the light counts as gone
+STALL_AFTER = 4.0                # seconds of no answer to a stream before the light is asked directly
+PROBE_WAIT = 1.0                 # ... and the seconds that question gets before the light counts as gone
 
 # The lights' own scenes (sceneId -> name). Lights without color only have the white ones.
 SCENES = {1: "Ocean", 2: "Romance", 3: "Sunset", 4: "Party", 5: "Fireplace", 6: "Cozy", 7: "Forest",
@@ -250,11 +251,13 @@ class WizDevice(Device):
         self.caps = capabilities(module)
         self.timeout = 1.0                    # seconds per attempt for requests that expect an answer
         self.stall_after = STALL_AFTER
+        self.probe_wait = PROBE_WAIT
         self._sock = _udp_socket()
         self._io = threading.Lock()           # one request/answer exchange at a time
         self._pilot: dict = {}
         self._last: dict | None = None        # what the stream sent last, so that a still frame sends nothing
         self._waiting: float | None = None    # since when a stream message has had no answer
+        self._probed: float | None = None     # when the light was asked (getPilot) after a stall
 
     @property
     def _addr(self) -> tuple[str, int]:
@@ -282,7 +285,7 @@ class WizDevice(Device):
         self.caps = capabilities(self.module, self._pilot)
         self.reported_name = "WiZ light"
         self.pixel_count = 1
-        self._last, self._waiting = None, None
+        self._last, self._waiting, self._probed = None, None, None
         self.online = True
         self.error = None
 
@@ -335,18 +338,24 @@ class WizDevice(Device):
     def begin_stream(self, state: LightState) -> None:
         self._last = None
         self._call("setPilot", {"state": True})
-        self._waiting = None
+        self._waiting = self._probed = None
 
     def send_frame(self, colors: list[RGB]) -> None:
         if not colors:
             return
         with self._io:
             if _drain(self._sock):   # the light answers every message; any answer says it is there
-                self._waiting = None
+                self._waiting = self._probed = None
             now = time.monotonic()
             if self._waiting is not None and now - self._waiting > self.stall_after:
-                self._waiting = None
-                raise TimeoutError(f"WiZ at {self.host} stopped answering")
+                # One lost answer is no reason (a still frame sends nothing new to answer): ask the light
+                # itself, and only when that goes unanswered too it has stopped answering.
+                if self._probed is None:
+                    self._sock.sendto(build("getPilot"), self._addr)
+                    self._probed = now
+                elif now - self._probed > self.probe_wait:
+                    self._waiting = self._probed = None
+                    raise TimeoutError(f"WiZ at {self.host} stopped answering")
             n = len(colors)
             avg = (sum(c[0] for c in colors) // n, sum(c[1] for c in colors) // n, sum(c[2] for c in colors) // n)
             params = pilot_params(avg, 100, self.caps)   # (the frame already carries the brightness)

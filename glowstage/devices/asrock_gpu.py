@@ -157,6 +157,8 @@ class AsrockGpuDevice(Device):
         pass  # the controller owns the error state
 
     def apply(self, state: LightState) -> None:
+        if self.cap is not None and state.on and state.brightness > self.cap:
+            state = state.patched({"brightness": self.cap})     # (the night limit, as Device.apply does: night.py)
         if not (state.on and state.mode == "effect"):
             # (each write blinks its chip: a plain color doesn't pulse here, it just shows)
             return super().apply(state.patched({"pulse": 0}) if state.pulse else state)

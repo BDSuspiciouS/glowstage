@@ -52,6 +52,7 @@ class App:
         self.start_minimized = start_minimized or bool(self.config["settings"].get("start_minimized"))
         self._quitting = False
         self._restarting = False
+        self._show_asked = False        # (another start asked for the window before it was there)
         self._windows_shutdown = False
         self._preset_names: tuple = ()
         self._watch_stop = threading.Event()
@@ -70,7 +71,7 @@ class App:
                                             after_update=bool(self.update_result)):
             return
         winutil.set_app_id()
-        winutil.watch_windows(self._on_windows_shutdown, self.manager.away.set)
+        winutil.watch_windows(self._on_windows_shutdown, self.manager.away.set, self._on_shutdown_cancelled)
         self.manager.start()
         threading.Thread(target=self._settle, name="settle", daemon=True).start()
         self.tray.start()
@@ -92,17 +93,22 @@ class App:
             hidden=self.start_minimized,
         )
         self.window.events.shown += lambda: winutil.set_frame_theme(self.config["settings"].get("theme"))
+        self.window.events.loaded += self._on_loaded
         self.window.events.closing += self._on_closing
         threading.Thread(target=webfix.watch, args=(self.window, self._watch_stop), name="watchdog", daemon=True).start()
         webview.start(gui="edgechromium", icon=str(icon_file(APP_DIR)), private_mode=False,
                       storage_path=str(APP_DIR / "webview"))
         self._watch_stop.set()
-        self.hotkeys.set_enabled(False)
-        self.online.stop()
-        self.autoupdate.stop()
-        self.remote.stop()
-        self.tray.stop()
-        self.manager.stop()
+        try:
+            self.hotkeys.set_enabled(False)
+            self.online.stop()
+            self.autoupdate.stop()
+            self.remote.stop()
+            self.tray.stop()
+        except Exception:
+            log.exception("Stopping a part of the app failed")
+        finally:
+            self.manager.stop()         # (always: it puts the lights to rest and saves the settings)
         if not self._restarting:    # (the settings are saved by now; the new copy swaps itself in as we close)
             self.autoupdate.install_on_quit(windows_shutdown=self._windows_shutdown)
 
@@ -124,7 +130,8 @@ class App:
         # The tray menu shows the presets, the one that's on and whether the show runs.
         sig = (self.manager.preset_names(), self.config["settings"].get("active_preset", ""),
                self.manager.show_running(), self.manager.sleep.until, self.manager.cycle.active, self.manager.focus.active, self.manager.breathe.active, self.manager.wallpaper.active, self.manager.automations.paused_until(), self.manager.can_undo(),
-               self.manager.brightness_on(), self.manager.groups_present())
+               self.manager.brightness_on(), self.manager.groups_present(), self.manager.can_redo(),
+               tuple(g.get("name", "") for g in self.manager.my_groups()), repr(self.manager.breathe.last()))
         if sig != self._preset_names:
             self._preset_names = sig
             self.tray.refresh()
@@ -146,6 +153,22 @@ class App:
             faulthandler.cancel_dump_traceback_later()
             trace.close()
 
+    def _on_shutdown_cancelled(self) -> None:
+        """Windows didn't shut down after all (another program said no, or you did): the lights went off
+        and the effects stopped when it asked, so bring them back and carry on as before."""
+        log.info("Windows didn't shut down after all: carrying on")
+        self._quitting = False
+        self._windows_shutdown = False
+        self.manager.resume_after_shutdown_called_off()
+
+    def _on_loaded(self) -> None:
+        """The page is there: what was asked before it was (Quit from the tray, a second start) happens now."""
+        if self._quitting:
+            self.window.destroy()
+        elif self._show_asked:
+            self._show_asked = False
+            threading.Thread(target=self.show_window, daemon=True).start()
+
     def _on_closing(self):
         if self._quitting or winutil.shutting_down() or not self.config["settings"].get("close_to_tray", True):
             self._quitting = True
@@ -154,7 +177,10 @@ class App:
         return False  # keep running in the tray
 
     def show_window(self) -> None:
-        if self.window:
+        if not self.window:
+            self._show_asked = True     # (shown as soon as the page is there: _on_loaded)
+            return
+        try:
             self.window.show()
             self.window.restore()
             winutil.set_frame_theme(self.config["settings"].get("theme"))   # (a window started in the tray was never set)
@@ -162,6 +188,8 @@ class App:
             # flip still raises it above everything else.
             self.window.on_top = True
             self.window.on_top = False
+        except Exception:               # (not ready yet, or closing: the next ask tries again)
+            log.warning("The window couldn't be shown just now", exc_info=True)
 
     def hide_window(self) -> None:
         if self.window:
@@ -175,10 +203,10 @@ class App:
     def restart(self, show: bool = False) -> None:
         """Start a fresh copy that waits for this one to close, then close this one."""
         log.info("Restarting")
-        self._restarting = True
         args = launch_command("--after", str(os.getpid()), *([] if show else ["--minimized"]))
         subprocess.Popen(args, cwd=str(INSTALL_DIR),
                          creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+        self._restarting = True         # (only once the new copy is on its way)
         self.quit()
 
 

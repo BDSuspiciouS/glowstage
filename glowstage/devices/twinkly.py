@@ -21,11 +21,13 @@ from ..colors import RGB
 from ..state import LightState
 from . import registry
 from .base import Device
-from .net import HttpError
+from .net import HttpError, udp_search
 
 UDP_PORT = 7777
 DISCOVER_ADDR = ("255.255.255.255", 5555)
 MAX_PACKET_DATA = 900
+TOKEN_MAX_AGE = 3 * 3600   # a token lasts about 4 hours; renewed before that, as a stream sends no HTTP
+HEARTBEAT = 45.0           # seconds between two HTTP checks that the light is still there during a stream
 
 
 def parse_discover(data: bytes) -> registry.Found | None:
@@ -38,28 +40,10 @@ def parse_discover(data: bytes) -> registry.Found | None:
 
 
 def discover(timeout: float = 2.0, target: tuple[str, int] = DISCOVER_ADDR) -> list[registry.Found]:
-    found: dict[str, registry.Found] = {}
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        sock.bind(("", 0))
-        sock.sendto(b"\x01discover", target)
-        deadline = time.monotonic() + timeout
-        while True:
-            left = deadline - time.monotonic()
-            if left <= 0:
-                break
-            sock.settimeout(left)
-            try:
-                data, _ = sock.recvfrom(1024)
-            except OSError:
-                break
-            item = parse_discover(data)
-            if item:
-                found[item.dev_id] = item
-    finally:
-        sock.close()
-    return list(found.values())
+    """The broadcast goes out of every network card (VPN, Hyper-V and WSL adapters too)."""
+    items = udp_search(b"discover", target, timeout, parse_discover, spread=target == DISCOVER_ADDR,
+                       broadcast=True)
+    return list({item.dev_id: item for item in items}.values())
 
 
 class TwinklyDevice(Device):
@@ -77,6 +61,12 @@ class TwinklyDevice(Device):
         self.product = ""
         self._token: str | None = None
         self._token8 = b"\x00" * 8
+        self._token_at = 0.0
+        self.token_max_age = TOKEN_MAX_AGE
+        self.heartbeat = HEARTBEAT
+        self._beat: threading.Thread | None = None
+        self._beat_stop = threading.Event()
+        self._beat_error: Exception | None = None
         self._auth_lock = threading.RLock()
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
@@ -110,11 +100,12 @@ class TwinklyDevice(Device):
             self._raw("POST", "verify", {"challenge-response": response},
                       {"X-Auth-Token": token}, timeout)
             self._token = token
+            self._token_at = time.monotonic()
             raw = base64.b64decode(token + "=" * (-len(token) % 4))
             self._token8 = raw[:8].ljust(8, b"\x00")
 
     def _request(self, method: str, path: str, payload=None, timeout: float = 4.0, _retry: bool = True):
-        if self._token is None:
+        if self._token is None or time.monotonic() - self._token_at > self.token_max_age:
             self._login(timeout)
         try:
             return self._raw(method, path, payload, {"X-Auth-Token": self._token or ""}, timeout)
@@ -151,8 +142,37 @@ class TwinklyDevice(Device):
     def begin_stream(self, state: LightState) -> None:
         self._set_brightness(100)   # the app scales the frames itself
         self._request("POST", "led/mode", {"mode": "rt"})
+        self._start_beat()
+
+    # A stream sends only UDP, so nothing else notices a light that went away, or a token that ran out
+    # (the light then falls back to its own look). This thread checks over HTTP, off the engine's thread.
+
+    def _start_beat(self) -> None:
+        self._beat_stop.set()   # (an old thread, if any, stops)
+        stop = self._beat_stop = threading.Event()
+        self._beat_error = None
+        self._beat = threading.Thread(target=self._beat_loop, args=(stop,), daemon=True, name="twinkly-beat")
+        self._beat.start()
+
+    def _beat_loop(self, stop: threading.Event) -> None:
+        while not stop.wait(self.heartbeat):
+            try:
+                if time.monotonic() - self._token_at > self.token_max_age:
+                    self._login()
+                    if stop.is_set():
+                        return
+                    self._request("POST", "led/mode", {"mode": "rt"})   # (a new token: the stream starts again)
+                self._raw("GET", "gestalt", timeout=3.0)
+            except Exception as e:
+                if not stop.is_set():
+                    self._beat_error = e
+                return
 
     def send_frame(self, colors: list[RGB]) -> None:
+        err = self._beat_error
+        if err is not None:
+            self._beat_error = None
+            raise ConnectionError(f"The Twinkly at {self.host} stopped answering ({err})")
         if not colors:
             return
         if self.profile == "RGBW":   # W, R, G, B with W = 0
@@ -165,7 +185,7 @@ class TwinklyDevice(Device):
             self._sock.sendto(packet, (self.host, self.udp_port))
 
     def end_stream(self) -> None:
-        pass   # the next mode call takes the lights out of rt
+        self._beat_stop.set()   # (the next mode call takes the lights out of rt)
 
     def extra_info(self) -> dict:
         return {"host": self.host, "label": f"Twinkly · {self.product}" if self.product else "Twinkly"}

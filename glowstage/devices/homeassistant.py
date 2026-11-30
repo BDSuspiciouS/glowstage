@@ -30,6 +30,9 @@ BAD_TOKEN = "Home Assistant didn't accept the token"
 COLOR_MODES = {"rgb", "rgbw", "rgbww", "hs", "xy"}
 BRIGHTNESS_MODES = {"brightness", "color_temp", "white"}
 MAX_CALLS_PER_SECOND = 10          # all streamed service calls of one Home Assistant together
+STREAM_TRANSITION = 0.1            # seconds a streamed color glides: the call rate is 10 a second, so no longer
+STREAM_FAIL_LIMIT = 3              # failed streamed calls in a row before the light counts as unreachable
+KEEPALIVE_S = 8.0                  # a still color is sent again this often, so a light that came back catches up
 UNAVAILABLE = "Unavailable in Home Assistant"
 
 
@@ -117,13 +120,13 @@ class HALight(Device):
         self.host = hub.host
         self._last_state: dict = {}
 
-    def _turn_on(self, rgb: RGB, brightness_pct: float) -> dict:
+    def _turn_on(self, rgb: RGB, brightness_pct: float, transition: float | None = None) -> dict:
         full, value = _full_value(rgb)
         body: dict = {"entity_id": self.entity_id}
         if self.color:
             body["rgb_color"] = list(full)
         body["brightness"] = _brightness(brightness_pct / 100 * value)
-        body["transition"] = round(self.moment, 2)
+        body["transition"] = round(self.moment if transition is None else transition, 2)
         return body
 
     def connect(self) -> None:
@@ -182,8 +185,9 @@ class HALight(Device):
         n = len(colors)
         avg = (sum(c[0] for c in colors) // n, sum(c[1] for c in colors) // n,
                sum(c[2] for c in colors) // n)
+        self.hub.check(self.entity_id)
         # The engine already applied the brightness to the frame, so only the color's value counts.
-        self.hub.set_target(self.entity_id, self._turn_on(avg, 100))
+        self.hub.set_target(self.entity_id, self._turn_on(avg, 100, STREAM_TRANSITION))
 
     def end_stream(self) -> None:
         self.hub.forget(self.entity_id)
@@ -202,18 +206,40 @@ class HAHub(Hub):
         self.token = entry.get("token") or ""
         url = entry.get("url") or f"http://{entry.get('host', '')}:{entry.get('port') or 8123}"
         self.api = _Api(url, self.token)
+        self.uuid = str(entry.get("uuid") or "")
         self.host = self.api.host or self.host
         self.port = self.api.port
         self._cond = threading.Condition()
         self._pending: dict[str, dict] = {}      # entity_id -> latest service body to send
         self._queue: list[str] = []               # entity ids with a pending body, in turn order
         self._last_sent: dict[str, dict] = {}
+        self._sent_at: dict[str, float] = {}
+        self._fails: dict[str, int] = {}          # entity_id -> streamed calls that failed in a row
         self._thread: threading.Thread | None = None
         self._closed = False
 
     @property
     def paired(self) -> bool:
         return bool(self.token)
+
+    @property
+    def host(self) -> str:
+        return self._host
+
+    @host.setter
+    def host(self, value: str) -> None:
+        """A new address (the manager follows a DHCP change): the calls go there from now on."""
+        self._host = value
+        api = getattr(self, "api", None)
+        if api is not None and value and api.host != value:
+            shown = f"[{value}]" if ":" in value and not value.startswith("[") else value
+            url = f"{api.scheme}://{shown}:{api.port}{api.prefix}"
+            self.api = _Api(url, self.token)
+            entry = getattr(self, "entry", None)
+            if isinstance(entry, dict) and entry.get("url"):
+                entry["url"] = url      # (the saved address wins when the app starts: it must follow too)
+        for light in getattr(self, "devices", {}).values():
+            light.host = value
 
     # ---- hub contract ----------------------------------------------------------------
 
@@ -287,6 +313,17 @@ class HAHub(Hub):
             if entity_id in self._queue:
                 self._queue.remove(entity_id)
             self._last_sent.pop(entity_id, None)
+            self._fails.pop(entity_id, None)
+
+    def check(self, entity_id: str) -> None:
+        """Called with every streamed frame: after a few failed calls in a row the light is
+        unreachable, which the manager must hear of (it then marks it offline and tries again)."""
+        with self._cond:
+            if self._fails.get(entity_id, 0) < STREAM_FAIL_LIMIT:
+                return
+            self._fails.pop(entity_id, None)
+            self._last_sent.pop(entity_id, None)
+        raise ConnectionError(f"Home Assistant at {self.host} doesn't take the calls for {entity_id}")
 
     def _next(self) -> tuple[str, dict] | None:
         """The next light whose color changed, in turn order; blocks until there is one."""
@@ -297,13 +334,15 @@ class HAHub(Hub):
                 while self._queue:
                     entity_id = self._queue.pop(0)
                     body = self._pending.pop(entity_id, None)
-                    if body is not None and body != self._last_sent.get(entity_id):
+                    if body is not None and (body != self._last_sent.get(entity_id) or
+                                             time.monotonic() - self._sent_at.get(entity_id, 0.0) >= KEEPALIVE_S):
                         return entity_id, body
                 self._cond.wait()
 
     def _run(self) -> None:
         interval = 1.0 / MAX_CALLS_PER_SECOND
         conn: http.client.HTTPConnection | None = None
+        conn_api = None
         last = 0.0
         while True:
             with self._cond:   # sleeps until the next call is allowed, but wakes at once on close()
@@ -320,11 +359,15 @@ class HAHub(Hub):
             entity_id, body = item
             path = "/api/services/light/turn_on"
             ok = False
+            api = self.api
+            if conn is not None and conn_api is not api:    # (a new address: not the old connection)
+                conn.close()
+                conn = None
             for _ in range(2):     # the second try is on a fresh connection
                 try:
                     if conn is None:
-                        conn = self.api.connection(3.0)
-                    self.api.send(conn, "POST", path, body)
+                        conn, conn_api = api.connection(3.0), api
+                    api.send(conn, "POST", path, body)
                     ok = True
                     break
                 except Exception:
@@ -333,8 +376,14 @@ class HAHub(Hub):
                     conn = None
             last = time.monotonic()
             with self._cond:
-                if ok and not self._closed and entity_id not in self._pending:
-                    self._last_sent[entity_id] = body
+                if ok:
+                    self._fails.pop(entity_id, None)
+                    self._sent_at[entity_id] = last
+                    if not self._closed and entity_id not in self._pending:
+                        self._last_sent[entity_id] = body
+                else:   # (what the light shows is unknown now: the next frame is sent whatever it is)
+                    self._fails[entity_id] = self._fails.get(entity_id, 0) + 1
+                    self._last_sent.pop(entity_id, None)
         if conn is not None:
             conn.close()
 
@@ -354,8 +403,10 @@ class Driver(registry.Driver):
     def from_mdns(self, service, name, host, port, props):
         props = props or {}
         url = props.get("internal_url") or props.get("base_url") or f"http://{host}:{port}"
-        return registry.Found("homeassistant", f"homeassistant:{host}:{port}", host, port,
-                              props.get("location_name") or "Home Assistant", {"url": url})
+        uuid = str(props.get("uuid") or "")   # (stays the same when the address changes)
+        return registry.Found("homeassistant", f"homeassistant:{uuid or f'{host}:{port}'}", host, port,
+                              props.get("location_name") or "Home Assistant",
+                              {"url": url, **({"uuid": uuid} if uuid else {})})
 
     def probe(self, values):
         url = _norm_url(values.get("url", ""))
@@ -377,15 +428,18 @@ class Driver(registry.Driver):
             raise ValueError(f"Couldn't reach Home Assistant at {url} ({e})") from None
         if not isinstance(data, dict) or "message" not in data:
             raise ValueError(f"That doesn't look like Home Assistant ({url})")
-        label = "Home Assistant"
+        label, uuid = "Home Assistant", ""
         try:
             config = api.call("GET", "/api/config", timeout=5.0)
-            if isinstance(config, dict) and config.get("location_name"):
-                label = str(config["location_name"])
+            if isinstance(config, dict):
+                if config.get("location_name"):
+                    label = str(config["location_name"])
+                uuid = str(config.get("unique_id") or config.get("uuid") or "")
         except Exception:
             pass   # the name is a nicety
-        return registry.Found("homeassistant", f"homeassistant:{api.host}:{api.port}", api.host, api.port,
-                              label, {"url": url, "token": token})
+        return registry.Found("homeassistant", f"homeassistant:{uuid or f'{api.host}:{api.port}'}",
+                              api.host, api.port, label,
+                              {"url": url, "token": token, **({"uuid": uuid} if uuid else {})})
 
     def create(self, dev_id, entry):
         return HAHub(dev_id, entry)

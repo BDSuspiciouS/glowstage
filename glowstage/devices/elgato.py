@@ -20,6 +20,8 @@ from .base import Device
 from .net import http_json
 
 PORT = 9123
+STREAM_FAIL_LIMIT = 3     # failed streamed sends in a row before the light counts as unreachable
+KEEPALIVE_S = 8.0         # a still frame is sent again this often, so a light that came back catches up
 
 
 class ElgatoDevice(Device):
@@ -39,6 +41,7 @@ class ElgatoDevice(Device):
         self._wake: threading.Event | None = None
         self._halt: threading.Event | None = None
         self._thread: threading.Thread | None = None
+        self._fails = 0       # streamed sends that failed in a row (the sender thread counts)
 
     def _url(self, path: str) -> str:
         return f"http://{self.host}:{self.port}/elgato/{path}"
@@ -85,6 +88,7 @@ class ElgatoDevice(Device):
     def begin_stream(self, state: LightState) -> None:
         self._stop_sender()
         self._put({"on": 1})
+        self._fails = 0
         with self._frame_lock:
             self._latest = None
         wake, halt = threading.Event(), threading.Event()
@@ -96,6 +100,9 @@ class ElgatoDevice(Device):
     def send_frame(self, colors: list[RGB]) -> None:
         if not colors or self._wake is None:
             return
+        if self._fails >= STREAM_FAIL_LIMIT:   # the sender can't reach it: the manager marks it offline
+            self._fails = 0
+            raise ConnectionError(f"The Elgato at {self.host} doesn't answer")
         n = len(colors)
         avg = (sum(c[0] for c in colors) // n, sum(c[1] for c in colors) // n,
                sum(c[2] for c in colors) // n)
@@ -126,6 +133,7 @@ class ElgatoDevice(Device):
     def _sender(self, wake: threading.Event, halt: threading.Event) -> None:
         conn: http.client.HTTPConnection | None = None
         last: bytes | None = None
+        sent_at = 0.0
         interval = 1.0 / self.max_fps
         while not halt.is_set():
             wake.wait()
@@ -134,19 +142,23 @@ class ElgatoDevice(Device):
                 break
             with self._frame_lock:
                 body, self._latest = self._latest, None
-            if body is None or body == last:
+            if body is None:
                 continue
             started = time.monotonic()
+            if body == last and started - sent_at < KEEPALIVE_S:
+                continue
             try:
                 if conn is None:
                     conn = http.client.HTTPConnection(self.host, self.port, timeout=2.0)
                 conn.request("PUT", "/elgato/lights", body, {"Content-Type": "application/json"})
                 conn.getresponse().read()
-                last = body
+                last, sent_at, self._fails = body, time.monotonic(), 0
             except Exception:   # connection dropped: reconnect on the next frame
                 if conn is not None:
                     conn.close()
                 conn = None
+                last = None     # (what the light shows is unknown now: the next frame goes out whatever it is)
+                self._fails += 1
             halt.wait(max(0.0, interval - (time.monotonic() - started)))
         if conn is not None:
             conn.close()
@@ -166,8 +178,12 @@ def _split_host(raw: str, default_port: int) -> tuple[str, int]:
 def _found(host: str, port: int, info: dict, fallback_id: str = "", fallback_name: str = "") -> registry.Found:
     serial = str(info.get("serialNumber") or "").strip()
     label = info.get("displayName") or info.get("productName") or fallback_name or "Elgato"
-    return registry.Found("elgato", f"elgato:{serial or fallback_id or host}", host, port, label,
-                          {"product": info.get("productName", "")})
+    # Found by mDNS, the id is the one mDNS gives: the info call may time out one time and work the
+    # next, and the light must keep one id. (A light added by IP has no mDNS id: its serial.)
+    extra = {"product": info.get("productName", "")}
+    if fallback_id:
+        extra["uuid"] = fallback_id    # (the manager knows the light again by it, also at a new address)
+    return registry.Found("elgato", f"elgato:{fallback_id or serial or host}", host, port, label, extra)
 
 
 class Driver(registry.Driver):

@@ -96,6 +96,7 @@ class Api:
                  "micMute": self._m.micmute.describe(),
                  "volumeKeys": self._m.volume.describe(),
                  "timerKeys": self._m.timerkeys.describe(),
+                 "hotkeyGlow": self._m.hotkeyglow.describe(),
                  "attention": self._m.attention.describe(),
                  "soundAlerts": self._m.soundalerts.describe(),
                  "wallpaper": self._m.wallpaper.describe(),
@@ -748,7 +749,7 @@ class Api:
             value = str(value or "").strip().lower()
             if not re.fullmatch(r"#[0-9a-f]{6}", value):
                 raise ValueError("Choose a color from the list")
-        if key in ("lock_keys", "auto_update", "mic_mute_call", "volume_keys", "timer_keys", "attention", "attention_glow", "attention_full_screen", "newyear_countdown"):
+        if key in ("lock_keys", "auto_update", "mic_mute_call", "volume_keys", "timer_keys", "hotkey_keys_glow", "attention", "attention_glow", "attention_full_screen", "newyear_countdown"):
             value = bool(value)
         if key == "attention_lights":   # "" (all), "group:<name>" or "light:<id>"
             value = attention.clean_lights(value, [g["name"] for g in self._m.my_groups()], self._m.devices)
@@ -780,6 +781,8 @@ class Api:
             self._m.newyear.set_enabled(bool(value))
         if key == "timer_keys":
             self._m.timerkeys.changed()
+        if key in ("hotkey_keys_glow", "hotkeys"):
+            self._m.hotkeyglow.changed()
         if key.startswith("attention"):
             self._m.attention.changed()
         if key == "hotkeys":

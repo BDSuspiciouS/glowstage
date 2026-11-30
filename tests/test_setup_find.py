@@ -31,6 +31,8 @@ FINDS = {
     "volume number keys": "volume-keys",
     "f1 f12": "timer-keys",
     "timers f1": "timer-keys",
+    "hold ctrl alt shift": "hotkey-glow",
+    "keys light up": "hotkey-glow",
     "mic mute": "mic-mute",
     "mute microphone": "mic-mute",
     "microphone muted": "mic-mute",

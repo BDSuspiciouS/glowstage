@@ -226,7 +226,7 @@ class Tray:
         presets = m.preset_names()
         if presets:
             active = m.config["settings"].get("active_preset", "")
-            yield MenuItem("Presets", Menu(*(MenuItem(name, self._preset_action(name), radio=True,
+            yield MenuItem("Presets", Menu(*(MenuItem(name.replace("&", "&&"), self._preset_action(name), radio=True,
                                                       checked=lambda item, n=name: n == active)
                                              for name in presets)))
         yield MenuItem("Color & looks", Menu(*self._quick_items()))

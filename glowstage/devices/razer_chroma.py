@@ -105,6 +105,7 @@ class RazerLight(Device):
         self._busy = False
         self._closed = False
         self._cv = threading.Condition()
+        self._link: dict = {}    # the writer's own connection to Synapse, kept open between frames
         threading.Thread(target=self._writer, name=f"writer:{self.id}", daemon=True).start()
 
     # ---- what is sent -----------------------------------------------------------------------
@@ -176,7 +177,7 @@ class RazerLight(Device):
                 body, self._pending, self._busy = self._pending, None, True
             try:
                 if self.online and body != self._last:
-                    answer = self.provider.call("PUT", "/" + self.type_id, body)
+                    answer = self.provider.call("PUT", "/" + self.type_id, body, self._link)
                     code = answer.get("result", -1) if isinstance(answer, dict) else -1
                     if code == 0:
                         self._last = body
@@ -252,30 +253,52 @@ class RazerChroma:
 
     # ---- talking to Synapse -----------------------------------------------------------------
 
-    def call(self, method: str, path: str = "", body: dict | None = None) -> dict:
-        """One request on the session. ChromaError when there is no session or Synapse doesn't answer."""
+    def call(self, method: str, path: str = "", body: dict | None = None, link: dict | None = None) -> dict:
+        """One request on the session. ChromaError when there is no session or Synapse doesn't answer.
+        With a `link` (a dict that one caller keeps) the connection stays open for the next request."""
         uri = self._uri
         if uri is None:
             raise ChromaError("No session with Razer Synapse")
-        return self._request(uri[0], uri[1], uri[2] + path, method, body)
+        return self._request(uri[0], uri[1], uri[2] + path, method, body, link)
 
     @staticmethod
-    def _request(host: str, port: int, path: str, method: str, body: dict | None) -> dict:
-        conn = http.client.HTTPConnection(host, port, timeout=TIMEOUT)
-        try:
-            raw = json.dumps(body).encode() if body is not None else None
-            conn.request(method, path, raw, {"Content-Type": "application/json"} if raw else {})
-            resp = conn.getresponse()
-            data = resp.read(1 << 16)
-            if not 200 <= resp.status < 300:
-                raise ChromaError(f"Synapse answered {resp.status}")
-            return json.loads(data) if data.strip() else {}
-        except (OSError, http.client.HTTPException, ValueError) as e:
-            if isinstance(e, ChromaError):
-                raise
-            raise ChromaError(str(e) or type(e).__name__) from e
-        finally:
-            conn.close()
+    def _request(host: str, port: int, path: str, method: str, body: dict | None,
+                 link: dict | None = None) -> dict:
+        raw = json.dumps(body).encode() if body is not None else None
+        headers = {"Content-Type": "application/json"} if raw else {}
+        for attempt in (0, 1):
+            fresh = True
+            if link is None:
+                conn = http.client.HTTPConnection(host, port, timeout=TIMEOUT)
+            else:   # (a frame is sent ninety times a second: one connection, not ninety)
+                conn = link.get("conn")
+                if conn is None or link.get("to") != (host, port):
+                    if conn is not None:
+                        conn.close()
+                    conn = link["conn"] = http.client.HTTPConnection(host, port, timeout=TIMEOUT)
+                    link["to"] = (host, port)
+                fresh = conn.sock is None
+            try:
+                conn.request(method, path, raw, headers)
+                resp = conn.getresponse()
+                data = resp.read(1 << 16)
+                if not 200 <= resp.status < 300:
+                    raise ChromaError(f"Synapse answered {resp.status}")
+                parsed = json.loads(data) if data.strip() else {}
+                if not isinstance(parsed, dict):
+                    raise ChromaError("Synapse answered with something unexpected")
+                return parsed
+            except (OSError, http.client.HTTPException, ValueError) as e:
+                conn.close()
+                if isinstance(e, ChromaError):
+                    raise
+                if not fresh and attempt == 0 and not isinstance(e, ValueError):
+                    continue   # a connection Synapse closed while it was idle: once more on a new one
+                raise ChromaError(str(e) or type(e).__name__) from e
+            finally:
+                if link is None:
+                    conn.close()
+        raise ChromaError("Synapse didn't answer")   # (not reached)
 
     def require_session(self) -> None:
         if self._uri is None:
@@ -346,8 +369,12 @@ class RazerChroma:
         self.on_change()
 
     def lost(self) -> None:
-        """A write found Synapse gone: look again right away."""
+        """A write found Synapse gone: the lights are offline until a new session is made, so that
+        the manager gives them their look again then (what the dropped write carried is not lost)."""
         self._uri = None
+        for d in list(self.devices.values()):
+            d._last = None
+        self._set("waiting", "Razer Synapse isn't running")
         self._wake.set()
 
     # ---- the thread -------------------------------------------------------------------------
@@ -391,7 +418,7 @@ class RazerChroma:
                     else:
                         self.call("PUT", "/heartbeat")
                         self._retry_refused()
-                except ChromaError as e:
+                except Exception as e:   # (ChromaError, or a reply or address that isn't what it should be)
                     self._uri = None
                     log.info("Razer: %s", e)
                     self._set("waiting", "Razer Synapse isn't running")

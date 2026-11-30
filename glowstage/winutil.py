@@ -69,10 +69,12 @@ def claim_single_instance(on_show, show_when_running: bool = True) -> bool:
     k32.SetEvent.argtypes = [wt.HANDLE]
     k32.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
     mutex = k32.CreateMutexW(None, False, f"Local\\{APP_NAME}.SingleInstance")
-    already_running = ctypes.get_last_error() == 183  # ERROR_ALREADY_EXISTS
+    err = ctypes.get_last_error()
+    # ERROR_ALREADY_EXISTS; or ERROR_ACCESS_DENIED with no handle: it exists, made by a copy running as administrator
+    already_running = err == 183 or (not mutex and err == 5)
     show = k32.CreateEventW(None, False, False, f"Local\\{APP_NAME}.Show")
     if already_running:
-        if show_when_running:
+        if show_when_running and show:
             ctypes.windll.user32.AllowSetForegroundWindow(-1)  # let the running instance take focus
             k32.SetEvent(show)
         return False
@@ -80,7 +82,10 @@ def claim_single_instance(on_show, show_when_running: bool = True) -> bool:
 
     def serve():
         while k32.WaitForSingleObject(show, 0xFFFFFFFF) == 0:
-            on_show()
+            try:
+                on_show()
+            except Exception:       # (one that fails must not end the waiting: every later start would be ignored)
+                log.exception("Showing the window for another start failed")
 
     threading.Thread(target=serve, name="instance", daemon=True).start()
     return True
@@ -399,7 +404,7 @@ def shutting_down() -> bool:
     return bool(ctypes.windll.user32.GetSystemMetrics(SM_SHUTTINGDOWN))
 
 
-def watch_windows(on_shutdown, on_away=None) -> None:
+def watch_windows(on_shutdown, on_away=None, on_cancelled=None) -> None:
     """Call on_shutdown() when Windows asks to shut down, restart or sign out; it runs on the
     watcher thread and should finish within a couple of seconds. And on_away(reason, on) when
     the PC is locked or unlocked ("locked"), its screen goes off or on ("screen off"), or it goes
@@ -437,6 +442,15 @@ def watch_windows(on_shutdown, on_away=None) -> None:
                     log.exception("shutdown handler failed")
             return 1  # never block shutdown
         if msg == WM_ENDSESSION:
+            if not wparam and handled.is_set():
+                # (the shutdown was called off, by another program or by you: on_shutdown already ran,
+                # so carry on as before, and be ready for the next one)
+                handled.clear()
+                if on_cancelled:
+                    try:
+                        on_cancelled()
+                    except Exception:
+                        log.exception("shutdown-cancelled handler failed")
             return 0
         if msg == WM_WTSSESSION_CHANGE and on_away:
             if wparam in (WTS_SESSION_LOCK, WTS_SESSION_UNLOCK):

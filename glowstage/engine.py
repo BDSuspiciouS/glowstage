@@ -67,6 +67,14 @@ class EffectEngine:
     def stop(self) -> None:
         self._stop.set()
 
+    def restart(self) -> None:
+        """Run again after stop(): a Windows shutdown that was called off."""
+        if self._thread.is_alive() and not self._stop.is_set():
+            return
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="effects", daemon=True)
+        self._thread.start()
+
     def live(self, samples: int = 24) -> dict[str, list[str]]:
         """The colors each streaming light shows right now, a few samples along it (for the UI's
         stage view). Lights that aren't running an app effect aren't in it."""

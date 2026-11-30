@@ -18,11 +18,14 @@ from ..colors import RGB
 from ..state import LightState
 from . import registry
 from .base import Device
+from .net import udp_search
 
 CONTROL_PORT = 55443
 SSDP_ADDR = ("239.255.255.250", 1982)
 SEARCH = b'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1982\r\nMAN: "ssdp:discover"\r\nST: wifi_bulb\r\n'
 PAIRING = "Turn on LAN Control for the light in the Yeelight app."
+MIN_INTERVAL = 1.0    # seconds between two plain-color commands: the light allows about 60 a minute
+QUOTA_WAIT = 5.0      # after "client quota exceeded": how long the light gets to recover
 
 
 def _line(cid: int, method: str, params: list) -> bytes:
@@ -72,29 +75,10 @@ def parse_ssdp(data: bytes) -> registry.Found | None:
 
 
 def discover(timeout: float = 2.0, target: tuple[str, int] = SSDP_ADDR) -> list[registry.Found]:
-    """SSDP search for Yeelights. `target` is the multicast group, or one light's address."""
-    found: dict[str, registry.Found] = {}
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
-        sock.bind(("", 0))
-        sock.sendto(SEARCH, target)
-        deadline = time.monotonic() + timeout
-        while True:
-            left = deadline - time.monotonic()
-            if left <= 0:
-                break
-            sock.settimeout(left)
-            try:
-                data, _ = sock.recvfrom(4096)
-            except OSError:   # timeout, or an ICMP "unreachable" for a unicast search
-                break
-            item = parse_ssdp(data)
-            if item:
-                found[item.dev_id] = item
-    finally:
-        sock.close()
-    return list(found.values())
+    """SSDP search for Yeelights. `target` is the multicast group, or one light's address. The
+    multicast search goes out of every network card (VPN, Hyper-V and WSL adapters too)."""
+    items = udp_search(SEARCH, target, timeout, parse_ssdp, spread=target == SSDP_ADDR)
+    return list({item.dev_id: item for item in items}.values())
 
 
 class YeelightDevice(Device):
@@ -115,6 +99,12 @@ class YeelightDevice(Device):
         self._music: socket.socket | None = None
         self._brightness = 100
         self._last: tuple | None = None
+        self.min_interval = MIN_INTERVAL
+        self.quota_wait = QUOTA_WAIT
+        self._on: bool | None = None          # whether the light is known to be on (then set_power is skipped)
+        self._sent_at = 0.0                   # when the last plain color went out
+        self._pending: tuple | None = None    # (rgb, brightness, how) of the newest color that waits for its turn
+        self._timer: threading.Timer | None = None
 
     # ---- control connection ------------------------------------------------------------
 
@@ -155,6 +145,7 @@ class YeelightDevice(Device):
         if not self.support:   # white-only lights answer "" for rgb
             self._color = result[2] != ""
         self.reported_name = result[3] or "Yeelight"
+        self._on = None   # unknown: the first color switches it on
         self.pixel_count = 1
         self.online = True
         self.error = None
@@ -174,19 +165,79 @@ class YeelightDevice(Device):
         return ["smooth", ms] if ms >= 30 else ["sudden", 0]
 
     def show_color(self, rgb: RGB, state: LightState) -> None:
-        how = self._how()
-        cmds: list[tuple[str, list]] = [("set_power", ["on", *how])]
+        """A plain color, at most once per `min_interval`: a drag would run into the light's quota
+        ("client quota exceeded"). What arrives in between is kept, and the newest goes out when the
+        interval is over."""
+        with self.lock:
+            self._pending = (rgb, state.brightness, self._how())
+            if self._timer is not None:
+                return   # the newest color already waits for its turn
+            wait = self._sent_at + self.min_interval - time.monotonic()
+            if wait > 0:
+                self._schedule(wait)
+                return
+            self._flush(raising=True)
+
+    def _schedule(self, wait: float) -> None:
+        timer = threading.Timer(max(0.0, wait), self._flush_later)
+        timer.daemon = True
+        self._timer = timer
+        timer.start()
+
+    def _flush_later(self) -> None:
+        with self.lock:
+            self._timer = None
+            if self._pending is not None:
+                self._flush(raising=False)
+
+    def _cancel_pending(self) -> None:
+        with self.lock:
+            self._pending = None
+            timer, self._timer = self._timer, None
+        if timer is not None:
+            timer.cancel()
+
+    def _flush(self, raising: bool) -> None:
+        """Send the newest waiting color. The light answering "quota": wait, then send the newest again."""
+        item, self._pending = self._pending, None
+        if item is None:
+            return
+        rgb, brightness, how = item
+        cmds: list[tuple[str, list]] = []
+        if self._on is not True:
+            cmds.append(("set_power", ["on", *how]))
         if self._color:
             cmds.append(("set_rgb", [_rgb_int(rgb), *how]))
-        cmds.append(("set_bright", [_bright(state.brightness), *how]))
-        self._talk(cmds, 3.0)
+        cmds.append(("set_bright", [_bright(brightness), *how]))
+        self._sent_at = time.monotonic()
+        try:
+            self._talk(cmds, 3.0)
+        except RuntimeError as e:
+            if "quota" not in str(e).lower():
+                if raising:
+                    raise
+                return
+            if self._pending is None:
+                self._pending = item
+            self._schedule(self.quota_wait)
+            return
+        except OSError:
+            self._on = None
+            if raising:
+                raise
+            return
+        self._on = True
 
     def power_off(self, timeout: float = 3.0) -> None:
+        self._cancel_pending()
         self._close_music()
         self._talk([("set_power", ["off", *self._how()])], timeout)
+        self._on = False
 
     def begin_stream(self, state: LightState) -> None:
+        self._cancel_pending()
         self._close_music()
+        self._on = None   # music mode takes over; afterwards a color switches on again
         self._brightness = _bright(state.brightness)
         self._last = None
         server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -236,6 +287,7 @@ class YeelightDevice(Device):
 
     def end_stream(self) -> None:
         self._close_music()
+        self._on = None
         try:
             self._talk([("set_music", [0])], 2.0)
         except Exception:   # the light may be unreachable; the next command works either way

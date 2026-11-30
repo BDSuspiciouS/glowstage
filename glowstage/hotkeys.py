@@ -326,6 +326,8 @@ class Hotkeys:
                 self._registered[ident] = spec
             else:
                 failed[action] = format_combo(mods, vk)     # (tried again at the next sync)
+        if failed:
+            self._applied = None              # (so the next sync tries the taken ones again: a key held for a moment at logon comes free)
         if self.paused:
             return                            # (what another program has stays as it was found)
         if failed != self.taken:

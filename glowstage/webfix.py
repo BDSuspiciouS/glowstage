@@ -174,7 +174,10 @@ def watch(window, stop: threading.Event) -> None:
     health_at = time.monotonic() + 600
     while not stop.wait(5.0):
         t0 = time.monotonic()
-        answered = window.evaluate_js("1") == 1 if not stop.is_set() else True
+        try:
+            answered = window.evaluate_js("1") == 1 if not stop.is_set() else True
+        except Exception:               # (pywebview gives up after 20 s: that's an answer too, a "no")
+            answered = False
         took = time.monotonic() - t0
         with _busy_lock:
             stuck = [(n, time.monotonic() - s) for n, s in _busy.values() if time.monotonic() - s > HANG_AFTER]

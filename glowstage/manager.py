@@ -21,6 +21,7 @@ from .lockkeys import LockKeys
 from .micmute import MicMute
 from .volume import VolumeKeys
 from .timerkeys import TimerKeys
+from .hotkeyglow import HotkeyGlow
 from .attention import Attention
 from .sound_alerts import SoundAlerts
 from .cycle import PresetCycle
@@ -223,6 +224,7 @@ class DeviceManager:
         self.micmute = MicMute(self)       # the muted microphone in a key or a light (micmute.py)
         self.volume = VolumeKeys(self)     # the volume on the number keys when it changes (volume.py)
         self.timerkeys = TimerKeys(self)   # the focus and sleep timers on the F-keys (timerkeys.py)
+        self.hotkeyglow = HotkeyGlow(self)   # your Glowstage hotkeys light up while you hold their modifiers (hotkeyglow.py)
         self.attention = Attention(self)   # a soft pulse when a program flashes its taskbar button (attention.py)
         self.soundalerts = SoundAlerts(self)   # the doorbell, a smoke alarm, a crying baby as a pulse of light (sound_alerts.py)
         self.engine = EffectEngine(self)
@@ -283,6 +285,7 @@ class DeviceManager:
         self.micmute.stop()
         self.volume.stop()
         self.timerkeys.stop()
+        self.hotkeyglow.stop()
         self.attention.stop()
         self.soundalerts.stop()
         self.automations.stop()
@@ -313,6 +316,7 @@ class DeviceManager:
         self.micmute.sync()
         self.volume.sync()
         self.timerkeys.sync()
+        self.hotkeyglow.sync()
         for fn in list(self.listeners):
             try:
                 fn()
@@ -339,10 +343,12 @@ class DeviceManager:
 
     def overlay(self, dev: Device, level: int) -> dict[int, RGB] | None:
         """The pixels to light on top of a look: the locks (lockkeys.py), the volume while it changes
-        (volume.py), a running timer on the F-keys (timerkeys.py), and over them the muted microphone (micmute.py). None when there is nothing
+        (volume.py), a running timer on the F-keys (timerkeys.py), over them the muted microphone (micmute.py), and on top the hotkey keys
+        while you hold their modifiers (hotkeyglow.py). None when there is nothing
         (nearly always)."""
         parts = [p for p in (self.locks.overlay(dev, level), self.volume.overlay(dev, level),
-                             self.timerkeys.overlay(dev, level), self.micmute.overlay(dev, level)) if p]
+                             self.timerkeys.overlay(dev, level), self.micmute.overlay(dev, level),
+                             self.hotkeyglow.overlay(dev, level)) if p]
         if len(parts) > 1:
             return {k: v for p in parts for k, v in p.items()}
         return parts[0] if parts else None
@@ -479,10 +485,17 @@ class DeviceManager:
     def _on_discovered(self, found: Found) -> None:
         """A light or hub seen on the network (or added by hand): add it, or follow a new IP."""
         with self.lock:
+            uuid = found.extra.get("uuid")      # (a hub that tells its own id, Home Assistant: it is still the same one on a new address)
             known = self.hubs.get(found.dev_id) or self.devices.get(found.dev_id) or next(
                 (d for d in [*self.hubs.values(), *self.devices.values()]
                  if d.id in self.config["devices"] and d.kind == found.kind
-                 and getattr(d, "host", None) == found.host), None)
+                 and (getattr(d, "host", None) == found.host
+                      or (uuid and self.config["devices"][d.id].get("uuid") == uuid))), None)
+            if known is not None and uuid and known.id in self.config["devices"]:
+                entry = self.config["devices"][known.id]
+                if entry.get("uuid") != uuid:
+                    entry["uuid"] = uuid
+                    self.config.save_soon()
             if known is None:
                 entry = found.entry()
                 self.config["devices"][found.dev_id] = entry
@@ -1224,6 +1237,16 @@ class DeviceManager:
             self.apply_preset(action[len("preset:"):])
         elif action.startswith("wake:"):
             self.wake.start(int(action[len("wake:"):]))
+
+    def resume_after_shutdown_called_off(self) -> None:
+        """Windows asked to shut down, the lights went off and the effects stopped, and then it didn't
+        (app.py): the effects run again and every light gets its own state back."""
+        self.engine.restart()
+        with self.lock:
+            again = [(self.workers[i], st) for i, st in self.states.items() if i in self.workers and i in self.devices]
+        for worker, st in again:
+            worker.submit(st, instant=True)
+        self._changed()
 
     def lights_off_now(self, pc: bool = True, room: bool = True) -> None:
         """Windows is shutting down: switch the lights off right away. Their saved state stays

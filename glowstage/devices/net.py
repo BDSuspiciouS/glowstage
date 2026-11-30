@@ -3,8 +3,84 @@
 from __future__ import annotations
 
 import json
+import select
+import socket
+import time
 import urllib.error
 import urllib.request
+
+
+def local_ipv4s() -> list[str]:
+    """This PC's own IPv4 addresses (not loopback or link-local): a broadcast or multicast search
+    leaves through one network card only, so a search binds one socket to each of them."""
+    ips: set[str] = set()
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ips.add(info[4][0])
+    except OSError:
+        pass
+    return sorted(ip for ip in ips if not ip.startswith(("127.", "169.254.")))
+
+
+def search_sockets(binds: list[str], broadcast: bool = False) -> list[socket.socket]:
+    """One UDP socket per local address in `binds` ("" is the default interface); the ones that
+    can't be opened are left out. Multicast leaves through the card of its address."""
+    socks: list[socket.socket] = []
+    for bind in binds:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            if broadcast:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+            sock.bind((bind, 0))
+            if bind:
+                try:   # multicast leaves through the card of the address (a broadcast does so by the bind)
+                    sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(bind))
+                except OSError:
+                    pass
+        except OSError:
+            sock.close()
+            continue
+        socks.append(sock)
+    return socks
+
+
+def udp_search(message: bytes, target: tuple[str, int], timeout: float, parse, spread: bool,
+               broadcast: bool = False) -> list:
+    """Send `message` to `target` and collect what `parse` makes of the answers (None: skip it)
+    until `timeout`. With `spread` (a broadcast or multicast target) one socket per local address
+    sends it, so lights behind a second network card answer too; a unicast target needs one."""
+    out = []
+    socks = search_sockets(["", *local_ipv4s()] if spread else [""], broadcast)
+    try:
+        for sock in socks:
+            try:
+                sock.sendto(message, target)
+            except OSError:
+                pass
+        deadline = time.monotonic() + timeout
+        while socks:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            try:
+                ready = select.select(socks, [], [], left)[0]
+            except (OSError, ValueError):
+                break
+            for sock in ready:
+                try:
+                    data, _ = sock.recvfrom(4096)
+                except OSError:   # an ICMP "unreachable" for a unicast search: this socket is done
+                    socks.remove(sock)
+                    sock.close()
+                    continue
+                item = parse(data)
+                if item is not None:
+                    out.append(item)
+    finally:
+        for sock in socks:
+            sock.close()
+    return out
 
 
 class HttpError(Exception):

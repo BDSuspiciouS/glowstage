@@ -315,10 +315,13 @@ class DeviceTests(unittest.TestCase):
         light = self.light()
         dev = self.make(light)
         dev.stall_after = 0.2
+        dev.probe_wait = 0.2
         dev.connect()
         dev.begin_stream(LightState(mode="effect"))
         light.silent = True
         dev.send_frame([(255, 0, 0)])
+        time.sleep(0.35)
+        dev.send_frame([(0, 255, 0)])           # (first the light is asked directly)
         time.sleep(0.35)
         with self.assertRaises(TimeoutError):   # (the manager marks a light offline on this)
             dev.send_frame([(0, 255, 0)])

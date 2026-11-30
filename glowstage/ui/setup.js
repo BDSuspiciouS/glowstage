@@ -1630,6 +1630,23 @@ function timerKeysRows() {
   return out;
 }
 
+/* "Show my Glowstage keys on the keyboard while I hold Ctrl+Alt+Shift": the keys with a hotkey light up (hotkeyglow.py). */
+function hotkeyGlowRows() {
+  const s = S.data.settings, hg = S.data.hotkeyGlow || {}, boards = hg.keyboards || [], mods = hg.mods || "Ctrl+Alt+Shift";
+  const out = [h("label", { class: "toggle-row", "data-find": "hotkey-glow" }, h("span", { text: `Show my Glowstage keys on the keyboard while I hold ${mods}` }),
+    h("input", { type: "checkbox", checked: !!s.hotkey_keys_glow, onchange: async e => {
+      const r = await callRaw("set_setting", "hotkey_keys_glow", e.target.checked);
+      if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+      S.settingsSig = "";
+      refresh(true);
+    } }))];
+  if (!s.hotkey_keys_glow) return out;
+  out.push(h("p", { class: "hint", text: boards.length
+    ? `Works on ${boards.map(b => b.name).join(", ")}. Hold ${mods} for half a second and the keys that have a Glowstage hotkey light up: presets in lavender, lights and brightness in warm white, timers in teal, the rest in soft blue. Let go and the keyboard is back at once. It only asks Windows whether those keys are held, about 15 times a second; nothing sits between your keyboard and your programs, and nothing is logged or kept.`
+    : "None of your lights is a keyboard Glowstage knows the keys of yet. It works on the MCHOSE GX87, on Razer keyboards through Synapse and on OpenRGB keyboards that name their keys." }));
+  return out;
+}
+
 function autoUpdateRows(s) {
   const can = !!(S.data.updating || {}).canInstall;
   return [
@@ -1700,6 +1717,7 @@ function appSection() {
       ? h("p", { class: "hint", text: `Another program already uses ${S.data.hotkeysTaken.map(t => `${t.key} (${t.label})`).join(", ")}: that doesn't work here. Choose another key under Change keys.` }) : null,
     h("div", { class: "form-actions", "data-find": "change-keys" },
       h("button", { class: "btn", type: "button", text: "Change keys", onclick: openHotkeys })),
+    ...(s.hotkeys ? hotkeyGlowRows() : []),
     ...commandLineRows(about.commandLine),
     h("div", { class: "form-actions", style: "margin-top:14px" },
       h("button", { class: "btn", type: "button", text: "Show the welcome tour", onclick: () => { closeSettings(); openWizard(); } }),

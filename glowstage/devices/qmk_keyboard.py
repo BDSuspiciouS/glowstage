@@ -70,7 +70,12 @@ class QmkKeyboard(Device):
         self._pending: list[RGB] | None = None
         self._busy = False
         self._cv = threading.Condition()
-        threading.Thread(target=self._writer, name=f"writer:{self.id}", daemon=True).start()
+        self._writer_thread: threading.Thread | None = None   # started once a keyboard has answered (connect)
+
+    def _start_writer(self) -> None:
+        if self._writer_thread is None:
+            self._writer_thread = threading.Thread(target=self._writer, name=f"writer:{self.id}", daemon=True)
+            self._writer_thread.start()
 
     # ---- connection ------------------------------------------------------------------------
 
@@ -108,6 +113,7 @@ class QmkKeyboard(Device):
             self.fixture = {"geometry": [(positions[i][0] / 224, positions[i][1] / 64) for i in self._order]}
         self.pixel_count = count
         self._software = False
+        self._start_writer()
         self.online, self.error = True, None
 
     def close(self) -> None:
@@ -117,9 +123,9 @@ class QmkKeyboard(Device):
 
     # ---- lighting --------------------------------------------------------------------------
 
-    def _take_over(self) -> None:
+    def _take_over(self, hid: HidDevice | None = None) -> None:
         if not self._software:
-            self._hid.write(bytes([CMD_SOFTWARE]))
+            (hid or self._hid).write(bytes([CMD_SOFTWARE]))
             self._software = True
 
     def send_frame(self, colors: list[RGB]) -> None:
@@ -146,25 +152,29 @@ class QmkKeyboard(Device):
                     self._cv.wait()
                 colors, self._pending, self._busy = self._pending, None, True
             try:
-                if self._hid and self.online:
-                    self._write_frame(colors)
-            except OSError as e:
+                hid = self._hid   # (close() may empty it at any moment: this frame uses the one it started with)
+                if hid and self.online:
+                    self._write_frame(colors, hid)
+            except Exception as e:   # (anything: this thread must not die, or no frame is ever written again)
                 log.warning("%s: %s", self.name, e)
                 self.online, self.error = False, "Not responding (unplugged?)"
-                self.close()
+                if self._hid is hid:
+                    self.close()
+                else:
+                    hid.close()
             finally:
                 with self._cv:
                     self._busy = False
 
-    def _write_frame(self, colors: list[RGB]) -> None:
-        self._take_over()
+    def _write_frame(self, colors: list[RGB], hid: HidDevice) -> None:
+        self._take_over(hid)
         by_led: list[RGB] = [(0, 0, 0)] * self.pixel_count
         for px, led in enumerate(self._order):
             by_led[led] = colors[px]
-        self._hid.flush()  # VIA builds echo every report back; we don't need those
+        hid.flush()  # VIA builds echo every report back; we don't need those
         for start in range(0, self.pixel_count, LEDS_PER_REPORT):
             chunk = by_led[start:start + LEDS_PER_REPORT]
-            self._hid.write(bytes([CMD_COLORS, start, len(chunk)]) + bytes(chain.from_iterable(chunk)))
+            hid.write(bytes([CMD_COLORS, start, len(chunk)]) + bytes(chain.from_iterable(chunk)))
 
     def show_color(self, rgb: RGB, state: LightState) -> None:
         self.send_frame([scale(rgb, state.brightness / 100)] * self.pixel_count)

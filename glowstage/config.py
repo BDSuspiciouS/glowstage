@@ -121,6 +121,7 @@ DEFAULTS = {
                  "volume_keys": False,   # the number keys of a per-key keyboard show the volume for a moment when it changes (volume.py)
                  "volume_color": "",     # ... in what color ("" = white)
                  "timer_keys": False,    # the F-keys of a per-key keyboard show how much of the focus or sleep timer is left (timerkeys.py)
+                 "hotkey_keys_glow": False,   # the keys that have a Glowstage hotkey light up on a per-key keyboard while you hold the hotkeys' modifiers (hotkeyglow.py)
                  "attention": False,     # a soft pulse in a program's color when it flashes its taskbar button (attention.py)
                  "attention_lights": "",  # ... on which lights: "" (all), "group:<name>" or "light:<id>"
                  "attention_color": "#ffb000",   # ... the color for a program that has none of its own

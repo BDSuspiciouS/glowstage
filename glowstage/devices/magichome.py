@@ -25,6 +25,8 @@ CONNECT_TIMEOUT_S = 1.5
 COMMAND_TIMEOUT_S = 1.0
 FRAME_BUDGET_S = 0.05       # a streamed frame never blocks longer than this
 RECONNECT_BACKOFF_S = 0.5   # while streaming: after a failed connect, drop frames for this long
+STREAM_FAIL_LIMIT = 3       # failed streamed sends in a row before the controller counts as unreachable
+KEEPALIVE_S = 8.0           # a still color is sent again this often, so a controller that came back catches up
 STATUS_LEN = 14
 
 
@@ -99,6 +101,9 @@ class MagicHomeDevice(Device):
         self._sock: socket.socket | None = None
         self._last_frame: RGB | None = None
         self._retry_at = 0.0
+        self._sent_at = 0.0                  # when the last streamed color went out
+        self._stream_fails = 0               # streamed sends or reconnects that failed in a row
+        self._connecting = False             # a reconnect runs on its own thread
         self._status: dict | None = None
 
     # ---- the connection ---------------------------------------------------------------
@@ -120,14 +125,17 @@ class MagicHomeDevice(Device):
             if not data:
                 raise ConnectionError("The controller closed the connection")
 
-    def _ready(self, deadline: float) -> socket.socket:
-        """The connected, healthy socket (opens a new one when needed). Call with _io held."""
+    def _ready(self, deadline: float, connect: bool = True) -> socket.socket:
+        """The connected, healthy socket (opens a new one when needed, unless `connect` is False).
+        Call with _io held."""
         if self._sock is not None:
             try:
                 self._drain(self._sock)
                 return self._sock
             except OSError:
                 self._close()
+        if not connect:
+            raise ConnectionError("Not connected")
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("out of time")
@@ -138,8 +146,9 @@ class MagicHomeDevice(Device):
 
     def _send(self, *commands: bytes, timeout: float = COMMAND_TIMEOUT_S, block: bool = True) -> bool:
         """Send commands in order. Reconnects once when the connection turns out to be dead.
-        With block=False a busy socket (or a controller that can't be reached in `timeout`) means
-        True is not returned and the commands are dropped; otherwise errors are raised."""
+        With block=False a busy socket, or one that isn't connected (a frame never waits for a connect:
+        _reconnect does that), means True is not returned and the commands are dropped; otherwise
+        errors are raised."""
         deadline = time.monotonic() + timeout
         if not self._io.acquire(blocking=block, timeout=timeout if block else -1):
             return False
@@ -147,7 +156,7 @@ class MagicHomeDevice(Device):
             last_error: OSError | None = None
             for _attempt in range(2):
                 try:
-                    sock = self._ready(deadline)
+                    sock = self._ready(deadline, connect=block)
                     for command in commands:
                         sock.settimeout(max(0.005, deadline - time.monotonic()))
                         sock.sendall(command)
@@ -227,13 +236,38 @@ class MagicHomeDevice(Device):
     def send_frame(self, colors: list[RGB]) -> None:
         if not colors:
             return
+        if self._stream_fails >= STREAM_FAIL_LIMIT:   # not reachable: the manager marks it offline
+            self._stream_fails = 0
+            raise ConnectionError(f"Can't reach the Magic Home controller at {self.host}")
         rgb = average_color(colors)
-        if rgb == self._last_frame:
+        now = time.monotonic()
+        if self._sock is None:
+            self._last_frame = None
+            self._reconnect_soon(now)   # (off the frame path, which never waits for a connection)
             return
-        if self._sock is None and time.monotonic() < self._retry_at:
-            return   # the controller was unreachable a moment ago: drop frames instead of stalling
+        if rgb == self._last_frame and now - self._sent_at < KEEPALIVE_S:
+            return
         if self._send(color_command(rgb), timeout=FRAME_BUDGET_S, block=False):
-            self._last_frame = rgb
+            self._last_frame, self._sent_at, self._stream_fails = rgb, now, 0
+        elif self._sock is None:   # the send found the connection dead (a busy socket keeps its own)
+            self._last_frame = None
+            self._stream_fails += 1
+
+    def _reconnect_soon(self, now: float) -> None:
+        if self._connecting or now < self._retry_at:
+            return
+        self._connecting = True
+        threading.Thread(target=self._reconnect, name=f"magichome-{self.host}", daemon=True).start()
+
+    def _reconnect(self) -> None:
+        try:
+            with self._io:
+                self._ready(time.monotonic() + CONNECT_TIMEOUT_S)
+        except OSError:
+            self._retry_at = time.monotonic() + RECONNECT_BACKOFF_S
+            self._stream_fails += 1
+        finally:
+            self._connecting = False
 
     def end_stream(self) -> None:
         self._last_frame = None

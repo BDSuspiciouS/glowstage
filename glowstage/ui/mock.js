@@ -218,6 +218,8 @@
       keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard", keys: ["Scroll Lock", "Pause", "Esc", "Caps Lock"] }] },
     timerKeys: { on: /[?&]timerkeys\b/.test(location.search), shown: false,
       keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard" }] },
+    hotkeyGlow: { on: /[?&]hotkeyglow\b/.test(location.search), mods: "Ctrl+Alt+Shift", shown: false,
+      keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard" }] },
     volumeKeys: { on: /[?&]volume\b/.test(location.search), color: "", level: 0.42, muted: false, shown: false,   // (?nokeys: no keyboard it knows the keys of)
       keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard" }] },
     attention: { on: /[?&]attention/.test(location.search), lights: "", color: "#ffb000", glow: false, glowLight: "", fullScreen: true, failed: false, groups: [],
@@ -244,7 +246,7 @@
       obs_scenes: /[?&]obs/.test(location.search) ? { "Starting soon": "preset:Chill", "Gameplay": "preset:Gaming", "Old scene": "preset:Cozy" } : {},
       lock_keys: /[?&]lockkeys/.test(location.search), lock_keys_which: ["caps", "num", "scroll"], lock_keys_color: "",
       mic_mute_key: /[?&]micmute/.test(location.search) ? "scroll" : "", mic_mute_light: "", mic_mute_call: false, mic_mute_color: "",
-      volume_keys: /[?&]volume\b/.test(location.search), volume_color: "", timer_keys: /[?&]timerkeys\b/.test(location.search),
+      volume_keys: /[?&]volume\b/.test(location.search), volume_color: "", timer_keys: /[?&]timerkeys\b/.test(location.search), hotkey_keys_glow: /[?&]hotkeyglow\b/.test(location.search),
       attention: /[?&]attention/.test(location.search), attention_lights: "", attention_color: "#ffb000", attention_glow: false, attention_glow_light: "", attention_full_screen: true,
       lights_on_at_startup: true, pc_lights_off_at_shutdown: true, room_lights_off_at_shutdown: true, away_lights: "", flow: false,
       setup_done: !/[?&]tour\b/.test(location.search) },
@@ -545,6 +547,7 @@
         setTimeout(() => { data.updating.ready = data.update.version; data.revision++; }, 1500);
       if (k.startsWith("lock_keys")) Object.assign(data.lockKeys, { on: !!data.settings.lock_keys, which: data.settings.lock_keys_which, color: data.settings.lock_keys_color });
       if (k === "timer_keys") data.timerKeys.on = !!v;
+      if (k === "hotkey_keys_glow") data.hotkeyGlow.on = !!v;
       if (k === "newyear_countdown") Object.assign(data.newYear, { on: !!v, text: v ? "Starts at 23:59:50 on 31 December 2026." : "" });
       if (k.startsWith("volume_")) Object.assign(data.volumeKeys, { on: !!data.settings.volume_keys, color: data.settings.volume_color });
       if (k.startsWith("mic_mute")) Object.assign(data.micMute, { key: data.settings.mic_mute_key, light: data.settings.mic_mute_light, call: !!data.settings.mic_mute_call, color: data.settings.mic_mute_color });

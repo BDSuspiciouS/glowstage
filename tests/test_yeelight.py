@@ -210,8 +210,10 @@ class ControlTests(unittest.TestCase):
         bulb = Err()
         self.addCleanup(bulb.close)
         dev = yeelight.YeelightDevice("yeelight:x", "Lamp", "127.0.0.1", bulb.port, support=COLOR_SUPPORT)
-        with self.assertRaisesRegex(RuntimeError, "quota"):
-            dev.show_color((1, 2, 3), LightState())
+        dev.quota_wait = 60.0
+        self.addCleanup(dev._cancel_pending)
+        dev.show_color((1, 2, 3), LightState())   # a quota answer is waited out, not raised (tests/test_driver_fixes.py)
+        self.assertIsNotNone(dev._timer)
 
 
 class MusicModeTests(unittest.TestCase):

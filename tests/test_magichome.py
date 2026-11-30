@@ -342,24 +342,31 @@ class TestStreaming(MagicHomeTestCase):
     def test_frames_resume_after_a_drop(self):
         ctl = self.controller()
         dev = self.device(ctl)
+        dev.begin_stream(LightState())
         dev.send_frame([(1, 1, 1)])
-        ctl.wait(1)
+        ctl.wait(2)
         ctl.drop_connections()
         time.sleep(0.2)
-        dev.send_frame([(2, 2, 2)])
-        self.assertEqual(ctl.only_bytes(2)[1], magichome.color_command((2, 2, 2)))
+        for _ in range(60):   # (the reconnect is made off the frame path: a few frames are dropped)
+            dev.send_frame([(2, 2, 2)])
+            if len(ctl.commands) >= 3:
+                break
+            time.sleep(0.05)
+        self.assertEqual(ctl.only_bytes(3)[2], magichome.color_command((2, 2, 2)))
 
     def test_busy_socket_drops_the_frame(self):
         ctl = self.controller()
         dev = self.device(ctl)
+        dev.begin_stream(LightState())
+        ctl.wait(1)
         started = time.monotonic()
         with dev._io:   # another thread is mid-conversation
             dev.send_frame([(5, 5, 5)])
         self.assertLess(time.monotonic() - started, 0.1)
         time.sleep(0.1)
-        self.assertEqual(ctl.commands, [])
+        self.assertEqual(len(ctl.commands), 1)
         dev.send_frame([(5, 5, 5)])   # the dropped frame is not remembered as sent
-        self.assertEqual(ctl.only_bytes(1), [magichome.color_command((5, 5, 5))])
+        self.assertEqual(ctl.only_bytes(2)[1], magichome.color_command((5, 5, 5)))
 
 
 if __name__ == "__main__":
