@@ -25,6 +25,7 @@ from __future__ import annotations
 import ctypes
 import json
 import logging
+import math
 import sys
 import threading
 import time
@@ -174,9 +175,10 @@ def parse_status(text) -> dict | None:
 
 def _num(v, default: float = 0.0) -> float:
     try:
-        return float(v)
+        n = float(v)
     except (TypeError, ValueError):
         return default
+    return n if math.isfinite(n) else default     # (JSON may say NaN or Infinity: not a number to count with)
 
 
 def _d(v) -> dict:

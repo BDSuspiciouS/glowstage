@@ -334,6 +334,8 @@ class RacingState:
     def feed(self, p: dict, now: float) -> None:
         """One packet, as parse_forza() or parse_f1() gave it."""
         with self.lock:
+            if self._idle_elsewhere(p, now):
+                return
             if p.get("source") == "forza":
                 self._forza(p, now)
             elif p.get("source") == "f1":
@@ -345,6 +347,17 @@ class RacingState:
             elif p.get("source") == "sim":
                 self._sim(p, now)
             self._pump(now)
+
+    def _idle_elsewhere(self, p: dict, now: float) -> bool:
+        """A game that sits in a menu or a pause (Forza without a race, a console in its garage, iRacing off the track) must
+        not wipe the race of another game you are driving: it would take over at every packet and the lights would flicker."""
+        if p.get("source") == "forza":
+            idle, game = not p.get("race_on"), "Forza"
+        elif p.get("source") == "sim":
+            idle, game = not p.get("live"), p.get("game")
+        else:
+            return False
+        return idle and (self.source != p["source"] or self.game != game) and self.in_race(now)
 
     def _forza(self, p: dict, now: float) -> None:
         if self.source != "forza":
@@ -556,6 +569,7 @@ class RacingListener:
         self._was = False
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
+        self._retired: list[threading.Thread] = []      # threads stop() let go of that may still sit in a read, with their port
 
     def serve(self, kind: str, sock, stop: threading.Event | None = None) -> None:
         """Reads packets from `sock` until `stop` is set or the socket closes."""
@@ -571,8 +585,11 @@ class RacingListener:
             except TimeoutError:                # quiet for a second: look at the clock and the stop switch
                 self._noticed()
                 continue
-            except OSError as e:                # closed under us (or broken)
-                log.debug("Racing socket (%s) ended: %s", kind, e)
+            except OSError as e:
+                if gt7.oversize(e):             # (a datagram bigger than the buffer: skip it, the socket is fine)
+                    self.ignored += 1
+                    continue
+                log.debug("Racing socket (%s) ended: %s", kind, e)     # closed under us (or broken)
                 break
             if not addr or addr[0] != LOCAL:    # only this PC speaks to us
                 self.ignored += 1
@@ -631,8 +648,8 @@ class RacingListener:
               gt7_address: str = "") -> None:
         """Opens the three ports and starts looking for the sims' shared memory (again, with these numbers, when it was
         running). With a console's address, also asks that Gran Turismo 7 console for its telemetry."""
-        old = list(self._threads)
         self.stop()
+        old, self._retired = self._retired, []
         deadline = time.monotonic() + READ_WAIT + 0.5
         for t in old:                           # (an old thread still sits in recvfrom, with the port: wait for it to let go, or the bind below fails)
             if t is not threading.current_thread():
@@ -652,6 +669,7 @@ class RacingListener:
         self._stop.set()
         self.sim.stop()
         self.gt7.stop()
+        self._retired = [t for t in self._retired + self._threads if t.is_alive()]
         self._threads = []
         self.problems = {}
         self.state.last = -1e9                  # (no race any more, at once)

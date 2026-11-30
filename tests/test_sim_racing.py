@@ -579,7 +579,7 @@ class TheState(unittest.TestCase):
         snap = s.snapshot(2.0)
         self.assertEqual(snap["game"], "Assetto Corsa")
         self.assertNotIn("chequered", snap["ago"])
-        s.feed(racing.parse_forza(bytes(311)) or {"source": "forza", "race_on": True, "rpm": 100.0, "max": 8000.0, "idle": 800.0}, 3.0)
+        s.feed({"source": "forza", "race_on": True, "rpm": 100.0, "max": 8000.0, "idle": 800.0}, 3.0)     # (a Forza that drives; one in a menu would not take over)
         self.assertEqual(s.snapshot(3.0)["game"], "Forza")
 
     def test_the_effect_shows_the_bar_the_state_gives(self):

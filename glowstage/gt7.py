@@ -29,6 +29,7 @@ real console. The heartbeat every 5 seconds is well inside what the console need
 
 from __future__ import annotations
 
+import errno
 import ipaddress
 import logging
 import math
@@ -196,6 +197,12 @@ def sample(p: dict, peak: Peak) -> dict:
             "limiter": limiter, "caution": False, "chequered": False}
 
 
+def oversize(e: OSError) -> bool:
+    """Windows' answer to a datagram bigger than the read buffer (WSAEMSGSIZE): one odd or hostile packet, not a broken
+    socket, so the read goes on (it would otherwise end the listening for a few seconds, again and again)."""
+    return getattr(e, "winerror", None) == 10040 or e.errno == errno.EMSGSIZE
+
+
 # ---- talking to the console -----------------------------------------------------------------------
 
 def _bind(port: int):
@@ -246,6 +253,11 @@ class Gt7Client:
         except (TimeoutError, ConnectionResetError):
             # (ConnectionResetError: Windows' answer to a heartbeat the console refused, GT7 not running
             # yet. The socket is fine: keep it and keep asking, so the telemetry comes as soon as GT7 starts.)
+            return
+        except OSError as e:
+            if not oversize(e):
+                raise
+            self.ignored += 1                   # (a packet too big for us: from anyone but the console)
             return
         if not addr or addr[0] != address:      # only the console we asked speaks to us
             self.ignored += 1

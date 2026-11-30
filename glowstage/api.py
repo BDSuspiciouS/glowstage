@@ -257,8 +257,8 @@ class Api:
     @_safe
     def start_cycle(self, names, minutes, shuffle=False):
         """Presets in turn: the first one now, then the next every `minutes` (cycle.py)."""
-        self._m.remember("Presets in turn")      # (the first one is a change by hand: Undo goes back to before it)
-        self._m.cycle.start(names, minutes, shuffle)
+        with self._m.remembered("Presets in turn"):      # (the first one is a change by hand: Undo goes back to before it)
+            self._m.cycle.start(names, minutes, shuffle)
 
     @_safe
     def stop_cycle(self):
@@ -267,14 +267,14 @@ class Api:
     @_safe
     def start_focus(self, work, rest, rounds, look=""):
         """Focus timer: work, a break the lights show in green, a few rounds (focus.py)."""
-        self._m.remember("Focus timer")      # (the work light is a change by hand: Undo goes back to before it)
-        self._m.focus.start(work, rest, rounds, look)
+        with self._m.remembered("Focus timer"):      # (the work light is a change by hand: Undo goes back to before it)
+            self._m.focus.start(work, rest, rounds, look)
 
     @_safe
     def start_breathe(self, pattern="calm", minutes=3, color="", group=""):
         """Breathe with your lights: a short guided breathing exercise in light (breathe.py)."""
-        self._m.remember("Breathing exercise")      # (the calm look is a change by hand: Undo goes back to before it)
-        self._m.breathe.start(pattern, minutes, color, group)
+        with self._m.remembered("Breathing exercise"):      # (the calm look is a change by hand: Undo goes back to before it)
+            self._m.breathe.start(pattern, minutes, color, group)
 
     @_safe
     def stop_breathe(self):
@@ -283,8 +283,8 @@ class Api:
     @_safe
     def try_newyear(self):
         """Count down ten seconds and see 30 seconds of fireworks right now (newyear.py)."""
-        self._m.remember("New year countdown")      # (the countdown is a change by hand: Undo goes back to before it)
-        self._m.newyear.try_now()
+        with self._m.remembered("New year countdown"):      # (the countdown is a change by hand: Undo goes back to before it)
+            self._m.newyear.try_now()
 
     @_safe
     def stop_newyear(self):

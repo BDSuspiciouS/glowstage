@@ -346,6 +346,7 @@ const SECTION_NAMES = { groove: "Groove", break: "Break", build: "Build-up", gap
 function renderStage() {
   const empty = !visible().length;
   $("#plot-empty").hidden = !empty;
+  if (empty) renderNoLights($("#plot-empty"));
   const hud = $("#plot-hud");
   const show = S.data.show;
   const sig = show ? JSON.stringify([show.style, show.section, show.bpm, show.half, show.chord, show.ai, show.genres, show.mood, show.mine]) : "";
@@ -376,7 +377,7 @@ function renderInspector() {
   $("#stage-reset").hidden = !S.arrange;
   const hint = $("#plot-hint"), hintText = S.arrange
     ? "Drag each light to where it is, as seen from your chair"
-    : "Click a light to edit it · Ctrl+click for several";
+    : visible().length ? "Click a light to edit it · Ctrl+click for several" : "";
   if (hint.textContent !== hintText) hint.textContent = hintText;     // (a live line: only a real change is read out)
   box.hidden = !S.arrange;
   // The canvas is a picture until Arrange starts; then it takes the keys (and Tab stops there).
@@ -558,6 +559,7 @@ function bindStage() {
   });
 
   $("#arrange").addEventListener("click", () => {
+    if (!S.arrange && !visible().length) return noLights();
     S.arrange = !S.arrange;
     ST.focus = S.arrange && S.selected && S.selected.length === 1 ? S.selected[0] : null;
     ST.lastDraw = 0;
@@ -570,6 +572,7 @@ function bindStage() {
     onOk: async () => { await call("reset_stage"); ST.pending = {}; refresh(true); return true; },
   }));
   $("#plot-setup").addEventListener("click", () => openSettings());
+  $("#plot-pc").addEventListener("click", () => showNew("setup:pc"));
 
   requestAnimationFrame(drawStage);
   pollLive();

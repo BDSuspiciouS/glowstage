@@ -79,6 +79,29 @@ class FocusAndTheSleepTimer(FocusBase):
         self.assertEqual({i: st.brightness for i, st in self.m.states.items()}, before)
 
 
+class ARefusedStartKeepsTheHistory(FocusBase):
+    def test_undo_and_redo_stay_when_a_timer_cant_start(self):
+        self.m.remember("All off")
+        self.m.set_power_all(False)
+        self.assertTrue(self.m.undo())
+        self.m.remember("All off")
+        self.m.set_power_all(False)                    # (now every light is off, and there is a step to undo)
+        self.assertTrue(self.m.undo())
+        self.assertTrue(self.m.can_redo())
+        self.m.update(None, {"on": False})
+        steps = [s.what for s in self.m._steps]
+        with self.assertRaises(ValueError):
+            with self.m.remembered("Focus timer"):
+                self.f.start(25, 5, 3, "", now=T0)     # (no light on: refused)
+        self.assertEqual([s.what for s in self.m._steps], steps)
+        self.assertTrue(self.m.can_redo())
+
+    def test_a_start_that_works_is_a_step_to_undo(self):
+        with self.m.remembered("Focus timer"):
+            self.f.start(25, 5, 3, "", now=T0)
+        self.assertEqual(self.m._steps[-1].what, "Focus timer")
+
+
 class FocusClockAndLocks(FocusBase):
     def test_a_clock_set_back_doesnt_make_the_phase_longer(self):
         self.f.start(25, 5, 3, "", now=T0)

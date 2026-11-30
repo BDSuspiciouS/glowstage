@@ -818,6 +818,20 @@ class DeviceManager:
             del self._steps[:-UNDO_STEPS]
             self._redo.clear()
 
+    @contextlib.contextmanager
+    def remembered(self, what: str):
+        """remember(what) for a change that may still be refused (a timer that finds no light on): a refused
+        one leaves Undo and Redo as they were, instead of a step that changed nothing and an emptied Redo."""
+        with self.lock:
+            steps, redo = list(self._steps), list(self._redo)
+        self.remember(what)
+        try:
+            yield
+        except BaseException:
+            with self.lock:
+                self._steps, self._redo = steps, redo
+            raise
+
     def _live_steps(self) -> list[Step]:
         """The steps Undo can still use: not the newest ones before which the lights look just
         as they do now (a change that was refused, or made by hand again)."""

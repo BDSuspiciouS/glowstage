@@ -535,8 +535,8 @@ class Remote:
         if what not in FOCUS_ACTIONS:
             raise ValueError("Unknown focus action")
         if what == "start":
-            m.remember("Focus timer")         # (the work light is a preset: Undo brings the lights back)
-            m.focus.start_last()
+            with m.remembered("Focus timer"):     # (the work light is a preset: Undo brings the lights back)
+                m.focus.start_last()
         elif what == "skip":
             m.focus.skip()
         else:
@@ -555,8 +555,8 @@ class Remote:
             raise ValueError("There's no such pattern")
         if isinstance(minutes, bool) or minutes not in LENGTHS:
             raise ValueError("Choose 1, 3, 5 or 10 minutes")
-        m.remember("Breathing exercise")  # (the calm look is a change by hand: Undo brings the lights back)
-        m.breathe.start(pattern_id(pattern) or c["pattern"], minutes, c["color"], c["group"])
+        with m.remembered("Breathing exercise"):  # (the calm look is a change by hand: Undo brings the lights back)
+            m.breathe.start(pattern_id(pattern) or c["pattern"], minutes, c["color"], c["group"])
 
     def _act_sound(self, req: dict) -> None:
         """Sound alerts on or off from the phone. Which microphone, which sounds and which lights

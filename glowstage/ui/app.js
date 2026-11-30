@@ -140,6 +140,29 @@ const byId = id => S.data && S.data.devices.find(d => d.id === id);
 const targetIds = () => (S.selected ? S.selected.filter(byId) : visible().map(d => d.id));
 const primary = () => byId(targetIds()[0]);
 
+/** "1 light", "3 lights", "0 lights". */
+const nLights = n => `${n} ${n === 1 ? "light" : "lights"}`;
+/** Said where a control would change lights and there are none (a first start, or a search that found nothing): what is missing, and where to go. */
+function noLights() {
+  toast("There are no lights to change yet. Find lights in Setup.", false, { label: "Setup", run: () => go("setup") });
+}
+/** What the empty Home and Light show say: what is missing and the next step. pc: OpenRGB isn't installed, so the lights inside the PC can't show up. */
+function noLightsText(openrgb) {
+  const pc = !(openrgb && openrgb.path);
+  return { pc, text: "Glowstage looks for lights on your network all the time. Check that they are on and on the same Wi-Fi or network as this PC."
+    + (pc ? " Lights inside your PC need OpenRGB." : "") };
+}
+function renderNoLights(box) {
+  const say = noLightsText(S.data.openrgb);
+  box.querySelector(".empty-text").textContent = say.text;
+  box.querySelector(".empty-pc").hidden = !say.pc;
+}
+/** The line under "Your lights": how many are on ("1 of 1 light on"); nothing without lights. */
+function homeCount(on, total, left, show) {
+  if (!total) return "";
+  return `${on} of ${total} ${total === 1 ? "light" : "lights"} on${left ? ` · ${left} left alone` : ""}${show ? " · light show running" : ""}`;
+}
+
 /* Lights you leave alone: "all lights", groups, presets and everything automatic skip them; only
    their own controls (named: true below) and their row on the phone change them. The app decides
    it for real; the window only keeps its own picture of a change true. */
@@ -556,6 +579,7 @@ const clockTime = epoch => new Date(epoch * 1000).toLocaleTimeString([], { hour:
 
 /** Home → Sleep timer: the lights that are on fade out and switch off after a while. */
 function openSleepTimer() {
+  if (!visible().length) return noLights();
   const pick = async minutes => {
     const r = await callRaw("start_sleep_timer", minutes);
     if (!r || r.ok === false) return (r && r.error) || "Couldn't start the timer";
@@ -582,6 +606,8 @@ function openSleepTimer() {
 
 /** Presets page → Take turns: a few presets, one after the other, every few minutes (cycle.py). */
 function openCycle() {
+  if (!visible().length) return noLights();
+  if ((S.data.presets || []).length < 2) return toast("Take turns needs at least two presets. Save your lights as a preset first.", false, { label: "Save a preset", run: openSavePreset });
   const d = S.data, presets = d.presets || [], running = d.cycle;
   const last = (d.settings || {}).cycle_last || {};
   const have = new Set(presets.map(p => p.name));
@@ -664,6 +690,7 @@ async function stopCycle() {
 
 /** Home → Focus timer: work for a while, then a break you see in your lights, a few rounds (focus.py). */
 function openFocus() {
+  if (!visible().length) return noLights();
   const d = S.data, presets = d.presets || [], running = d.focus;
   const last = (d.settings || {}).focus_last || {};
   const have = new Set(presets.map(p => p.name));
@@ -697,6 +724,7 @@ function openFocus() {
 
 /** Home → Breathe: a short breathing exercise in light (breathe.py). */
 function openBreathe() {
+  if (!visible().length) return noLights();
   const d = S.data, running = d.breathe && d.breathe.phase !== "done" && d.breathe.pattern ? d.breathe : null;
   const last = (d.settings || {}).breathe_last || {};
   const choose = (id, label, options, value) => {
@@ -913,9 +941,11 @@ function renderHome() {
   const freeOn = free.filter(d => d.online && d.state.on);
   const anyOn = freeOn.length > 0;
   const left = devs.length - free.length;
-  $("#home-sub").textContent = devs.length
-    ? `${on.length} of ${devs.length} lights on${left ? ` · ${left} left alone` : ""}${S.data.show ? " · light show running" : ""}` : "";
+  $("#home-sub").textContent = homeCount(on.length, devs.length, left, S.data.show);
   $("#home-empty").hidden = devs.length > 0;
+  if (!devs.length) renderNoLights($("#home-empty"));
+  // (with no lights these would do nothing: only the empty state and what it points to is left)
+  for (const id of ["#home-actions", "#home-presets-head", "#quick-presets"]) $(id).hidden = !devs.length;
   renderLastChange();
   renderHomeNotes();
   $("#master").hidden = !devs.length;
@@ -1102,11 +1132,15 @@ function selectStrip(id, additive) {
 
 function toggleStrip(id) {
   if (id === "__all") {
+    if (!visible().length) return noLights();
     const reach = visible().filter(d => !isLocked(d.id));
     if (!reach.length) return toast("Every light is left alone");
     const anyOn = reach.some(d => d.state.on && d.online);
     const left = visible().length - reach.length;
-    applyNow(null, { on: !anyOn }).then(done => { if (done && anyOn) undoable(`All lights are off${left ? ` · ${left} left alone` : ""}`); });
+    applyNow(null, { on: !anyOn }).then(done => {
+      if (done && anyOn) undoable(`All lights are off${left ? ` · ${left} left alone` : ""}`);
+      else if (done && !reach.some(d => d.online)) toast("No light is answering right now, so nothing lit up. Check that they have power and are on your network.");
+    });
     return;
   }
   const d = byId(id);
@@ -1299,7 +1333,7 @@ function presetCard(p) {
   return presetDrag(h("div", { class: "preset" + (active ? " is-active" : "") },
     h("button", {
       class: "preset-main", type: "button", "aria-pressed": active ? "true" : "false",
-      "aria-label": p.name + (p.lights ? `, sets ${p.lights} of ${visible().length} lights` : "") + (isMusicPreset(p) ? ", moves to the music" : ""),
+      "aria-label": p.name + (p.lights ? `, sets ${p.lights} of ${nLights(visible().length)}` : "") + (isMusicPreset(p) ? ", moves to the music" : ""),
       title: `Apply ${p.name}` + (p.split ? " (one look for your PC, another for your room)" : ""),
       onclick: () => applyPreset(p),
     },
@@ -1308,7 +1342,7 @@ function presetCard(p) {
       h("span", { class: "preset-name", text: p.name }),
       isMusicPreset(p) ? h("span", { class: "preset-kind", title: "Moves to the music" }, icon("music")) : null,
       p.lights ? h("span", { class: "preset-some" + (isMusicPreset(p) ? " with-kind" : ""), text: String(p.lights),
-        title: `Sets ${p.lights} of ${visible().length} lights` }) : null),
+        title: `Sets ${p.lights} of ${nLights(visible().length)}` }) : null),
     h("button", {
       class: "preset-x", type: "button", "aria-label": `More for ${p.name}: rename, update, move, delete`,
       title: "Rename, update, move or delete",
@@ -1473,8 +1507,8 @@ function openFromCode() {
       Object.entries(v.groups).map(([key, runs]) => h("div", { class: "code-group" },
         h("span", { class: "field-label", text: titles[key] || key }), codeStrip(runs))),
       h("p", { class: "hint code-note", text: v.lights
-        ? `It sets ${v.lights} of your ${v.of} lights, left to right as they stand.` + (v.fallback ? " Some effects aren't in this Glowstage: those lights get their color." : "")
-        : "It has nothing for the lights you have here." }),
+        ? `It sets ${v.lights} of your ${nLights(v.of)}, left to right as they stand.` + (v.fallback ? " Some effects aren't in this Glowstage: those lights get their color." : "")
+        : v.of ? "It has nothing for the lights you have here." : "You have no lights yet, so there is nothing for it to set. Find your lights in Setup, then add it." }),
       h("label", { class: "field-label", style: "display:block;width:auto;margin-top:12px", text: "Preset name" }), name);
     show(v.lights > 0);
   };
@@ -1504,7 +1538,11 @@ function renderQuickPresets() {
   if (host.dataset.sig === sig) return;
   host.dataset.sig = sig;
   fill(host, S.data.presets.map(presetCard));
-  $("#see-presets").firstChild.textContent = `All ${S.data.presets.length} presets`;
+  $("#see-presets").firstChild.textContent = seePresetsText(S.data.presets.length);
+}
+/** The link above the presets on Home: how many there are, or where to save the first one. */
+function seePresetsText(n) {
+  return n ? `All ${n} preset${n === 1 ? "" : "s"}` : "Save your first preset";
 }
 
 function renderPresetPage() {
@@ -1514,6 +1552,13 @@ function renderPresetPage() {
   host.dataset.sig = sig;
   const lighting = S.data.presets.filter(p => !isMusicPreset(p));
   const music = S.data.presets.filter(isMusicPreset);
+  if (!S.data.presets.length) {            // (every preset deleted: say what a preset is, and offer the first one)
+    fill(host, h("div", { class: "empty-state" },
+      h("p", { class: "empty-title", text: "No presets yet" }),
+      h("p", { text: "A preset remembers how your lights look right now, so one click brings it back." }),
+      h("div", { class: "empty-actions" }, h("button", { class: "btn btn-primary", type: "button", text: "Save your first preset", onclick: openSavePreset }))));
+    return;
+  }
   const group = (title, ic, list, extra) => [
     h("h2", { class: "preset-group-title" }, icon(ic), title, h("span", { class: "count", text: list.length })),
     h("div", { class: "preset-grid" }, list.map(presetCard), extra)];
@@ -1533,6 +1578,7 @@ function confirmDeletePreset(name) {
 }
 
 function openSavePreset() {
+  if (!visible().length) return toast("A preset saves how your lights look, and there are no lights yet. Find lights in Setup first.", false, { label: "Setup", run: () => go("setup") });
   const input = h("input", { class: "text-input", style: "width:100%", placeholder: "e.g. Late night", maxlength: "40", "aria-label": "Preset name" });
   // Which lights it holds: all ticked to start with; "All" / "None" per group.
   const boxes = new Map();
@@ -1584,6 +1630,7 @@ function openSavePreset() {
  *  on the stage) and a window shows what was found. Closing keeps the colors, with Undo. */
 function fromPicture() {
   if ($("#from-picture").disabled) return;
+  if (!visible().length) return noLights();
   openModal({
     title: "Colors from a picture",
     body: h("div", {},
@@ -1617,6 +1664,7 @@ async function pickPicture() {
 }
 
 async function fromWallpaper() {
+  if (!visible().length) return noLights();
   const found = await readingColors("Reading your wallpaper…", () => callRaw("colors_from_wallpaper"));
   if (found) showPictureColors(found, true);
 }
@@ -1676,6 +1724,7 @@ function showPictureColors({ colors, name, thumb }, isWallpaper) {
 
 let sheetFrom = null;      // what had the focus before the panel opened: it gets it back
 function openSheet() {
+  if (!S.selected && !visible().length) return noLights();
   const opening = !S.sheetOpen;
   if (opening) sheetFrom = document.activeElement;
   S.sheetOpen = true;
@@ -1699,12 +1748,12 @@ function renderTarget() {
   const ids = targetIds(), devs = ids.map(byId).filter(Boolean);
   const one = S.selected && devs.length === 1 ? devs[0] : null;
   const named = S.selected && !one && S.targetName && myGroup(S.targetName) ? S.targetName : "";   // (one of your groups)
-  $("#target-name").textContent = !S.selected ? "All lights" : one ? one.name : named || `${devs.length} lights`;
+  $("#target-name").textContent = !S.selected ? "All lights" : one ? one.name : named || nLights(devs.length);
   const offline = devs.filter(d => !d.online).length;
   $("#target-meta").textContent = !S.selected
-    ? `${devs.length} lights${offline ? ` · ${offline} offline` : ""}`
+    ? `${nLights(devs.length)}${offline ? ` · ${offline} offline` : ""}`
     : one ? [kindTitle(one), stripMeta(one).text].filter(Boolean).join(" · ")
-    : named ? `${devs.length} lights` : devs.map(d => d.name).join(", ");
+    : named ? nLights(devs.length) : devs.map(d => d.name).join(", ");
   const box = $("#target-icon"), ic = one ? typeIcon(one) : "presets";
   if (box.dataset.icon !== ic) { box.dataset.icon = ic; fill(box, icon(ic)); }
   $(".sheet-target").style.setProperty("--c", one ? glowColor(one) : "var(--text)");
@@ -3014,8 +3063,34 @@ const showLights = () => visible().filter(d => d.online && inShow(d));
 const runningShow = () => visible().filter(d => d.state.on && d.state.mode === "effect" && d.state.effect === "music_show");
 const showRunning = () => runningShow().length > 0;
 
+/** Why Start the show can't do anything right now ("" when it can): none answering, or every light sits it out (no lights at all is noLights()). */
+function showStartProblem() {
+  if (!visible().length || showLights().length) return "";
+  return visible().some(d => d.online) ? "Every light sits this show out. Press Choose lights to bring some back."
+    : "No light is answering right now, so the show has nothing to run on.";
+}
+/** The Start the show button: stops the show when it runs, otherwise starts it on the lights that join (or says why it can't). */
+function toggleShow() {
+  const running = runningShow();
+  if (running.length) return send(running.map(d => d.id), { mode: "color" }, "fx:show");
+  if (!visible().length) return noLights();
+  const problem = showStartProblem();
+  if (problem) return toast(problem);      // (an empty list would mean every light to the app, also the ones that sit the show out)
+  send(showLights().map(d => d.id), { mode: "effect", on: true, effect: "music_show" }, "fx:show");
+}
+/** The line under "Light show": what the show uses (or runs on). */
+function showCount(running, all, out, total, answering = running) {
+  if (running && !answering) return "Set to run, but no light is answering right now";
+  if (running) return `Running on ${answering} of ${nLights(Math.max(all, answering))}`;
+  if (!total) return "No lights yet";
+  if (!all) return out ? "Every light sits the show out" : "No light is answering right now";
+  if (out) return `Uses ${nLights(all)}, ${out} sit${out === 1 ? "s" : ""} it out`;
+  return all === 1 ? "Uses your light" : `Uses all ${all} lights`;
+}
+
 /* Which lights join the show: the rest keep their own look while it runs. */
 function openShowLights() {
+  if (!visible().length) return noLights();
   const lights = visible().filter(d => d.online || inShow(d));
   const boxes = new Map();
   const row = d => {
@@ -3053,9 +3128,8 @@ function renderShow() {
   const out = visible().filter(d => d.online && !inShow(d)).length;
   $("#show-sub").textContent = (running.length && S.data.auto === "music"
       ? `Started by itself for the music · back to your lights after 30 s of quiet`
-      : running.length ? `Running on ${running.length} of ${all.length} lights`
-      : out ? `Uses ${all.length} lights, ${out} sit${out === 1 ? "s" : ""} it out` : `Uses all ${all.length} lights`)
-    + (audio.app ? (audio.app.state === "not_running" ? ` · ${audio.app.name} isn't running`
+      : showCount(running.length, all.length, out, visible().length, running.filter(d => d.online).length))
+    + (!visible().length ? "" : audio.app ? (audio.app.state === "not_running" ? ` · ${audio.app.name} isn't running`
                     : audio.app.state === "fallback" ? ` · listening to ${audio.device || "your PC's sound output"} (${audio.app.name} can't be heard alone)`
                     : ` · listening to ${audio.app.name} only`)
       : audio.source ? (audio.missing ? " · The microphone isn't there" : ` · listening to ${audio.device || "your microphone"}`)
@@ -3539,6 +3613,7 @@ function bindStatic() {
   $("#see-presets").addEventListener("click", () => go("presets"));
   $("#last-change").addEventListener("click", openChanges);
   $("#home-setup").addEventListener("click", () => go("setup"));
+  $("#home-pc").addEventListener("click", () => showNew("setup:pc"));
   $("#all-color").addEventListener("click", () => { S.selected = null; openSheet(); });
   $("#all-power").addEventListener("click", () => toggleStrip("__all"));
   $("#sleep-timer").addEventListener("click", openSleepTimer);
@@ -3624,11 +3699,7 @@ function bindStatic() {
   $("#from-code").addEventListener("click", openFromCode);
   $("#take-turns").addEventListener("click", openCycle);
   $("#from-picture").addEventListener("click", fromPicture);
-  $("#show-start").addEventListener("click", () => {
-    const running = runningShow();
-    if (running.length) send(running.map(d => d.id), { mode: "color" }, "fx:show");
-    else send(showLights().map(d => d.id), { mode: "effect", on: true, effect: "music_show" }, "fx:show");
-  });
+  $("#show-start").addEventListener("click", toggleShow);
   $("#show-lights").addEventListener("click", openShowLights);
   bindSlider($("#show-intensity"), "__intensity", v => {
     $("#show-int-val").textContent = `${v}%`;
@@ -3712,6 +3783,7 @@ function bindStatic() {
 
 /** What a click on a preset's card does: switch it on, and offer Undo. */
 async function applyPreset(p) {
+  if (!visible().length) return noLights();
   const done = await callDone("apply_preset", p.name);
   S.quietUntil = 0; refresh(true);
   if (done) undoable(`${p.name} is on`);
@@ -3727,8 +3799,8 @@ function searchItems() {
   const items = [];
   const add = (kind, name, run, words) => { const it = { kind, name, run, words, id: "qs-opt-" + items.length }; items.push(it); return it; };
   const anyOn = visible().some(x => x.state.on && x.online);
-  add(0, "All lights on", () => send(null, { on: true }, "on:all"));
-  add(0, "All lights off", () => { if (anyOn) toggleStrip("__all"); else toast("Your lights are already off"); });
+  add(0, "All lights on", () => visible().length ? send(null, { on: true }, "on:all") : noLights());
+  add(0, "All lights off", () => { if (!visible().length) noLights(); else if (anyOn) toggleStrip("__all"); else toast("Your lights are already off"); });
   add(0, "Sleep timer", openSleepTimer, "bedtime night fall asleep timer switch off lights fade");
   add(0, "Presets in turn", openCycle);
   if (d.cycle) add(0, "Stop presets in turn", stopCycle);
@@ -3761,6 +3833,7 @@ function searchItems() {
   for (const p of d.presets || []) add(1, p.name, () => applyPreset(p));
   for (const l of visible()) add(2, l.name, () => selectStrip(l.id, false));
   for (const e of (d.effects || []).filter(e => e.group !== "timer" && (e.id !== PAINT_ID || visible().some(l => l.keys)))) add(3, e.name, () => {   // (the breathing look only runs from its exercise; My keyboard only with a keyboard)
+    if (!visible().length) return noLights();
     S.selected = null;                                  // (every light, as with all lights chosen in Color & effects)
     sendTargets({ mode: "effect", on: true, effect: e.id }, "fx");
     toast(e.id === PAINT_ID ? `${e.name} is on` : `${e.name} is on for all lights`);
@@ -3828,7 +3901,7 @@ async function applyNow(ids, patch, named = false) {
 /** Carry out what commands.js described. `label` is what the result said: it is also the confirmation. */
 async function runCommand(a, label) {
   const last = (S.data.settings || {}).focus_last || {};
-  const none = () => toast("There are no lights there right now");
+  const none = () => visible().length ? toast("There are no lights there right now") : noLights();
   switch (a.type) {
     case "color": {
       const ids = commandIds(a.target, true);
@@ -3845,13 +3918,13 @@ async function runCommand(a, label) {
     }
     case "brightness": {
       const ids = commandIds(a.target, false);
-      if (!ids.length) return a.target.kind === "every" ? toast("Your lights are off") : none();
+      if (!ids.length) return a.target.kind === "every" && visible().length ? toast("Your lights are off") : none();
       if (await applyNow(ids, a.target.kind === "every" ? { brightness: a.value } : { brightness: a.value, on: true }, a.target.kind === "light")) toast(label);
       return;
     }
     case "relative": {
       const ids = commandIds(a.target, false);
-      if (!ids.length) return a.target.kind === "every" ? toast("Your lights are off") : none();
+      if (!ids.length) return a.target.kind === "every" && visible().length ? toast("Your lights are off") : none();
       if (a.target.kind === "every") {
         const done = await callDone("nudge_brightness", a.delta);
         refresh(true);
@@ -3865,6 +3938,7 @@ async function runCommand(a, label) {
       if (t.kind === "group") return switchMyGroup(t.name, a.on);
       if (t.kind === "every") {
         const all = unlocked(visible().map(d => d.id));      // (every light, but the ones you leave alone)
+        if (!visible().length) return noLights();
         if (!all.length) return toast("Every light is left alone");
         if (!a.on && !commandIds(t, false).length) return toast("Your lights are already off");
         if (!await applyNow(all, { on: a.on })) return;
@@ -3882,6 +3956,7 @@ async function runCommand(a, label) {
       return $("#show-start").click();
     }
     case "sleep": {
+      if (!visible().length) return noLights();
       const r = await callRaw("start_sleep_timer", a.minutes);
       if (!r || r.ok === false) return toast((r && r.error) || "Couldn't start the timer", true);
       refresh(true);
@@ -3893,6 +3968,7 @@ async function runCommand(a, label) {
       return done ? toast("Sleep timer cancelled: your lights stay as they are") : undefined;
     }
     case "focus": {
+      if (!visible().length) return noLights();
       const rest = a.rest !== null ? a.rest : [5, 10, 15].includes(last.rest) ? last.rest : 5;
       const have = new Set((S.data.presets || []).map(p => p.name));
       const wanted = last.look !== undefined ? last.look : have.has("Focus") ? "Focus" : "";
@@ -3904,6 +3980,7 @@ async function runCommand(a, label) {
     case "focusStop":
       return S.data.focus ? stopFocus() : toast("No focus timer is running");
     case "breathe": {
+      if (!visible().length) return noLights();
       const b = (S.data.settings || {}).breathe_last || {};
       const pattern = a.pattern || b.pattern || "calm", minutes = a.minutes || b.minutes || 3;
       const r = await callRaw("start_breathe", pattern, minutes, b.color || "", b.group || "");
@@ -4197,6 +4274,7 @@ function windowKey(e) {
 }
 
 async function nudgeAll(delta) {
+  if (!visible().length) return noLights();
   if (!visible().some(d => d.online && d.state.on)) { toast("Your lights are off"); return; }
   await call("nudge_brightness", delta);
   refresh(true);

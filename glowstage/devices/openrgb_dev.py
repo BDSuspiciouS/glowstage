@@ -361,7 +361,7 @@ class OpenRGBProvider:
     def launch(self, elevated: bool = False) -> None:
         exe = self.exe_path()
         if not exe:
-            raise FileNotFoundError("OpenRGB.exe not found. Set its path in Settings.")
+            raise FileNotFoundError("OpenRGB isn't installed yet. Press Get OpenRGB under Setup, PC lighting.")
         if not openrgb_running():
             self._choose_port()      # (an OpenRGB that runs already keeps the port it has)
             self._detect_fan_leds()  # only safe while OpenRGB isn't talking to the controller
@@ -526,7 +526,7 @@ class OpenRGBProvider:
                         if self.status != "error":
                             self.status = "offline"
                             self.message = ("OpenRGB isn't running." if self.exe_path()
-                                            else "OpenRGB not found. Set its path in Settings.")
+                                            else "OpenRGB isn't installed yet.")
                 else:
                     self._health_check()
             except Exception:

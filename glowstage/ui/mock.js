@@ -1,5 +1,11 @@
 "use strict";
-/* Sample backend so the UI can be previewed in a plain browser. Not used by the app. */
+/* Sample backend so the UI can be previewed in a plain browser. Not used by the app.
+   Flags go in the address (?offline&groups): offline, locked, groups, update, asking, port, ... Each is explained where it is used below.
+   The first start and the empty states:
+     ?fresh       a first start: no lights found yet, no groups, schedules or looks per program, OpenRGB not installed, the welcome tour not done
+     ?nolights    a search that found no lights at all (OpenRGB runs and has nothing to light)
+     ?alloffline  every light has stopped answering
+     ?nopresets   every preset deleted */
 (() => {
   const OFFLINE = /[?&]offline\b/.test(location.search);   // ?offline: two lights stop answering
   const st = (o = {}) => ({ on: true, brightness: 100, mode: "color", color: "#7c4dff", color2: "#00e5ff",
@@ -255,12 +261,29 @@
       lights_on_at_startup: true, pc_lights_off_at_shutdown: true, room_lights_off_at_shutdown: true, away_lights: "", flow: false,
       setup_done: !/[?&]tour\b/.test(location.search) },
   };
+  // The empty states (see the top): the same sample data with the lights, and what hangs on them, taken away.
+  const FRESH = /[?&]fresh\b/.test(location.search), NOLIGHTS = FRESH || /[?&]nolights\b/.test(location.search);
+  if (NOLIGHTS) {
+    Object.assign(data, { devices: [], hubs: [], stage: {}, show: null, locked: [], showExcluded: [], update: null });
+    data.openrgb.message = "Connected \u00b7 detecting devices...";
+  }
+  if (FRESH) {
+    Object.assign(data, { schedules: [], appLooks: [] });
+    Object.assign(data.openrgb, { status: "offline", message: "OpenRGB isn't installed yet.", path: "", bundled: false, pawnio: false });
+    Object.assign(data.settings, { setup_done: false, recent_colors: [] });
+  }
+  if (/[?&]alloffline\b/.test(location.search)) {   // (for two minutes already, so Home says so at once)
+    for (const d of data.devices) Object.assign(d, { online: false, error: d.error || "Not responding" });
+    Object.assign(data, { offlineAge: 120, show: null });
+  }
+  if (/[?&]nopresets\b/.test(location.search)) data.presets = [];
   const wledFx = ["Android", "Aurora", "Blink", "Bouncing Balls", "Breathe", "Candle", "Chase", "Colorloop", "Fire 2012",
     "Fireworks", "Lake", "Meteor", "Noise 1", "Pacifica", "Plasma", "Rainbow", "Ripple", "Sinelon", "Twinkle", "Wipe"]
     .map((name, i) => ({ id: String(i + 1), name }));
   const ok = result => Promise.resolve({ ok: true, result });
   // "Why did my lights change?": a few made-up entries, newest first (when, what, what did it)
   const CHANGES = () => {
+    if (FRESH) return [];     // (nothing has happened yet)
     const now = Date.now() / 1000;
     return [{ at: now - 240, what: "Look Candle", by: "Schedule 19:00" }, { at: now - 1500, what: "Brightness 40%", by: "Phone" },
       { at: now - 3600, what: "Preset Movie night", by: "Game: Counter-Strike 2 is over" }, { at: now - 5400, what: "All off", by: "Night limit" },
@@ -737,7 +760,7 @@
       if (clean.length && clean.length < 2) return Promise.resolve({ ok: false, error: "Pick at least 2 different colors" });
       if (clean.length > 5) return Promise.resolve({ ok: false, error: "Pick up to 5 colors" });
       data.settings.show_colors = clean;
-      Object.assign(data.show, { mine: clean.length > 0, chord: clean.length ? "" : "Am in C" });
+      if (data.show) Object.assign(data.show, { mine: clean.length > 0, chord: clean.length ? "" : "Am in C" });
       data.revision++;
       return ok();
     },
@@ -788,14 +811,14 @@
         if (g.progress >= 1) {
           clearInterval(tick);
           Object.assign(g, { state: "done", installed: true, active: "Discogs-EffNet", message: "The enhanced genre AI is installed" });
-          Object.assign(data.show, { style: "House / Disco", genres: ["Deep House", "Tech House"], aiModel: "Discogs-EffNet" });
+          if (data.show) Object.assign(data.show, { style: "House / Disco", genres: ["Deep House", "Tech House"], aiModel: "Discogs-EffNet" });
         }
       }, 350);
       return ok();
     },
     genre_ai_remove: () => {
       Object.assign(data.genreAi, { state: "idle", progress: 0, message: "", installed: false, active: "YAMNet" });
-      Object.assign(data.show, { style: "Techno", genres: ["Techno", "Electronic music"], aiModel: "YAMNet" });
+      if (data.show) Object.assign(data.show, { style: "Techno", genres: ["Techno", "Electronic music"], aiModel: "YAMNet" });
       return ok();
     },
     openrgb_install: () => {

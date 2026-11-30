@@ -78,7 +78,7 @@
           <p id="home-sub" class="page-sub"></p>
           <button id="last-change" class="last-change" type="button" aria-haspopup="dialog" title="Why did my lights change?" hidden>Last change</button>
         </div>
-        <div class="head-actions">
+        <div id="home-actions" class="head-actions">
           <button id="all-color" class="btn" type="button"><svg aria-hidden="true" focusable="false"><use href="#i-palette"/></svg>Color &amp; effects</button>
           <button id="focus-timer" class="btn" type="button" title="Work and break rounds: your lights show the break"><svg aria-hidden="true" focusable="false"><use href="#i-timer"/></svg>Focus timer</button>
           <button id="breathe" class="btn" type="button" title="A calm minute of breathing in light: your lights brighten as you breathe in and dim as you breathe out"><svg aria-hidden="true" focusable="false"><use href="#i-breath"/></svg>Breathe</button>
@@ -99,7 +99,7 @@
         </div>
       </div>
 
-      <div class="section-head">
+      <div id="home-presets-head" class="section-head">
         <h2>Presets</h2>
         <button id="see-presets" class="link" type="button">All presets<svg aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></button>
       </div>
@@ -108,8 +108,11 @@
       <div id="light-groups"></div>
       <div id="home-empty" class="empty-state" hidden>
         <p class="empty-title">No lights yet</p>
-        <p>Glowstage looks for lights on your network and in your PC all the time.</p>
-        <button id="home-setup" class="btn btn-primary" type="button">Find lights</button>
+        <p class="empty-text">Glowstage looks for lights on your network all the time. Check that they are on and on the same Wi-Fi or network as this PC.</p>
+        <div class="empty-actions">
+          <button id="home-setup" class="btn btn-primary" type="button">Find lights</button>
+          <button id="home-pc" class="btn empty-pc" type="button">Set up PC lighting</button>
+        </div>
       </div>
     </section>
 
@@ -154,8 +157,11 @@
           <canvas id="plot-canvas" role="img" aria-label="Your lights on the stage, as seen from your chair"></canvas>
           <div id="plot-empty" class="empty-state plot-empty" hidden>
             <p class="empty-title">No lights yet</p>
-            <p>Glowstage looks for lights on your network and in your PC all the time.</p>
-            <button id="plot-setup" class="btn btn-primary" type="button">Find lights</button>
+            <p class="empty-text">Glowstage looks for lights on your network all the time. Check that they are on and on the same Wi-Fi or network as this PC.</p>
+            <div class="empty-actions">
+              <button id="plot-setup" class="btn btn-primary" type="button">Find lights</button>
+              <button id="plot-pc" class="btn empty-pc" type="button">Set up PC lighting</button>
+            </div>
           </div>
         </div>
         <div id="inspector" class="inspector" hidden></div>

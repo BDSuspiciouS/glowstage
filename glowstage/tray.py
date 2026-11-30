@@ -347,8 +347,8 @@ class Tray:
         """The focus timer with the choice you made last time."""
         m = self.app.manager
         try:
-            m.remember("Focus timer")
-            m.focus.start_last()
+            with m.remembered("Focus timer"):
+                m.focus.start_last()
         except ValueError:
             pass   # no lights on: nothing to show a break with
 
@@ -363,8 +363,8 @@ class Tray:
             m = self.app.manager
             c = m.breathe.last()
             try:
-                m.remember("Breathing exercise")
-                m.breathe.start(key, c["minutes"], c["color"], c["group"])
+                with m.remembered("Breathing exercise"):
+                    m.breathe.start(key, c["minutes"], c["color"], c["group"])
             except ValueError:
                 pass   # no lights on: nothing to breathe with
         return start

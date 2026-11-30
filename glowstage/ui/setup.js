@@ -279,7 +279,7 @@ function lightsSection() {
         onclick: async () => { if (await callDone("search")) toast("Looking for lights on your network…"); } }))),
     h("p", { class: "hint", text: "Everything Glowstage found, in your PC and on your network. Rename lights, hide ones you don't use, set up fan LED counts." }),
     rows.length ? groupsPart() : null,
-    rows.length ? rows : h("p", { class: "hint", text: "No lights found yet." }),
+    rows.length ? rows : h("p", { class: "hint", text: "No lights found yet. Check that they are on and on the same Wi-Fi or network as this PC, then press Search now. A light that doesn't show up can be added by its IP address below." }),
     h("label", { class: "toggle-row", style: "margin-top:12px" }, h("span", { text: "When a light changes to a new color or preset" }),
       h("select", { "aria-label": "How lights change", onchange: async e => {
           const r = await callRaw("set_setting", "glide", e.target.value);
@@ -614,7 +614,7 @@ function openrgbSection() {
   return h("section", { class: "set-section", id: "set-pc" },
     h("h3", { text: "PC lighting (OpenRGB)" }),
     h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (ok ? " is-on" : " is-warn") }),
-      ok ? `Connected · ${pcCount} PC device${pcCount === 1 ? "" : "s"}` : (o.message || o.status)),
+      ok ? `Connected · ${pcCount ? `${pcCount} PC device${pcCount === 1 ? "" : "s"}` : "no PC devices found yet"}` : (o.message || o.status)),
     o.portNote ? h("p", { class: "hint", text: o.portNote }) : null,
     installBlock(o),
     o.path ? h("p", { class: "hint", style: "margin-bottom:12px",
@@ -2190,6 +2190,10 @@ const WIZ_TRY = [
   ["effect:weather", "The weather outside", "Your lights show the sky where you live."],
   ["setup:phone", "Your phone as a remote", "Scan a code and dim the room from the couch."],
 ];
+/** The things to try: without lights the ones that change lights are left out (they would only say there is nothing to change). */
+function wizardTry(haveLights) {
+  return haveLights ? WIZ_TRY : WIZ_TRY.filter(([where]) => where.startsWith("setup:"));
+}
 S.wiz = { open: false, step: 0, sig: "" };
 
 function openWizard() {
@@ -2258,23 +2262,24 @@ function renderWizard(force = false) {
   } else if (step === 2) {
     fill(body, 
       h("h2", { id: "wizard-title", text: "Put them where they are" }),
-      h("p", { class: "hint", text: "The light show runs chases from left to right across the lights in front of you, and lights the wall behind you as one wash. Glowstage made a first guess from what each light is." }),
+      h("p", { class: "hint", text: "The light show runs chases from left to right across the lights in front of you, and lights the wall behind you as one wash. "
+        + (devs.length ? "Glowstage made a first guess from what each light is." : "Once Glowstage has found your lights, it makes a first guess from what each light is.") }),
       h("p", { class: "hint", text: "You'll find the stage under Light show in the menu: if a light is in the wrong spot, press Arrange and drag it to where it is, as seen from your chair." }),
-      h("div", { class: "form-actions" },
+      devs.length ? h("div", { class: "form-actions" },
         h("button", { class: "btn", type: "button", text: "Arrange the stage now",
-          onclick: async () => { await finishWizard(); go("show"); S.arrange = true; renderStage(); } })));
+          onclick: async () => { await finishWizard(); go("show"); S.arrange = true; renderStage(); } })) : null);
   } else {
     fill(body, 
       h("h2", { id: "wizard-title", text: "Play something loud" }),
       h("p", { class: "hint", text: "Start any music on this PC: Spotify, YouTube, a game. The light show listens to what the PC plays (no microphone), hears the genre and follows the beat, build-ups and drops." }),
-      h("button", { class: "btn btn-show", type: "button", text: "Start the light show",
+      devs.length ? h("button", { class: "btn btn-show", type: "button", text: "Start the light show",
         onclick: async () => {
           await call("update", null, { on: true, mode: "effect", effect: "music_show" });
           await finishWizard();
           go("show");
-        } }),
+        } }) : h("p", { class: "hint", text: "Once your lights are found, press Start the show on the Light show page." }),
       h("h3", { class: "wizard-try-title", text: "A few things to try" }),
-      h("ul", { class: "wizard-try" }, WIZ_TRY.map(([where, title, why]) => h("li", {},
+      h("ul", { class: "wizard-try" }, wizardTry(devs.length > 0).map(([where, title, why]) => h("li", {},
         h("button", { class: "link-btn", type: "button", text: title,
           onclick: async () => { await finishWizard(); showNew(where); } }),
         h("span", { class: "hint", text: " " + why })))),
