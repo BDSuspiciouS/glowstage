@@ -22,6 +22,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -43,10 +44,11 @@ READY_FILE = "ready.json"       # in UPDATE_DIR: written once a download is chec
 IDLE_AFTER = 20 * 60            # seconds without a key or mouse move before it may restart by itself
 TICK = 60                       # how often the automatic update looks at the situation
 RETRY_AFTER = 24 * 3600         # a download that failed is tried again a day later
+MAX_UNPACKED = 1_500_000_000    # the unpacked app is a few hundred MB at most: a zip claiming more is a bomb
+SAFE_VERSION = re.compile(r"\d+(\.\d+){1,3}([-+][0-9A-Za-z.]{1,20})?")   # (it ends up in file and folder names)
 
 
 def _version(text: str) -> tuple[int, ...]:
-    import re
     return tuple(int(n) for n in re.findall(r"\d+", text)[:3]) or (0,)
 
 
@@ -184,6 +186,8 @@ class Updater:
         with urllib.request.urlopen(req, timeout=15) as r:
             rel = json.loads(r.read(500_000))
         version = str(rel.get("tag_name", "")).lstrip("v")
+        if not SAFE_VERSION.fullmatch(version):     # (a tag like "1.0/../../x" must never become a path)
+            raise ValueError("the release has an odd version name")
         if _version(version) <= _version(VERSION):
             raise ValueError("there is no newer version")
         name = f"Glowstage-{version}-windows.zip"
@@ -201,6 +205,33 @@ class Updater:
 
         UPDATE_DIR.mkdir(parents=True, exist_ok=True)
         zip_path = UPDATE_DIR / name
+        target = UPDATE_DIR / version
+        try:
+            self._fetch(url, zip_path, size, digest, quiet)
+            shutil.rmtree(target, ignore_errors=True)
+            with zipfile.ZipFile(zip_path) as z:
+                root = target.resolve()
+                if sum(i.file_size for i in z.infolist()) > MAX_UNPACKED:
+                    raise ValueError("the download unpacks to far more than an update should")
+                for member in z.namelist():   # nothing may land outside the update folder
+                    if not (target / member).resolve().is_relative_to(root):
+                        raise ValueError("the download has unexpected contents")
+                z.extractall(target)
+            zip_path.unlink(missing_ok=True)
+            if not (target / "Glowstage" / EXE).is_file():
+                raise ValueError("the download has no Glowstage.exe")
+        except BaseException:
+            # (a dropped network, a full disk or a PC going to sleep: no half-written zip or folder stays behind)
+            zip_path.unlink(missing_ok=True)
+            shutil.rmtree(target, ignore_errors=True)
+            raise
+        exe = target / "Glowstage" / EXE
+        (UPDATE_DIR / READY_FILE).write_text(json.dumps({"version": version, "exe": str(exe)}), encoding="utf-8")
+        return exe
+
+
+    def _fetch(self, url: str, zip_path: Path, size: int, digest: str, quiet: bool) -> None:
+        """Download the zip and check it against the size and SHA-256 GitHub lists for it."""
         sha = hashlib.sha256()
         got = 0
         req = urllib.request.Request(url, headers={"User-Agent": f"Glowstage/{VERSION}"})
@@ -220,24 +251,7 @@ class Updater:
                    else "the download doesn't match what GitHub lists for it"
                    if digest.startswith("sha256:") and sha.hexdigest() != digest[7:].lower() else "")
         if problem:
-            zip_path.unlink(missing_ok=True)
             raise ValueError(problem)
-
-        target = UPDATE_DIR / version
-        shutil.rmtree(target, ignore_errors=True)
-        with zipfile.ZipFile(zip_path) as z:
-            root = target.resolve()
-            for member in z.namelist():   # nothing may land outside the update folder
-                if not (target / member).resolve().is_relative_to(root):
-                    raise ValueError("the download has unexpected contents")
-            z.extractall(target)
-        zip_path.unlink(missing_ok=True)
-        exe = target / "Glowstage" / EXE
-        if not exe.is_file():
-            raise ValueError("the download has no Glowstage.exe")
-        (UPDATE_DIR / READY_FILE).write_text(json.dumps({"version": version, "exe": str(exe)}), encoding="utf-8")
-        return exe
-
 
 # ---- the new copy's side: put itself in place of the old one ------------------------------------
 

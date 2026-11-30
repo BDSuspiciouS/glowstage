@@ -265,6 +265,13 @@ def _nice(exe: str) -> str:
     return stem[:1].upper() + stem[1:]
 
 
+# What an automatic look reacted to, in words for "Why did my lights change?" (the rules' names, see rules()).
+REASONS = {"cs2": "Game: Counter-Strike 2", "lol": "Game: League of Legends", "dota": "Game: Dota 2",
+           "rl": "Game: Rocket League", "racing": "Game: a racing game", "elite": "Game: Elite Dangerous",
+           "wt": "Game: War Thunder", "game": "Full-screen game", "video": "Full-screen video",
+           "call": "Call", "live": "OBS streaming or recording", "music": "Music"}
+
+
 def open_apps() -> list[dict]:
     """The apps open now that can get a look of their own: [{exe, name}], by name."""
     seen: dict[str, dict] = {}
@@ -489,6 +496,17 @@ class Automations:
         if self._applied == f"preset:{old}":
             self._applied = f"preset:{new}"
 
+    def reason(self, want: str | None) -> str:
+        """What an automatic look reacted to, for the log of changes: "Game: Counter-Strike 2", "App: Spotify"."""
+        if not want:
+            return "Automatic look"
+        if want.startswith("app:"):
+            return f"App: {_nice(want[4:])}"
+        if want == "scene":
+            name = getattr(getattr(self.manager, "obs", None), "scene", lambda: "")()
+            return f"OBS scene {name}" if name else "OBS scene"
+        return REASONS.get(want, "Automatic look")
+
     def _put_back(self) -> None:
         """Your look back on the lights. A light you locked while the automatic look was on still
         shows that look unless you changed it: it comes back too, or it would stay in it for good."""
@@ -497,7 +515,8 @@ class Automations:
         with m.lock:
             own = [i for i in saved if self._set and i in self._set and i in m.states
                    and m.states[i].to_dict() == self._set[i]]
-        m.restore_looks(saved, self._saved_preset, own=own)
+        with m.cause(f"{self.reason(self.active)} is over"):
+            m.restore_looks(saved, self._saved_preset, own=own)
 
     def _run(self) -> None:
         meter, meter_at, failed = None, 0.0, ""
@@ -684,7 +703,7 @@ class Automations:
             saved, saved_preset = m.looks(), m.config["settings"].get("active_preset", "")
         else:
             saved, saved_preset = self._saved, self._saved_preset
-        if not self._do(action):
+        if not self._do(action, self.reason(want)):
             return
         log.info("Automatic look: %s for the %s", action, want)
         self._applied = action
@@ -723,7 +742,11 @@ class Automations:
             log.info("Music at %.0f BPM", heard["bpm"])
             self._music, self._checks = True, 0
 
-    def _do(self, action: str) -> bool:
+    def _do(self, action: str, why: str = "Automatic look") -> bool:
+        with self.manager.cause(why):
+            return self._do_look(action)
+
+    def _do_look(self, action: str) -> bool:
         # Not saved as the lights' own state (save=False): the look you had stays the saved one, so a
         # quit, a crash or Windows shutting down while a game or video runs brings yours back next
         # time, not the automatic one. restore_looks saves again when it puts yours back.

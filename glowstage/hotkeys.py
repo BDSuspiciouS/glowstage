@@ -27,6 +27,7 @@ What is saved is only what you changed: settings["hotkey_keys"] = {action: "Ctrl
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import ctypes.wintypes as wt
 import logging
@@ -417,6 +418,11 @@ class Hotkeys:
     _OLD_NAMES = {"L": "lights", "S": "show", "Up": "brighter", "Down": "darker", "N": "sleep", "Z": "undo"}
 
     def _pressed(self, action: str) -> None:
+        cause = getattr(self.manager, "cause", None)
+        with (cause("Hotkey") if cause else contextlib.nullcontext()):      # (for "Why did my lights change?")
+            self._press(action)
+
+    def _press(self, action: str) -> None:
         m = self.manager
         action = self._OLD_NAMES.get(action) or (f"preset_{action}" if action.isdigit() else action)
         try:

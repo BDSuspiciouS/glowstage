@@ -10,6 +10,7 @@ Glowstage doesn't ship OpenRGB itself: the user gets it from its makers, under i
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import threading
 import urllib.request
@@ -25,8 +26,23 @@ OPENRGB_URL = ("https://codeberg.org/OpenRGB/OpenRGB/releases/download/release_1
                "OpenRGB_1.1_Windows_64_8e16de2.zip")
 TARGET = DATA_DIR / "OpenRGB"
 MIN_SIZE = 5_000_000              # anything smaller than this is an error page, not OpenRGB
+MAX_SIZE = 300_000_000            # ...and anything bigger than this is not OpenRGB either
+MAX_UNPACKED = 1_500_000_000      # what the zip may unpack to (a zip bomb stays far above the real thing)
 
 _lock = threading.Lock()
+
+
+class _SecureRedirects(urllib.request.HTTPRedirectHandler):
+    """Codeberg sends the download on to where the file is kept: only ever to another https address
+    (there is no checksum to catch a copy that was swapped on its way)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.lower().startswith("https://"):
+            raise ValueError("the download was sent on to an address that isn't secure")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_opener = urllib.request.build_opener(_SecureRedirects)
 _status = {"state": "idle", "progress": 0.0, "message": ""}   # idle | downloading | unpacking | done | failed
 
 
@@ -51,32 +67,55 @@ def start(on_done=None) -> None:
 
 def _run(on_done) -> None:
     tmp = DATA_DIR / "OpenRGB-download.zip"
+    fresh = DATA_DIR / "OpenRGB-new"
+    aside = DATA_DIR / "OpenRGB-old"
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         req = urllib.request.Request(OPENRGB_URL, headers={"User-Agent": f"{APP_NAME}/{VERSION}"})
-        with urllib.request.urlopen(req, timeout=30) as resp, open(tmp, "wb") as out:
+        with _opener.open(req, timeout=30) as resp, open(tmp, "wb") as out:
             total = int(resp.headers.get("Content-Length") or 0)
             done = 0
             while chunk := resp.read(256 * 1024):
                 out.write(chunk)
                 done += len(chunk)
+                if done > MAX_SIZE:     # (the real one is a few tens of MB: stop before it fills the disk)
+                    raise ValueError("the download is far bigger than OpenRGB")
                 if total:
                     _set(progress=min(0.99, done / total),
                          message=f"Downloading OpenRGB… {done / 1e6:.0f} of {total / 1e6:.0f} MB")
+        if total and done != total:     # (a dropped connection can end a read quietly, with part of the file)
+            raise ValueError("the download stopped halfway")
         if tmp.stat().st_size < MIN_SIZE or not zipfile.is_zipfile(tmp):
             raise ValueError("the download isn't the OpenRGB zip")
         _set(state="unpacking", progress=1.0, message="Unpacking OpenRGB…")
-        fresh = DATA_DIR / "OpenRGB-new"
         shutil.rmtree(fresh, ignore_errors=True)
         with zipfile.ZipFile(tmp) as z:
+            root = fresh.resolve()
+            if sum(i.file_size for i in z.infolist()) > MAX_UNPACKED:
+                raise ValueError("the zip unpacks to far more than OpenRGB should")
             for name in z.namelist():   # never write outside the target folder
-                if name.startswith(("/", "\\")) or ".." in Path(name).parts:
+                if name.startswith(("/", "\\")) or ".." in Path(name).parts \
+                        or not (fresh / name).resolve().is_relative_to(root):
                     raise ValueError(f"unexpected path in the zip: {name}")
             z.extractall(fresh)
         if not any(fresh.glob("**/OpenRGB.exe")):
             raise ValueError("OpenRGB.exe isn't in the zip")
-        shutil.rmtree(TARGET, ignore_errors=True)
-        fresh.rename(TARGET)
+        # The old copy moves aside as a whole first (Windows refuses while OpenRGB runs from it), so a
+        # copy that can't be replaced stays complete, and one that fails to arrive is put back.
+        shutil.rmtree(aside, ignore_errors=True)
+        had_old = TARGET.exists()
+        if had_old:
+            try:
+                os.replace(TARGET, aside)
+            except PermissionError:
+                raise ValueError("OpenRGB is still running from its folder. Stop it first "
+                                 "(Setup → PC lighting → Stop OpenRGB), then try again") from None
+        try:
+            fresh.rename(TARGET)
+        except OSError:
+            if had_old:
+                os.replace(aside, TARGET)
+            raise
         log.info("Installed OpenRGB %s into %s", OPENRGB_VERSION, TARGET)
         _set(state="done", message=f"OpenRGB {OPENRGB_VERSION} is installed")
         if on_done:
@@ -86,3 +125,6 @@ def _run(on_done) -> None:
         _set(state="failed", message=f"Couldn't install OpenRGB: {e}")
     finally:
         tmp.unlink(missing_ok=True)
+        shutil.rmtree(fresh, ignore_errors=True)    # (what is left of a failed unpack; after a success it's gone)
+        if TARGET.exists():     # (only then the old copy is of no use any more)
+            shutil.rmtree(aside, ignore_errors=True)

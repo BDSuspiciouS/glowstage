@@ -384,7 +384,7 @@ class Remote:
         return out
 
     def act(self, req: dict) -> None:
-        with self.manager.origin("From your phone"):      # (the words of the Undo step say where it came from)
+        with self.manager.origin("From your phone"), self.manager.cause("Phone"):      # (the words of the Undo step say where it came from)
             return self._act(req)
 
     def _act(self, req: dict) -> None:
@@ -452,7 +452,7 @@ class Remote:
             raise ValueError("Unknown action")
 
     def photo(self, data: bytes) -> list[str]:
-        with self.manager.origin("From your phone"):
+        with self.manager.origin("From your phone"), self.manager.cause("Phone"):
             return self._photo(data)
 
     def _photo(self, data: bytes) -> list[str]:
@@ -569,7 +569,7 @@ class Remote:
     def link(self, parts: list[str]) -> tuple[int, dict]:
         """An action link, /do/<action>[/<value>]: the same calls as the tray and the hotkeys
         (so Undo covers it too). Gives the HTTP status and the answer."""
-        with self.manager.origin("From a link"):          # (the words of the Undo step say where it came from)
+        with self.manager.origin("From a link"), self.manager.cause("Link or Stream Deck"):   # (the words of the Undo step say where it came from)
             return self._link(parts)
 
     def _link(self, parts: list[str]) -> tuple[int, dict]:

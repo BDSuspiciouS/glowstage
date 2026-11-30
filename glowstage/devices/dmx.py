@@ -283,7 +283,7 @@ class DmxHub(Hub):
                 sock.sendto(self._packet(), self._dest)
                 if self.error:
                     self.error = None
-            except OSError as e:
+            except Exception as e:   # (not only the network: a universe from a hand-edited settings file that sACN can't hold made the packet itself fail, and the one thread that sends was gone)
                 if stop.is_set():
                     break
                 self.error = f"DMX send failed: {e}"

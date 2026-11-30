@@ -113,7 +113,8 @@ class SleepTimer:
                 return False
             preset = m.config["settings"].get("active_preset", "")
             if now >= self.until:
-                m._apply({i: {"on": False, "brightness": b} for i, (b, _) in self._lights.items()}, preset=preset)
+                with m.cause("Sleep timer"), m.saying("Lights off"):
+                    m._apply({i: {"on": False, "brightness": b} for i, (b, _) in self._lights.items()}, preset=preset)
                 self._end("lights off")
                 return False
             left = (self.until - now) / (self.until - self.started)
@@ -123,7 +124,8 @@ class SleepTimer:
                 if m.states[i].brightness != target:
                     patches[i] = {"brightness": target}
             if patches:
-                m._apply(patches, preset=preset, save=False)
+                with m.cause("Sleep timer", ramp=True), m.saying("Lights fading out"):
+                    m._apply(patches, preset=preset, save=False)
                 for i in patches:
                     self._lights[i][1] = m.touches(i)
             return True

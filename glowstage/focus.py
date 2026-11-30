@@ -201,7 +201,8 @@ class FocusTimer:
         if self.phase == "work":
             if self.round >= self.rounds:
                 if not (auto or away) and self._before:
-                    m.restore_looks(*self._before, own=self._taken)
+                    with m.cause("Focus timer"):
+                        m.restore_looks(*self._before, own=self._taken)
                 self._end("all rounds done")
                 return
             self._captured = None
@@ -226,13 +227,15 @@ class FocusTimer:
             ids = [i for i in m.targets() if i in m.states and m.states[i].on]   # (a light you leave alone doesn't go green)
         self._taken |= set(ids)
         # (not saved: if Glowstage stops in the break, the lights come back as they were)
-        m._apply({i: {"mode": "color", "color": BREAK_COLOR} for i in ids}, preset="", save=False)
+        with m.cause("Focus timer"), m.saying("Break light"):
+            m._apply({i: {"mode": "color", "color": BREAK_COLOR} for i in ids}, preset="", save=False)
 
     def _put_back(self) -> None:
         """The lights as they were when the break began (if an automatic look is on, it has them)."""
         captured, self._captured = self._captured, None
         if captured and not self.manager.automations.active:
-            self.manager.restore_looks(*captured, own=self._taken)
+            with self.manager.cause("Focus timer"):
+                self.manager.restore_looks(*captured, own=self._taken)
 
     def tick(self, now: float) -> bool:
         """One look: did you switch everything off (then it's over), is this phase over? False

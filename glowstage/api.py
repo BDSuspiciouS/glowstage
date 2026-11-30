@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import functools
 import logging
@@ -14,7 +15,7 @@ import webview
 
 from . import attention, automations, backups, commandline, diagnostics, genre_install, online, paintkeys, palette, screen, setup_check, show, wallpaper, weather, webfix, whatsnew, winutil
 from .devices import openrgb_install as installer
-from .manager import friendly_error
+from .manager import DeviceManager, friendly_error
 from .paths import APP_NAME, DONATE, REPO, VERSION
 from .away import SCOPES
 from .lockkeys import clean_color, clean_which
@@ -43,7 +44,9 @@ def _safe(fn):
     @functools.wraps(fn)
     def wrapper(self, *args):
         try:
-            with webfix.track(fn.__name__):
+            # (every call from the window is you: a change nobody else claims is logged that way)
+            manager = getattr(self._app, "manager", None)
+            with webfix.track(fn.__name__), (manager.cause("You, in the window") if isinstance(manager, DeviceManager) else contextlib.nullcontext()):
                 result = fn(self, *args)
             return {"ok": True, "result": result}
         except Exception as e:
@@ -81,6 +84,7 @@ class Api:
                  "recovered": self._app.config.recovered,
                  "canUndo": bool(history["steps"]),
                  "history": history,
+                 "lastChange": self._m.last_change(),     # (just the newest; the whole list is change_log, asked for when the dialog opens)
                  "sun": SUN.describe(),
                  "weather": self._m.engine.weather.describe(),
                  "appColor": self._m.engine.appcolor.describe(),
@@ -439,6 +443,11 @@ class Api:
     def set_locked(self, dev_id, locked):
         """Leave a light alone (it changes only when you change it yourself), or let Glowstage change it again."""
         self._m.set_locked(dev_id, bool(locked))
+
+    @_safe
+    def change_log(self):
+        """"Why did my lights change?": the last changes, newest first (when, what, what did it)."""
+        return self._m.change_log()
 
     @_safe
     def undo(self):

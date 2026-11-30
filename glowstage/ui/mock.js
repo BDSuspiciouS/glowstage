@@ -256,6 +256,13 @@
     "Fireworks", "Lake", "Meteor", "Noise 1", "Pacifica", "Plasma", "Rainbow", "Ripple", "Sinelon", "Twinkle", "Wipe"]
     .map((name, i) => ({ id: String(i + 1), name }));
   const ok = result => Promise.resolve({ ok: true, result });
+  // "Why did my lights change?": a few made-up entries, newest first (when, what, what did it)
+  const CHANGES = () => {
+    const now = Date.now() / 1000;
+    return [{ at: now - 240, what: "Look Candle", by: "Schedule 19:00" }, { at: now - 1500, what: "Brightness 40%", by: "Phone" },
+      { at: now - 3600, what: "Preset Movie night", by: "Game: Counter-Strike 2 is over" }, { at: now - 5400, what: "All off", by: "Night limit" },
+      { at: now - 7200, what: "Color on Desk", by: "You, in the window" }];
+  };
   const colorTests = {};   // lights that run the color test: id -> when it started
   // OBS: what the status line says for the switch, by flag (?obs connected, ?obswrong refused, ?obsdown not running; ?auto=live streaming).
   const obsFake = () => {
@@ -427,6 +434,7 @@
     reset_hotkeys: () => hk(() => { HK.over = {}; HK.publish(); return HK.list(); }),
     pause_hotkeys: () => ok(), resume_hotkeys: () => ok(),
     get_state: () => { const state = JSON.parse(JSON.stringify(data)), f = state.focus;
+      state.lastChange = CHANGES()[0] || null;     // (just the newest, like the app: the list is change_log)
       state.groups = groupDefs.map(g => {   // (what manager.groups_info() says: the lights that are here, and how many are on)
         const here = g.ids.filter(i => data.devices.some(d => d.id === i && !d.hidden));
         return { name: g.name, ids: [...g.ids], lights: here.length,
@@ -599,6 +607,7 @@
     stop_newyear: () => { data.newYear.phase = ""; data.newYear.trial = false; data.revision++; return ok(); },
     cancel_wake: () => { data.wake = null; return ok(); },
     whats_new_seen: () => { data.whatsNew = null; return ok(); },
+    change_log: () => ok(CHANGES()),
     undo: () => ok(),
     undo_to: () => ok(),
     redo: () => ok(),

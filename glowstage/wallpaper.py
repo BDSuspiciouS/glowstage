@@ -219,7 +219,8 @@ class WallpaperFollow:
         except ValueError as e:
             log.info("Following the wallpaper: %s", e)
             return
-        lit = self.manager.light_from_colors(colors)
+        with self.manager.cause("Following the wallpaper"), self.manager.saying("Colors from your wallpaper"):
+            lit = self.manager.light_from_colors(colors)
         if lit:
             log.info("Following the wallpaper: %d lights took its colors", lit)
             self._remember_look()

@@ -10,6 +10,7 @@ explicitly with "live": false.
 from __future__ import annotations
 
 import socket
+import threading
 import time
 from itertools import chain
 
@@ -22,6 +23,7 @@ from .net import http_json
 DNRGB = 4
 REALTIME_TIMEOUT_S = 255   # 255 = stay in realtime mode until told otherwise
 LEDS_PER_PACKET = 489
+HEARTBEAT = 8.0            # seconds between the checks on the strip while it is streamed
 
 
 def _bri(percent: int) -> int:
@@ -39,6 +41,10 @@ class WledDevice(Device):
         self.host = host
         self.version = ""
         self.udp_port = 21324
+        self.heartbeat = HEARTBEAT
+        self._uptime: float | None = None
+        self._beat_stop = threading.Event()
+        self._beat_error: Exception | None = None
         self._segments: list[int] = [0]
         self._effects: list[dict] = []
         self._palettes: list[dict] = []
@@ -58,7 +64,10 @@ class WledDevice(Device):
         self.reported_name = info.get("name") or "WLED"
         self.pixel_count = int(info["leds"]["count"])
         self.version = info.get("ver", "")
-        self.udp_port = int(info.get("udpport") or 21324)
+        port = info.get("udpport")
+        self.udp_port = port if isinstance(port, int) and 0 < port < 65536 else 21324   # (the strip says; nonsense gets the usual port)
+        uptime = info.get("uptime")
+        self._uptime = uptime if isinstance(uptime, (int, float)) else None
         self._segments = [s["id"] for s in state.get("seg", []) if "id" in s] or [0]
         # Index 0 is "Solid" (covered by color mode); "RSVD"/"-" are placeholders.
         self._effects = [
@@ -103,14 +112,52 @@ class WledDevice(Device):
 
     def begin_stream(self, state: LightState) -> None:
         self._post({"on": True, "bri": _bri(state.brightness), "tt": 0})
+        self._start_beat()
+
+    # A stream sends only UDP, so nothing else notices a strip that lost power or dropped off the WiFi
+    # (it would stay "online" and never get its look back). This thread asks it over HTTP, off the
+    # engine's thread: no answer twice in a row, or an uptime that went down (it restarted), and the next frame raises.
+
+    def _start_beat(self) -> None:
+        self._beat_stop.set()   # (an old thread, if any, stops)
+        stop = self._beat_stop = threading.Event()
+        self._beat_error = None
+        threading.Thread(target=self._beat_loop, args=(stop,), daemon=True, name=f"wled-beat:{self.host}").start()
+
+    def _beat_loop(self, stop: threading.Event) -> None:
+        misses = 0
+        while not stop.wait(self.heartbeat):
+            try:
+                try:
+                    info = http_json("GET", f"http://{self.host}/json/info", timeout=3.0)
+                except Exception:
+                    misses += 1      # (a strip busy with a fast stream can miss one: two in a row is gone)
+                    if misses < 2:
+                        continue
+                    raise
+                misses = 0
+                uptime = info.get("uptime") if isinstance(info, dict) else None
+                if isinstance(uptime, (int, float)):
+                    before, self._uptime = self._uptime, uptime
+                    if before is not None and uptime < before:
+                        raise ConnectionError("it restarted")
+            except Exception as e:
+                if not stop.is_set():
+                    self._beat_error = e
+                return
 
     def send_frame(self, colors: list[RGB]) -> None:
+        err = self._beat_error
+        if err is not None:
+            self._beat_error = None
+            raise ConnectionError(f"The WLED at {self.host} stopped answering ({err})")
         for start in range(0, len(colors), LEDS_PER_PACKET):
             chunk = colors[start:start + LEDS_PER_PACKET]
             header = bytes((DNRGB, REALTIME_TIMEOUT_S, start >> 8, start & 0xFF))
             self._sock.sendto(header + bytes(chain.from_iterable(chunk)), (self.host, self.udp_port))
 
     def end_stream(self) -> None:
+        self._beat_stop.set()
         self._post({"live": False})
 
     def show_native(self, state: LightState) -> None:
@@ -147,6 +194,8 @@ class Driver(registry.Driver):
             info = http_json("GET", f"http://{host}/json/info", timeout=4.0)
         except Exception as e:
             raise ValueError(f"No WLED answered at {host} ({e})") from None
+        if not isinstance(info, dict):   # (a web page or an empty answer: something is there, but it isn't WLED)
+            raise ValueError(f"No WLED answered at {host}")
         mac = str(info.get("mac", "")).lower().replace(":", "")
         return registry.Found("wled", f"wled:{mac or host}", host, 80, info.get("name") or "WLED")
 

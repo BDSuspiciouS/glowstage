@@ -110,10 +110,13 @@ def set_zones_payload(colors: list[HSBK], start: int, apply: int, duration_ms: i
 
 
 def parse_state_service(payload: bytes) -> tuple[int, int] | None:
-    """(service, port); service 1 is UDP."""
+    """(service, port); service 1 is UDP. A port that can't be one (the field is 32 bits wide) is
+    0, which the callers read as "the usual port": a light with a nonsense answer must not make
+    the sending of the whole search fail."""
     if len(payload) < 5:
         return None
-    return struct.unpack("<BI", payload[:5])
+    service, port = struct.unpack("<BI", payload[:5])
+    return service, port if 0 < port < 65536 else 0
 
 
 def parse_state_label(payload: bytes) -> str:

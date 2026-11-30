@@ -916,6 +916,7 @@ function renderHome() {
   $("#home-sub").textContent = devs.length
     ? `${on.length} of ${devs.length} lights on${left ? ` · ${left} left alone` : ""}${S.data.show ? " · light show running" : ""}` : "";
   $("#home-empty").hidden = devs.length > 0;
+  renderLastChange();
   renderHomeNotes();
   $("#master").hidden = !devs.length;
   const power = $("#all-power");
@@ -3467,6 +3468,34 @@ async function openHistory() {
 }
 /* ===== end of Undo ===== */
 
+/* ===== Why did my lights change? The last 30 changes and what did each one ===== */
+
+/** One change in a line: "Look Candle · Schedule 19:00 · 19:04". */
+const changeLine = c => `${c.what} · ${c.by} · ${stepTime(c.at)}`;
+
+/** Home's quiet line: the newest change (the state carries only that one; the list is asked for when it opens). */
+function renderLastChange() {
+  const b = $("#last-change"), c = S.data && S.data.lastChange;
+  b.hidden = !c;
+  b.textContent = c ? `Last change: ${changeLine(c)}` : "";
+  b.title = c ? `Last change: ${changeLine(c)}. Why did my lights change?` : "";     // (a narrow window cuts the line short)
+}
+
+async function openChanges() {
+  const list = await call("change_log");
+  if (!list) return;
+  const row = c => h("div", { class: "history-row change-row", role: "listitem" },
+    h("span", { class: "history-what", text: c.what }),
+    h("span", { class: "history-time", text: `${stepTime(c.at)} · ${c.by}` }));
+  const body = !list.length
+    ? h("p", { class: "hint", text: "Nothing has changed your lights since Glowstage started." })
+    : h("div", {},
+      h("p", { class: "hint", text: "Newest first: what changed, when, and what did it. Glowstage keeps the last 30 until it closes." }),
+      h("div", { class: "history-list", role: "list", "aria-label": "Changes to your lights" }, ...list.map(row)));
+  openModal({ title: "Why did my lights change?", body, ok: "Close", cancel: false, onOk: () => true });
+}
+/* ===== end of Why did my lights change? ===== */
+
 /* ============================== wiring ============================== */
 
 /** One tab stop for a group of choices: the one that's picked (or the first). */
@@ -3508,6 +3537,7 @@ function bindStatic() {
   for (const b of document.querySelectorAll(".nav-item[data-page]")) b.addEventListener("click", () => go(b.dataset.page));
   $("#support").addEventListener("click", openSupport);
   $("#see-presets").addEventListener("click", () => go("presets"));
+  $("#last-change").addEventListener("click", openChanges);
   $("#home-setup").addEventListener("click", () => go("setup"));
   $("#all-color").addEventListener("click", () => { S.selected = null; openSheet(); });
   $("#all-power").addEventListener("click", () => toggleStrip("__all"));
@@ -3725,6 +3755,7 @@ function searchItems() {
     add(0, `${g.name} on`, () => switchMyGroup(g.name, true)).quiet = true;
     add(0, `${g.name} off`, () => switchMyGroup(g.name, false)).quiet = true;
   }
+  add(0, "Why did my lights change?", openChanges, "last changes log history what changed by itself automatic schedule who did it cause");
   add(0, "Report a problem", openReport);
   add(0, "Keyboard shortcuts", openKeys, "keys hotkeys help list ?");
   for (const p of d.presets || []) add(1, p.name, () => applyPreset(p));

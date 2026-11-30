@@ -436,6 +436,25 @@ class Trouble(Base):
         self.assertTrue(kb.online)
         self.assertIsNone(kb.error)
 
+    def test_a_listener_that_raises_does_not_end_the_thread(self):
+        # on_change runs the manager's listeners; when one raised on the provider's own thread (while the
+        # lights were offered) the thread ended, and the lights never followed a look again until a restart.
+        raised = []
+
+        def changed():
+            if threading.current_thread().name == "steelseries" and not raised:
+                raised.append(1)
+                raise RuntimeError("a listener broke")
+            self.changes += 1
+        self.p = ss.SteelSeriesProvider(self.settings, changed, lambda: None, props_path=self.props,
+                                        heartbeat_every=0.15, retry=0.05)
+        self.p.start()
+        self.p.set_options(True, ["keyboard"])
+        self.assertTrue(wait_for(lambda: self.p.status == "connected"), self.p.message)
+        self.assertEqual(raised, [1])
+        self.p.devices["steelseries:keyboard"].send_frame(px(ss.KEYS))
+        self.assertTrue(wait_for(lambda: self.sent("BITMAP")))
+
     def test_a_refused_call_is_a_plain_reason(self):
         p = self.switch_on(["keyboard"])
         self.gg.fail["/game_event"] = 400

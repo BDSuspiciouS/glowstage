@@ -157,6 +157,8 @@ class NightLimit:
             log.info("Night limit: %s", f"lights at most {top}%" if top is not None else "over")
         for worker, state in again:
             worker.submit(state)            # (glides down, or back up, where a light can)
+        if again:       # (the ceiling isn't a change of look, so it doesn't pass _apply: say it for "Why did my lights change?")
+            m.note_change(f"Lights at most {top}%" if top is not None else "Lights back to their own brightness", "Night limit")
         m._changed()
         return True
 

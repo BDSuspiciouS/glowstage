@@ -352,7 +352,8 @@ def run(m, command: Command) -> bool:
     you leave alone stay as they are. Anything that isn't there (a preset, a look, a group) is
     logged and left out. --flash comes last, on top of what the rest made. True when something
     changed (a flash changes nothing: the lights go on as they were)."""
-    changed = _change(m, command)
+    with m.cause("Command line"):
+        changed = _change(m, command)
     if command.flash:
         _flash(m, command)
     return changed

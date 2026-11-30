@@ -25,6 +25,9 @@ class FakeManager:
     def origin(self, text):         # (the phone's links say where an Undo step came from)
         return contextlib.nullcontext()
 
+    def cause(self, text, ramp=False):      # (the log of changes says what did it: "Why did my lights change?")
+        return contextlib.nullcontext()
+
     def restore_looks(self, looks, preset, own=()):
         self.look = {k: dict(v) for k, v in looks.items()}
         self.config.data["settings"]["active_preset"] = preset

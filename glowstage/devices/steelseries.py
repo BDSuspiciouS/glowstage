@@ -336,7 +336,11 @@ class SteelSeriesProvider:
         try:
             while not self._stop.is_set():
                 self._wake.clear()
-                wait = self._step()
+                try:
+                    wait = self._step()
+                except Exception:   # (one thing going wrong outside a call to GG, a listener that raises, must not end the one thread that talks to it)
+                    log.exception("SteelSeries GG thread failed")
+                    wait = self.retry
                 self._wake.wait(wait)
         finally:
             self._release(quick=True)

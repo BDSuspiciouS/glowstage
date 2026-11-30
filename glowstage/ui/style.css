@@ -430,6 +430,15 @@ button.tile-open { align-items: stretch; padding: 0; border: 0; border-radius: 6
 .history-row:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .history-what { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .history-time { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+/* Home's quiet line under the count, and the list it opens: why did my lights change? */
+.last-change {
+  display: block; max-width: 100%; margin: 2px 0 0; padding: 2px 0; border: 0; background: none; color: var(--muted);
+  font: inherit; font-size: 12.5px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
+}
+.last-change:hover { color: var(--text); text-decoration: underline; }
+.last-change:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 3px; }
+.change-row { cursor: default; }
+.change-row .history-time { white-space: normal; text-align: right; }
 .report-text { width: 100%; min-height: 220px; font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; resize: vertical; white-space: pre; }
 /* the list of keyboard shortcuts */
 .keys-head { margin: 4px 0 8px; font-family: var(--f-display); font-size: 15px; font-weight: 600; }

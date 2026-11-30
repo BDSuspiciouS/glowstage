@@ -295,5 +295,61 @@ class TestStreaming(GoveeTestCase):
         self.assertEqual(sent[-2], msg("brightness", {"value": 70}))
 
 
+class TestLightGoneAndBack(GoveeTestCase):
+    """The frames are UDP that nobody answers: a light that lost power or dropped off the WiFi has to be noticed."""
+
+    def streaming(self, light):
+        dev = self.device(light)
+        dev.heartbeat, dev.check_wait = 0.05, 0.2
+        dev.connect()
+        dev.begin_stream(LightState(mode="effect"))
+        self.addCleanup(dev.end_stream)
+        return dev
+
+    def test_a_light_that_stops_answering_raises_from_the_next_frame(self):
+        light = self.fake()
+        dev = self.streaming(light)
+        dev.send_frame([(1, 2, 3)])                    # (it answers: no error)
+        light.status = None                             # (as if it lost power)
+        raised = []
+
+        def frames():
+            try:
+                dev.send_frame([(4, 5, 6)])
+            except OSError as e:
+                raised.append(e)
+            return raised
+
+        self.assertTrue(wait_for(frames))
+        self.assertIsInstance(raised[0], ConnectionError)   # (the manager marks the light offline on this)
+
+    def test_a_light_that_came_back_off_is_switched_on_again(self):
+        light = self.fake()
+        dev = self.streaming(light)
+        light.status = status_reply(on=0)
+        self.assertTrue(wait_for(lambda: [m["msg"]["cmd"] for m in light.messages].count("turn") >= 3))
+        self.assertEqual(light.messages[-1]["msg"]["cmd"], "brightness")
+        dev.send_frame([(1, 2, 3)])                     # and no error comes of it
+
+    def test_the_check_stops_with_the_stream(self):
+        light = self.fake()
+        dev = self.streaming(light)
+        self.assertTrue(wait_for(lambda: [m["msg"]["cmd"] for m in light.messages].count("devStatus") >= 2))
+        dev.end_stream()
+        time.sleep(0.4)
+        seen = len(light.messages)
+        time.sleep(0.3)
+        self.assertEqual(len(light.messages), seen)
+
+
+def wait_for(cond, seconds=3.0):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.01)
+    return cond()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -194,8 +194,9 @@ class NewYearCountdown:
             self._timing = (time.monotonic(), (target - now).total_seconds())     # (before the lights get the look: the first frame knows its time)
             log.info("New year: %d lights count down%s", len(ids), " (a trial)" if trial else "")
             # (not saved: if Glowstage stops meanwhile, the lights come back as they were)
-            m._apply({i: {"on": True, "mode": "effect", "effect": EFFECT_COUNT, "pulse": 0} for i in ids},
-                     preset="", save=False)
+            with m.cause("New year countdown"), m.saying("New year countdown"):
+                m._apply({i: {"on": True, "mode": "effect", "effect": EFFECT_COUNT, "pulse": 0} for i in ids},
+                         preset="", save=False)
             self._lights = {i: (before[i], m.touches(i)) for i in ids}
         m._changed()
         return True
@@ -205,8 +206,9 @@ class NewYearCountdown:
         m = self.manager
         self.phase, self._show_at, self._timing = "show", now, None
         log.info("New year: fireworks for %d s", self._show_len)
-        m._apply({i: {"mode": "effect", "effect": EFFECT_SHOW, "speed": SHOW_SPEED, "pulse": 0} for i in self._lights},
-                 preset="", save=False)
+        with m.cause("New year countdown"), m.saying("New year fireworks"):
+            m._apply({i: {"mode": "effect", "effect": EFFECT_SHOW, "speed": SHOW_SPEED, "pulse": 0} for i in self._lights},
+                     preset="", save=False)
         self._lights = {i: (look, m.touches(i)) for i, (look, _) in self._lights.items()}
         m._changed()
 
@@ -225,7 +227,8 @@ class NewYearCountdown:
             for i in gone:
                 del self._lights[i]
         if repairs:
-            m._apply(repairs, preset=m.config["settings"].get("active_preset", ""))
+            with m.cause("New year countdown"):
+                m._apply(repairs, preset=m.config["settings"].get("active_preset", ""))
 
     def _put_back(self) -> None:
         """The lights that are still ours, as they were before."""
@@ -234,7 +237,8 @@ class NewYearCountdown:
         if looks:
             # (the preset that was showing is only showing again when every light is back to it)
             same = len(looks) == self._count
-            m.restore_looks(looks, self._preset if same else m.config["settings"].get("active_preset", ""), own=set(looks))
+            with m.cause("New year countdown"):
+                m.restore_looks(looks, self._preset if same else m.config["settings"].get("active_preset", ""), own=set(looks))
         self._lights = {}
 
     def _maybe_start(self, now: datetime.datetime) -> None:

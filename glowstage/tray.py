@@ -3,6 +3,7 @@ sleep timer, quit."""
 
 from __future__ import annotations
 
+import inspect
 import logging
 import threading
 import time
@@ -213,59 +214,87 @@ class Tray:
         self._look_due = threading.Event()
         self._look_stop = threading.Event()
 
+    def _item(self, text, action=None, **kwargs):
+        """A menu entry. What its click changes in the lights is logged as done from the tray."""
+        if callable(action) and not isinstance(action, Menu):
+            action = self._from_tray(action)
+        return MenuItem(text, action, **kwargs)
+
+    def _from_tray(self, action):
+        """The same action, run as "Tray" for the log of changes (with as many arguments as pystray
+        wants to give it: 0, 1 or 2)."""
+        m = self.app.manager
+        try:
+            n = action.__code__.co_argcount - (1 if inspect.ismethod(action) else 0)
+        except AttributeError:
+            n = 0
+
+        def run0():
+            with m.cause("Tray"):
+                return action()
+
+        def run1(icon):
+            with m.cause("Tray"):
+                return action(icon)
+
+        def run2(icon, item):
+            with m.cause("Tray"):
+                return action(icon, item)
+        return run0 if n <= 0 else run1 if n == 1 else run2
+
     def _items(self):
         m = self.app.manager
-        yield MenuItem(f"Open {APP_NAME}", lambda: self.app.show_window(), default=True)
+        yield self._item(f"Open {APP_NAME}", lambda: self.app.show_window(), default=True)
         yield Menu.SEPARATOR
-        yield MenuItem("All lights on", lambda: (m.remember("All on"), m.set_power_all(True)))
-        yield MenuItem("All lights off", lambda: (m.remember("All off"), m.set_power_all(False)))
-        yield MenuItem("Brightness", Menu(*self._brightness_items()), enabled=lambda item: bool(m.brightness_on()))
+        yield self._item("All lights on", lambda: (m.remember("All on"), m.set_power_all(True)))
+        yield self._item("All lights off", lambda: (m.remember("All off"), m.set_power_all(False)))
+        yield self._item("Brightness", Menu(*self._brightness_items()), enabled=lambda item: bool(m.brightness_on()))
         groups = m.groups_present()
         mine = [g["name"] for g in m.groups_info() if g["lights"]]
         if groups or mine:
-            yield MenuItem("Lights", Menu(*self._group_items(groups, mine)))
-        yield MenuItem("Stop the light show" if m.show_running() else "Start the light show",
-                       lambda: (m.remember("Light show off" if m.show_running() else "Light show on"), m.toggle_show()))
+            yield self._item("Lights", Menu(*self._group_items(groups, mine)))
+        yield self._item("Stop the light show" if m.show_running() else "Start the light show",
+                         lambda: (m.remember("Light show off" if m.show_running() else "Light show on"), m.toggle_show()))
         presets = m.preset_names()
         if presets:
             active = m.config["settings"].get("active_preset", "")
-            yield MenuItem("Presets", Menu(*(MenuItem(name.replace("&", "&&"), self._preset_action(name), radio=True,
-                                                      checked=lambda item, n=name: n == active)
-                                             for name in presets)))
-        yield MenuItem("Color & looks", Menu(*self._quick_items()))
-        yield MenuItem("Sleep timer", Menu(*self._sleep_items()))
+            yield self._item("Presets", Menu(*(self._item(name.replace("&", "&&"), self._preset_action(name), radio=True,
+                                                          checked=lambda item, n=name: n == active)
+                                               for name in presets)))
+        yield self._item("Color & looks", Menu(*self._quick_items()))
+        yield self._item("Sleep timer", Menu(*self._sleep_items()))
         if m.cycle.active:
-            yield MenuItem("Stop presets in turn", lambda: m.cycle.cancel())
+            yield self._item("Stop presets in turn", lambda: m.cycle.cancel())
         if m.focus.active:
-            yield MenuItem("Stop focus timer", lambda: m.focus.cancel())
+            yield self._item("Stop focus timer", lambda: m.focus.cancel())
         else:
-            yield MenuItem("Start focus timer", self._focus_start)
+            yield self._item("Start focus timer", self._focus_start)
         if m.breathe.active:
-            yield MenuItem("Stop breathing exercise", lambda: m.breathe.cancel())
+            yield self._item("Stop breathing exercise", lambda: m.breathe.cancel())
         else:
-            yield MenuItem("Breathe", Menu(*self._breathe_items()))
+            yield self._item("Breathe", Menu(*self._breathe_items()))
         if m.wallpaper.active:
-            yield MenuItem("Stop following my wallpaper", lambda: m.wallpaper.cancel())
+            yield self._item("Stop following my wallpaper", lambda: m.wallpaper.cancel())
         until = m.automations.paused_until()
         if until:
-            yield MenuItem(f"Automatic looks paused until {time.strftime('%H:%M', time.localtime(until))}: resume",
-                           lambda: m.automations.resume())
+            yield self._item(f"Automatic looks paused until {time.strftime('%H:%M', time.localtime(until))}: resume",
+                             lambda: m.automations.resume())
         else:
-            yield MenuItem("Pause automatic looks", Menu(
-                MenuItem("For an hour", lambda: m.automations.pause(60)),
-                MenuItem("For 3 hours", lambda: m.automations.pause(180)),
-                MenuItem("Until tomorrow", lambda: m.automations.pause("tomorrow"))))
-        yield MenuItem("Undo", lambda: m.undo(), enabled=lambda item: m.can_undo())
-        yield MenuItem("Redo", lambda: m.redo(), visible=lambda item: m.can_redo())
+            yield self._item("Pause automatic looks", Menu(
+                self._item("For an hour", lambda: m.automations.pause(60)),
+                self._item("For 3 hours", lambda: m.automations.pause(180)),
+                self._item("Until tomorrow", lambda: m.automations.pause("tomorrow"))))
+        yield self._item("Undo", lambda: m.undo(), enabled=lambda item: m.can_undo())
+        yield self._item("Redo", lambda: m.redo(), visible=lambda item: m.can_redo())
         yield Menu.SEPARATOR
-        yield MenuItem(f"Restart {APP_NAME}", lambda: self.app.restart())
-        yield MenuItem("Quit", lambda: self.app.quit())
+        yield self._item(f"Restart {APP_NAME}", lambda: self.app.restart())
+        yield self._item("Quit", lambda: self.app.quit())
 
     def _brightness_items(self):
         m = self.app.manager
         for value in (100, 75, 50, 25, 10):
-            yield MenuItem(f"{value}%", self._brightness_action(value), radio=True,
-                           checked=lambda item, v=value: m.brightness_on() == (v,))
+            yield self._item(f"{value}%", self._brightness_action(value), radio=True,
+                             checked=lambda item, v=value: m.brightness_on() == (v,))
 
     def _brightness_action(self, value: int):
         m = self.app.manager
@@ -275,10 +304,10 @@ class Tray:
         for group, label in (("pc", "PC"), ("room", "Room")):
             if group in groups:
                 for on in (True, False):
-                    yield MenuItem(f"{label} lights {'on' if on else 'off'}", self._group_action(group, on))
+                    yield self._item(f"{label} lights {'on' if on else 'off'}", self._group_action(group, on))
         for name in mine:       # your own groups, after those two (a group with no lights now has no entry)
             for on in (True, False):
-                yield MenuItem(f"{name.replace('&', '&&')} {'on' if on else 'off'}", self._my_group_action(name, on))
+                yield self._item(f"{name.replace('&', '&&')} {'on' if on else 'off'}", self._my_group_action(name, on))
 
     def _my_group_action(self, name: str, on: bool):
         m = self.app.manager
@@ -298,12 +327,12 @@ class Tray:
     def _sleep_items(self):
         sleep = self.app.manager.sleep
         if sleep.active:
-            yield MenuItem(f"Off at {time.strftime('%H:%M', time.localtime(sleep.until))}: cancel",
-                           lambda: sleep.cancel())
+            yield self._item(f"Off at {time.strftime('%H:%M', time.localtime(sleep.until))}: cancel",
+                             lambda: sleep.cancel())
             yield Menu.SEPARATOR
         for minutes in CHOICES:
             label = {60: "1 hour", 90: "1½ hours"}.get(minutes, f"{minutes} minutes")
-            yield MenuItem(f"Fade out in {label}", self._sleep_action(minutes))
+            yield self._item(f"Fade out in {label}", self._sleep_action(minutes))
 
     def _sleep_action(self, minutes: int):
         def start():
@@ -326,7 +355,7 @@ class Tray:
         """The three patterns, each for the length you chose last time (and its color and lights)."""
         last = self.app.manager.breathe.last()
         for key, pattern in PATTERNS.items():
-            yield MenuItem(f"{pattern.name}, {last['minutes']} min", self._breathe_start(key))
+            yield self._item(f"{pattern.name}, {last['minutes']} min", self._breathe_start(key))
 
     def _breathe_start(self, key: str):
         def start():
@@ -341,10 +370,10 @@ class Tray:
 
     def _quick_items(self):
         for name, color in QUICK_COLORS:
-            yield MenuItem(name, self._quick_action({"mode": "color", "color": color}, f"Color {name}"))
+            yield self._item(name, self._quick_action({"mode": "color", "color": color}, f"Color {name}"))
         yield Menu.SEPARATOR
         for name, effect in QUICK_LOOKS:
-            yield MenuItem(name, self._quick_action({"mode": "effect", "effect": effect}, f"Look {name}"))
+            yield self._item(name, self._quick_action({"mode": "effect", "effect": effect}, f"Look {name}"))
 
     def _quick_action(self, patch: dict, words: str = "A look"):
         m = self.app.manager

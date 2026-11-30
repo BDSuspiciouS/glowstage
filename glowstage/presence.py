@@ -226,7 +226,8 @@ class Presence:
             m.config.save_soon()
             self._last, self._plans = {}, {}
         if isinstance(before, dict) and isinstance(before.get("looks"), dict):
-            m.restore_looks(before["looks"], before.get("preset") or "")
+            with m.cause("Someone's home ended"):
+                m.restore_looks(before["looks"], before.get("preset") or "")
         log.info("Someone's home: off, the lights are back as they were")
         m._changed()
 
@@ -315,7 +316,8 @@ class Presence:
             log.info("Someone's home: %d on, %d off", sum(1 for p in patches.values() if p["on"]),
                      sum(1 for p in patches.values() if not p["on"]))
         # (not saved: if Glowstage stops, the lights come back as they were saved)
-        m._apply(patches, preset="", save=False)
+        with m.cause("Someone's home"), m.saying("Someone's home: lights on and off"):
+            m._apply(patches, preset="", save=False)
         return True
 
     def _ensure_thread(self) -> None:

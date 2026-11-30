@@ -15,7 +15,7 @@ from unittest import mock
 
 from glowstage.config import Config
 from glowstage.devices import asrock_gpu, elgato, homeassistant as ha, magichome, net, qmk_keyboard
-from glowstage.devices import razer_chroma, registry, twinkly, wiz, yeelight
+from glowstage.devices import nanoleaf, razer_chroma, registry, twinkly, wiz, wled, yeelight
 from glowstage.devices.razer_chroma import ChromaError, RazerChroma
 from glowstage.manager import DeviceManager
 from glowstage.state import LightState
@@ -857,6 +857,223 @@ class QmkWriter(unittest.TestCase):
         self.assertTrue(kb.wait_written(2))
         self.assertTrue(kb._writer_thread.is_alive())
         self.assertEqual(len([w for w in hid.writes if w[0] == qmk_keyboard.CMD_COLORS]), 3)   # (the frame finished)
+
+
+# ---- 12. WLED and Nanoleaf: a stream is UDP, so a light that lost power is noticed over HTTP ------------
+
+class FakeJsonLight(ThreadingHTTPServer):
+    """A light's HTTP side: `answer(method, path, body)` gives (status, json); every call is recorded."""
+
+    def __init__(self, answer):
+        self.answer, self.calls = answer, []
+        light = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def _do(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length)) if length else None
+                light.calls.append((self.command, self.path, body))
+                status, obj = light.answer(self.command, self.path, body)
+                data = obj if isinstance(obj, bytes) else json.dumps(obj).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            do_GET = do_POST = do_PUT = _do
+
+            def log_message(self, *args):
+                pass
+
+        super().__init__(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    @property
+    def port(self):
+        return self.server_address[1]
+
+    def count(self, method, path):
+        return len([c for c in list(self.calls) if c[0] == method and c[1] == path])
+
+    def close(self):
+        self.shutdown()
+        self.server_close()
+
+
+class NullSocket:
+    def __init__(self):
+        self.sent = []
+
+    def sendto(self, data, addr):
+        self.sent.append((data, addr))
+
+
+WLED_JSON = {"info": {"name": "Strip", "leds": {"count": 30}, "ver": "0.14", "udpport": 21324, "uptime": 100},
+             "state": {"on": True, "bri": 128, "seg": [{"id": 0}]}, "effects": ["Solid", "Blink"], "palettes": ["Default"]}
+
+
+class WledStream(unittest.TestCase):
+    def start(self, uptime=lambda: 100):
+        def answer(method, path, body):
+            if path == "/json":
+                return 200, WLED_JSON
+            if path == "/json/info":
+                return 200, {**WLED_JSON["info"], "uptime": uptime()}
+            return 200, {"success": True}
+        light = FakeJsonLight(answer)
+        self.addCleanup(light.close)
+        dev = wled.WledDevice("wled:x", "Strip", f"127.0.0.1:{light.port}")
+        dev._sock.close()
+        dev._sock = NullSocket()
+        dev.heartbeat = 0.05
+        dev.connect()
+        dev.begin_stream(LightState(mode="effect"))
+        self.addCleanup(dev._beat_stop.set)
+        return light, dev
+
+    def test_a_strip_that_answers_is_left_alone_and_the_check_stops_with_the_stream(self):
+        light, dev = self.start()
+        self.assertTrue(wait_for(lambda: light.count("GET", "/json/info") >= 3))
+        dev.send_frame([(1, 2, 3)] * 30)               # (nothing wrong: no error)
+        self.assertEqual(len(dev._sock.sent), 1)
+        dev.end_stream()
+        time.sleep(0.2)
+        seen = len(light.calls)
+        time.sleep(0.25)
+        self.assertEqual(len(light.calls), seen)
+
+    def test_a_strip_that_lost_power_and_started_again_raises_from_the_next_frame(self):
+        up = [100]
+        light, dev = self.start(uptime=lambda: up[0])
+        up[0] = 3                                       # (its uptime started over)
+
+        def frames():
+            try:
+                dev.send_frame([(1, 2, 3)] * 30)
+            except OSError as e:
+                return [e]
+        found = []
+        self.assertTrue(wait_for(lambda: found.extend(frames() or []) or found))
+        self.assertIsInstance(found[0], ConnectionError)    # (the manager marks the light offline on this)
+
+    def test_a_strip_that_stops_answering_raises_from_the_next_frame(self):
+        light, dev = self.start()
+        light.answer = lambda method, path, body: (500, {})   # (as if the WiFi dropped: nothing useful comes back)
+
+        def frames():
+            try:
+                dev.send_frame([(1, 2, 3)] * 30)
+            except OSError as e:
+                return [e]
+        found = []
+        self.assertTrue(wait_for(lambda: found.extend(frames() or []) or found))
+        self.assertIsInstance(found[0], ConnectionError)
+
+    def test_one_answer_lost_on_the_wifi_is_not_gone(self):
+        light, dev = self.start()
+        real, lost = light.answer, []
+
+        def once(method, path, body):
+            if path == "/json/info" and not lost:
+                lost.append(1)
+                return 500, {}
+            return real(method, path, body)
+        light.answer = once
+        self.assertTrue(wait_for(lambda: light.count("GET", "/json/info") >= 4))
+        dev.send_frame([(1, 2, 3)] * 30)                # (no error: it answered again)
+
+    def test_a_udp_port_that_cannot_be_one_is_not_used(self):
+        data = {**WLED_JSON, "info": {**WLED_JSON["info"], "udpport": 70000}}
+        light = FakeJsonLight(lambda method, path, body: (200, data))
+        self.addCleanup(light.close)
+        dev = wled.WledDevice("wled:x", "Strip", f"127.0.0.1:{light.port}")
+        self.addCleanup(dev._sock.close)
+        dev.connect()
+        self.assertEqual(dev.udp_port, 21324)           # (70000 made every frame raise OverflowError)
+
+    def test_adding_by_hand_a_page_that_is_not_wled_says_so(self):
+        # Something answered /json/info with a page, not JSON: that made probe raise AttributeError
+        # (not the readable ValueError the "Add a light" window shows).
+        light = FakeJsonLight(lambda method, path, body: (200, b"<html>router</html>"))
+        self.addCleanup(light.close)
+        with self.assertRaises(ValueError):
+            wled.Driver().probe({"host": f"127.0.0.1:{light.port}"})
+
+
+class NanoleafStream(unittest.TestCase):
+    def start(self):
+        self.select = "*Static*"
+
+        def answer(method, path, body):
+            if method == "PUT" and path.endswith("/effects") and body and body.get("write"):
+                self.select = "*ExtControl*"
+            if path.endswith("/effects/select"):
+                return 200, self.select
+            if path.endswith("/api/v1/tok/"):
+                return 200, {"name": "Shapes", "model": "NL42", "firmwareVersion": "1",
+                             "panelLayout": {"layout": {"positionData": [{"panelId": 1, "x": 0, "y": 0, "shapeType": 7}]}},
+                             "effects": {"effectsList": ["Flames"], "select": self.select}, "state": {}}
+            return 204, b""
+        light = FakeJsonLight(answer)
+        self.addCleanup(light.close)
+        dev = nanoleaf.NanoleafDevice("nanoleaf:x", "Shapes", "127.0.0.1", light.port, "tok")
+        dev._sock.close()
+        dev._sock = NullSocket()
+        dev.heartbeat = 0.05
+        dev.connect()
+        dev.begin_stream(LightState(mode="effect", brightness=60))
+        self.addCleanup(dev._beat_stop.set)
+        return light, dev
+
+    def activations(self, light):
+        return len([c for c in light.calls if c[0] == "PUT" and c[1].endswith("/effects") and c[2] and "write" in c[2]])
+
+    def test_panels_that_answer_are_left_alone_and_the_check_stops_with_the_stream(self):
+        light, dev = self.start()
+        self.assertTrue(wait_for(lambda: light.count("GET", "/api/v1/tok/effects/select") >= 4))
+        dev.send_frame([(1, 2, 3)])
+        self.assertEqual(self.activations(light), 1)
+        dev.end_stream()
+        time.sleep(0.2)
+        seen = len(light.calls)
+        time.sleep(0.25)
+        self.assertEqual(len(light.calls), seen)
+
+    def test_panels_that_came_back_with_their_own_look_are_taken_again(self):
+        light, dev = self.start()
+        self.assertTrue(wait_for(lambda: light.count("GET", "/api/v1/tok/effects/select") >= 2))
+        self.select = "Flames"                          # (a power cut: they are back on their own look)
+        self.assertTrue(wait_for(lambda: self.activations(light) == 2))
+        self.assertEqual(light.calls[-1][2] if light.calls[-1][1].endswith("/state") else
+                         [c for c in light.calls if c[1].endswith("/state")][-1][2],
+                         {"on": {"value": True}, "brightness": {"value": 60, "duration": 0}})
+        dev.send_frame([(1, 2, 3)])                     # (and no error comes of it)
+
+    def test_one_answer_lost_on_the_wifi_is_not_gone(self):
+        light, dev = self.start()
+        real, lost = light.answer, []
+
+        def once(method, path, body):
+            if path.endswith("/effects/select") and not lost:
+                lost.append(1)
+                return 500, {}
+            return real(method, path, body)
+        light.answer = once
+        self.assertTrue(wait_for(lambda: light.count("GET", "/api/v1/tok/effects/select") >= 4))
+        dev.send_frame([(1, 2, 3)])                     # (no error: they answered again)
+
+    def test_panels_that_stop_answering_raise_from_the_next_frame(self):
+        light, dev = self.start()
+        light.answer = lambda method, path, body: (500, {})
+
+        def frames():
+            try:
+                dev.send_frame([(1, 2, 3)])
+            except OSError as e:
+                return [e]
+        found = []
+        self.assertTrue(wait_for(lambda: found.extend(frames() or []) or found))
+        self.assertIsInstance(found[0], ConnectionError)
 
 
 if __name__ == "__main__":

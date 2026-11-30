@@ -1,5 +1,6 @@
 import socket
 import struct
+import time
 import unittest
 import uuid
 
@@ -182,6 +183,26 @@ class SenderTests(unittest.TestCase):
         hub.close()
         self.assertFalse(thread.is_alive())
         self.assertFalse(hub.online)
+
+    def test_a_packet_that_cannot_be_built_does_not_end_the_sender(self):
+        # A universe of 70000 (a hand-edited settings file) can't go in an sACN packet: building it
+        # raised struct.error, which ended the one thread that sends, for good.
+        rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.addCleanup(rx.close)
+        rx.bind(("127.0.0.1", 0))
+        rx.settimeout(3.0)
+        hub = make_hub("sacn", 70000, host="127.0.0.1", port=rx.getsockname()[1])
+        self.addCleanup(hub.close)
+        hub.connect()
+        deadline = time.monotonic() + 3
+        while not hub.error and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertIn("DMX send failed", hub.error or "")
+        self.assertTrue(hub._thread.is_alive())
+        hub.universe = 7                                  # (put right, it sends again by itself)
+        packet = rx.recv(1024)
+        self.assertEqual(struct.unpack(">H", packet[113:115])[0], 7)
+        self.assertIsNone(hub.error)
 
     def test_multicast_destination(self):
         hub = make_hub("sacn", 0x0102)

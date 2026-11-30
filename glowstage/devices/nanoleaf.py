@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import socket
 import struct
+import threading
 
 from ..colors import RGB, hsv, kelvin_to_rgb, rgb_to_hex, rgb_to_hsv
 from ..state import LightState
@@ -17,6 +18,7 @@ from .hub import NotPairedError
 from .net import HttpError, http_json
 
 STREAM_PORT = 60222
+HEARTBEAT = 10.0   # seconds between the checks on the panels while they are streamed
 # Shape types without LEDs: Shapes controller, Lines connector, controller cap, power connector.
 NO_LED_SHAPES = {12, 16, 19, 20}
 PAIRING = ("Hold the controller's power button for 5-7 seconds until the lights flash, "
@@ -39,6 +41,10 @@ class NanoleafDevice(Device):
         self._panel_ids: list[int] = []
         self._effects: list[dict] = []
         self._ext_active = False
+        self.heartbeat = HEARTBEAT
+        self._ext_name: str | None = None      # what the panels call their look while they are streamed
+        self._beat_stop = threading.Event()
+        self._beat_error: Exception | None = None
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
     @property
@@ -115,21 +121,74 @@ class NanoleafDevice(Device):
     def power_off(self, timeout: float = 3.0) -> None:
         self._state({"on": {"value": False}}, timeout)
 
+    def _activate(self) -> None:
+        http_json("PUT", self._url("effects"), {
+            "write": {"command": "display", "animType": "extControl", "extControlVersion": "v2"}
+        })
+
+    def _selected(self) -> str | None:
+        """The name of the look the panels show now (raises when they don't answer)."""
+        name = http_json("GET", self._url("effects/select"), timeout=3.0)
+        return name if isinstance(name, str) else None
+
     def begin_stream(self, state: LightState) -> None:
         if not self._ext_active:
-            http_json("PUT", self._url("effects"), {
-                "write": {"command": "display", "animType": "extControl", "extControlVersion": "v2"}
-            })
+            self._activate()
             self._ext_active = True
+            try:
+                self._ext_name = self._selected()
+            except Exception:
+                self._ext_name = None     # (the first check takes it)
         self._state({"on": {"value": True}, "brightness": {"value": state.brightness, "duration": 0}})
+        self._start_beat(state.brightness)
+
+    # A stream sends only UDP, so nothing else notices panels that lost power or dropped off the WiFi:
+    # they come back with their own look, and Glowstage would go on sending frames nobody listens to.
+    # This thread asks over HTTP, off the engine's thread: no answer twice in a row and the next frame raises (the
+    # light goes offline and gets its look back when it answers again); panels that answer but
+    # have left external control are put back into it.
+
+    def _start_beat(self, brightness: int) -> None:
+        self._beat_stop.set()   # (an old thread, if any, stops)
+        stop = self._beat_stop = threading.Event()
+        self._beat_error = None
+        threading.Thread(target=self._beat_loop, args=(stop, brightness), daemon=True,
+                         name=f"nanoleaf-beat:{self.host}").start()
+
+    def _beat_loop(self, stop: threading.Event, brightness: int) -> None:
+        misses = 0
+        while not stop.wait(self.heartbeat):
+            try:
+                try:
+                    name = self._selected()
+                except Exception:
+                    misses += 1      # (one lost answer on WiFi isn't gone: two in a row is)
+                    if misses < 2:
+                        continue
+                    raise
+                misses = 0
+                if self._ext_name is None:
+                    self._ext_name = name
+                elif name != self._ext_name and not stop.is_set():
+                    self._activate()
+                    self._state({"on": {"value": True}, "brightness": {"value": brightness, "duration": 0}})
+            except Exception as e:
+                if not stop.is_set():
+                    self._beat_error = e
+                return
 
     def send_frame(self, colors: list[RGB]) -> None:
+        err = self._beat_error
+        if err is not None:
+            self._beat_error = None
+            raise ConnectionError(f"The Nanoleaf at {self.host} stopped answering ({err})")
         buf = bytearray(struct.pack(">H", len(self._panel_ids)))
         for pid, (r, g, b) in zip(self._panel_ids, colors):
             buf += struct.pack(">HBBBBH", pid, r, g, b, 0, 1)  # transition 1 = 100 ms
         self._sock.sendto(bytes(buf), (self.host, STREAM_PORT))
 
     def end_stream(self) -> None:
+        self._beat_stop.set()
         self._ext_active = False  # the next color/effect call takes the panels out of extControl
 
     def show_native(self, state: LightState) -> None:

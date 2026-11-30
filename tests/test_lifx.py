@@ -24,8 +24,10 @@ def wait_for(cond, seconds=2.0):
 class FakeLifx:
     """A LIFX light on 127.0.0.1: answers Get* messages and records every Set* it receives."""
 
-    def __init__(self, zones=0, label="Kitchen", product=22, answer_unhandled=True, silent=False, ack=True):
+    def __init__(self, zones=0, label="Kitchen", product=22, answer_unhandled=True, silent=False, ack=True,
+                 service_port=None):
         self.zones, self.label, self.product = zones, label, product
+        self.service_port = service_port      # (what StateService says; None: its real port)
         self.answer_unhandled, self.silent, self.ack = answer_unhandled, silent, ack
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(("127.0.0.1", 0))
@@ -58,7 +60,7 @@ class FakeLifx:
             if msg is None or self.silent:
                 continue
             if msg.type == lifx.GET_SERVICE:
-                self._reply(msg, addr, lifx.STATE_SERVICE, struct.pack("<BI", 1, self.port))
+                self._reply(msg, addr, lifx.STATE_SERVICE, struct.pack("<BI", 1, self.port if self.service_port is None else self.service_port))
             elif msg.type == lifx.GET_LABEL:
                 self._reply(msg, addr, lifx.STATE_LABEL, self.label.encode().ljust(32, b"\0"))
             elif msg.type == lifx.GET_VERSION:
@@ -306,6 +308,18 @@ class DriverTests(unittest.TestCase):
             lifx.Driver().probe({"host": "127.0.0.1"}, port=self.bulb.port)
         with self.assertRaises(ValueError):
             lifx.Driver().probe({"host": ""})
+
+    def test_a_port_that_cannot_be_one_in_the_answer_is_not_used(self):
+        # A light on the network that says its port is 4 billion made the sendto of the search
+        # raise OverflowError, which ended the whole search (no LIFX found at all) or the "add by hand".
+        self.assertEqual(lifx.parse_state_service(struct.pack("<BI", 1, 4_000_000_000)), (1, 0))
+        self.assertEqual(lifx.parse_state_service(struct.pack("<BI", 1, 56700)), (1, 56700))
+        odd = FakeLifx(label="Odd", service_port=4_000_000_000)
+        self.addCleanup(odd.close)
+        found = lifx.Driver().scan(0.6, port=odd.port, broadcast="127.0.0.1")
+        self.assertEqual([(f.dev_id, f.port, f.label) for f in found], [(f"lifx:{MAC}", odd.port, "Odd")])
+        f = lifx.Driver().probe({"host": "127.0.0.1"}, port=odd.port)
+        self.assertEqual((f.port, f.label), (odd.port, "Odd"))
 
     def test_create(self):
         dev = lifx.Driver().create(f"lifx:{MAC}", {"host": "127.0.0.1", "port": 5000, "label": "Hall", "mac": MAC})

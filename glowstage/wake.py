@@ -144,7 +144,8 @@ class WakeUp:
                 return False
             if now >= self.until:
                 done = {"on": True, "mode": "color", "color": FINAL, "brightness": 100}
-                m._apply({i: done for i in self._lights}, preset="")    # saved: they stay on
+                with m.cause("Wake-up", ramp=True), m.saying("Lights coming up"):
+                    m._apply({i: done for i in self._lights}, preset="")    # saved: they stay on
                 self._end("fully light")
                 return False
             color, bright = look((now - self.started) / (self.until - self.started))
@@ -152,7 +153,8 @@ class WakeUp:
             patches = {i: step for i in self._lights
                        if {k: getattr(m.states[i], k) for k in step} != step}
             if patches:
-                m._apply(patches, preset="", save=False)
+                with m.cause("Wake-up", ramp=True), m.saying("Lights coming up"):
+                    m._apply(patches, preset="", save=False)
                 for i in patches:
                     self._lights[i] = m.touches(i)
             return True

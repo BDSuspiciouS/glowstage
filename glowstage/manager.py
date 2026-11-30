@@ -57,6 +57,8 @@ from .state import LightState
 log = logging.getLogger(__name__)
 
 UNDO_STEPS = 10                  # how many big changes Undo can go back through (in memory: a restart starts fresh)
+CHANGE_LOG = 30                  # how many changes "Why did my lights change?" remembers (in memory only)
+CHANGE_MERGE = 2.0               # seconds: the same change by the same cause again (a slider drag) is one entry
 
 
 class Step(NamedTuple):
@@ -212,6 +214,9 @@ class DeviceManager:
         self._redo: list[tuple[dict, str, Step]] = []   # Redo: what Undo took back, the one to redo first on top
         self._step_seq = 0
         self._origin = threading.local()     # who is changing the lights ("From your phone"), for the words of a step
+        self._cause = threading.local()      # what is changing them ("Phone", "Schedule 23:00"), for the log of changes
+        self._said = threading.local()       # the words of the change in progress ("Preset Cozy"), when the caller knows them
+        self._changes: list[dict] = []       # the last changes, oldest first: {"at", "what", "by"} (see change_log())
         self._connecting: set[str] = set()
         self.force_on = False                # set when started with Windows: lights come on
         self._forced: set[str] = set()
@@ -634,10 +639,13 @@ class DeviceManager:
                     return
                 patches = kept
         with self.lock:
+            changed = {}
             for dev_id, patch in patches.items():
                 if dev_id not in self.devices or not patch:
                     continue
                 st = self.states[dev_id].patched(patch)
+                if st != self.states[dev_id]:
+                    changed[dev_id] = patch      # (a light that already looks like this isn't a change)
                 self.states[dev_id] = st
                 if save:
                     self.config["states"][dev_id] = st.to_dict()
@@ -645,9 +653,90 @@ class DeviceManager:
                 self._touches[dev_id] = self._touches.get(dev_id, 0) + 1
                 self.workers[dev_id].submit(st)
             self.config["settings"]["active_preset"] = preset
+            if changed:
+                self._log_change(self._change_words(changed))
         if save:
             self.config.save_soon()
         self._changed()
+
+    # ---- why did my lights change? the last 30 changes and what did them -----------------------
+    #
+    # Only a change to how the lights look is logged, at the one place all of them pass (_apply).
+    # The frames of an effect, a pulse's own color steps and a flash don't come through there (they
+    # go straight to the light and never change what is saved), so they never show up here. The cause
+    # comes from the caller, like origin(): a context manager around it. A change nobody gave a cause
+    # (the window's api gives one for every call) is "Glowstage itself".
+
+    @contextlib.contextmanager
+    def cause(self, text: str, ramp: bool = False):
+        """Changes made inside this block are logged as done by `text` ("Phone", "Schedule 23:00").
+        ramp: a slow fade or sunrise that changes the lights step by step: all its steps are one
+        entry, however far apart they are."""
+        before = (getattr(self._cause, "text", ""), getattr(self._cause, "ramp", False))
+        self._cause.text, self._cause.ramp = text, ramp
+        try:
+            yield
+        finally:
+            self._cause.text, self._cause.ramp = before
+
+    @contextlib.contextmanager
+    def saying(self, text: str):
+        """The change made inside this block has these words in the log ("Preset Cozy"). The
+        outermost caller's words win: an Undo that puts the lights back is "Undo", not "Lights put back"."""
+        before = getattr(self._said, "text", "")
+        if not before:
+            self._said.text = text
+        try:
+            yield
+        finally:
+            self._said.text = before
+
+    def _change_words(self, patches: dict[str, dict]) -> str:
+        """What a change was in a few words: the caller's own, or told from the patches."""
+        said = getattr(self._said, "text", "")
+        if said:
+            return said
+        ids = list(patches)
+        first = patches[ids[0]]
+        same = all(p == first for p in patches.values())
+        patch = first if same else {k: first[k] for k in first if all(k in p for p in patches.values())}
+        words = self.describe_change(ids, patch)
+        if set(patch) == {"brightness"} or (not same and set().union(*patches.values()) == {"brightness"}):
+            tail = words[len("A change on "):] if words.startswith("A change on ") else "all lights"
+            what = f"Brightness {patch['brightness']}%" if same else "Brightness"
+            return what + ("" if tail == "all lights" else f" on {tail}")
+        return words
+
+    def _log_change(self, what: str, by: str = "") -> None:
+        """One more change in the log; the same change again by the same cause within a couple of
+        seconds (a slider being dragged) updates the newest entry instead of adding thirty."""
+        by = by or getattr(self._cause, "text", "") or "Glowstage itself"
+        ramp = getattr(self._cause, "ramp", False)
+        now = time.time()
+        shape = re.sub(r"\d+", "", what)
+        with self.lock:
+            last = self._changes[-1] if self._changes else None
+            if (last and last["by"] == by and re.sub(r"\d+", "", last["what"]) == shape
+                    and (now - last["at"] < CHANGE_MERGE or (ramp and last.get("ramp")))):
+                last["what"], last["at"] = what, now
+            else:
+                self._changes.append({"at": now, "what": what, "by": by, **({"ramp": True} if ramp else {})})
+                del self._changes[:-CHANGE_LOG]
+
+    def note_change(self, what: str, by: str) -> None:
+        """A change to the lights that doesn't go through _apply (the night limit's ceiling coming
+        or going), for the log."""
+        self._log_change(what, by)
+
+    def change_log(self) -> list[dict]:
+        """The last changes to the lights, newest first: when, what, and what did it."""
+        with self.lock:
+            return [{k: c[k] for k in ("at", "what", "by")} for c in reversed(self._changes)]
+
+    def last_change(self) -> dict | None:
+        """The newest entry of change_log(), for Home (None: nothing changed since Glowstage started)."""
+        with self.lock:
+            return {k: self._changes[-1][k] for k in ("at", "what", "by")} if self._changes else None
 
     # ---- undo: back through the last big changes by hand, one step at a time ----------------
 
@@ -769,7 +858,8 @@ class DeviceManager:
             self._redo.extend((*a, s) for a, s in reversed(list(zip(after, undone))))
             del self._redo[:-UNDO_STEPS]
             self._steps = steps[:at]
-        self.restore_looks(undone[0].looks, undone[0].preset)
+        with self.saying("Undo"):
+            self.restore_looks(undone[0].looks, undone[0].preset)
         return True
 
     def redo(self) -> bool:
@@ -781,7 +871,8 @@ class DeviceManager:
             now = (self.looks(), self.config["settings"].get("active_preset", ""))
             self._steps.append(step._replace(looks=now[0], preset=now[1]))
             del self._steps[:-UNDO_STEPS]
-        self.restore_looks(looks, preset)
+        with self.saying("Redo"):
+            self.restore_looks(looks, preset)
         return True
 
     def nudge_brightness(self, delta: int) -> None:
@@ -1025,15 +1116,17 @@ class DeviceManager:
     def start_show(self, save: bool = True) -> None:
         """(save=False: an automatic look, automations.py: for now only, so that quitting or a crash
         while it runs brings your own look back next time, not the automatic one.)"""
-        self._apply({i: {"on": True, "mode": "effect", "effect": "music_show"} for i in self.show_lights()},
-                    preset="", save=save)
+        with self.saying("Light show on"):
+            self._apply({i: {"on": True, "mode": "effect", "effect": "music_show"} for i in self.show_lights()},
+                        preset="", save=save)
 
     def stop_show(self) -> None:
         with self.lock:
             running = [i for i, st in self.states.items()
                        if i in self.devices and st.mode == "effect" and st.effect == "music_show"
                        and i not in self.locked_ids()]
-        self._apply({i: {"mode": "color"} for i in running}, preset="")
+        with self.saying("Light show off"):
+            self._apply({i: {"mode": "color"} for i in running}, preset="")
 
     def toggle_show(self) -> None:
         self.stop_show() if self.show_running() else self.start_show()
@@ -1057,16 +1150,19 @@ class DeviceManager:
         kept = {i: look for i, look in todo.items() if i not in locked or i in own}
         if todo and not kept:
             return
-        self._apply(kept, preset=preset, by_hand=True)    # (the locked ones are left out above, unless they're the caller's)
+        with self.saying("Lights put back"):
+            self._apply(kept, preset=preset, by_hand=True)    # (the locked ones are left out above, unless they're the caller's)
 
     def game_lights(self, effect: str = "game_cs2", save: bool = True) -> None:
         """The lights of the show play along with the game."""
-        self._apply({i: {"mode": "effect", "effect": effect} for i in self.show_lights()}, preset="", save=save)
+        with self.saying("Game lights"):
+            self._apply({i: {"mode": "effect", "effect": effect} for i in self.show_lights()}, preset="", save=save)
 
     def screen_sync(self, effect: str = "screen", save: bool = True) -> None:
         """The lights of the show follow the screen (each the part where it sits on the stage);
         "screen_sound": and flash with the game's shots and explosions."""
-        self._apply({i: {"mode": "effect", "effect": effect} for i in self.show_lights()}, preset="", save=save)
+        with self.saying("Screen sync"):
+            self._apply({i: {"mode": "effect", "effect": effect} for i in self.show_lights()}, preset="", save=save)
 
     # ---- away: lights off while you're away (away.py) -----------------------------------------
 
@@ -1089,8 +1185,9 @@ class DeviceManager:
             own = self.sleep.release(ids)
             looks = self.breathe.release(ids)       # (lights that were breathing go off in the look they had before it)
             looks.update(self.newyear.release(ids))   # (and the ones that counted down to the new year)
-            self._apply({i: {**looks.get(i, {}), "on": False, **({"brightness": own[i]} if i in own else {})} for i in ids},
-                        preset=preset, save=False)
+            with self.saying("Lights off while you're away"):
+                self._apply({i: {**looks.get(i, {}), "on": False, **({"brightness": own[i]} if i in own else {})} for i in ids},
+                            preset=preset, save=False)
         with self.lock:
             return {i: self._touches.get(i, 0) for i in ids}
 
@@ -1103,7 +1200,8 @@ class DeviceManager:
             # (An automatic look, or Someone's home, may be on these lights: they come back on in it,
             # but it isn't saved as your own look. They went off without saving, so nothing needs saving.)
             automatic = bool(self.automations.active or self.presence.active)
-            self._apply({i: {"on": True} for i in ids}, preset=preset, save=not automatic)
+            with self.saying("Lights back on"):
+                self._apply({i: {"on": True} for i in ids}, preset=preset, save=not automatic)
         return ids
 
     def wait_applied(self, ids: list[str], timeout: float) -> bool:
@@ -1209,7 +1307,8 @@ class DeviceManager:
                 continue
             log.info("Schedule %s: %s", self.schedule_name(s), s["action"])
             try:
-                self.run_action(s["action"])
+                with self.cause(f"Schedule {self.schedule_name(s)}"):
+                    self.run_action(s["action"])
             except Exception:
                 log.exception("Schedule %s failed", self.schedule_name(s))
 
@@ -1629,7 +1728,8 @@ class DeviceManager:
         # A preset that sets a look without colors of its own (one saved before they existed, or a
         # built-in one) must not show up in the colors the light was given before it.
         patches = {i: ({"my_colors": [], **p} if p and ("mode" in p or "effect" in p) else p) for i, p in patches.items()}
-        self._apply({i: p for i, p in patches.items() if p}, preset=name, save=save)
+        with self.saying(f"Preset {name}"):
+            self._apply({i: p for i, p in patches.items() if p}, preset=name, save=save)
 
     def light_from_colors(self, colors: list[str]) -> int:
         """Spread the colors of a picture over the lights that are on, left to right as they stand
@@ -1642,7 +1742,8 @@ class DeviceManager:
         spans = stage_spans(everyone, self.config.data.get("show_layout"))
         lights.sort(key=lambda d: d.name.lower())   # (lights that share a place divide it in this order)
         patches = palette.spread(colors, [(d.id, d.pixel_count, spans[d.id]) for d in lights])
-        self._apply(patches, preset="")
+        with self.saying("Colors from a picture"):
+            self._apply(patches, preset="")
         return len(patches)
 
     def light_from_wallpaper(self):
@@ -1650,7 +1751,9 @@ class DeviceManager:
         picture of it for the window. The hotkey and the window both come here."""
         colors, img = wallpaper_look.look()
         self.remember("Colors from your wallpaper")
-        if not self.light_from_colors(colors):
+        with self.saying("Colors from your wallpaper"):
+            done = self.light_from_colors(colors)
+        if not done:
             raise ValueError("Switch a light on first, then try again")
         return colors, img
 

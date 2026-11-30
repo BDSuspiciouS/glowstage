@@ -163,7 +163,8 @@ class PresetCycle:
         if not self._queue:
             self._refill()
         name = self._queue.pop(0)
-        m.apply_preset(name)
+        with m.cause("Presets in turn"):
+            m.apply_preset(name)
         self._current = name
         self._set = m.looks()           # right after, so the change doesn't look like yours
         self._preset, self._alt = m.config["settings"].get("active_preset", ""), ""

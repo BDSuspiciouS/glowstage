@@ -33,6 +33,8 @@ CONTROL_PORT = 4003    # commands go here (on the light)
 SCAN_MESSAGE = b'{"msg":{"cmd":"scan","data":{"account_topic":"reserve"}}}'
 PAIRING = "Turn on LAN Control for the light in the Govee Home app (device settings → LAN Control)."
 LISTEN_RETRY_S = 15.0   # how long to wait before trying to bind port 4002 again after a failure
+HEARTBEAT = 8.0         # seconds between the checks on the light while it is streamed
+CHECK_WAIT = 2.0        # ... and how long one check waits for the answer
 
 
 def _encode(cmd: str, data: dict) -> bytes:
@@ -178,6 +180,9 @@ class GoveeDevice(Device):
         self._status: dict | None = None
         self._last_frame: RGB | None = None
         self._last_frame_at = 0.0
+        self.heartbeat, self.check_wait = HEARTBEAT, CHECK_WAIT
+        self._beat_stop = threading.Event()
+        self._beat_error: Exception | None = None
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
     # ---- wire ---------------------------------------------------------------------
@@ -262,8 +267,49 @@ class GoveeDevice(Device):
         self._last_frame = None
         self._send("turn", {"value": 1})
         self._send("brightness", {"value": 100})   # the frames carry the brightness
+        self._start_beat()
+
+    # The frames are UDP and nothing answers them, so a light that lost power or dropped off the WiFi
+    # would stay "online" and never get its look back. While streaming, this thread asks it for its
+    # status now and then, off the engine's thread: two checks in a row without an answer and the next
+    # frame raises (the light goes offline, and gets its look back when it answers again); a light that
+    # answers but is off (it came back from a power cut) is switched on again.
+
+    def _start_beat(self) -> None:
+        self._beat_stop.set()   # (an old thread, if any, stops)
+        stop = self._beat_stop = threading.Event()
+        self._beat_error = None
+        threading.Thread(target=self._beat_loop, args=(stop,), daemon=True, name=f"govee-beat:{self.host}").start()
+
+    def _beat_loop(self, stop: threading.Event) -> None:
+        misses = 0
+        while not stop.wait(self.heartbeat):
+            try:
+                if not self.listener.ensure():     # (can't hear the light: nothing to check)
+                    continue
+                status = self._request_status(self.check_wait)
+                if stop.is_set():
+                    return
+                if status is None:
+                    misses += 1
+                    if misses >= 2:
+                        raise TimeoutError("no answer to its status check")
+                    continue
+                misses = 0
+                if status.get("onOff", 1) in (0, False):
+                    self._send("turn", {"value": 1})
+                    self._send("brightness", {"value": 100})
+                    self._last_frame = None
+            except Exception as e:
+                if not stop.is_set():
+                    self._beat_error = e
+                return
 
     def send_frame(self, colors: list[RGB]) -> None:
+        err = self._beat_error
+        if err is not None:
+            self._beat_error = None
+            raise ConnectionError(f"The Govee light at {self.host} stopped answering ({err})")
         if not colors:
             return
         rgb = average_color(colors)
@@ -277,6 +323,7 @@ class GoveeDevice(Device):
         self._last_frame, self._last_frame_at = rgb, now
 
     def end_stream(self) -> None:
+        self._beat_stop.set()
         self._last_frame = None
 
     def extra_info(self) -> dict:
