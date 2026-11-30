@@ -36,6 +36,7 @@ SR = 16000
 INTERVAL = 2.0        # seconds between two looks at the music
 WINDOW = 2.0          # seconds of sound per look (3 overlapping YAMNet patches)
 RELEASE_AFTER = 60.0  # seconds without the light show asking, then the model is let go of (memory)
+ASKED_FOR = 3.0       # seconds one request() from the light show keeps the looks going
 
 # Light-show style -> the AudioSet genres that point to it, with how much each one counts.
 # "Electronic music" and "Dance music" are very broad, so they count for less.
@@ -173,7 +174,7 @@ class GenreDetector:
         self._reload = True
 
     def request(self) -> dict:
-        self._wanted_until = time.monotonic() + 3.0
+        self._wanted_until = time.monotonic() + ASKED_FOR
         with self._lock:
             if self._thread is None and not self.error:
                 self._thread = threading.Thread(target=self._run, name="genre", daemon=True)

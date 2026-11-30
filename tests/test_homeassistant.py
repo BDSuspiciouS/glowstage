@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from glowstage.devices import homeassistant as ha
 from glowstage.devices.hub import NotPairedError
 from glowstage.state import LightState
+from tests.refused import refuse
 
 TOKEN = "secret-token"
 
@@ -143,6 +144,7 @@ class TestDriver(Base):
         self.assertEqual(str(cm.exception), "Home Assistant didn't accept the token")
 
     def test_probe_unreachable(self):
+        refuse(self, self.port)       # (what a port nothing listens on answers: at once, not after Windows' two seconds)
         self.server.shutdown()
         self.server.server_close()
         with self.assertRaises(ValueError):

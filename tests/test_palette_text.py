@@ -258,6 +258,24 @@ class OddInput(unittest.TestCase):
             with self.subTest(text=text[:20]):
                 read(text)
 
+    def test_a_code_cut_in_half_by_the_limit_is_not_read_as_another_color(self):
+        text = "#112233 " + " " * (MAX_CHARS - 12) + "#ff8800"      # (the limit falls inside #ff8800)
+        got = read(text, 5)
+        self.assertEqual(got["colors"], ["#112233"])
+        self.assertNotIn("#ffff88", got["colors"])
+
+    def test_an_unclosed_function_with_a_long_run_of_spaces_is_quick(self):
+        import time
+        for text in ("hsl(" + " " * (MAX_CHARS - 4), "rgb(1" + " " * (MAX_CHARS - 6), "rgb(" + " \t" * 4990):
+            with self.subTest(text=text[:8]):
+                start = time.perf_counter()
+                read(text)
+                self.assertLess(time.perf_counter() - start, 0.1)
+
+    def test_a_function_with_spaces_around_its_numbers_still_reads(self):
+        self.assertEqual(colors("rgb(  255 ,0 , 0  )"), ["#ff0000"])
+        self.assertEqual(colors("hsl(\n120 100% 50%\n)"), ["#00ff00"])
+
     def test_unicode(self):
         self.assertEqual(colors("kleuren: #ff8800 – #00ff88 … 🎨 #8800ff"), ["#ff8800", "#00ff88", "#8800ff"])
         self.assertEqual(colors("＃ff8800"), ["#ff8800"])           # (a full-width hash is not a hash: the code is read bare)

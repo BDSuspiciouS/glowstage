@@ -18,6 +18,7 @@ from glowstage.api import Api
 from glowstage.app import App
 from glowstage.config import DEFAULTS, Config
 from glowstage.updater import IDLE_AFTER, RETRY_AFTER, AutoUpdate, Updater
+from tests.nosleep import no_sleep_in
 
 REAL_CAN_INSTALL = updater.can_install      # (the tests below swap in a fake one)
 UI = Path(__file__).parent.parent / "glowstage" / "ui"
@@ -97,7 +98,7 @@ class Base(unittest.TestCase):
                   mock.patch.object(updater, "VERSION", "0.9.9"),
                   mock.patch.object(updater, "can_install", lambda folder=None: self.writable),
                   mock.patch.object(updater.urllib.request, "urlopen", self.net.urlopen),
-                  mock.patch.object(updater.time, "sleep", lambda s: None),
+                  no_sleep_in(updater),
                   mock.patch.object(signing, "UPDATE_KEYS", (signing.public_key(TEST_SEED),))):
             p.start()
             self.addCleanup(p.stop)

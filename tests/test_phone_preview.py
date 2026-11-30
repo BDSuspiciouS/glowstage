@@ -10,6 +10,7 @@ import tempfile
 import unittest
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from glowstage.config import Config
@@ -122,10 +123,13 @@ class SampleBackend(unittest.TestCase):
         self.assertFalse(first["colorblind"])
 
     def test_the_flags(self):
-        self.assertEqual([i["state"] for i in self.run_it("?mock&countdown")["first"]["countdown"]["items"]], ["running", "running"])
-        self.assertEqual([i["state"] for i in self.run_it("?mock&countdownring")["first"]["countdown"]["items"]], ["ringing", "running"])
-        self.assertTrue(self.run_it("?mock&colorblind")["first"]["colorblind"])
-        self.assertIn("failed", self.run_it("?mock&offline")["first"])
+        with ThreadPoolExecutor(max_workers=4) as pool:     # (four runs of node, side by side: each one starts slowly)
+            countdown, ring, colorblind, offline = pool.map(
+                self.run_it, ("?mock&countdown", "?mock&countdownring", "?mock&colorblind", "?mock&offline"))
+        self.assertEqual([i["state"] for i in countdown["first"]["countdown"]["items"]], ["running", "running"])
+        self.assertEqual([i["state"] for i in ring["first"]["countdown"]["items"]], ["ringing", "running"])
+        self.assertTrue(colorblind["first"]["colorblind"])
+        self.assertIn("failed", offline["first"])
 
     def test_tapping_around_changes_the_state(self):
         out = self.run_it("?mock&countdownring")

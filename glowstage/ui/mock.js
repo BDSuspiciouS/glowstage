@@ -11,6 +11,10 @@
      ?nopresets   every preset deleted */
 (() => {
   const OFFLINE = /[?&]offline\b/.test(location.search);   // ?offline: two lights stop answering
+  const mockDay = ahead => {      // the day `ahead` days from today as 2026-12-24 (a "once" schedule that is still to come, or that has run)
+    const d = new Date(Date.now() + ahead * 864e5);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
   const st = (o = {}) => ({ on: true, brightness: 100, mode: "color", color: "#7c4dff", color2: "#00e5ff",
     effect: "rainbow", speed: 50, native: null, palette: null, my_colors: [], pulse: 0, paint: {}, paint_base: "#505050", ...o });
   const effects = [["rainbow", "Rainbow wave", ["speed", "palette"]], ["spectrum", "Spectrum cycle", ["speed", "palette"]],
@@ -69,7 +73,11 @@
     appLooks: [{ exe: "photoshop.exe", name: "Adobe Photoshop 2025", action: "preset:Focus" }],
     schedules: [{ time: "23:00", days: [0, 1, 2, 3, 4, 5, 6], action: "preset:Late night", enabled: true },
       { time: "sunset", offset: -30, days: [0, 1, 2, 3, 4, 5, 6], action: "preset:Focus", enabled: true },
-      { time: "01:00", days: [0, 1, 2, 3, 6], action: "off", enabled: true }],
+      { time: "01:00", days: [0, 1, 2, 3, 6], action: "off", enabled: true },
+      // for a date: "03-14" every year, "2026-12-24" once (and "ran" once it has)
+      { time: "08:00", days: [0, 1, 2, 3, 4, 5, 6], date: "03-14", action: "preset:Focus", enabled: true },
+      { time: "sunset", offset: 0, days: [0, 1, 2, 3, 4, 5, 6], date: mockDay(10), action: "preset:Late night", enabled: true },
+      { time: "20:00", days: [0, 1, 2, 3, 4, 5, 6], date: mockDay(-20), ran: mockDay(-20), action: "on", enabled: true }],
     hotkeysTaken: [],
     update: /[?&]update\b/.test(location.search)
       ? { version: "0.9.11", url: "https://github.com/BDSuspiciouS/glowstage/releases/tag/v0.9.11" } : null,
@@ -382,6 +390,47 @@
       { at: now - 3600, what: "Preset Movie night", by: "Game: Counter-Strike 2 is over" }, { at: now - 5400, what: "All off", by: "Night limit" },
       { at: now - 7200, what: "Color on Desk", by: "You, in the window" }];
   };
+  // "What's switched on": what overview.py says, made from the sample settings (nothing on a first start)
+  const AUTOMATIC = () => {
+    if (FRESH) return [];
+    const s = data.settings, out = [], add = (id, title, detail, go) => out.push({ id, title, detail, go });
+    const at = ts => new Date(ts * 1000).toTimeString().slice(0, 5);
+    const light = id => { const d = data.devices.find(x => x.id === id); return d ? d.name : "a light that isn't here"; };
+    const count = countdownState();
+    if (count) add("countdown", "Countdown", count.items.slice(0, 2).map(i => i.text).join(" and ") + ".", "home:#countdown");
+    if (data.focus) add("focus", "Focus timer", `Focus \u00b7 round ${data.focus.round} of ${data.focus.rounds}. Then a break of ${data.focus.rest} minutes: your lights turn soft green.`, "home:#focus-timer");
+    if (data.sleep) add("sleep", "Sleep timer", `Your lights fade out and switch off at ${at(data.sleep.until)}.`, "home:#sleep-timer");
+    if (data.wake) add("wake", "Waking you up", `Your lights come up slowly until ${at(data.wake.until)}.`, "home:#home-notes");
+    if (data.wallpaper) add("wallpaper", "Following your wallpaper", "Your lights take the colors of your wallpaper.", "home:#home-notes");
+    if (data.show) add("show", "Light show", "Your lights move to the music.", "page:show");
+    if (s.auto_paused_until || data.autoPaused) add("paused", "Automatic looks are paused", `Until ${at(data.autoPaused || s.auto_paused_until)}. Games, calls, apps and the rest leave your lights alone until then.`, "home:#home-notes");
+    const preset = v => String(v || "").startsWith("preset:") ? v.slice(7) : v === "screen" ? "Screen sync" : v === "show" ? "the light show" : "";
+    if (preset(s.auto_game)) add("auto_game", "A game in full screen", `When a game is full screen: ${preset(s.auto_game)}.`, "auto_game");
+    if (preset(s.auto_video)) add("auto_video", "A video in full screen", `When a video is full screen: ${preset(s.auto_video)}.`, "auto_video");
+    if (preset(s.auto_call)) add("auto_call", "A call", `When your camera or microphone is on: ${preset(s.auto_call)}.`, "auto_call");
+    if (preset(s.auto_live)) add("auto_live", "On air in OBS", `When you stream or record: ${preset(s.auto_live)}.`, "auto_live");
+    const apps = (data.appLooks || []).filter(a => preset(a.action));
+    if (apps.length) add("app_looks", "A look while an app is open", `${apps.length} app${apps.length === 1 ? "" : "s"}: ${apps.map(a => a.name).join(", ")}.`, "app-looks");
+    if (s.auto_show) add("auto_show", "When music plays", "The light show starts by itself.", "auto_show");
+    if (s.away_lights) add("away_lights", "When you step away", `When the PC locks, its screen goes off or it sleeps, ${s.away_lights === "pc" ? "the PC's lights" : "all your lights"} go off.`, "away_lights");
+    if (s.attention) add("attention", "Pulse when a program wants you", "A soft pulse on all lights when a program flashes its taskbar button.", "attention");
+    if (s.net_watch) add("net_watch", "Internet is down", `${light(s.net_watch_light)} turns a dim warning color while the PC has no internet.`, "net-watch");
+    const mine = (data.schedules || []).filter(x => x.enabled !== false);
+    if (mine.length) {
+      const next = mine.find(x => /^\d\d:\d\d$/.test(x.time)) || mine[0], what = next.action.startsWith("preset:") ? next.action.slice(7) : next.action === "off" ? "All off" : "All on";
+      add("schedules", "Schedules", `${mine.length} schedule${mine.length === 1 ? "" : "s"}. Next: ${what} at ${next.time}.`, "schedules");
+    }
+    if (data.night.on) add("night_limit", "Night limit", `From ${data.night.from} to ${data.night.to} no light goes above ${data.night.max}%.`, "night-limit");
+    if (data.quietHours.on) add("quiet_hours", "Quiet hours", `From ${data.quietHours.hours[0]} to ${data.quietHours.hours[1]} nothing flashes your lights by itself.`, "quiet-hours");
+    if (data.okToWake.on) add("ok_to_wake", "OK to wake", `${light(data.okToWake.light)} is amber from ${data.okToWake.bed} until ${data.okToWake.wake}, then it shows you can get up.`, "ok-to-wake");
+    if (data.presence.on) add("presence", "While you're away", `Lights come on around sunset and go off around ${data.presence.off}, so it looks like someone's home.`, "presence");
+    if (data.newYear.on) add("newyear", "New year countdown", data.newYear.text || "On New Year's Eve your lights count down to midnight.", "newyear");
+    if (data.remote && data.remote.on) add("remote", "Phone remote", "Your phone can control your lights on this network.", "phone");
+    if (data.mqtt.on) add("mqtt", "Home Assistant (MQTT)", `Your lights show up in Home Assistant through ${data.mqtt.host || "your broker"}.`, "mqtt");
+    if (s.hotkeys) add("hotkeys", "Hotkeys", "Keys work from any program, also in a game.", "hotkeys");
+    if (s.auto_update) add("auto_update", "Automatic updates", "New versions install by themselves when nobody is using the PC.", "auto-update");
+    return out;
+  };
   const colorTests = {};   // lights that run the color test: id -> when it started
   // OBS: what the status line says for the switch, by flag (?obs connected, ?obswrong refused, ?obsdown not running; ?auto=live streaming).
   const obsFake = () => {
@@ -554,6 +603,7 @@
     pause_hotkeys: () => ok(), resume_hotkeys: () => ok(),
     get_state: () => { const state = JSON.parse(JSON.stringify(data)), f = state.focus;
       state.countdown = countdownState();
+      state.automaticCount = AUTOMATIC().length;
       { const all = CHANGES(), real = all.find(c => !c.kind), top = all[0];     // (like the app: the newest real change, or a pulse or signal that is newer and under a minute old; the list is change_log)
         state.lastChange = !top ? null : (!real || (top !== real && Date.now() / 1000 - top.at < 60)) ? top : real; }
       state.groups = groupDefs.map(g => {   // (what manager.groups_info() says: the lights that are here, and how many are on)
@@ -800,6 +850,7 @@
     cancel_wake: () => { data.wake = null; return ok(); },
     whats_new_seen: () => { data.whatsNew = null; return ok(); },
     change_log: () => ok(CHANGES()),
+    automatic_overview: () => ok(AUTOMATIC()),
     undo: () => ok(),
     undo_to: () => ok(),
     redo: () => ok(),

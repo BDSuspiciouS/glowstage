@@ -1,7 +1,6 @@
 """Philips Hue driver against a fake bridge on 127.0.0.1 (no real network)."""
 
 import json
-import socket
 import threading
 import time
 import unittest
@@ -10,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from glowstage.devices import hue
 from glowstage.devices.hub import NotPairedError
 from glowstage.state import LightState
+from tests.refused import closed_port, refuse
 
 TOKEN = "abc123token"
 GAMUT_C = [[0.6915, 0.3083], [0.17, 0.7], [0.1532, 0.0475]]
@@ -219,10 +219,7 @@ class DriverTests(BridgeCase):
         self.assertEqual(f.extra["bridgeid"], "001788fffe123456")
 
     def test_probe_unreachable(self):
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-        s.close()
+        port = closed_port(self)
         with self.assertRaises(ValueError) as cm:
             self.driver.probe({"host": f"127.0.0.1:{port}"})
         self.assertIn("No Hue bridge", str(cm.exception))
@@ -489,6 +486,7 @@ class StreamTests(BridgeCase):
     def test_sender_survives_unreachable_bridge(self):
         hub = self.connected()
         desk = self.light(hub, "1")
+        refuse(self, self.fake.port)        # (the bridge's old port refuses at once, not after Windows' two seconds)
         self.fake.stop()
         self.fake.stop = lambda: None
         desk.send_frame([(5, 5, 5)])

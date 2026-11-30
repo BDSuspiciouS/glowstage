@@ -72,6 +72,21 @@ class FakeWindow:
         return None
 
 
+def snapshot_of(config) -> str:
+    """Everything in the settings, compact: the same text for the same settings as config.text() gives, but
+    without its indent (which makes json use its slow all-Python writer). Only for telling whether a call
+    changed anything."""
+    with config.lock:
+        for attempt in range(5):
+            try:    # (another thread may change a setting right now: then just try again)
+                return json.dumps(config.data)
+            except RuntimeError:
+                if attempt == 4:
+                    raise
+                time.sleep(0.01)
+    return ""
+
+
 def table(m):
     """Each Api method that takes arguments, with one set of fair values for it (the odd values
     take the place of one argument at a time, and of all of them at once)."""
@@ -374,9 +389,9 @@ class ApiInputs(unittest.TestCase):
             for label, args in tries:
                 app, path = env
                 api = Api(app)
-                kept, revision = app.config.text(), app.manager.revision
+                kept, revision = snapshot_of(app.config), app.manager.revision
                 found = self.one_call(api, name, label, args)
-                changed = app.config.text() != kept or app.manager.revision != revision     # (only what a call changed needs the checks)
+                changed = snapshot_of(app.config) != kept or app.manager.revision != revision     # (only what a call changed needs the checks)
                 bad = looks_ok(path, app.config) if changed else ""
                 if bad:
                     found.append((name, "kept", bad, label))

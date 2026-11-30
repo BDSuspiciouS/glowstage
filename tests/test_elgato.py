@@ -1,5 +1,4 @@
 import json
-import socket
 import threading
 import time
 import unittest
@@ -7,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from glowstage.devices import elgato
 from glowstage.state import LightState
+from tests.refused import closed_port
 
 COLOR_LIGHT = {"on": 0, "brightness": 10, "hue": 120, "saturation": 50}
 WHITE_LIGHT = {"on": 0, "brightness": 10, "temperature": 200}
@@ -103,10 +103,7 @@ class DeviceTests(ElgatoBase):
         self.assertFalse(dev._color)
 
     def test_connect_unreachable_raises(self):
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-        s.close()
+        port = closed_port(self)
         with self.assertRaises(Exception):
             elgato.ElgatoDevice("elgato:x", "E", "127.0.0.1", port).connect()
 
@@ -205,10 +202,7 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(f.extra, {"product": "Elgato Light Strip"})
 
     def test_from_mdns_unreachable_falls_back(self):
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-        s.close()
+        port = closed_port(self)
         f = elgato.Driver().from_mdns("_elg._tcp.local.", "Elgato Key Light", "127.0.0.1", port, {"id": "AA:BB"})
         self.assertEqual((f.dev_id, f.label), ("elgato:AA:BB", "Elgato Key Light"))
 
@@ -219,10 +213,7 @@ class DriverTests(unittest.TestCase):
         self.assertEqual((f.dev_id, f.label), ("elgato:BW12K1A00001", "Desk strip"))
 
     def test_probe_unreachable(self):
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-        s.close()
+        port = closed_port(self)
         with self.assertRaisesRegex(ValueError, "No Elgato"):
             elgato.Driver().probe({"host": f"127.0.0.1:{port}"})
 

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import webview
 
-from . import attention, automations, backups, commandline, diagnostics, genre_install, online, paintkeys, palette, palette_text, screen, setup_check, show, wallpaper, weather, webfix, whatsnew, winutil
+from . import attention, automations, backups, commandline, diagnostics, genre_install, online, overview, paintkeys, palette, palette_text, screen, setup_check, show, wallpaper, weather, webfix, whatsnew, winutil
 from .devices import openrgb_install as installer
 from .manager import DeviceManager, friendly_error
 from .paths import APP_NAME, DONATE, REPO, VERSION
@@ -199,6 +199,7 @@ class Api:
                  "canUndo": bool(history["steps"]),
                  "history": history,
                  "lastChange": self._m.last_change(),     # (just the newest; the whole list is change_log, asked for when the dialog opens)
+                 "automaticCount": len(overview.automatic_overview(self._m)),     # (only how many; the list is automatic_overview, asked for when the dialog opens)
                  "sun": SUN.describe(),
                  "weather": self._m.engine.weather.describe(),
                  "appColor": self._m.engine.appcolor.describe(),
@@ -658,6 +659,11 @@ class Api:
     def change_log(self):
         """"Why did my lights change?": the last changes, newest first (when, what, what did it)."""
         return self._m.change_log()
+
+    @_safe
+    def automatic_overview(self):
+        """"What's switched on": everything automatic that is on now, what runs now first, each with a line and where its setting is (overview.py)."""
+        return overview.automatic_overview(self._m)
 
     @_safe
     def undo(self):

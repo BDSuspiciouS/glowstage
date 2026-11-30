@@ -13,6 +13,7 @@ from glowstage.manager import DeviceManager
 from glowstage.mqtt import (HomeAssistant, MqttError, connect_packet, decode_length, decode_string, effect_names,
                             encode_length, encode_string, parse_packet, parse_publish, publish_packet,
                             puback_packet, safe_id, subscribe_packet)
+from tests.refused import refuse
 from tests.test_remote_lights import FakeLight
 
 PC = "testpc"
@@ -328,6 +329,7 @@ class Bridge(unittest.TestCase):
 
     def test_unreachable_broker(self):
         port = self.broker.port
+        refuse(self, port)      # (a port nothing listens on refuses at once, not after Windows' two seconds)
         self.broker.close()
         self.on(port=port)
         self.assertTrue(wait_for(lambda: self.ha.describe()["status"] == "unreachable"))
@@ -360,6 +362,7 @@ class Bridge(unittest.TestCase):
 
     def test_test_button_when_nothing_listens(self):
         port = self.broker.port
+        refuse(self, port)      # (a port nothing listens on refuses at once, not after Windows' two seconds)
         self.broker.close()
         self.ha.settings.update(host="127.0.0.1", port=port)
         self.assertEqual(self.ha.test(), {"ok": False, "text": "Can't reach the broker"})
@@ -664,6 +667,7 @@ class Bridge(unittest.TestCase):
 
     def test_the_wait_grows_while_the_broker_is_away(self):
         port = self.broker.port
+        refuse(self, port)      # (a port nothing listens on refuses at once, not after Windows' two seconds)
         self.broker.close()
         self.ha._retry = 0.05
         self.on(port=port)

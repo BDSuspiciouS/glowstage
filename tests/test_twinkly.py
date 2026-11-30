@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from glowstage.devices import twinkly
 from glowstage.state import LightState
+from tests.refused import closed_port
 
 
 def token_for(n: int) -> str:
@@ -161,10 +162,7 @@ class LoginTests(TwinklyBase):
         self.assertEqual(dev.extra_info(), {"host": "127.0.0.1", "label": "Twinkly · TWS250STP"})
 
     def test_connect_unreachable_raises(self):
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-        s.close()
+        port = closed_port(self)
         dev = twinkly.TwinklyDevice("twinkly:x", "T", "127.0.0.1", port)
         with self.assertRaises(Exception):
             dev.connect()
@@ -283,10 +281,7 @@ class DriverTests(TwinklyBase):
         self.assertEqual(f.extra["mac"], "aa:bb:cc:dd:ee:ff")
 
     def test_probe_unreachable(self):
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-        s.close()
+        port = closed_port(self)
         with self.assertRaisesRegex(ValueError, "No Twinkly"):
             twinkly.Driver().probe({"host": f"127.0.0.1:{port}"})
 

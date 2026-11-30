@@ -11,6 +11,7 @@ from unittest import mock
 from glowstage import online, updater
 from glowstage.config import Config
 from glowstage.updater import AutoUpdate, Updater
+from tests.nosleep import no_sleep_in
 
 OLD_FILES = {"Glowstage.exe": b"old exe", "_internal/a.dll": b"old a", "_internal/b.pyd": b"old b",
              "_internal/gone.txt": b"only in the old version"}
@@ -40,7 +41,7 @@ class Base(unittest.TestCase):
         self.target, self.source = self.root / "app", self.root / "new"
         write(self.target, OLD_FILES)
         write(self.source, NEW_FILES)
-        for p in (mock.patch.object(updater.time, "sleep", lambda s: None),
+        for p in (no_sleep_in(updater),
                   mock.patch.object(updater, "VERSION", "0.9.10")):
             p.start()
             self.addCleanup(p.stop)

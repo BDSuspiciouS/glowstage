@@ -184,6 +184,9 @@ class ModelIsLetGoOfWhenTheShowIsOff(unittest.TestCase):
         self.assertEqual(self.load.call_count, 0)
 
     def test_loads_on_request_then_lets_go_when_idle_and_loads_again(self):
+        patcher = mock.patch.object(genre, "ASKED_FOR", 0.5)    # (a request keeps it going for 3 s: no need to wait that long to see it let go)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.det.request()
         self.assertTrue(self.wait_for(lambda: self.det.model_name == "stub"))
         self.assertTrue(self.wait_for(lambda: self.det._model is None and self.det._thread is None),

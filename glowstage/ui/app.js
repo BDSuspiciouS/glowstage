@@ -1058,6 +1058,7 @@ function renderHome() {
   // (with no lights these would do nothing: only the empty state and what it points to is left)
   for (const id of ["#home-actions", "#home-presets-head", "#quick-presets"]) $(id).hidden = !devs.length;
   renderLastChange();
+  renderAutomaticLine();
   renderHomeNotes();
   $("#master").hidden = !devs.length;
   const power = $("#all-power");
@@ -3896,6 +3897,44 @@ async function openChanges() {
 }
 /* ===== end of Why did my lights change? ===== */
 
+/* ===== What's switched on: everything automatic that is on, each with a link to its setting (overview.py) ===== */
+
+/** Home's quiet line under "Last change": how many automatic things are on (it opens the list). */
+function renderAutomaticLine() {
+  const b = $("#automatic-line"), n = S.data && S.data.automaticCount;
+  b.hidden = typeof n !== "number";
+  if (b.hidden) return;
+  b.textContent = n ? `Automatic: ${n} ${n === 1 ? "thing" : "things"} on` : "Automatic: nothing on";
+  b.title = "What's switched on";
+}
+
+/** Where a "Change" link goes: a Setup row (the key of its data-find, as in Ctrl+K), or a button on Home or Presets, or the Light show page. */
+function jumpToAutomatic(where) {
+  if (where === "page:show") return go("show");
+  const on = where.match(/^(home|presets):(#.+)$/);
+  if (!on) return findSetting(where);
+  go(on[1]);
+  setTimeout(() => { const el = $(on[2]); if (el && !el.closest("[hidden]") && !el.hidden) landOn(el); }, 120);
+}
+
+async function openAutomatic() {
+  const list = await call("automatic_overview");
+  if (!list) return;
+  const row = it => h("div", { class: "automatic-row", role: "listitem" },
+    h("div", { class: "automatic-text" },
+      h("span", { class: "history-what", text: it.title }),
+      h("span", { class: "automatic-detail", text: it.detail })),
+    h("button", { class: "btn btn-sm", type: "button", text: "Change", "aria-label": `Change: ${it.title}`,
+      onclick: () => { closeModal(); jumpToAutomatic(it.go); } }));
+  const body = !list.length
+    ? h("p", { class: "hint", text: "Nothing automatic is on. Your lights change only when you change them." })
+    : h("div", {},
+      h("p", { class: "hint", text: "What is on right now comes first, then what reacts to things, what follows the clock and what connects to other apps." }),
+      h("div", { class: "automatic-list", role: "list", "aria-label": "Everything automatic that is on" }, ...list.map(row)));
+  openModal({ title: "What's switched on", body, ok: "Close", cancel: false, onOk: () => true, wide: true });
+}
+/* ===== end of What's switched on ===== */
+
 /* ============================== wiring ============================== */
 
 /** One tab stop for a group of choices: the one that's picked (or the first). */
@@ -3938,6 +3977,7 @@ function bindStatic() {
   $("#support").addEventListener("click", openSupport);
   $("#see-presets").addEventListener("click", () => go("presets"));
   $("#last-change").addEventListener("click", openChanges);
+  $("#automatic-line").addEventListener("click", openAutomatic);
   $("#home-setup").addEventListener("click", () => go("setup"));
   $("#home-pc").addEventListener("click", () => showNew("setup:pc"));
   $("#all-color").addEventListener("click", () => { S.selected = null; openSheet(); });
@@ -4168,6 +4208,7 @@ function searchItems() {
     for (const l of visible()) add(0, `Use the look of ${l.name} on other lights`, () => openUseLook(l.id), "copy same apply").quiet = true;   // (found when you type)
   }
   add(0, "Why did my lights change?", openChanges, "last changes log history what changed by itself automatic schedule who did it cause");
+  add(0, "What's switched on", openAutomatic, "automatic things on list by itself schedules looks timers pulses hotkeys what is on why forgot overview");
   add(0, "Report a problem", openReport);
   add(0, "Keyboard shortcuts", openKeys, "keys hotkeys help list ?");
   for (const p of d.presets || []) add(1, p.name, () => applyPreset(p));

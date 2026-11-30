@@ -26,6 +26,7 @@ SEARCH = b'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1982\r\nMAN: "ssdp:disco
 PAIRING = "Turn on LAN Control for the light in the Yeelight app."
 MIN_INTERVAL = 1.0    # seconds between two plain-color commands: the light allows about 60 a minute
 QUOTA_WAIT = 5.0      # after "client quota exceeded": how long the light gets to recover
+CONNECT_BACK_WAIT = 3.0   # music mode: how long the light gets to connect back to us
 
 
 def _line(cid: int, method: str, params: list) -> bytes:
@@ -250,7 +251,7 @@ class YeelightDevice(Device):
                 ("set_bright", [self._brightness, "sudden", 0]),
                 ("set_music", [1, _local_ip(self.host), port]),
             ], 3.0)
-            server.settimeout(3.0)
+            server.settimeout(CONNECT_BACK_WAIT)
             try:
                 conn, _ = server.accept()
             except OSError:

@@ -4,9 +4,11 @@ import socketserver
 import threading
 import time
 import unittest
+from unittest import mock
 
 from glowstage.devices import yeelight
 from glowstage.state import LightState
+from tests.refused import closed_port
 
 SSDP_ANSWER = (
     b"HTTP/1.1 200 OK\r\nCache-Control: max-age=3584\r\nDate: \r\nExt: \r\n"
@@ -159,10 +161,7 @@ class ControlTests(unittest.TestCase):
         self.assertEqual(dev.reported_name, "Desk")
 
     def test_connect_unreachable_raises(self):
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-        s.close()
+        port = closed_port(self)
         dev = yeelight.YeelightDevice("yeelight:x", "Lamp", "127.0.0.1", port)
         with self.assertRaises(OSError):
             dev.connect()
@@ -275,8 +274,9 @@ class MusicModeTests(unittest.TestCase):
         bulb = Silent()
         self.addCleanup(bulb.close)
         dev = yeelight.YeelightDevice("yeelight:x", "Lamp", "127.0.0.1", bulb.port, support=COLOR_SUPPORT)
-        with self.assertRaises(ConnectionError):   # waits the full 3 s for the light to connect back
-            dev.begin_stream(LightState())
+        with mock.patch.object(yeelight, "CONNECT_BACK_WAIT", 0.3):     # (the default is 3 s, the whole time a light gets to connect back)
+            with self.assertRaises(ConnectionError):
+                dev.begin_stream(LightState())
 
 
 class DriverTests(unittest.TestCase):
@@ -300,10 +300,7 @@ class DriverTests(unittest.TestCase):
         self.assertEqual((f.dev_id, f.host, f.port, f.label), ("yeelight:127.0.0.1", "127.0.0.1", bulb.port, "Desk"))
 
     def test_probe_unreachable(self):
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-        s.close()
+        port = closed_port(self)
         with self.assertRaisesRegex(ValueError, "LAN Control"):
             yeelight.Driver().probe({"host": f"127.0.0.1:{port}"})
 

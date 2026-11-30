@@ -747,7 +747,7 @@ function gamesSection() {
     : "Connected · starts when you open CS2";
   return h("section", { class: "set-section", id: "set-games" },
     h("h3", { text: "Games" }),
-    h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (c.connected ? " is-on" : "") }), h("strong", { text: "Counter-Strike 2" }), h("span", { class: "muted", text: " · " + status })),
+    h("div", { class: "status-line", "data-find": "game-cs2" }, h("span", { class: "dev-dot" + (c.connected ? " is-on" : "") }), h("strong", { text: "Counter-Strike 2" }), h("span", { class: "muted", text: " · " + status })),
     h("p", { class: "hint", style: "margin-bottom:10px", text: "While you play, your room plays along: your team's color, your health across the lights, white when you're flashed, the bomb blinking ever faster, a flash for every kill. When you leave the match your own look comes back." }),
     h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: c.connected
       ? "CS2 sends its state to Glowstage on this PC through Valve's own game state integration. If CS2 was already running when you connected, restart it once."
@@ -1236,7 +1236,58 @@ function scheduleSection() {
   const offsetText = (s, v, t) => { const at = sunToday({ ...s, offset: v }); return at ? `${t} · ${at}` : t; };
   const offsetsFor = s => offsets.some(o => o[0] === (s.offset || 0)) ? offsets
     : [...offsets, [s.offset, `${Math.abs(s.offset)} min ${s.offset < 0 ? "before" : "after"}`]].sort((a, b) => a[0] - b[0]);
-  const row = (s, i) => h("div", { class: "sched-row" + (s.enabled === false ? " is-paused" : "") },
+  // An entry runs on weekdays, or on a date: "12-24" every year, "2026-12-24" once (schedule_dates.py checks it again).
+  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const pad = n => String(n).padStart(2, "0");
+  const hasDate = s => !!s.date;
+  const dateParts = s => {
+    const p = String(s.date).split("-").map(Number);
+    return p.length === 2 ? { year: 0, month: p[0], day: p[1] } : { year: p[0], month: p[1], day: p[2] };
+  };
+  const makeDate = ({ year, month, day }) =>        // (a day the month doesn't have becomes its last: 31 → 30 when the month changes)
+    (year ? year + "-" : "") + pad(month) + "-" + pad(Math.min(day, new Date(year || 2000, month, 0).getDate()));
+  const now = new Date();
+  const todayIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const niceDate = p => `${p.day} ${MONTHS[p.month - 1].slice(0, 3)} ${p.year}`;
+  const dateStatus = s => {
+    if (!hasDate(s)) return "";
+    const p = dateParts(s);
+    if (!p.year) return p.month === 2 && p.day === 29 ? "In years without 29 February it runs on 28 February." : "";
+    if (s.ran) return `Ran on ${niceDate(p)}`;
+    return s.date < todayIso ? `Didn't run on ${niceDate(p)}, Glowstage wasn't running then. Remove it, or pick a new date.` : "";
+  };
+  const setDate = (s, parts) => { s.date = makeDate(parts); delete s.ran; save(); };
+  const dateControls = s => {
+    const p = dateParts(s);
+    const years = [...new Set([...Array.from({ length: 6 }, (_, k) => now.getFullYear() + k), p.year].filter(Boolean))].sort();
+    return h("div", { class: "sched-date" },
+      h("select", { class: "sched-day", "aria-label": "Day of the month", onchange: e => setDate(s, { ...p, day: +e.target.value }) },
+        Array.from({ length: 31 }, (_, k) => k + 1).map(d => h("option", { value: String(d), text: String(d), selected: d === p.day }))),
+      h("select", { class: "sched-month", "aria-label": "Month", onchange: e => setDate(s, { ...p, month: +e.target.value }) },
+        MONTHS.map((t, k) => h("option", { value: String(k + 1), text: t, selected: k + 1 === p.month }))),
+      p.year ? h("select", { class: "sched-year", "aria-label": "Year", onchange: e => setDate(s, { ...p, year: +e.target.value }) },
+        years.map(y => h("option", { value: String(y), text: String(y), selected: y === p.year }))) : null,
+      h("label", { class: "sched-year-label" },
+        h("input", { type: "checkbox", checked: !p.year, "aria-label": "Every year",
+          onchange: e => {
+            if (e.target.checked) return setDate(s, { ...p, year: 0 });
+            const year = makeDate({ ...p, year: now.getFullYear() }) < todayIso ? now.getFullYear() + 1 : now.getFullYear();
+            setDate(s, { ...p, year });
+          } }),
+        h("span", { text: "Every year" })));
+  };
+  const dayChips = s => h("div", { class: "sched-days", role: "group", "aria-label": "Days" }, DAY_LETTERS.map((l, k) =>
+    h("button", { type: "button", class: "day" + (s.days.includes(k) ? " is-on" : ""), text: l, title: DAY_NAMES[k],
+      "aria-pressed": String(s.days.includes(k)), "aria-label": DAY_NAMES[k],
+      onclick: () => {
+        const on = s.days.includes(k);
+        if (on && s.days.length === 1) return;          // at least one day
+        s.days = on ? s.days.filter(x => x !== k) : [...s.days, k].sort();
+        save();
+      } })));
+  // Two lines per entry: when and what (with its switch and Remove) on top, the days or the date below.
+  const row = (s, i) => h("div", { class: "sched-row" + (s.enabled === false ? " is-paused" : "") + (s.ran ? " is-done" : "") },
+    h("div", { class: "sched-line" },
     h("select", { class: "sched-when", "aria-label": "When", onchange: e => {
       const v = e.target.value;
       if (v === "at") { s.time = /^\d\d:\d\d$/.test(s.time) ? s.time : "23:00"; delete s.offset; }
@@ -1252,22 +1303,21 @@ function scheduleSection() {
           onchange: e => { if (e.target.value) { s.time = e.target.value; save(); } } }),
     h("select", { class: "sched-action", "aria-label": "What happens", onchange: e => { s.action = e.target.value; save(); } },
       actions.map(([v, t]) => h("option", { value: v, text: t, selected: v === s.action }))),
-    h("div", { class: "sched-days", role: "group", "aria-label": "Days" }, DAY_LETTERS.map((l, k) =>
-      h("button", { type: "button", class: "day" + (s.days.includes(k) ? " is-on" : ""), text: l, title: DAY_NAMES[k],
-        "aria-pressed": String(s.days.includes(k)), "aria-label": DAY_NAMES[k],
-        onclick: () => {
-          const on = s.days.includes(k);
-          if (on && s.days.length === 1) return;          // at least one day
-          s.days = on ? s.days.filter(x => x !== k) : [...s.days, k].sort();
-          save();
-        } }))),
     h("input", { type: "checkbox", class: "switch", checked: s.enabled !== false, "aria-label": "On",
       title: s.enabled !== false ? "On" : "Paused", onchange: e => { s.enabled = e.target.checked; save(); } }),
     h("button", { class: "icon-btn", type: "button", "aria-label": `Remove ${s.time}`, title: "Remove",
-      onclick: () => { items.splice(i, 1); save(); } }, icon("x")));
+      onclick: () => { items.splice(i, 1); save(); } }, icon("x"))),
+    h("div", { class: "sched-line" },
+    h("select", { class: "sched-kind", "aria-label": "Runs on", onchange: e => {
+      if (e.target.value === "date") s.date = makeDate({ year: 0, month: now.getMonth() + 1, day: now.getDate() });
+      else { delete s.date; delete s.ran; }
+      save();
+    } }, [["days", "Days"], ["date", "Date"]].map(([v, t]) => h("option", { value: v, text: t, selected: v === (hasDate(s) ? "date" : "days") }))),
+    hasDate(s) ? dateControls(s) : dayChips(s)),
+    dateStatus(s) ? h("p", { class: "muted sched-status", text: dateStatus(s) }) : null);
   return h("section", { class: "set-section", id: "set-schedule" },
-    h("h3", { text: "Schedule" }),
-    h("p", { class: "hint", text: "Your lights change by themselves at these times, as long as Glowstage runs (in the tray is enough)." }),
+    mark(h("h3", { text: "Schedule" }), "schedules"),
+    h("p", { class: "hint", text: "Your lights change by themselves at these times, as long as Glowstage runs (in the tray is enough). A time can follow weekdays, or a date: every year (a birthday, Christmas Eve) or just once. When a date and a weekday are due at the same time, the date goes last, so its look is the one that stays." }),
     items.length ? h("div", { class: "sched-list" }, items.map(row)) : null,
     h("div", { class: "form-actions" },
       h("button", { class: "btn", type: "button", text: items.length ? "Add another time" : "Add a time",
@@ -1322,7 +1372,7 @@ function awayPart() {
   };
   const sunset = (S.data.sun || {}).sunset;
   return h("div", { class: "night-part away-part" },
-    h("h4", { text: "While you're away" }),
+    mark(h("h4", { text: "While you're away" }), "presence"),
     h("label", { class: "toggle-row" }, h("span", { text: "Make it look like someone's home" }),
       h("input", { type: "checkbox", checked: !!p.on, onchange: e => { fields.on = e.target.checked; save(); } })),
     h("div", { class: "night-row" + (p.on ? "" : " is-off") },
@@ -1368,7 +1418,7 @@ function nightPart() {
   const time = key => h("input", { type: "time", class: "text-input night-time", value: fields[key], "aria-label": key === "from" ? "From" : "Until",
     onchange: e => { if (e.target.value) { fields[key] = e.target.value; save(); } } });
   return h("div", { class: "night-part" },
-    h("h4", { text: "Night limit" }),
+    mark(h("h4", { text: "Night limit" }), "night-limit"),
     h("label", { class: "toggle-row" }, h("span", { text: "Keep my lights dim at night" }),
       h("input", { type: "checkbox", checked: !!n.on, onchange: e => { fields.on = e.target.checked; save(); } })),
     h("div", { class: "night-row" + (n.on ? "" : " is-off") },
@@ -1538,7 +1588,7 @@ function phoneSection() {
   return h("section", { class: "set-section", id: "set-phone" },
     h("h3", { text: "Phone remote" }),
     h("p", { class: "hint", text: "Switch your lights, set the brightness, pick a preset, start the light show or the sleep timer, or light the room in the colors of a photo you take, from your phone on the same Wi-Fi. Only a phone with this code's link can: it carries a secret key." }),
-    h("label", { class: "toggle-row" }, h("span", { text: "Control Glowstage from my phone" }),
+    h("label", { class: "toggle-row", "data-find": "phone" }, h("span", { text: "Control Glowstage from my phone" }),
       h("input", { type: "checkbox", checked: !!r.on, onchange: e => set(e.target.checked) })),
     !r.on ? null : !r.url ? h("p", { class: "hint", text: r.error || "Starting…" })
       : h("div", { class: "phone-box" }, qr,

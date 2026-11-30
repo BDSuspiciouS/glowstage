@@ -6,6 +6,7 @@ import socket
 import threading
 import time
 import unittest
+from unittest import mock
 
 from glowstage.devices import registry, wiz
 from glowstage.state import LightState
@@ -408,8 +409,11 @@ class DriverTests(unittest.TestCase):
 
     def test_probe_no_answer_explains(self):
         light = self.light(silent=True)
-        with self.assertRaises(ValueError) as ctx:
-            wiz.Driver().probe({"host": "127.0.0.1"}, port=light.port)
+        real = wiz.exchange     # (a light that never answers is waited for a tenth of a second, not a second and again)
+        with mock.patch.object(wiz, "exchange", lambda sock, addr, method, params=None, timeout=1.0, retries=1:
+                               real(sock, addr, method, params, min(timeout, 0.1), retries)):
+            with self.assertRaises(ValueError) as ctx:
+                wiz.Driver().probe({"host": "127.0.0.1"}, port=light.port)
         self.assertIn("Allow local communication", str(ctx.exception))
         with self.assertRaises(ValueError):
             wiz.Driver().probe({"host": ""})

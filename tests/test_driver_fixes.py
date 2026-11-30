@@ -19,6 +19,7 @@ from glowstage.devices import nanoleaf, razer_chroma, registry, twinkly, wiz, wl
 from glowstage.devices.razer_chroma import ChromaError, RazerChroma
 from glowstage.manager import DeviceManager
 from glowstage.state import LightState
+from tests.refused import closed_port, refuse
 from tests import test_homeassistant as tha
 from tests import test_magichome as tmh
 from tests import test_razer as trz
@@ -35,14 +36,6 @@ def wait_for(cond, timeout=3.0):
             return True
         time.sleep(0.01)
     return cond()
-
-
-def closed_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
 
 
 class Slammer:
@@ -539,6 +532,7 @@ class HomeAssistantFixes(tha.Base):
                  "url": f"http://127.0.0.2:{self.port}", "token": tha.TOKEN}
         hub = self.driver.create("homeassistant:abc", entry)
         self.hubs.append(hub)
+        refuse(self, self.port, "127.0.0.2")            # (nothing listens there: refused at once, not after Windows' two seconds)
         with self.assertRaises(OSError):
             hub.connect()                               # (nothing listens there)
         hub.host = "127.0.0.1"                          # the manager follows the light to its new address
@@ -707,7 +701,7 @@ class MagicHomeStream(tmh.MagicHomeTestCase):
         self.assertEqual(ctl.only_bytes(1), [magichome.color_command((9, 9, 9))])
 
     def test_an_unreachable_controller_raises_from_the_next_frame(self):
-        dev = magichome.MagicHomeDevice("magichome:x", "Magic Home", "127.0.0.1", closed_port())
+        dev = magichome.MagicHomeDevice("magichome:x", "Magic Home", "127.0.0.1", closed_port(self))
         raised = []
 
         def frames():

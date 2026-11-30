@@ -408,12 +408,20 @@ body.cb .note-ringing { border-left-width: 9px; }
 .support-free { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 14px; font-size: 13.5px; }
 /* schedule */
 .sched-list { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 12px; }
-.sched-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: 12px; background: var(--card-2); }
+.sched-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 12px; background: var(--card-2); }
+.sched-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sched-line > .switch { margin-left: auto; }      /* (the switch and Remove keep to the right end of the first line) */
 .sched-row.is-paused { opacity: .8; }
 .sched-time { width: 112px; height: 34px; }
 .sched-when, .sched-offset { flex: 0 0 auto; }
 .sched-hint { font-size: 12.5px; white-space: nowrap; }
 .sched-action { flex: 1 1 120px; min-width: 0; }
+.sched-kind { flex: 0 0 auto; }
+.sched-date { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+.sched-date .sched-year { width: 5.5em; }
+.sched-year-label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.sched-status { margin: 0; font-size: 12.5px; }
+.sched-row.is-done { opacity: .75; }
 .auto-look { flex: 0 0 220px; }
 .app-looks { border-top: 1px solid var(--line); padding-top: 12px; }
 .app-look-name { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -457,11 +465,19 @@ body.cb .note-ringing { border-left-width: 9px; }
 .history-time { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
 /* Home's quiet line under the count, and the list it opens: why did my lights change? */
 .last-change {
-  display: block; max-width: 100%; margin: 2px 0 0; padding: 2px 0; border: 0; background: none; color: var(--muted);
+  display: block; max-width: 100%; min-height: 24px; margin: 2px 0 0; padding: 2px 0; border: 0; background: none; color: var(--muted);
   font: inherit; font-size: 12.5px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
 }
 .last-change:hover { color: var(--text); text-decoration: underline; }
 .last-change:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 3px; }
+.automatic-list { display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow-y: auto; }
+.automatic-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 14px; box-sizing: border-box;
+  padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--card-2);
+}
+.automatic-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.automatic-detail { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.automatic-row .btn { flex: none; }
 .change-row { cursor: default; }
 .change-row .history-time { white-space: normal; text-align: right; }
 .change-kind { display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid currentColor; border-radius: 8px; font-size: 11px; line-height: 16px; }

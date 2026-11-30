@@ -5,6 +5,7 @@ import struct
 import threading
 import time
 import unittest
+from unittest import mock
 
 from glowstage.devices import lifx
 from glowstage.state import LightState
@@ -304,8 +305,11 @@ class DriverTests(unittest.TestCase):
 
     def test_probe_unreachable(self):
         self.bulb.silent = True
-        with self.assertRaises(ValueError):
-            lifx.Driver().probe({"host": "127.0.0.1"}, port=self.bulb.port)
+        real = lifx.exchange    # (a light that never answers is waited for a tenth of a second, not a second and again)
+        with mock.patch.object(lifx, "exchange", lambda sock, addr, source, mac, msg_type, payload, want, timeout=1.0, retries=1:
+                               real(sock, addr, source, mac, msg_type, payload, want, min(timeout, 0.1), retries)):
+            with self.assertRaises(ValueError):
+                lifx.Driver().probe({"host": "127.0.0.1"}, port=self.bulb.port)
         with self.assertRaises(ValueError):
             lifx.Driver().probe({"host": ""})
 

@@ -7,10 +7,12 @@ import socket
 import threading
 import time
 import unittest
+from unittest import mock
 
 from glowstage.devices import magichome
 from glowstage.devices.registry import Found
 from glowstage.state import LightState
+from tests.refused import closed_port
 
 REPLY = b"192.168.1.50,ACCF235FFFFF,AK001-ZJ200"
 
@@ -221,10 +223,7 @@ class TestDiscovery(MagicHomeTestCase):
         self.assertEqual(found.dev_id, "magichome:127.0.0.1")
 
     def test_probe_unreachable(self):
-        closed = socket.socket()
-        closed.bind(("127.0.0.1", 0))
-        port = closed.getsockname()[1]
-        closed.close()
+        port = closed_port(self)
         driver = magichome.Driver(port=port)
         with self.assertRaises(ValueError) as ctx:
             driver.probe({"host": "127.0.0.1"})
@@ -234,8 +233,11 @@ class TestDiscovery(MagicHomeTestCase):
 
     def test_probe_not_a_magic_home(self):
         ctl = self.controller(answer_status=False)
-        with self.assertRaises(ValueError):
-            magichome.Driver(port=ctl.port).probe({"host": "127.0.0.1"})
+        real = magichome.MagicHomeDevice._query_status      # (a controller that never answers is waited for 0.5 s, not 3 s)
+        with mock.patch.object(magichome.MagicHomeDevice, "_query_status",
+                               lambda dev, timeout=2.0: real(dev, min(timeout, 0.5))):
+            with self.assertRaises(ValueError):
+                magichome.Driver(port=ctl.port).probe({"host": "127.0.0.1"})
 
     def test_create(self):
         dev = magichome.Driver().create("magichome:x", {"host": "10.0.0.9", "port": 5577, "model": "AK001-ZJ200"})
@@ -258,10 +260,7 @@ class TestControl(MagicHomeTestCase):
         self.assertEqual(dev.read_state(), {"on": True, "brightness": 50, "color": "#00ff00"})
 
     def test_connect_unreachable_raises(self):
-        closed = socket.socket()
-        closed.bind(("127.0.0.1", 0))
-        port = closed.getsockname()[1]
-        closed.close()
+        port = closed_port(self)
         dev = magichome.MagicHomeDevice("magichome:x", "Magic Home", "127.0.0.1", port)
         with self.assertRaises(OSError):
             dev.connect()

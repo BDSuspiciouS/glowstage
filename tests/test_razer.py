@@ -1,7 +1,6 @@
 """Razer devices through Synapse's Chroma SDK: only ever against a fake SDK on 127.0.0.1."""
 
 import json
-import socket
 import tempfile
 import threading
 import time
@@ -19,6 +18,7 @@ from glowstage.devices.razer_chroma import RazerChroma, bgr
 from glowstage.manager import DeviceManager
 from glowstage.paths import REPO
 from glowstage.state import LightState
+from tests.refused import closed_port
 
 ALL = ["keyboard", "mouse", "headset", "mousepad", "keypad", "chromalink"]
 
@@ -104,14 +104,6 @@ def wait_for(test, what, timeout=4.0):
             return
         time.sleep(0.01)
     test.fail("timed out waiting")
-
-
-def closed_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
 
 
 class Base(unittest.TestCase):
@@ -429,7 +421,7 @@ class Refused(Base):
 
 class SynapseNotRunning(Base):
     def test_a_refused_connection_is_a_clear_status(self):
-        p = self.provider(base=f"http://127.0.0.1:{closed_port()}/razer/chromasdk")
+        p = self.provider(base=f"http://127.0.0.1:{closed_port(self)}/razer/chromasdk")
         p.set_options(True, ["keyboard", "mouse"])
         wait_for(self, lambda: p.describe()["status"] == "waiting")
         d = p.describe()
@@ -441,7 +433,7 @@ class SynapseNotRunning(Base):
         self.assertEqual(p.summary(), "Synapse not reachable")
 
     def test_it_keeps_trying_and_connects_when_synapse_starts(self):
-        port = closed_port()
+        port = closed_port(self)
         p = self.provider(base=f"http://127.0.0.1:{port}/razer/chromasdk")
         p.set_options(True, ["keyboard"])
         wait_for(self, lambda: p.describe()["status"] == "waiting")
@@ -450,7 +442,7 @@ class SynapseNotRunning(Base):
         self.assertTrue(self.light(p, "keyboard").online)
 
     def test_writing_to_a_light_without_a_session_does_nothing_bad(self):
-        p = self.provider(base=f"http://127.0.0.1:{closed_port()}/razer/chromasdk")
+        p = self.provider(base=f"http://127.0.0.1:{closed_port(self)}/razer/chromasdk")
         p.set_options(True, ["keyboard"])
         wait_for(self, lambda: p.describe()["status"] == "waiting")
         light = self.light(p, "keyboard")
@@ -554,7 +546,7 @@ class InTheApp(unittest.TestCase):
         self.assertFalse(self.m.config["razer"]["on"])
 
     def test_synapse_not_running_shows_the_lights_as_not_answering(self):
-        self.m.razer.base = f"http://127.0.0.1:{closed_port()}/razer/chromasdk"
+        self.m.razer.base = f"http://127.0.0.1:{closed_port(self)}/razer/chromasdk"
         self.api.razer_set(True, ["keyboard"])
         wait_for(self, lambda: "razer:keyboard" in self.m.devices)
         wait_for(self, lambda: self.m.razer.describe()["status"] == "waiting")

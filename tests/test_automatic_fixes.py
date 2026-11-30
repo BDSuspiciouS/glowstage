@@ -121,7 +121,9 @@ class OddSettings(Base):
         watcher.start()
         try:
             deadline = time.monotonic() + 3
-            while time.monotonic() < deadline and not (len(seen) >= 3 and watcher._thread.is_alive()):
+            # (the callback is only called when the status changes, which it does once: the failing call is in when
+            # `seen` has one; waiting for a third call never came true and always ran out the whole three seconds)
+            while time.monotonic() < deadline and not (len(seen) >= 1 and watcher._thread.is_alive()):
                 time.sleep(0.02)
             time.sleep(0.2)
             self.assertTrue(watcher._thread.is_alive())

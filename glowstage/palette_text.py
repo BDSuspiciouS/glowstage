@@ -28,7 +28,7 @@ NO_COLORS_IN_LINK = "That link has no colors in it. Paste hex codes like #ff8800
 _HOSTS = r"(?:coolors\.co|colorhunt\.co|lospec\.com|color\.adobe\.com|adobe\.ly)"
 _TOKEN = re.compile(r"""
     (?P<url>(?:https?://(?:[^\s"'<>\]]+)|(?<![A-Za-z0-9.])(?:www\.)?""" + _HOSTS + r"""/[^\s"'<>\]]*))
-  | (?P<fn>\b(?:rgb|hsl)a?\(\s*(?P<args>[^()]*?)\s*\))
+  | (?P<fn>\b(?:rgb|hsl)a?\((?P<args>[^()]*)\))
   | (?P<hex>(?<![0-9A-Za-z\#])(?P<hash>\#?)(?P<digits>[0-9A-Fa-f]{3,8})(?![0-9A-Za-z]))
 """, re.VERBOSE | re.IGNORECASE)
 
@@ -48,6 +48,9 @@ def read(text, limit: int = MAX_COLORS, least: int = 1) -> dict:
     limit = max(1, min(limit, MAX_COLORS))
     clipped = len(text) > MAX_CHARS
     text = text[:MAX_CHARS]
+    if clipped:     # (end at the last break, so a code cut in half isn't read as another color: #ff8 of #ff8800)
+        cut = max(text.rfind(c) for c in " ,;\n\t")
+        text = text[:cut] if cut > 0 else text
     listy = _LISTY.fullmatch(_without_links(text)) is not None
 
     found: list[str] = []

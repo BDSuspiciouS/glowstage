@@ -4,12 +4,13 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 from glowstage.config import Config
 from glowstage.devices.base import Device
 from glowstage.manager import DeviceManager
 from glowstage.remote import Remote
+from tests.refused import refuse
 
 
 class FakeLight(Device):
@@ -167,6 +168,7 @@ class ActionLinks(unittest.TestCase):
         self.assertEqual(self.call("off", key=self.r.settings["token"])[0], 200)
 
     def test_off_means_no_links(self):
+        refuse(self, urlparse(self.base).port)      # (once it is off nothing listens: refused at once, not after Windows' two seconds)
         self.r.set_on(False)
         with self.assertRaises(OSError):
             self.call("off")

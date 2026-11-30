@@ -94,7 +94,8 @@ DEFAULTS = {
     "locked": [],         # ids of lights Glowstage leaves alone: they change only when you change them yourself (manager.py)
     "online": {},         # what online.py last heard from GitHub (latest version, support links)
     "schedules": [],      # [{"time": "23:00" | "sunrise" | "sunset", "offset": minutes (-180..180, sun times only),
-                          #   "days": [0..6] (Monday = 0), "action": "off" | "on" | "show" | "preset:<name>", "enabled": true}]
+                          #   "days": [0..6] (Monday = 0), "action": "off" | "on" | "show" | "preset:<name>", "enabled": true,
+                          #   optional "date": "12-24" (every year) | "2026-12-24" (once, then "ran": "2026-12-24") instead of the weekdays: schedule_dates.py}]
     "games": {"cs2": False, "lol": False, "dota": False, "rl": False, "elite": False, "port": 0, "token": "",   # game lighting (games.py): CS2, Dota 2 and Rocket League connected, League switched on, where CS2 and Dota send to
               "rl_port": 49123, "rl_original": None,
               "wt": {"on": False, "port": 8111, "name": ""},   # War Thunder (warthunder.py): the switch, the port its own server answers on, and your in-game name (for your kills and losses)

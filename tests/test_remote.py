@@ -10,6 +10,7 @@ from glowstage.config import Config
 from glowstage.devices.base import Device
 from glowstage.manager import DeviceManager
 from glowstage.remote import Remote, lan_ip
+from tests.refused import refuse
 
 
 class FakeLight(Device):
@@ -93,6 +94,7 @@ class PhoneRemote(unittest.TestCase):
             self.assertEqual(e.exception.code, 400)
 
     def test_off_means_off(self):
+        refuse(self, urlparse(self.base).port)      # (once it is off nothing listens: refused at once, not after Windows' two seconds)
         self.r.set_on(False)
         with self.assertRaises(OSError):
             self.get("/api/state")

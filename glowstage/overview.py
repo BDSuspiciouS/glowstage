@@ -1,0 +1,427 @@
+"""What's switched on: everything automatic that is on right now, in one list. Glowstage has a lot that
+changes or paints the lights by itself, each switched on somewhere in Setup, and it is easy to forget what you
+switched on and then wonder why the lights did something. Each item says in one line what it does with
+your settings, and where its setting is, so the window can take you there.
+
+An item is {"id", "title", "detail", "go"}. `go` is where the window jumps to: the key of a Setup row (the same
+keys Ctrl+K uses, data-find in setup.js), or "home:#button" / "presets:#button" / "page:show" for what runs
+now and is stopped from its own page. The order: what runs right now, then what reacts to things (automatic
+looks, pulses, signals), then what follows the clock, then connections.
+
+It only reads. A setting that is missing or damaged (the file can be edited by hand) is the same as off:
+nothing here raises, and one item that can't be worked out is left out, not the whole list."""
+
+from __future__ import annotations
+
+import datetime
+import logging
+import time
+
+from . import sound_alerts
+
+log = logging.getLogger(__name__)
+
+DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+GAMES = (("cs2", "Counter-Strike 2", "game-cs2"), ("lol", "League of Legends", "game-lol"),
+         ("dota", "Dota 2", "game-dota"), ("rl", "Rocket League", "game-rl"),
+         ("elite", "Elite Dangerous", "game-elite"), ("wt", "War Thunder", "game-wt"),
+         ("racing", "racing games", "game-racing"))
+LOCK_KEYS = {"caps": "Caps Lock", "num": "Num Lock", "scroll": "Scroll Lock"}
+MIC_KEYS = {"scroll": "Scroll Lock", "pause": "Pause", "esc": "Esc", "caps": "Caps Lock", "num": "Num Lock"}
+REMINDERS = (("look", "look away"), ("stand", "stand up"), ("water", "drink water"))
+
+
+# ---- small readers: whatever the file holds, these give something sensible -------------------------
+
+def _dict(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _list(value) -> list:
+    return value if isinstance(value, list) else []
+
+
+def _switch(value) -> bool:
+    """A switch: True, or a group of settings that has "on": true."""
+    return bool(value.get("on")) if isinstance(value, dict) else value is True
+
+
+def _clock(ts) -> str:
+    return datetime.datetime.fromtimestamp(float(ts)).strftime("%H:%M")
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def _join(parts: list[str]) -> str:
+    parts = [p for p in parts if p]
+    return ", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else parts[0] if parts else ""
+
+
+def _some(names: list[str], most: int = 3) -> str:
+    """The first few names in words: "A, B, C and 2 more"."""
+    more = len(names) - most
+    return _join(names[:most] + ([f"{more} more"] if more > 0 else []))
+
+
+def _look(value) -> str:
+    """What an automatic look shows ("" when it is off)."""
+    value = value if isinstance(value, str) else ""
+    if value.startswith("preset:"):
+        return value[7:]
+    return {"screen": "Screen sync", "screen_sound": "Screen sync with sound", "show": "the light show"}.get(value, "")
+
+
+def _light(manager, dev_id) -> str:
+    dev = manager.devices.get(dev_id) if isinstance(dev_id, str) else None
+    return str(dev.name) if dev is not None else "a light that isn't here"
+
+
+def _lights(manager, value) -> str:
+    """Which lights a "" / "group:<name>" / "light:<id>" setting means, in words."""
+    value = value if isinstance(value, str) else ""
+    if value.startswith("group:"):
+        return f"the group {value[6:]}"
+    return _light(manager, value[6:]) if value.startswith("light:") else "all lights"
+
+
+def _describe(manager, name):
+    part = getattr(manager, name, None)
+    return part.describe() if part is not None else None
+
+
+def item(id_: str, title: str, detail: str, go: str) -> dict:
+    return {"id": id_, "title": title, "detail": detail, "go": go}
+
+
+class Ctx:
+    """What every item reads: the manager, its settings and the time."""
+
+    def __init__(self, manager, now: datetime.datetime):
+        self.m, self.now = manager, now
+        self.s = _dict(manager.config.data.get("settings"))
+        self.data = manager.config.data
+
+
+# ---- what runs right now ---------------------------------------------------------------------------------
+
+def countdown(c: Ctx):
+    cd = _describe(c.m, "countdown")
+    if cd and cd.get("items"):
+        return item("countdown", "Countdown", _some([str(i.get("text", "")) for i in cd["items"]], 2) + ".", "home:#countdown")
+
+
+def focus(c: Ctx):
+    f = _describe(c.m, "focus")
+    if f:
+        return item("focus", "Focus timer", f"{f.get('label', '')}. {f.get('text', '')}".strip(), "home:#focus-timer")
+
+
+def sleep_timer(c: Ctx):
+    sl = _describe(c.m, "sleep")
+    if sl:
+        return item("sleep", "Sleep timer", f"Your lights fade out and switch off at {_clock(sl['until'])}.", "home:#sleep-timer")
+
+
+def waking(c: Ctx):
+    w = _describe(c.m, "wake")
+    if w:
+        return item("wake", "Waking you up", f"Your lights come up slowly until {_clock(w['until'])}.", "home:#home-notes")
+
+
+def breathe(c: Ctx):
+    b = _describe(c.m, "breathe")
+    if b and b.get("phase") != "done":
+        return item("breathe", "Breathe", str(b.get("text", "")), "home:#breathe")
+
+
+def cycle(c: Ctx):
+    cy = _describe(c.m, "cycle")
+    if cy:
+        names = _list(cy.get("names"))
+        now = f" Now: {cy['now']}." if cy.get("now") else ""
+        return item("cycle", "Presets in turn", f"{_plural(len(names), 'preset', 'presets')}, the next one every {cy.get('minutes')} minutes.{now}",
+                    "presets:#take-turns")
+
+
+def wallpaper(c: Ctx):
+    if _describe(c.m, "wallpaper"):
+        return item("wallpaper", "Following your wallpaper", "Your lights take the colors of your wallpaper.", "home:#home-notes")
+
+
+def light_show(c: Ctx):
+    if c.m.show_running():
+        return item("show", "Light show", "Your lights move to the music.", "page:show")
+
+
+def paused(c: Ctx):
+    until = c.m.automations.paused_until()
+    if until:
+        return item("paused", "Automatic looks are paused", f"Until {_clock(until)}. Games, calls, apps and the rest leave your lights alone until then.",
+                    "home:#home-notes")
+
+
+# ---- what reacts to things ---------------------------------------------------------------------------------
+
+def games(c: Ctx):
+    on = [(name, go) for key, name, go in GAMES if _switch(_dict(c.data.get("games")).get(key))]
+    if on:
+        return item("games", "Games play along", f"{_join([n for n, _ in on])}: your lights follow what happens in the game.", on[0][1])
+
+
+def full_screen_look(key: str, title: str, when: str):
+    def build(c: Ctx):
+        look = _look(c.s.get(key))
+        if look:
+            return item(key, title, f"When {when}: {look}.", key)
+    return build
+
+
+def on_air(c: Ctx):
+    look = _look(c.s.get("auto_live"))
+    if look:
+        how = {"stream": "you stream", "record": "you record"}.get(_dict(c.data.get("obs")).get("when"), "you stream or record")
+        return item("auto_live", "On air in OBS", f"When {how}: {look}.", "auto_live")
+
+
+def obs_scenes(c: Ctx):
+    scenes = [str(k) for k, v in _dict(c.s.get("obs_scenes")).items() if _look(v)]
+    if scenes:
+        return item("obs_scenes", "A look per OBS scene", f"{_plural(len(scenes), 'scene has', 'scenes have')} its own look: {_some(scenes)}.", "obs-scenes")
+
+
+def app_looks(c: Ctx):
+    apps = [str(a.get("name") or a.get("exe") or "") for a in _list(c.data.get("app_looks")) if isinstance(a, dict) and _look(a.get("action"))]
+    if apps:
+        return item("app_looks", "A look while an app is open", f"{_plural(len(apps), 'app', 'apps')}: {_some(apps)}.", "app-looks")
+
+
+def music(c: Ctx):
+    if c.s.get("auto_show"):
+        return item("auto_show", "When music plays", "The light show starts by itself.", "auto_show")
+
+
+def stepping_away(c: Ctx):
+    away = c.s.get("away_lights")
+    if away in ("pc", "all"):
+        return item("away_lights", "When you step away", "When the PC locks, its screen goes off or it sleeps, "
+                    + ("the PC's lights" if away == "pc" else "all your lights") + " go off.", "away_lights")
+
+
+def attention(c: Ctx):
+    if c.s.get("attention"):
+        text = f"A soft pulse on {_lights(c.m, c.s.get('attention_lights'))} when a program flashes its taskbar button"
+        if c.s.get("attention_glow") and c.s.get("attention_glow_light"):
+            text += f"; {_light(c.m, c.s['attention_glow_light'])} keeps a dim glow until you look"
+        return item("attention", "Pulse when a program wants you", text + ".", "attention")
+
+
+def sounds(c: Ctx):
+    sa = _dict(c.s.get("sound_alerts"))
+    if sa.get("on"):
+        kinds = sound_alerts.kind_settings(sa.get("kinds"))
+        names = [k.label.lower() for k in sound_alerts.KINDS if kinds[k.key]["on"]]
+        text = f"{_some(names)} pulses on {_lights(c.m, sa.get('lights'))}." if names else "No sound is switched on to listen for."
+        return item("sound_alerts", "Sounds as light", text[0].upper() + text[1:], "sound-alerts")
+
+
+def mic_mute(c: Ctx):
+    key, light = c.s.get("mic_mute_key"), c.s.get("mic_mute_light")
+    where = [f"the {MIC_KEYS[key]} key" if isinstance(key, str) and key in MIC_KEYS else "", _light(c.m, light) if light else ""]
+    if any(where):
+        text = f"{_join(where)} show{'' if all(where) else 's'} when the microphone is muted" + (", while a program uses it" if c.s.get("mic_mute_call") else "")
+        return item("mic_mute", "Muted microphone", text[0].upper() + text[1:] + ".", "mic-mute")
+
+
+def internet_down(c: Ctx):
+    if c.s.get("net_watch"):
+        return item("net_watch", "Internet is down", f"{_light(c.m, c.s.get('net_watch_light'))} turns a dim warning color while the PC has no internet.",
+                    "net-watch")
+
+
+def lock_keys(c: Ctx):
+    if c.s.get("lock_keys"):
+        which = [LOCK_KEYS[w] for w in _list(c.s.get("lock_keys_which")) if w in LOCK_KEYS]
+        return item("lock_keys", "Lock keys on the keyboard", f"{_join(which) or 'No key'} shows on your keyboard.", "lock-keys")
+
+
+def volume_keys(c: Ctx):
+    if c.s.get("volume_keys"):
+        return item("volume_keys", "Volume on the number keys", "The number keys show the volume for a moment when it changes.", "volume-keys")
+
+
+def timer_keys(c: Ctx):
+    if c.s.get("timer_keys"):
+        return item("timer_keys", "Timers on the F-keys", "The F-keys show how much of the focus or sleep timer is left.", "timer-keys")
+
+
+def game_keys(c: Ctx):
+    if c.s.get("game_keys"):
+        return item("game_keys", "Game keys glow", "W, A, S and D glow on your keyboard while a game is on.", "game-keys")
+
+
+def hotkey_glow(c: Ctx):
+    if c.s.get("hotkey_keys_glow"):
+        return item("hotkey_glow", "Hotkeys glow", "The keys with a Glowstage hotkey light up while you hold the hotkeys' modifiers.", "hotkey-glow")
+
+
+# ---- what follows the clock ----------------------------------------------------------------------------------
+
+def _action_text(action: str) -> str:
+    if action.startswith("preset:"):
+        return action[7:]
+    if action.startswith("wake:"):
+        return "Wake-up"
+    return {"off": "All off", "on": "All on", "show": "Light show"}.get(action, "")
+
+
+def next_schedule(manager, now: datetime.datetime):
+    """When the next schedule happens (a week ahead at most) and which: (datetime, schedule) or None."""
+    best = None
+    for s in _list(manager.config.data.get("schedules")):
+        try:
+            if not isinstance(s, dict) or s.get("enabled", True) is False:
+                continue
+            days = s["days"] if isinstance(s.get("days"), list) else range(7)
+            for ahead in range(8):
+                day = now + datetime.timedelta(days=ahead)
+                minute = manager.schedule_minute(s, day) if day.weekday() in days else None
+                if minute is None:
+                    continue
+                at = day.replace(hour=minute // 60, minute=minute % 60, second=0, microsecond=0)
+                if at > now:
+                    if best is None or at < best[0]:
+                        best = (at, s)
+                    break
+        except Exception:       # (one damaged entry: skipped, like the scheduler does)
+            continue
+    return best
+
+
+def _when(at: datetime.datetime, now: datetime.datetime) -> str:
+    days = (at.date() - now.date()).days
+    return f"{at:%H:%M}" + ("" if days == 0 else " tomorrow" if days == 1 else f" on {DAYS[at.weekday()]}")
+
+
+def _schedules(c: Ctx) -> list[dict]:
+    return [s for s in _list(c.data.get("schedules")) if isinstance(s, dict) and s.get("enabled", True) is not False]
+
+
+def schedules(c: Ctx):
+    mine = _schedules(c)
+    if mine:
+        text = _plural(len(mine), "schedule", "schedules") + "."
+        nxt = next_schedule(c.m, c.now)
+        if nxt and _action_text(str(nxt[1].get("action", ""))):
+            text += f" Next: {_action_text(str(nxt[1]['action']))} at {_when(nxt[0], c.now)}."
+        return item("schedules", "Schedules", text, "schedules")
+
+
+def wake_up(c: Ctx):
+    wakes = [s for s in _schedules(c) if str(s.get("action", "")).startswith("wake:")]
+    if wakes:
+        s = wakes[0]
+        return item("wake_up", "Wake up slowly", f"Your lights come up over {str(s['action'])[5:]} minutes, ready at {s.get('time')}"
+                    + (f" (and {len(wakes) - 1} more)" if len(wakes) > 1 else "") + ".", "schedules")
+
+
+def night_limit(c: Ctx):
+    if _switch(c.s.get("night_limit")):
+        n = c.m.night.settings
+        text = f"From {n['from']} to {n['to']} no light goes above {n['max']}%."
+        try:
+            if float(c.s.get("night_skip_until") or 0) > time.time():
+                text += " Skipped tonight."
+        except (TypeError, ValueError):
+            pass
+        return item("night_limit", "Night limit", text, "night-limit")
+
+
+def quiet_hours(c: Ctx):
+    if _switch(c.s.get("quiet_hours")):
+        start, end = c.m.quiet.hours()
+        return item("quiet_hours", "Quiet hours", f"From {start} to {end} nothing flashes your lights by itself.", "quiet-hours")
+
+
+def ok_to_wake(c: Ctx):
+    if _switch(c.s.get("ok_to_wake")):
+        ok = c.m.oktowake.settings
+        lamp = _light(c.m, ok["light"]) if ok.get("light") else "Your lamp"
+        return item("ok_to_wake", "OK to wake", f"{lamp} is amber from {ok['bed']} until {ok['wake']}, then it shows you can get up.", "ok-to-wake")
+
+
+def break_reminders(c: Ctx):
+    r = c.m.reminders.settings
+    on = [(words, _dict(r.get(key)).get("every")) for key, words in REMINDERS if _dict(r.get(key)).get("on")]
+    if on:
+        text = _join([f"{words} every {every} minutes" for words, every in on])
+        return item("break_reminders", "Break reminders", f"{text[0].upper() + text[1:]}, on {_lights(c.m, r.get('lights'))}.", "break-reminders")
+
+
+def presence(c: Ctx):
+    if _switch(c.s.get("presence")):
+        p = c.m.presence.settings
+        start = "sunset" if p.get("when") == "sunset" else p.get("at")
+        return item("presence", "While you're away", f"Lights come on around {start} and go off around {p.get('off')}, so it looks like someone's home.",
+                    "presence")
+
+
+def new_year(c: Ctx):
+    if c.s.get("newyear_countdown"):
+        return item("newyear", "New year countdown",
+                    str(c.m.newyear.describe(c.now).get("text") or "On New Year's Eve your lights count down to midnight."), "newyear")
+
+
+# ---- connections ----------------------------------------------------------------------------------------------
+
+def phone(c: Ctx):
+    if _switch(c.data.get("remote")):
+        return item("remote", "Phone remote", "Your phone can control your lights on this network.", "phone")
+
+
+def home_assistant(c: Ctx):
+    mqtt = _dict(c.data.get("mqtt"))
+    if mqtt.get("on"):
+        host = mqtt.get("host") if isinstance(mqtt.get("host"), str) and mqtt.get("host") else "your broker"
+        return item("mqtt", "Home Assistant (MQTT)", f"Your lights show up in Home Assistant through {host}.", "mqtt")
+
+
+def hotkeys(c: Ctx):
+    if c.s.get("hotkeys"):
+        return item("hotkeys", "Hotkeys", "Keys work from any program, also in a game.", "hotkeys")
+
+
+def updates(c: Ctx):
+    if c.s.get("auto_update"):
+        return item("auto_update", "Automatic updates", "New versions install by themselves when nobody is using the PC.", "auto-update")
+
+
+# The order of the list.
+ITEMS = (countdown, focus, sleep_timer, waking, breathe, cycle, wallpaper, light_show, paused,
+         games, full_screen_look("auto_game", "A game in full screen", "a game is full screen"),
+         full_screen_look("auto_video", "A video in full screen", "a video is full screen"),
+         full_screen_look("auto_call", "A call", "your camera or microphone is on"),
+         on_air, obs_scenes, app_looks, music, stepping_away, attention, sounds, mic_mute, internet_down, lock_keys,
+         volume_keys, timer_keys, game_keys, hotkey_glow,
+         schedules, wake_up, night_limit, quiet_hours, ok_to_wake, break_reminders, presence, new_year,
+         phone, home_assistant, hotkeys, updates)
+
+
+def automatic_overview(manager, now: datetime.datetime | None = None) -> list[dict]:
+    """Everything automatic that is on now, in the order above ([] when nothing is)."""
+    try:
+        c = Ctx(manager, now or datetime.datetime.now())
+    except Exception:
+        log.exception("What's switched on: the settings can't be read")
+        return []
+    out = []
+    for build in ITEMS:
+        try:
+            got = build(c)
+        except Exception:       # (one item that can't be worked out: left out, the rest still show)
+            log.exception("What's switched on: %s failed", getattr(build, "__name__", "an item"))
+            continue
+        if got:
+            out.append(got)
+    return out

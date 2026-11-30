@@ -36,7 +36,7 @@ from .oktowake import OkToWake
 from .quiet import QuietHours
 from .reminders import Reminders
 from .presence import Presence
-from . import hotkeys, presetcode, wallpaper as wallpaper_look
+from . import hotkeys, presetcode, schedule_dates, wallpaper as wallpaper_look
 from .wallpaper import WallpaperFollow
 from .timer import SleepTimer
 from .wake import WakeUp, wake_minutes
@@ -1451,6 +1451,9 @@ class DeviceManager:
 
     def set_schedules(self, items) -> None:
         clean = []
+        today = datetime.datetime.now()
+        known_once = {str(s["date"]) for s in self.config.data.get("schedules") or []
+                      if isinstance(s, dict) and s.get("date")}      # (a missed "once" entry stays, a new one for a past day is refused)
         for s in items or []:
             t = str(s.get("time", ""))
             offset = 0
@@ -1467,8 +1470,11 @@ class DeviceManager:
             item = {"time": t, "days": days, "action": action, "enabled": bool(s.get("enabled", True))}
             if t in ("sunrise", "sunset"):
                 item["offset"] = offset
+            extra = schedule_dates.clean_entry_fields(s, today.date(), known_once)
+            if extra:
+                item["days"] = list(range(7))       # (a date entry has no weekdays)
+                item.update(extra)
             clean.append(item)
-        today = datetime.datetime.now()
 
         def when(s):    # in order of when they happen today; a sun time that doesn't happen today goes last
             m = self.schedule_minute(s, today)
@@ -1518,18 +1524,26 @@ class DeviceManager:
                 log.exception("Schedule %s failed", self.schedule_name(s))
 
     def due_schedules(self, now: datetime.datetime, fired: dict) -> list[dict]:
-        """The schedules to run at `now` (each once a day; `fired` remembers which ran when)."""
+        """The schedules to run at `now` (each once a day; `fired` remembers which ran when).
+        Entries for a date (schedule_dates.py) come last, so they win over a weekday entry due in
+        the same round; a "once" entry is marked as ran in the settings when it is due."""
         due = []
         for s in list(self.config.data.get("schedules") or []):
             try:
                 if not s.get("enabled", True):
                     continue
+                date = s.get("date")
+                if date and s.get("ran"):
+                    continue              # (a "once" entry that has run)
                 wake = wake_minutes(s)    # a wake-up starts earlier ...
-                key = f"{self.schedule_name(s)} {s['action']}"
+                key = f"{self.schedule_name(s)} {s['action']}" + (f" {date}" if date else "")
                 late = None
                 for ahead in (0, 1):      # ... and just after midnight that's the evening before: tomorrow's schedule
                     day = now + datetime.timedelta(days=ahead)
-                    if day.weekday() not in s.get("days", range(7)):
+                    if date:
+                        if not schedule_dates.matches(str(date), day.date()):
+                            continue
+                    elif day.weekday() not in s.get("days", range(7)):
                         continue
                     minute = self.schedule_minute(s, day)
                     if minute is None or (minute - wake >= 0) != (ahead == 0):
@@ -1544,7 +1558,11 @@ class DeviceManager:
             if late is not None and 0 <= late < 120 and fired.get(key) != now.date():
                 fired[key] = now.date()
                 due.append(s)
-        return due
+                if date and schedule_dates.once_day(str(date)):
+                    s["ran"] = str(date)  # (saved now: after a restart it doesn't run again)
+                    self.config.save_soon()
+                    self._changed()
+        return sorted(due, key=lambda s: bool(s.get("date")))
 
     def run_action(self, action: str) -> None:
         if action == "off":

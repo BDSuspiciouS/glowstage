@@ -16,6 +16,7 @@ from glowstage.config import Config
 from glowstage.devices import steelseries as ss
 from glowstage.manager import DeviceManager
 from glowstage.state import LightState
+from tests.refused import closed_port, refuse
 
 
 def wait_for(cond, seconds=3.0):
@@ -84,14 +85,6 @@ class FakeGameSense:
                 c.close()
             except OSError:
                 pass
-
-
-def free_port():
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
 
 
 class Base(unittest.TestCase):
@@ -418,7 +411,7 @@ class Trouble(Base):
         self.assertEqual(self.gg.paths(), [])
 
     def test_a_refused_connection_means_gg_isnt_running(self):
-        self.point(free_port())                       # a file from the last start, nothing listening
+        self.point(closed_port(self))                     # a file from the last start, nothing listening
         p = self.provider()
         p.set_options(True, ["keyboard"])
         self.assertTrue(wait_for(lambda: p.status == "waiting"))
@@ -508,6 +501,7 @@ class Trouble(Base):
         kb = p.devices["steelseries:keyboard"]
         kb.send_frame(px(132))
         self.assertTrue(wait_for(lambda: self.sent("BITMAP")))
+        refuse(self, self.gg.port)                    # (the old port refuses at once, not after Windows' two seconds)
         self.gg.close()
         again = FakeGameSense()
         self.extra.append(again)
