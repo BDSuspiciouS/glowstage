@@ -14,6 +14,7 @@ networks.
 from __future__ import annotations
 
 import base64
+import datetime
 import functools
 import hashlib
 import hmac
@@ -32,6 +33,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 from . import effects, signals
 from .attention import telling
 from .breathe import LENGTHS, PATTERNS, pattern_id
+from .netwatch import how_long
 from .countdown import CHOICES as COUNTDOWN_CHOICES, MAX_COUNTDOWNS
 from .paths import UI_DIR
 from .devices.net import QuickHTTPServer, body_size
@@ -99,6 +101,8 @@ FIND_ROUNDS = 3
 SHORTCUTS_MAX = 4               # what Android shows when you long-press the home screen icon
 SHORTCUT_PRESETS = 2            # of those, up to this many are your first presets (the order the phone shows them)
 PAUSES = {"hour": 60, "tomorrow": "tomorrow"}      # what the phone can pause the automatic looks for
+NOTES_MAX = 4                   # the lines at the top of the phone page: the first few, in the order that needs you first
+SCHEDULE_AHEAD = 2 * 3600       # a schedule is a line on the phone only when it is this close (seconds)
 
 
 def whole(value) -> int | None:
@@ -491,12 +495,28 @@ class Remote:
         problem = ""
         if d["on"]:
             problem = "The microphone isn't there" if d["missing"] else str(d["error"] or "")[:120]
-        return {"on": bool(d["on"]), "last": f"{last['label']}, {last['at']}" if last else "", "problem": problem}
+        out = {"on": bool(d["on"]), "last": f"{last['label']}, {last['at']}" if last else "", "problem": problem}
+        clapping = getattr(self.manager, "clap", None)
+        if clapping is not None:
+            # (two claps heard are the last thing heard too, when they are newer than the last alert: "Two claps, 21:09")
+            c = clapping.describe()
+            out["clap"] = bool(c["on"])
+            if c["heard"] and (not last or c["heard"]["at"] >= last["at"]):
+                out["last"] = f"Two claps, {c['heard']['at']}"
+            if c["on"] and not d["on"] and not problem:
+                out["problem"] = "The microphone isn't there" if c["missing"] else str(c["error"] or "")[:120]
+        return out
 
-    def _notes(self) -> list[dict]:
-        """What's holding the lights back right now, for a line at the top of the phone page with a
-        way out: the night limit, the automatic looks paused, an ON AIR look while OBS is live."""
+    _now = staticmethod(datetime.datetime.now)      # (the clock of the schedule line: the tests set their own)
+
+    def _notes(self, now: datetime.datetime | None = None) -> list[dict]:
+        """What's holding the lights back right now, or what the PC's window says that matters, for a
+        line at the top of the phone page, with a way out where the app has one. The order is what needs
+        you first: the night limit, the automatic looks paused, lights dimmed for being idle, the next
+        schedule (within 2 hours), an ON AIR look, then what you can only read: a light that keeps
+        dropping off, the PC's internet being down, rain on the way. Four lines at most."""
         m, out = self.manager, []
+        now = now or self._now()
         if m.night.applied is not None:
             until = time.strftime("%H:%M", time.localtime(m.night.describe()["until"]))
             out.append({"id": "night", "text": f"Night limit: lights at most {m.night.applied}% until {until}",
@@ -505,11 +525,79 @@ class Remote:
         if paused:
             out.append({"id": "paused", "text": f"Automatic looks paused until {time.strftime('%H:%M', time.localtime(paused))}",
                         "action": "Resume"})
+        out += self._idle_note() + self._schedule_note(now)
         if m.automations.active == "scene":
             out.append({"id": "scene", "text": "You're live in OBS: your lights show the look of the scene", "action": ""})
         if m.automations.active == "live":
             out.append({"id": "live", "text": "You're live: your lights show your on air look", "action": ""})
-        return out
+        out += self._drops_note() + self._internet_note() + self._rain_note()
+        return out[:NOTES_MAX]
+
+    def _idle_note(self) -> list[dict]:
+        """The PC's lights are dimmed for being idle (idledim.py): the way back is a key press at the PC, or this."""
+        idle = self.manager.idledim
+        if not idle.active:
+            return []
+        return [{"id": "idledim", "action": "Bring them back",
+                 "text": f"The PC's lights are dimmed: nobody at the keys for {idle.settings['after']} minutes"}]
+
+    def _schedule_note(self, now: datetime.datetime) -> list[dict]:
+        """The next schedule, when it is within 2 hours: with Skip the next one, or, when you skipped it, with Undo skip.
+        The note carries the entry as the window sees it (its place in the list and its content), and the action
+        sends that back, so a list that changed in between is refused instead of skipping something else."""
+        from . import overview
+        m = self.manager
+        try:
+            best, skipped = overview._outlook(m, now)
+            items = m.config.data.get("schedules") or []
+            names = {p.get("name") for p in overview._list(m.config.data.get("presets")) if isinstance(p, dict)}
+            limit = now + datetime.timedelta(seconds=SCHEDULE_AHEAD)
+            found = [(at, s, True) for at, s in skipped[:1]] + ([(best[0], best[1], False)] if best else [])
+            found = sorted((f for f in found if f[0] <= limit), key=lambda f: f[0])
+            if not found:
+                return []
+            at, s, was_skipped = found[0]
+            what = overview._action_text(s, names)
+            index = next((i for i, x in enumerate(items) if x is s), None)
+            if not what or index is None:
+                return []
+            when = overview._when(at, now)
+            if was_skipped:
+                return [{"id": "unskip", "text": f"Skipping {what} at {when}", "action": "Undo skip", "index": index, "entry": dict(s)}]
+            nxt = next((a for _d, _start, a in m.schedule_moments(s, now)), None)
+            if not overview._skippable(s) or nxt != at:      # (a one-time entry, or a wake-up that has begun: nothing to skip)
+                return [{"id": "next", "text": f"{what} at {when}", "action": ""}]
+            return [{"id": "skip", "text": f"{what} at {when}", "action": "Skip the next one", "index": index, "entry": dict(s)}]
+        except Exception:       # (one damaged entry must not take the whole state down)
+            log.debug("Phone remote: couldn't look at the schedules", exc_info=True)
+            return []
+
+    def _drops_note(self) -> list[dict]:
+        """The light that dropped off most (drops.py), when one keeps doing it. The advice is long: it is in the window."""
+        m = self.manager
+        with m.lock:
+            found = [(t["count"], i, t) for i in m.visible_ids() if i in m.devices for t in [m.drops.trouble(i)] if t]
+            worst = max(found, key=lambda x: x[0]) if found else None
+            name = m.devices[worst[1]].name if worst else ""
+        if not worst:
+            return []
+        when = "today" if worst[2]["today"] else "in the last day"
+        return [{"id": "drops", "action": "",
+                 "text": f"{name} keeps dropping off ({worst[2]['count']} times {when}). Advice in Glowstage on the PC"}]
+
+    def _internet_note(self) -> list[dict]:
+        """The PC has no internet (netwatch.py). The phone still reaches the PC over Wi-Fi, so it is said here: nothing to do."""
+        net = self.manager.netwatch
+        with net._lock:
+            now = net._clock()
+            down = net.wanted() and net._due(now)       # (down long enough for its light to show it: not a blip)
+            seconds = max(0.0, now - net._since) if down else 0.0
+        return [{"id": "internet", "action": "", "text": f"The PC's internet is down ({how_long(seconds)})"}] if down else []
+
+    def _rain_note(self) -> list[dict]:
+        """Rain on the way or falling (rainwatch.py), in the words of the window."""
+        d = self.manager.rainwatch.describe()
+        return [{"id": "rain", "action": "", "text": d["text"]}] if d["state"] in ("soon", "now") and d["text"] else []
 
     def act(self, req: dict) -> None:
         with self.manager.origin("From your phone"), self.manager.cause("Phone"):      # (the words of the Undo step say where it came from)
@@ -565,6 +653,13 @@ class Remote:
                 m.night.skip_tonight()
             elif which == "paused":
                 m.automations.resume()
+            elif which == "idledim":
+                if not m.idledim.wake():
+                    raise ValueError("The lights aren't dimmed any more")
+            elif which == "skip":        # (by place and content, like the window: a list that changed in between is refused)
+                m.skip_next_schedule(req.get("index"), req.get("entry"), self._now())
+            elif which == "unskip":
+                m.unskip_schedule(req.get("index"), req.get("entry"))
             else:
                 raise ValueError("There's nothing to do for that")
         elif what == "undo":

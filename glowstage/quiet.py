@@ -8,7 +8,8 @@ What stays dark in the window:
     and the baby, which shows while "still show the baby crying" is ticked (it is, to begin with);
   - `--flash` on the command line and /do/flash links (scripts, Home Assistant): shown, unless
     "Also hold back flashes from scripts and Home Assistant" is ticked (it isn't, to begin with).
-What always works: the phone's "Find me" (a person is asking now), the Test buttons in Setup, and
+What always works: the phone's "Find me" (a person is asking now), the Test buttons in Setup, two claps
+that switch the lights (clap.py: your own gesture, not something that happens by itself), and
 everything else Glowstage does with the lights.
 
 What was held back isn't shown later: the window ends and the lights are as they were.

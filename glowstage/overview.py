@@ -17,7 +17,7 @@ import datetime
 import logging
 import time
 
-from . import schedule_dates, sound_alerts
+from . import clap, schedule_dates, sound_alerts
 from .show import colors_source
 
 log = logging.getLogger(__name__)
@@ -234,6 +234,14 @@ def sounds(c: Ctx):
         names = [k.label.lower() for k in sound_alerts.KINDS if kinds[k.key]["on"]]
         text = f"{_some(names)} pulses on {_lights(c.m, sa.get('lights'))}." if names else "No sound is switched on to listen for."
         return item("sound_alerts", "Sounds as light", text[0].upper() + text[1:], "sound-alerts")
+
+
+def clapping(c: Ctx):
+    s = _dict(c.s.get("clap"))
+    if s.get("on"):
+        pick = clap.stored(s)["lights"]
+        who = "all your lights" if pick == "all" else "the room's lights" if pick == "room" else _lights(c.m, pick)
+        return item("clap", "Clap twice", f"Two claps switch {who} off when any are on, and on when all are off.", "clap")
 
 
 def mic_mute(c: Ctx):
@@ -465,7 +473,7 @@ ITEMS = (countdown, focus, sleep_timer, waking, breathe, cycle, wallpaper, light
          games, full_screen_look("auto_game", "A game in full screen", "a game is full screen"),
          full_screen_look("auto_video", "A video in full screen", "a video is full screen"),
          full_screen_look("auto_call", "A call", "your camera or microphone is on"),
-         on_air, obs_scenes, app_looks, music, stepping_away, idle_dim, attention, sounds, mic_mute, internet_down, rain_on_the_way, lock_keys,
+         on_air, obs_scenes, app_looks, music, stepping_away, idle_dim, attention, sounds, clapping, mic_mute, internet_down, rain_on_the_way, lock_keys,
          volume_keys, timer_keys, game_keys, hotkey_glow,
          schedules, wake_up, night_limit, quiet_hours, ok_to_wake, break_reminders, presence, new_year,
          phone, home_assistant, hotkeys, updates)

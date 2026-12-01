@@ -131,6 +131,9 @@ def tray_lines(m, ids=None) -> list[str]:
     alerts = getattr(m, "soundalerts", None)
     if alerts is not None and alerts.enabled():
         out.append(alerts.tip())
+    clapping = getattr(m, "clap", None)
+    if clapping is not None and clapping.enabled():
+        out.append(clapping.tip())
     quiet = getattr(m, "quiet", None)
     if quiet is not None and quiet.active():
         out.append(quiet.tip())

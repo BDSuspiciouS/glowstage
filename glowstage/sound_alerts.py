@@ -26,6 +26,13 @@ The microphone is read on this module's own thread, only while the switch is on.
 Windows COM for the thread that imports it first, which must stay the audio thread of audio.py (it never
 ends), so that thread lists the microphones and this one opens the one you chose; like the light
 show it follows Windows' default microphone when that is what you chose.
+
+"Clap twice to switch the lights" (clap.py) listens with the same microphone choice on this same thread:
+every block read goes to it too, so the microphone is opened once however many of the two are on and is
+let go when both are off. With sound alerts off but clapping on, the microphone is read for clapping only:
+the model isn't loaded, and the sound is looked at for 0.1 s and thrown away. The model is loaded when
+sound alerts go on and let go when they go off, whatever clapping does. This thread also tells clapping
+whether the microphone hears music (the model's Music class), so two claps in a song don't count.
 """
 
 from __future__ import annotations
@@ -59,6 +66,7 @@ SILENT = 5e-4                # RMS below this is no sound at all: no scoring
 TARGET, MAX_GAIN = 0.1, 8.0    # sound is brought to this level (RMS), a quiet room by 18 dB at most: the model learned from sound at everyday levels
 MUSIC_AT, MUSIC_EXTRA = 0.6, 0.2   # while this much music plays, every threshold except the alarm's is this much higher
 MISSING_WAIT = 2.0           # seconds between two looks for a microphone that isn't there
+MUSIC_WAIT = 2.0             # seconds a window that sounded like music keeps clapping from acting (clap.py)
 
 
 @dataclass(frozen=True)
@@ -314,6 +322,10 @@ class SoundAlerts:
         self._thread: threading.Thread | None = None
         self._lock = threading.RLock()
         self._stop = threading.Event()
+        self._model: tuple | None = None      # (scorer, class ids, the index of "Music"): loaded while sound alerts are on
+        self._model_failed = False
+        self._music_seen = (0.0, False)       # (self._clock() of the last window scored, it was music)
+        self._clap_failed = False
 
     # ---- the settings ---------------------------------------------------------------------
 
@@ -358,16 +370,26 @@ class SoundAlerts:
         """Called when the app starts."""
         self.changed()
 
+    def clap_wanted(self) -> bool:
+        """Does "Clap twice to switch the lights" (clap.py) need the microphone? (Its switch is on, or its test runs.)"""
+        clap = getattr(self.m, "clap", None)
+        return clap is not None and clap.wanted()
+
+    def music_heard(self) -> bool:
+        """Did the last window of sound sound like music? (For clapping: two claps in a song are drums.)"""
+        at, yes = self._music_seen
+        return yes and self._clock() - at < MUSIC_WAIT
+
     def changed(self) -> None:
         """The switch (or the microphone) changed: listen, or let everything go."""
         if self._stop.is_set():
             return
         with self._lock:
-            if not self.enabled():
+            if not (self.enabled() or self.clap_wanted()):
                 if self._thread is None:
                     self.tracker.reset()
                 self.error = ""
-                return                      # (a running thread sees the switch is off and lets go itself)
+                return                      # (a running thread sees the switches are off and lets go itself)
             if self._thread is None or not self._thread.is_alive():
                 self._thread = threading.Thread(target=self._run, name="sound-alerts", daemon=True)
                 self._thread.start()
@@ -382,27 +404,46 @@ class SoundAlerts:
         return self._thread is not None and self._thread.is_alive()
 
     def _wanted(self) -> bool:
-        return not self._stop.is_set() and self.enabled()
+        """Is there a reason to listen: sound alerts with a model that works, or clapping."""
+        if self._stop.is_set():
+            return False
+        return (self.enabled() and not self._model_failed) or self.clap_wanted()
+
+    def _sync_model(self) -> None:
+        """The model is there while sound alerts are on, and let go when they go off (clapping needs none)."""
+        if self.enabled():
+            if self._model is None and not self._model_failed:
+                try:
+                    scorer = self._load()
+                    names = class_names()
+                    self._model = (scorer, class_ids(names), names.index("Music"))
+                    self.error = ""
+                    log.info("Sound alerts on")
+                except Exception as e:
+                    log.warning("Sound alerts unavailable: %s", e)
+                    self._model_failed = True
+                    self.error = "AI model not found" if isinstance(e, FileNotFoundError) else "Sound alerts unavailable"
+        else:
+            if self._model is not None:
+                self._model = None
+                self.tracker.reset()
+                self._music_seen = (0.0, False)
+                log.info("Sound alerts off: the model is let go")
+            if self._model_failed:
+                self._model_failed, self.error = False, ""
 
     def _run(self) -> None:
         thread = threading.current_thread()
-        scorer = None
-        try:
-            scorer = self._load()
-            self.error = ""
-            names = class_names()
-            ids, music = class_ids(names), names.index("Music")
-        except Exception as e:
-            log.warning("Sound alerts unavailable: %s", e)
-            self.error = "AI model not found" if isinstance(e, FileNotFoundError) else "Sound alerts unavailable"
+        self._model, self._model_failed = None, False
+        self._sync_model()
+        if not self._wanted():              # (the model isn't there and nothing else needs the microphone)
             self._end(thread)
             return
-        log.info("Sound alerts on")
         retry, failed = 2.0, ""
         try:
             while self._wanted():
                 try:
-                    self._listen_once(scorer, ids, music)
+                    self._listen_once()
                 except Exception as e:
                     # (a microphone that is pulled out while it is read, a model that fails: say so once, and
                     # try again ever more calmly, so a thread that has died doesn't leave you without alerts)
@@ -416,25 +457,39 @@ class SoundAlerts:
                     self._sleep(retry)
         finally:
             self._end(thread)
-            log.info("Sound alerts off: the microphone and the model are let go")
+            log.info("Listening off: the microphone and the model are let go")
 
     def _end(self, thread) -> None:
         with self._lock:
             self.listening, self.device = False, ""
             self.tracker.reset()
+            self._model, self._music_seen = None, (0.0, False)
             if self._thread is thread:
                 self._thread = None
         # (switched on again between the check and here: start again)
         if self._wanted() and self._thread is None and not self.error:
             self.changed()
 
-    def _listen_once(self, scorer, ids, music) -> None:
+    def _clap_feed(self, block: np.ndarray) -> None:
+        """The block just read also goes to clapping (clap.py), when that is on: the same microphone, read once."""
+        clap = getattr(self.m, "clap", None)
+        if clap is None or not clap.wanted():
+            return
+        try:
+            clap.feed(block)
+            self._clap_failed = False
+        except Exception:
+            if not self._clap_failed:          # (said once: this runs ten times a second)
+                log.exception("clap: listening for claps failed")
+            self._clap_failed = True
+
+    def _listen_once(self) -> None:
         source = self.settings["mic"]
         mic = self._opener(source)
         if mic is None:
             # Gone (unplugged, or none at all): say so and wait for it. Never switch to another one.
             if not self.missing:
-                log.info("The microphone for sound alerts isn't there")
+                log.info("The microphone for sound alerts and clapping isn't there")
             self.missing, self.listening = True, False
             self._sleep(MISSING_WAIT)
             return
@@ -442,16 +497,27 @@ class SoundAlerts:
         log.info("Listening for sounds with %s", mic.name)
         resampler, pending, ring = Resampler(), np.zeros(0, dtype=np.float32), np.zeros(0, dtype=np.float32)
         self.tracker.reset(keep_last=True)
+        clap = getattr(self.m, "clap", None)
+        if clap is not None:
+            clap.begin()
         with mic.open() as rec:
             self.listening = True
-            self.error = ""
+            if not self._model_failed:
+                self.error = ""
             while self._wanted() and self.settings["mic"] == source:
-                pending = np.concatenate([pending, rec.record(READ)])    # (the only place sound is kept: a second of it)
-                while len(pending) >= CHUNK:
-                    chunk, pending = pending[:CHUNK], pending[CHUNK:]
-                    ring = np.concatenate([ring, resampler.push(chunk)])[-WINDOW:]
-                    if len(ring) >= WINDOW:
-                        self.window(ring, scorer, ids, music, self._clock())
+                block = rec.record(READ)
+                self._clap_feed(block)
+                self._sync_model()
+                model = self._model
+                if model is None:           # (clapping only: the sound is looked at and gone, nothing waits for a model)
+                    pending, ring, resampler = pending[:0], ring[:0], Resampler()
+                else:
+                    pending = np.concatenate([pending, block])    # (the only place sound is kept: a second of it)
+                    while len(pending) >= CHUNK:
+                        chunk, pending = pending[:CHUNK], pending[CHUNK:]
+                        ring = np.concatenate([ring, resampler.push(chunk)])[-WINDOW:]
+                        if len(ring) >= WINDOW:
+                            self.window(ring, *model, self._clock())
                 if not mic.still_right():
                     break
         self.listening = False
@@ -468,6 +534,8 @@ class SoundAlerts:
             return []
         level = leveled(wave16)
         scores = scorer(level) if level is not None else None
+        if scores is not None and music is not None:
+            self._music_seen = (now, float(scores[music]) >= MUSIC_AT)      # (clapping asks: two claps in a song are drums)
         hits = heard(scores, ids, music) if scores is not None else set()
         fired = self.tracker.update(hits, enabled, now)
         for key in fired:

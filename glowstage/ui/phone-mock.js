@@ -10,6 +10,11 @@
      oldlink        the link doesn't work any more (the PC says 403)
      paused         the automatic looks are paused (the line at the top, with Resume)
      night          the night limit holds the lights back (the line at the top, with Not tonight)
+     idledim        the PC's lights are dimmed for being idle (the line at the top, with Bring them back)
+     next           a schedule is due within 2 hours (Skip the next one, then Undo skip)
+     drops          a light keeps dropping off (a line, advice is on the PC)
+     internet       the PC's internet is down (a line)
+     rain           rain is on the way (a line)
      soundproblem   Sound alerts is on, but the microphone isn't there
      focus          the focus timer runs
      breathe        a breathing exercise runs
@@ -18,7 +23,8 @@
 (() => {
   const has = name => new RegExp(`[?&]${name}(&|=|$)`).test(location.search);
   const FLAGS = { offline: has("offline"), oldlink: has("oldlink"), colorblind: has("colorblind"), paused: has("paused"),
-    night: has("night"), soundproblem: has("soundproblem") };
+    night: has("night"), soundproblem: has("soundproblem"),
+    idledim: has("idledim"), next: has("next"), drops: has("drops"), internet: has("internet"), rain: has("rain") };
   const now = () => Date.now() / 1000;
   const clockText = sec => {
     const n = Math.max(0, Math.ceil(sec)), hrs = Math.floor(n / 3600), min = Math.floor(n % 3600 / 60), se = n % 60;
@@ -64,7 +70,7 @@
     breathe: has("breathe") ? { pattern: "calm", minutes: 3, until: now() + 140 } : null, breatheLast: { pattern: "calm", minutes: 3 },
     sleep: has("sleep") ? { until: now() + 25 * 60 } : null,
     sound: { on: false, last: "Doorbell, 21:04" },
-    paused: FLAGS.paused ? now() + 45 * 60 : 0, night: FLAGS.night,
+    paused: FLAGS.paused ? now() + 45 * 60 : 0, night: FLAGS.night, idledim: FLAGS.idledim, skipped: false,
     countdowns: [], serial: 0,
     changes: [{ what: "Discord wants your attention", by: "Program flash", at: now() - 12 * 60, kind: "pulse", lights: ["Desk strip"] },
       { what: "Preset Warm evening", by: "Schedule", at: now() - 50 * 60 }, { what: "Internet is down: showing it on Desk strip", by: "Internet watch", at: now() - 2 * 3600, kind: "signal", lights: ["Desk strip"] }, { what: "Brightness 80%", by: "Phone", at: now() - 3 * 3600 }, { what: "Sunset look", by: "Hotkey", at: now() - 5 * 3600 }],
@@ -122,7 +128,16 @@
     const out = [];
     if (S.night) out.push({ id: "night", text: "Night limit: lights at most 30% until 06:30", action: "Not tonight" });
     if (S.paused && S.paused > now()) out.push({ id: "paused", text: `Automatic looks paused until ${hhmm(S.paused)}`, action: "Resume" });
-    return out;
+    if (FLAGS.idledim && S.idledim) out.push({ id: "idledim", text: "The PC's lights are dimmed: nobody at the keys for 10 minutes", action: "Bring them back" });
+    if (FLAGS.next) {
+      const entry = { time: "23:00", days: [0, 1, 2, 3, 4, 5, 6], action: "preset:Late night", enabled: true };
+      out.push(S.skipped ? { id: "unskip", text: "Skipping Late night at 23:00", action: "Undo skip", index: 0, entry }
+        : { id: "skip", text: "Late night at 23:00", action: "Skip the next one", index: 0, entry });
+    }
+    if (FLAGS.drops) out.push({ id: "drops", text: "Desk strip keeps dropping off (7 times today). Advice in Glowstage on the PC", action: "" });
+    if (FLAGS.internet) out.push({ id: "internet", text: "The PC's internet is down (2 minutes)", action: "" });
+    if (FLAGS.rain) out.push({ id: "rain", text: "Rain expected around 17:45", action: "" });
+    return out.slice(0, 4);
   };
   const state = () => {
     if (S.sleep && S.sleep.until <= now()) { lights.forEach(l => { if (l.online) l.on = false; }); S.sleep = null; }
@@ -214,6 +229,11 @@
     note: r => {
       if (r.id === "night") S.night = false;
       else if (r.id === "paused") S.paused = 0;
+      else if (r.id === "idledim") S.idledim = false;
+      else if (r.id === "skip" || r.id === "unskip") {
+        if (!r.entry || r.entry.time !== "23:00") fail("The schedule changed, so nothing was changed. Look at the list again.");
+        S.skipped = r.id === "skip";
+      }
       else fail("There's nothing to do for that");
     },
     sleep: r => {

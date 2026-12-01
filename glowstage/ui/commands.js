@@ -502,6 +502,8 @@ const Commands = (() => {
       words: "quiet hours do not disturb night sleep silence no flash pulse alerts notifications hold back" },
     { name: "Show sounds as light: doorbell, smoke alarm, baby", where: "Setup · Automatic", go: "sound-alerts",
       words: "sound alerts doorbell door bell knock knocking smoke alarm fire alarm phone ringing baby crying dog barking beep deaf hard of hearing hearing headphones microphone" },
+    { name: "Clap twice to switch the lights", where: "Setup · Automatic", go: "clap",
+      words: "clap claps clapping twice two hands clap on clap off switch lights on off toggle lamp microphone hands free" },
     { name: "Connect to OBS Studio", where: "Setup · Automatic", go: "obs",
       words: "obs studio stream streaming record recording twitch youtube on air live websocket password port" },
     { name: "A look for each OBS scene", where: "Setup · Automatic", go: "obs-scenes",

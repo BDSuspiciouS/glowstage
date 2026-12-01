@@ -28,6 +28,7 @@ from .timerkeys import TimerKeys
 from .hotkeyglow import HotkeyGlow
 from .gamekeys import GameKeys
 from .attention import Attention
+from .clap import ClapSwitch
 from .sound_alerts import SoundAlerts
 from .cycle import PresetCycle
 from .breathe import BreatheTimer
@@ -254,6 +255,7 @@ class DeviceManager:
         self.gamekeys = GameKeys(self)       # W, A, S and D (and more) glow while a game is on (gamekeys.py)
         self.attention = Attention(self)   # a soft pulse when a program flashes its taskbar button (attention.py)
         self.soundalerts = SoundAlerts(self)   # the doorbell, a smoke alarm, a crying baby as a pulse of light (sound_alerts.py)
+        self.clap = ClapSwitch(self)           # two claps switch the lights, heard on the same microphone and thread as sound alerts (clap.py)
         self.engine = EffectEngine(self)
         self.engine.audio.set_source(config["settings"].get("show_input", ""))   # (a microphone only if you chose one)
         self.games = Games(config, self._changed)
@@ -985,6 +987,7 @@ class DeviceManager:
             self._redo.extend((*a, s) for a, s in reversed(list(zip(after, undone))))
             del self._redo[:-UNDO_STEPS]
             self._steps = steps[:at]
+        self.glide.cancel()             # (a slow change under way is over: a light it had not moved yet must not go on)
         with self.saying("Undo"):
             self.restore_looks(undone[0].looks, undone[0].preset)
         return True
@@ -998,6 +1001,7 @@ class DeviceManager:
             now = (self.looks(), self.config["settings"].get("active_preset", ""))
             self._steps.append(step._replace(looks=now[0], preset=now[1]))
             del self._steps[:-UNDO_STEPS]
+        self.glide.cancel()
         with self.saying("Redo"):
             self.restore_looks(looks, preset)
         return True
@@ -1131,6 +1135,9 @@ class DeviceManager:
             alerts = s.get("sound_alerts")
             if isinstance(alerts, dict) and str(alerts.get("lights", "")).startswith("group:") and same(alerts["lights"][6:]):
                 s["sound_alerts"] = {**alerts, "lights": "group:" + new}
+            clapping = s.get("clap")
+            if isinstance(clapping, dict) and str(clapping.get("lights", "")).startswith("group:") and same(clapping["lights"][6:]):
+                s["clap"] = {**clapping, "lights": "group:" + new}
             here = s.get("presence")
             if isinstance(here, dict) and isinstance(here.get("groups"), list):
                 s["presence"] = {**here, "groups": [new if same(g) else g for g in here["groups"]]}
@@ -2343,6 +2350,8 @@ class DeviceManager:
         for part in (self.breathe, self.newyear, self.wake, self.wallpaper):
             if getattr(part, "_preset", None) == old:
                 part._preset = new
+        if self.wake.then == old:       # (a sunrise under way that ends on this preset)
+            self.wake.then = new
 
     def move_preset(self, name: str, step: int) -> None:
         """A preset earlier (-1) or later (+1) in the list: the tray, Home and hotkeys 1-9 follow it."""

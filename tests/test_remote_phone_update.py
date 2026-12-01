@@ -121,9 +121,9 @@ class PhoneCatchesUp(unittest.TestCase):
     # ---- sound alerts ---------------------------------------------------------------------
 
     def test_sound_alerts_in_the_state(self):
-        self.assertEqual(self.get("/api/state")["sound"], {"on": False, "last": "", "problem": ""})
+        self.assertEqual(self.get("/api/state")["sound"], {"on": False, "last": "", "problem": "", "clap": False})
         self.alerts.on, self.alerts.last = True, {"label": "Doorbell", "at": "21:04"}
-        self.assertEqual(self.get("/api/state")["sound"], {"on": True, "last": "Doorbell, 21:04", "problem": ""})
+        self.assertEqual(self.get("/api/state")["sound"], {"on": True, "last": "Doorbell, 21:04", "problem": "", "clap": False})
         self.alerts.missing = True
         self.assertEqual(self.get("/api/state")["sound"]["problem"], "The microphone isn't there")
         self.alerts.on = False                       # (off: nothing to complain about)

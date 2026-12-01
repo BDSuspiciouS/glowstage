@@ -324,6 +324,14 @@ class AudioAnalyzer:
         self.app_state = ""
         self._app_logged = ""
 
+    def pc_playing(self) -> bool:
+        """Does the PC play sound right now, as far as the light show's listener knows? False when it isn't listening
+        to the PC (nothing asked for it, or a microphone is chosen): then nothing is known, not that it is quiet."""
+        if not self.active or self.microphone:
+            return False
+        with self._lock:
+            return not self._snap.get("silent", True)
+
     def pc_requested(self) -> bool:
         return time.monotonic() < self._pc_until
 

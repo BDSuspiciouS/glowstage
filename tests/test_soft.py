@@ -87,6 +87,7 @@ class InTheEngine(unittest.TestCase):
         self.m.update(None, {"on": True, "mode": "effect", "effect": "rainbow", "speed": 50})
         self.e = self.m.engine
         self.e.show.update = self.fake_show
+        self.e.audio._ensure_thread = lambda: None      # (the light show asks for the sound: no listening thread here)
 
     def tearDown(self):
         self.m._stop.set()

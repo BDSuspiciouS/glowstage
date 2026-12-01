@@ -56,7 +56,7 @@ NOT_UNDERSTOOD = "Glowstage couldn't use what the window sent. Reload the window
 
 # Settings that set_setting leaves alone: the keys, the microphone, the OBS scenes, the town, the sound alerts, the night limit,
 # quiet hours, Someone's home, the colors and the pause have calls of their own, and the rest Glowstage keeps itself.
-OWN_CALLS = ("hotkey_keys", "show_input", "obs_scenes", "weather_place", "sound_alerts", "night_limit", "quiet_hours", "ok_to_wake", "break_reminders", "presence",
+OWN_CALLS = ("hotkey_keys", "show_input", "obs_scenes", "weather_place", "sound_alerts", "clap", "night_limit", "quiet_hours", "ok_to_wake", "break_reminders", "presence",
              "presence_before", "show_colors", "show_colors_source", "recent_colors", "auto_paused_until", "night_skip_until", "active_preset", "first_run",
              "support_asked", "seen_version", "presets_version")
 
@@ -226,6 +226,7 @@ class Api:
                  "gameKeys": self._m.gamekeys.describe(),
                  "attention": self._m.attention.describe(),
                  "soundAlerts": self._m.soundalerts.describe(),
+                 "clap": self._m.clap.describe(),
                  "wallpaper": self._m.wallpaper.describe(),
                  "askSupport": self._ask_support(),
                  "whatsNew": whatsnew.card(self._app.config["settings"]),
@@ -379,6 +380,12 @@ class Api:
     def set_sound_alerts(self, patch):
         """Sound alerts (sound_alerts.py): any of {"on", "mic", "lights", "kinds": {key: {"on", "color"}}}."""
         self._m.soundalerts.configure(patch)
+
+    @_safe
+    def set_clap(self, patch):
+        """Clap twice to switch the lights (clap.py): any of {"on", "lights": "room" | "all" | "group:<name>", "test": true | false}.
+        The microphone is the one chosen for sound alerts (set_sound_alerts)."""
+        self._m.clap.configure(patch)
 
     @_safe
     def test_sound_alert(self, kind):

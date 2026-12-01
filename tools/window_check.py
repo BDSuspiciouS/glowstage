@@ -12,6 +12,9 @@ Home, the effects panel and Setup, and prints a summary (exit code 1 when someth
 --a11y also lists every control a screen reader can't name, from Chromium's accessibility tree, and what the page's
 own markup gives away: switches without role=switch, controls nested in controls, targets under 24 px, and
 controls that show no focus ring when reached with Tab.
+--a11y (or --layout alone) also scans every page, the sheet and the dialogs for broken layouts: controls far too tall,
+text stacked a word per line, content wider than its container or than the window, text squeezed to nothing and
+overlapping controls (tools/layout_check.py). --layout-narrow adds the same scan with the window 600 px wide.
 Only the standard library: a tiny WebSocket client for the DevTools protocol.
 """
 
@@ -25,7 +28,11 @@ import struct
 import sys
 import time
 import urllib.request
+from pathlib import Path
 from urllib.parse import urlparse
+
+sys.path.insert(0, str(Path(__file__).parent))
+import layout_check  # noqa: E402  (the layout checks, next to this file)
 
 
 class DevTools:
@@ -279,6 +286,9 @@ def main() -> int:
             for name in focus_walk(d):
                 problems.append(f"no focus ring ({view}) {name}")
         d.js(CLOSE)
+    if "--a11y" in sys.argv or "--layout" in sys.argv:
+        # layout sanity (see layout_check.py); --layout-narrow adds a pass with the window 600 px wide
+        problems += layout_check.layout_problems(d, narrow="--layout-narrow" in sys.argv)
     if shot:
         try:
             png = d.call("Page.captureScreenshot", format="png").get("data", "")

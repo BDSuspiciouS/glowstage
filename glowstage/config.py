@@ -141,6 +141,7 @@ DEFAULTS = {
                  "attention_glow_light": "",   # ... which light (its id)
                  "attention_full_screen": True,   # ... but not while a game runs full screen
                  "sound_alerts": {"on": False, "mic": "default", "lights": "", "kinds": {}},   # the doorbell, a knock, a smoke alarm, a phone, a baby, a dog, a beep as a pulse of light, heard by a microphone (sound_alerts.py): the switch, the microphone ("default" or its id), which lights ("" = all, "group:<name>", "light:<id>") and per kind {"on", "color"} (a kind that isn't there has its own defaults)
+                 "clap": {"on": False, "lights": "room"},   # two claps switch the lights off when any are on, on when all are off, heard by the microphone of sound alerts (clap.py): the switch and which lights ("room", "all" or "group:<name>")
                  "glide": "smooth",      # how lights change: "instant", "smooth" or "slow" (devices/base.py GLIDES)
                  "theme": "dark",        # the look of the window: "dark", "light" or "system" (like Windows); see winutil.THEMES
                  "setup_done": False,    # the welcome tour ran (or was skipped)

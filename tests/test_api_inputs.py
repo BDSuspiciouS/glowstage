@@ -22,7 +22,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from glowstage import api as api_module, games, manager as manager_module, mqtt, obs, weather, winutil
+from glowstage import api as api_module, games, manager as manager_module, mqtt, obs, sound_alerts, weather, winutil
 from glowstage.api import Api
 from glowstage.config import DEFAULTS, Config
 from glowstage.devices.base import Device
@@ -114,6 +114,7 @@ def table(m):
         "try_break_reminder": ["look"],
         "set_sound_alerts": [{"on": True, "mic": "default", "lights": "", "kinds": {"doorbell": {"on": True, "color": "#ff0000"}}}],
         "test_sound_alert": ["doorbell"],
+        "set_clap": [{"on": True, "lights": "group:Mine", "test": False}],
         "set_presence": [True, "room", [], "sunset", "17:30", "23:30"],
         "set_app_looks": [[{"exe": "photoshop.exe", "name": "Adobe Photoshop", "action": f"preset:{preset}"}]],
         "set_show_excluded": [["desk"]],
@@ -331,6 +332,7 @@ class ApiInputs(unittest.TestCase):
             mock.patch.object(mqtt.HomeAssistant, "_restart"),
             mock.patch.object(Hotkeys, "set_enabled"),
             mock.patch.object(Hotkeys, "sync"),
+            mock.patch.object(sound_alerts.SoundAlerts, "_run"),     # (switching sound alerts or clapping on must not open a microphone)
         ]
 
     def build(self):

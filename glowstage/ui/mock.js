@@ -277,6 +277,8 @@
       kinds: [["alarm", "Smoke or fire alarm", true, "#ff2a2a", 5], ["baby", "Baby crying", true, "#ff8fc0", 3], ["phone", "Phone ringing", true, "#25d366", 3],
         ["doorbell", "Doorbell", true, "#ffb000", 3], ["knock", "Knocking", true, "#ff8c00", 2], ["dog", "Dog barking", false, "#2d9cff", 2],
         ["beep", "Beep or timer", false, "#ffffff", 2]].map(([key, label, on, color, rounds]) => ({ key, label, on, color, rounds })) },
+    clap: { on: /[?&]clap/.test(location.search), lights: "room", groups: [], hasRoom: true, testing: false, heard: null,   // (add ?clap to start with it on)
+      listening: /[?&]clap/.test(location.search), missing: false, device: "Microphone (USB)", error: "" },
     games: { cs2: { found: true, connected: /[?&]cs2\b/.test(location.search), fileThere: true, receiving: /[?&]cs2\b/.test(location.search),
       inMatch: /[?&]cs2\b/.test(location.search), team: "CT", health: 87 },
       lol: { on: /[?&]lol\b/.test(location.search), receiving: /[?&]lol\b/.test(location.search),
@@ -1071,6 +1073,21 @@
       data.revision++; return ok();
     },
     test_sound_alert: () => ok(1),
+    // Clap twice to switch the lights (add ?clap to start with it on). A test pretends to hear two claps a moment after it starts.
+    set_clap: patch => {
+      const c = data.clap;
+      if ("on" in patch) { c.on = !!patch.on; c.listening = c.on || c.testing; }
+      if ("lights" in patch) {
+        if (!["room", "all"].includes(patch.lights) && !(c.groups || []).some(g => "group:" + g === patch.lights)) return Promise.resolve({ ok: false, error: "Choose which lights from the list" });
+        c.lights = patch.lights;
+      }
+      if ("test" in patch) {
+        c.testing = !!patch.test; c.listening = c.on || c.testing;
+        if (c.testing) setTimeout(() => { c.heard = { at: new Date().toTimeString().slice(0, 5), recent: true }; data.revision++;
+          setTimeout(() => { if (c.heard) c.heard.recent = false; data.revision++; }, 6000); }, 2500);
+      }
+      data.revision++; return ok();
+    },
     // A couple of fake microphones (add ?mic to start on the default one, ?mic&missing for one that isn't there).
     show_inputs: () => ok({ inputs: fakeMics.map(m => ({ ...m })), input: data.audio.source, appsOk,
       apps: appsOk ? fakeApps.filter(a => a.playing || data.audio.source === `app:${a.exe}`).map(a => ({ ...a })) : [] }),

@@ -73,7 +73,7 @@ function settingsSignature() {
     d.hubs, d.openrgb, d.razer, d.steelseries, genre, d.settings,
     Object.keys(SIG_KEYS).filter(k => k !== "obs" && k !== "mqtt").map(k => sigPick(g[k], SIG_KEYS[k])),
     sigPick(d.obs, SIG_KEYS.obs), sigPick(d.mqtt, SIG_KEYS.mqtt), (d.drivers || []).length, d.stage, d.schedules,
-    (d.presets || []).map(p => p.name), d.hotkeysTaken, d.hotkeyKeys, d.remote, d.appLooks, d.groups, d.soundAlerts, d.newYear,
+    (d.presets || []).map(p => p.name), d.hotkeysTaken, d.hotkeyKeys, d.remote, d.appLooks, d.groups, d.soundAlerts, d.clap, d.newYear,
     d.autoPaused, Object.keys(SIG_PARTS).map(k => sigPick(d[k], SIG_PARTS[k])), (d.about || {}).commandLine]);
 }
 
@@ -958,6 +958,7 @@ function automaticSection() {
     h("h4", { class: "set-sub", text: "Signals" }),
     ...attentionRows(),
     ...soundAlertRows(),
+    ...clapRows(),
     ...netWatchRows(),
     ...rainWatchRows(),
     h("h4", { class: "set-sub", text: "When you're away or idle" }),
@@ -1138,6 +1139,59 @@ function soundAlertRows() {
   out.push(h("p", { class: "hint", text: SOUND_NOTE + " An alert is a soft pulse in that sound's color, once per sound and at most once every 20 seconds per kind. "
     + "A smoke alarm pulses five times, the others two or three. Lights that are off, lights you leave alone and the light show are passed by." }));
   out.push(h("p", { class: "hint", text: "This guesses what a sound is, so it can miss one or see one that isn't there. It doesn't replace a real smoke alarm." }));
+  return out;
+}
+
+/* "Clap twice to switch the lights": two quick claps switch the room's lights (all lights, or one group) off when any are on and on when all
+   are off (clap.py). Off until switched on. It listens with the microphone chosen for sound alerts, so that choice shows here too.
+   "Test" listens for two minutes and only says what it heard: it doesn't switch anything. */
+function clapRows() {
+  const c = S.data.clap || {};
+  const sa = S.data.soundAlerts || {};
+  const save = async patch => {
+    const r = await callRaw("set_clap", patch);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const out = [mark(h("label", { class: "toggle-row" }, h("span", { text: "Clap twice to switch the lights" }),
+    h("input", { type: "checkbox", checked: !!c.on, onchange: e => save({ on: e.target.checked }) })), "clap")];
+  if (!c.on) return out;
+  if (!S.alertMics && !alertMicsLoading) loadAlertMics();
+  const mics = S.alertMics || [];
+  const pick = (label, options, current, onpick) => h("label", { class: "toggle-row" }, h("span", { text: label }),
+    h("select", { class: "auto-look", onchange: e => onpick(e.target.value) },
+      options.map(([v, t]) => h("option", { value: v, text: t, selected: v === current }))));
+  const def = mics.find(m => m.default);
+  const micOptions = [["default", def ? `The default microphone (${def.name})` : "The default microphone"], ...mics.map(m => [m.id, m.name])];
+  if (sa.mic && sa.mic !== "default" && !mics.some(m => m.id === sa.mic)) micOptions.push([sa.mic, "Your microphone (not connected)"]);
+  out.push(
+    pick("Switch", [...(c.hasRoom ? [["room", "Room lights"]] : []), ["all", "All lights"], ...(c.groups || []).map(g => ["group:" + g, "Group: " + g])],
+      c.lights || "room", v => save({ lights: v })),
+    pick("Microphone (the same as for sound alerts)", micOptions, sa.mic || "default",
+      async v => {
+        const r = await callRaw("set_sound_alerts", { mic: v });
+        if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+        S.settingsSig = "";
+        refresh(true);
+      }));
+  const heard = c.heard;
+  const status = c.error ? c.error + ". Switch it off and on again to try again."
+    : c.missing ? "The microphone isn't there. Clapping waits for it and listens again when it's back."
+    : c.listening ? `Listening with ${c.device}.` : "Starting to listen…";
+  out.push(h("div", { class: "toggle-row", style: "cursor:default" },
+    h("span", { text: "Test" }),
+    h("span", { class: "hint", role: "status", "aria-live": "polite", style: "flex:1;text-align:right;margin-right:8px",
+      text: heard && heard.recent ? "Heard: two claps" : c.testing ? "Clap twice now. The lights won't switch during the test."
+        : heard ? `Last heard: two claps, ${heard.at}` : "Nothing heard yet" }),
+    h("button", { class: "btn", type: "button", text: c.testing ? "Stop test" : "Test",
+      "aria-label": c.testing ? "Stop test of clapping" : "Test: listen for two claps for two minutes without switching the lights",
+      onclick: () => save({ test: !c.testing }) })));
+  out.push(h("p", { class: "hint", style: "font-size:12px", text: status }));
+  out.push(h("p", { class: "hint", text: "Two quick claps, about half a second apart, switch the lights off when any are on and on when all are off. "
+    + "Three claps, a voice or noise around them don't count, and it does nothing while your PC plays music or for 4 seconds after it switches. "
+    + "It's one change you can undo, like a click in the tray." }));
+  out.push(h("p", { class: "hint", text: SOUND_NOTE + " Clapping uses the microphone chosen for sound alerts, also when sound alerts are off." }));
   return out;
 }
 

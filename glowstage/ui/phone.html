@@ -495,7 +495,7 @@ function renderNotes(notes) {
     if (n.action) {
       const b = document.createElement("button");
       b.type = "button"; b.className = "chip"; b.textContent = n.action;
-      b.onclick = () => act({ do: "note", id: n.id });
+      b.onclick = () => act(n.entry ? { do: "note", id: n.id, index: n.index, entry: n.entry } : { do: "note", id: n.id });     // (a schedule line sends its entry back: the PC checks it is still the same one)
       line.append(b);
     }
     return line;
@@ -627,6 +627,7 @@ function render(s) {
   $("sound").setAttribute("aria-checked", String(s.sound.on));
   const heard = s.sound.last ? `Last heard: ${s.sound.last}.` : "";
   const idle = s.sound.on ? "Listening. Your lights pulse for a doorbell, a smoke alarm and more."
+    : s.sound.clap ? "Off, but two claps switch the lights. Which sounds, which microphone and which lights: Setup on the PC."
     : "Off. Which sounds, which microphone and which lights: Setup on the PC.";
   setText($("sound-note"), s.sound.problem ? `${s.sound.problem}. ${heard}`.trim() : (heard || idle));
   $("sound-note").classList.toggle("problem", !!s.sound.problem);

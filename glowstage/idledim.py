@@ -324,7 +324,7 @@ class IdleDim:
         self._level, self._step, self._next_step = s["level"], 1, now + STEP_EVERY
         self._lights = {i: {"base": b, "touch": m.touches(i)} for i, b in ids.items()}
         log.info("Dim when idle: %d lights to %d%% after %d minutes", len(ids), s["level"], s["after"])
-        self._send(list(ids))
+        self._send(list(ids), step=STEPS > 1)     # (a Wi-Fi bulb waits for the last step: one command)
         m.note(f"Dimmed: you were away from the keys for {s['after']} minutes", "Dim when idle", ids, kind="signal")
         self._dirty = True        # (the window and the rest are told by tick, once the lock is let go)
 
@@ -348,7 +348,7 @@ class IdleDim:
             self._step += 1
             self._next_step = now + STEP_EVERY
             # (a Wi-Fi bulb or a bridge glides by itself: it gets the last step only, one command instead of four)
-            self._send(list(self._lights) if self._step >= STEPS else [i for i in self._lights if self._steps_itself(i)])
+            self._send(list(self._lights), step=self._step < STEPS)
 
     def _steps_itself(self, dev_id: str) -> bool:
         """A light that takes many quick updates (OpenRGB, the keyboard, DMX: `fades`) or that is drawn every frame
@@ -356,9 +356,11 @@ class IdleDim:
         dev = self.manager.devices.get(dev_id)
         return dev is not None and bool(getattr(dev, "fades", False) or dev.streaming)
 
-    def _send(self, ids: list[str]) -> None:
+    def _send(self, ids: list[str], step: bool = False) -> None:
         """Give these lights the ceiling of now and send the lights that need it their look again: they glide where they can.
-        A light that is drawn by the effects engine reads its ceiling by itself every frame."""
+        A light that is drawn by the effects engine reads its ceiling by itself every frame. On a step of the glide down
+        (`step`), a light that glides by itself (a Wi-Fi bulb, a bridge) keeps the new ceiling for whatever is sent to it
+        next but isn't sent anything: it gets one command, at the last step."""
         m = self.manager
         again = []
         for i in ids:
@@ -366,6 +368,8 @@ class IdleDim:
             if dev is None or st is None:
                 continue
             dev.cap = m.cap_for(i)
+            if step and not self._steps_itself(i):
+                continue
             if worker is not None and st.on and dev.online and not (dev.streaming and (st.mode == "effect" or st.pulses_plain)):
                 again.append((worker, m.micmute.effective(i, st)))
         for worker, state in again:
@@ -381,6 +385,19 @@ class IdleDim:
         if ids:
             m.note("Back at their own brightness", "Dim when idle", ids, kind="signal")
         self._dirty = True
+
+    def wake(self) -> bool:
+        """Bring the lights back without a key press (the phone's "Bring them back"): they glide back exactly as they
+        do when you touch the keys, and the dim waits for a new stretch of idle time (`_armed` is only set again once
+        input was seen), so it doesn't start again five seconds later. False when nothing was dimmed."""
+        with self._lock:
+            if not self._lights:
+                return False
+            self._armed = False
+            self._restore("brought back from the phone")
+            self._dirty = False     # (told right here)
+        self.manager._changed()     # (told after the lock is let go, like tick does)
+        return True
 
     # ---- the thread ------------------------------------------------------------------------------------
 

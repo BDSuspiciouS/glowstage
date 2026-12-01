@@ -125,6 +125,8 @@ class PresetGlide:
         final = patch
         if not goal.on:
             if now.on:
+                if "brightness" not in final:       # (a preset that only says "off": the light keeps the brightness it had, not the dim it went off at)
+                    final = {**final, "brightness": now.brightness}
                 return Light("dim", final, bright=(now.brightness, LOWEST), slow=slow)
             return Light("jump", final, slow=slow)
         plain = goal.mode == "color" and goal.pulse == 0
