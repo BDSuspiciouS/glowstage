@@ -523,6 +523,7 @@ function renderHomeNotes() {
   const auto = app ? { icon: "spark", title: `${app.name} is open`, text: "Your lights changed for it by themselves and go back when you close it." }
     : AUTO_NOTES[S.data.auto];
   const sleep = S.data.sleep;
+  const busyNow = S.data.busy && S.data.busy.on && S.data.busy.state === "busy" ? S.data.busy : null;
   const wake = S.data.wake;
   const cycle = S.data.cycle;
   const focus = S.data.focus;
@@ -535,7 +536,7 @@ function renderHomeNotes() {
   const news = !S.newsClosed && S.data.whatsNew;
   const asking = (S.data.openrgb || {}).status === "asking";   // a Windows prompt for OpenRGB waits for an answer
   const sig = JSON.stringify([asking, home && [home.plan, home.going], showUpdate && up, showSupport, S.data.auto, upd.state, upd.ready, Math.round((upd.progress || 0) * 50), upd.message,
-    sleep && sleep.until, wake && wake.until, cycle && [cycle.now, cycle.next, cycle.at], focus && [focus.phase, focus.label, focus.text], countdowns.map(c => [c.id, c.state, c.name, c.state === "running" ? Math.round(c.at / 20) : 0]), breathe && [breathe.phase, breathe.label, breathe.text], !!S.data.wallpaper, paused, night && [night.max, night.until], news && news.version, showOff && gone.map(d => [d.id, d.name, d.error]), S.offChecking, showDrops && dropping.map(d => [d.id, d.name, d.drops.count, d.drops.last, d.drops.today])]);
+    sleep && sleep.until, busyNow && [busyNow.text, busyNow.until], wake && wake.until, cycle && [cycle.now, cycle.next, cycle.at], focus && [focus.phase, focus.label, focus.text], countdowns.map(c => [c.id, c.state, c.name, c.state === "running" ? Math.round(c.at / 20) : 0]), breathe && [breathe.phase, breathe.label, breathe.text], !!S.data.wallpaper, paused, night && [night.max, night.until], news && news.version, showOff && gone.map(d => [d.id, d.name, d.error]), S.offChecking, showDrops && dropping.map(d => [d.id, d.name, d.drops.count, d.drops.last, d.drops.today])]);
   if (host.dataset.sig === sig) return;
   host.dataset.sig = sig;
   // (the notes are rebuilt when what they say changes, every minute for the focus timer: a button
@@ -596,6 +597,12 @@ function renderHomeNotes() {
       h("div", { class: "note-actions" },
         h("button", { class: "btn", type: "button", text: "Cancel the timer", onclick: async () => {
           if (await callDone("cancel_sleep_timer")) toast("Sleep timer cancelled: your lights are back"); refresh(true); } }))) : null,
+    busyNow ? h("div", { class: "note card note-busy", role: "status" },
+      h("span", { class: "note-icon" }, icon("bulb")),
+      h("div", { class: "note-text" }, h("strong", { text: busyNow.text }),
+        h("span", { class: "muted", text: `${((S.data.devices || []).find(d => d.id === busyNow.light) || {}).name || "Your busy light"} is red${busyNow.source === "call" ? " while you're on a call" : ""}. Busy isn't remembered when Glowstage restarts.` })),
+      h("div", { class: "note-actions" },
+        h("button", { class: "btn", type: "button", text: "I'm free", onclick: sayFree }))) : null,
     auto ? h("div", { class: "note card", role: "status" },
       h("span", { class: "note-icon" }, icon(auto.icon)),
       h("div", { class: "note-text" }, h("strong", { text: auto.title }), h("span", { class: "muted", text: auto.text })),
@@ -949,6 +956,21 @@ async function stopCountdown(id, name) {
   refresh(true);
 }
 
+/** "I'm busy" and "I'm free" (busy.py): the light you chose for it is red, or goes back. Minutes: null (until you say you're free) or 1 to 480. */
+async function sayBusy(minutes) {
+  const r = await callRaw("set_busy", minutes === undefined ? null : minutes);
+  if (!r || r.ok === false) return toast((r && r.error) || "Couldn't do that", true);
+  refresh(true);
+  toast(minutes ? `${(r.result && r.result.text) || "Busy"}` : "Busy until you say you're free");
+}
+
+async function sayFree() {
+  const r = await callRaw("set_free");
+  if (!r || r.ok === false) return toast((r && r.error) || "Couldn't do that", true);
+  refresh(true);
+  toast("You're free");
+}
+
 async function doneCountdown(id) {
   await callDone("done_countdown", id);
   refresh(true);
@@ -1018,6 +1040,7 @@ function renderChrome() {
   $("#support").hidden = !about.repo;
   $("#version").textContent = about.version ? `Version ${about.version}` : "";
   $("#nav-live").hidden = !S.data.show;
+  $("#hue-scenes").hidden = !(S.data.hubs || []).some(x => x.kind === "hue");     // (only with a Hue bridge: Import Hue scenes)
   $("#nav-badge").hidden = !(S.data.devices.some(d => d.paired === false && !d.hidden) || (S.data.hubs || []).some(x => x.paired === false));
 }
 
@@ -1770,6 +1793,75 @@ function openFromCode() {
   });
   show(false);
   setTimeout(() => box.focus(), 30);
+}
+
+/** Presets page → Import Hue scenes: the scenes on your Hue bridge (made in the Hue app) to tick; each becomes a
+ *  preset that sets only the lights the scene has. Only your own bridge is asked (huescenes.py). */
+async function openHueScenes() {
+  const bridges = (S.data.hubs || []).filter(x => x.kind === "hue");
+  if (!bridges.length) return toast("Add your Hue bridge in Setup first.", false, { label: "Setup", run: () => go("setup") });
+  if (!bridges.some(x => x.paired)) return toast("Pair your Hue bridge first: press its link button, then Pair in Setup.", false, { label: "Setup", run: () => go("setup") });
+  const boxes = new Map();
+  let scenes = [];
+  const body = h("div", { class: "hue-scenes" }, h("p", { class: "hint", role: "status", text: "Asking your Hue bridge for its scenes…" }));
+  openModal({
+    title: "Import Hue scenes",
+    body, ok: "Import",
+    onOk: async () => {
+      const ids = scenes.map(s => s.id).filter(id => boxes.has(id) && boxes.get(id).checked);
+      if (!ids.length) return "Tick at least one scene.";
+      const r = await callRaw("import_hue_scenes", ids);
+      if (!r || r.ok === false) return (r && r.error) || "That didn't work";
+      const names = r.result.names;
+      refresh(true);
+      toast(names.length === 1 ? `Added the preset ${names[0]}` : `Added ${names.length} presets: ${names.slice(0, 2).join(", ")}${names.length > 2 ? ` and ${names.length - 2} more` : ""}`);
+      return true;
+    },
+  });
+  $("#modal-ok").disabled = true;
+  const seq = modalSeq;
+  const r = await callRaw("hue_scenes");
+  if (seq !== modalSeq) return;                                // (closed, or another window opened, while the bridge answered)
+  if (!r || r.ok === false) {
+    fill(body, h("p", { class: "hint", role: "alert", text: (r && r.error) || "That didn't work" }));
+    return;
+  }
+  scenes = r.result.scenes;
+  const sync = () => {
+    const n = [...boxes.values()].filter(b => b.checked).length;
+    $("#modal-ok").disabled = n === 0;
+    $("#hue-count").textContent = n ? `${n} ${n === 1 ? "scene" : "scenes"} ticked.` : "Tick the scenes you want.";
+  };
+  const setAll = on => { for (const box of boxes.values()) if (!box.disabled) box.checked = on; sync(); };
+  const row = s => {
+    const here = s.lights > 0;
+    const label = s.room ? `${s.name}, ${s.room}` : s.name;
+    const box = h("input", { type: "checkbox", class: "switch", "aria-label": label, disabled: !here, onchange: sync });
+    boxes.set(s.id, box);
+    const where = [s.room, s.bridge, here ? nLights(s.lights) : "none of its lights are in Glowstage", s.off ? "switches them off" : ""].filter(Boolean).join(" · ");
+    return h("label", { class: "check-row" }, h("span", { class: "check-text" },
+      h("span", { class: "check-name", text: s.name }),
+      s.colors.length ? codeStrip(s.colors.map(color => ({ w: 1, off: false, mode: "color", color }))) : null,
+      h("span", { class: "muted", text: where }),
+      s.skipped.length ? h("span", { class: "muted", text: `Left out, not in Glowstage: ${s.skipped.slice(0, 3).join(", ")}${s.skipped.length > 3 ? ` and ${s.skipped.length - 3} more` : ""}` }) : null,
+      s.renamed && here ? h("span", { class: "muted", text: `Saved as ${s.preset}: you have a preset with that name` }) : null), box);
+  };
+  const extra = (r.result.problems || []).map(p => h("p", { class: "hint", role: "status", text: p }));
+  if (!scenes.length) {
+    fill(body, h("p", { class: "hint", text: "Your Hue bridge has no scenes yet. Make some in the Hue app, then come back." }), extra);
+    return;
+  }
+  fill(body,
+    h("p", { class: "hint", text: "Each scene you tick becomes a preset that sets just the lights it has. Nothing you have is saved over." }),
+    h("div", { class: "pick-group" }, h("span", { class: "field-label", text: "Scenes" }),
+      h("span", { class: "pick-all" },
+        h("button", { class: "btn btn-quiet", type: "button", text: "All", "aria-label": "Tick every scene", onclick: () => setAll(true) }),
+        h("button", { class: "btn btn-quiet", type: "button", text: "None", "aria-label": "Tick no scene", onclick: () => setAll(false) }))),
+    h("div", { class: "cycle-list" }, h("div", { class: "check-list" }, scenes.map(row))),
+    h("p", { class: "hint", id: "hue-count", role: "status", style: "margin-top:12px" }),
+    extra);
+  sync();
+  setTimeout(() => { const first = [...boxes.values()].find(b => !b.disabled); if (first) first.focus(); }, 30);
 }
 
 function renderQuickPresets() {
@@ -4250,6 +4342,7 @@ function bindStatic() {
   $("#from-code").addEventListener("click", openFromCode);
   $("#take-turns").addEventListener("click", openCycle);
   $("#from-picture").addEventListener("click", fromPicture);
+  $("#hue-scenes").addEventListener("click", openHueScenes);
   $("#show-start").addEventListener("click", toggleShow);
   $("#show-lights").addEventListener("click", openShowLights);
   bindSlider($("#show-intensity"), "__intensity", v => {
@@ -4367,6 +4460,10 @@ function searchItems() {
   const timers = (d.countdown && d.countdown.items) || [];
   if (timers.some(c => c.state === "ringing")) add(0, "Done: stop the countdown ringing", () => doneCountdown());
   if (timers.some(c => c.state === "running")) add(0, "Stop the countdown", () => stopCountdown(null, ""));
+  add(0, "I'm busy", () => sayBusy(null), "busy do not disturb door light red meeting work focus office home");
+  add(0, "Busy for 30 minutes", () => sayBusy(30), "busy do not disturb door light red meeting work");
+  add(0, "Busy for an hour", () => sayBusy(60), "busy do not disturb door light red meeting work");
+  add(0, "I'm free", sayFree, "free not busy available door light green");
   add(0, "Breathe with your lights", openBreathe, "breathe breathing calm relax box 4-7-8 478 meditation exercise anxiety");
   if (d.breathe && d.breathe.phase !== "done") add(0, "Stop the breathing exercise", stopBreathe);
   if (d.autoPaused) add(0, "Resume automatic looks", resumeAutomatic);
@@ -4561,6 +4658,10 @@ async function runCommand(a, label) {
       refresh(true);
       return toast(`Countdown started: ${a.label ? a.label + ", " : ""}${Commands.minutesText(a.minutes)}`);
     }
+    case "busy":
+      return sayBusy(a.minutes);
+    case "free":
+      return sayFree();
     case "countdownStop": {
       const items = (S.data.countdown && S.data.countdown.items) || [];
       if (!items.length) return toast("No countdown is running");

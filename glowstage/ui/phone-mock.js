@@ -13,6 +13,7 @@
      idledim        the PC's lights are dimmed for being idle (the line at the top, with Bring them back)
      next           a schedule is due within 2 hours (Skip the next one, then Undo skip)
      drops          a light keeps dropping off (a line, advice is on the PC)
+     busy           you are busy until half an hour from now (the Busy button is on); busy=call: because you're on a call; busy=nolight: no light is chosen for it
      internet       the PC's internet is down (a line)
      rain           rain is on the way (a line)
      soundproblem   Sound alerts is on, but the microphone isn't there
@@ -70,6 +71,7 @@
     breathe: has("breathe") ? { pattern: "calm", minutes: 3, until: now() + 140 } : null, breatheLast: { pattern: "calm", minutes: 3 },
     sleep: has("sleep") ? { until: now() + 25 * 60 } : null,
     sound: { on: false, last: "Doorbell, 21:04" },
+    busy: { said: has("busy") && !/[?&]busy=call/.test(location.search) ? "busy" : "", until: now() + 30 * 60, call: /[?&]busy=call/.test(location.search), light: !/[?&]busy=nolight/.test(location.search) },
     paused: FLAGS.paused ? now() + 45 * 60 : 0, night: FLAGS.night, idledim: FLAGS.idledim, skipped: false,
     countdowns: [], serial: 0,
     changes: [{ what: "Discord wants your attention", by: "Program flash", at: now() - 12 * 60, kind: "pulse", lights: ["Desk strip"] },
@@ -139,6 +141,13 @@
     if (FLAGS.rain) out.push({ id: "rain", text: "Rain expected around 17:45", action: "" });
     return out.slice(0, 4);
   };
+  const busyState = () => {
+    const b = S.busy, kind = !b.light ? "" : b.said === "busy" ? "busy" : b.said === "free" ? "free" : b.call && b.said === "" ? "busy" : "";
+    const source = kind === "busy" ? (b.said === "busy" ? "you" : "call") : kind === "free" ? "you" : "";
+    const until = kind === "busy" && source === "you" && b.until ? b.until : 0;
+    return { on: b.light, light: b.light ? "wled:1" : "", state: kind, source, until, call: b.call, free: false,
+      text: kind === "free" ? "Free" : kind === "busy" ? (source === "call" ? "Busy: on a call" : until ? `Busy until ${hhmm(until)}` : "Busy") : "", shown: kind === "busy" };
+  };
   const state = () => {
     if (S.sleep && S.sleep.until <= now()) { lights.forEach(l => { if (l.online) l.on = false; }); S.sleep = null; }
     if (S.paused && S.paused <= now()) S.paused = 0;
@@ -155,6 +164,7 @@
       looks: looks.map(([id, name, colors]) => ({ id, name, colors })),
       focus: focusState(), breathe: breatheState(), countdown: countdownState(),
       sound: { on: S.sound.on, last: S.sound.last, problem: S.sound.on && FLAGS.soundproblem ? "The microphone isn't there" : "" },
+      busy: busyState(),
       sleep: S.sleep ? { until: S.sleep.until } : null, canUndo: S.undo.length > 0, canRedo: S.redo.length > 0,
       lastChange: last ? { what: last.what, by: last.by, at: last.at, ...(last.kind ? { kind: last.kind, lights: last.lights } : {}) } : null, notes: notes(), now: now(), colorblind: FLAGS.colorblind };
   };
@@ -222,6 +232,15 @@
     },
     findme: () => note("Find me: the lights pulsed", "pulse"),     // (a pulse: told in the list, nothing to undo)
     soundalerts: r => { S.sound.on = !!r.on; },
+    busy: r => {       // (busy.py: busy for some minutes or until you say so, free, or one button for the two; it is no step of Undo)
+      if (!["busy", "free", "toggle"].includes(r.action)) fail("Unknown busy action");
+      if (!S.busy.light) fail("Choose a light for busy first (Setup, Automatic)");
+      const busy = busyState().state === "busy";
+      if (r.action === "free" || (r.action === "toggle" && busy)) { S.busy.said = "free"; return; }
+      const m = r.minutes === undefined || r.minutes === null ? null : r.minutes;
+      if (m !== null && (!Number.isInteger(m) || m < 1 || m > 480)) fail("Choose between 1 and 480 minutes");
+      S.busy.said = "busy"; S.busy.until = m ? now() + m * 60 : 0;
+    },
     pause: r => {
       if (!["hour", "tomorrow"].includes(r.for)) fail("Pause for an hour or until tomorrow");
       S.paused = r.for === "hour" ? now() + 3600 : now() + 10 * 3600;

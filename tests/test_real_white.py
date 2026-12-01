@@ -682,5 +682,61 @@ class WhiteSettingApi(unittest.TestCase):
         self.assertTrue(lamp.use_white)
 
 
+class WhiteSettingSendsOnlySteadyColors(unittest.TestCase):
+    """Switching "Use the white LEDs" sends a plain color again so the change shows. A light's own effect
+    would start over from the beginning, and an off light has no white to change: those are left alone."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from glowstage.config import Config
+        from glowstage.manager import DeviceManager
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.config = Config(Path(self.tmp.name) / "config.json")
+        self.m = DeviceManager(self.config)
+        self.got = {}
+
+        class Lamp(Device):
+            kind = "dummy"
+            white_range = (2200, 6500)
+
+            def __init__(me, dev_id):
+                super().__init__(dev_id, dev_id)
+                me.online = True
+
+            def apply(me, state):
+                self.got.setdefault(me.id, []).append(state)
+
+        self.Lamp = Lamp
+        self.addCleanup(self.close)
+
+    def close(self):
+        self.m._stop.set()
+        with self.config.lock:
+            self.config.closed = True
+        self.tmp.cleanup()
+
+    def settle(self):
+        for w in list(self.m.workers.values()):
+            wait_for(lambda: not w.busy)
+
+    def test_a_steady_color_is_sent_again_and_the_rest_is_not(self):
+        looks = {"color": {"on": True, "mode": "color", "color": "#ffb46b"},
+                 "native": {"on": True, "mode": "native", "native": "Aurora"},
+                 "effect": {"on": True, "mode": "effect", "effect": "rainbow"},
+                 "pulse": {"on": True, "mode": "color", "color": "#ffb46b", "pulse": 50},
+                 "off": {"on": False, "mode": "color", "color": "#ffb46b"}}
+        for name, look in looks.items():
+            self.m._register(self.Lamp(name))
+            self.m.states[name] = LightState.from_dict(look)
+        self.settle()
+        self.got.clear()
+        self.m.set_white_leds(False)
+        self.settle()
+        self.assertEqual(sorted(self.got), ["color"])
+        self.assertFalse(self.m.devices["color"].use_white)
+        self.assertTrue(all(not d.use_white for d in self.m.devices.values()))     # (every light still gets the setting)
+
+
 if __name__ == "__main__":
     unittest.main()

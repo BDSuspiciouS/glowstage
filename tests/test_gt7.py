@@ -184,6 +184,17 @@ class FakeSocket:
         self.closed = True
 
 
+class IdleSocket(FakeSocket):
+    """For a listener that runs in its own thread: with nothing to hand out it waits a little before it times
+    out, as a real socket does. Without the wait the reader spins, and every other thread (the test's own)
+    has to fight it for the interpreter."""
+
+    def recvfrom(self, n):
+        if not self.packets:
+            time.sleep(0.02)
+        return super().recvfrom(n)
+
+
 class Clock:
     def __init__(self, t=100.0):
         self.t = t
@@ -333,7 +344,7 @@ class TheListener(unittest.TestCase):
         self.assertFalse(s.snapshot(100.5)["limiter"])
 
     def test_start_hands_the_address_on_and_stop_lets_go(self):
-        lis = RacingListener(clock=Clock(), make_socket=lambda port: FakeSocket(), gt7_socket=lambda port: FakeSocket(),
+        lis = RacingListener(clock=Clock(), make_socket=lambda port: IdleSocket(), gt7_socket=lambda port: IdleSocket(),
                              sim_opener=lambda name: None)
         lis.start(gt7_address=CONSOLE)
         self.assertEqual(lis.gt7.address, CONSOLE)
@@ -354,8 +365,8 @@ class TheSettings(unittest.TestCase):
             p.start()
         self.g = games.Games(Config(Path(self.tmp.name) / "config.json"), lambda: None)
         self.sockets = []
-        self.g.racing.make_socket = lambda port: self.sockets.append(port) or FakeSocket()
-        self.g.racing.gt7.make_socket = lambda port: self.sockets.append(port) or FakeSocket()
+        self.g.racing.make_socket = lambda port: self.sockets.append(port) or IdleSocket()
+        self.g.racing.gt7.make_socket = lambda port: self.sockets.append(port) or IdleSocket()
         self.g.racing.sim.opener = lambda name: None
 
     def tearDown(self):

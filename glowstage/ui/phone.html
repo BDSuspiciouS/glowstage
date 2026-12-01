@@ -216,6 +216,14 @@
     <button class="btn" id="show" type="button">Start the light show</button>
   </section>
   <section>
+    <h2>Busy</h2>
+    <div class="sound-row">
+      <span class="name" id="busy-name">I'm busy</span>
+      <button class="switch" id="busy" type="button" role="switch" aria-checked="false" aria-labelledby="busy-name"></button>
+    </div>
+    <p class="hint" id="busy-note" aria-live="polite"></p>
+  </section>
+  <section>
     <h2>Sound alerts</h2>
     <div class="sound-row">
       <span class="name" id="sound-name">Sound alerts</span>
@@ -297,7 +305,7 @@ const $ = id => document.getElementById(id);
 let state = null, busyUntil = 0, breatheMinutes = 0;
 let seq = 0, pollBusy = false, pollCtl = null, pollTimer = 0, fails = 0;   // (seq: bumped by every action, so a slow poll can't overwrite it)
 const pending = new Set();                        // (the actions that are on their way: a second tap is ignored)
-const ONCE = new Set(["show", "undo", "redo", "pause", "focus", "countdown", "findme", "power", "soundalerts", "breathe", "sleep", "save", "note"]);
+const ONCE = new Set(["show", "undo", "redo", "pause", "focus", "countdown", "findme", "power", "soundalerts", "busy", "breathe", "sleep", "save", "note"]);
 const NETDOWN = "Can't reach Glowstage. Is the PC on, and your phone on the same Wi-Fi?";
 const rows = {};                                  // the group and light rows, by "group:pc" / "light:id"
 
@@ -624,6 +632,12 @@ function render(s) {
       return b;
     }));
   }
+  const busy = s.busy || { on: false, state: "", text: "" };       // (the light by your door: red while you're busy)
+  $("busy").setAttribute("aria-checked", String(busy.state === "busy"));
+  $("busy").disabled = !busy.on;
+  setText($("busy-note"), !busy.on ? "Choose the light that shows it in Setup on the PC."
+    : busy.state === "busy" ? `${busy.text}. Tap to say you're free.` : busy.state === "free" ? "You're free. Tap to say you're busy."
+    : "Tap to say you're busy: the light by your door turns red.");
   $("sound").setAttribute("aria-checked", String(s.sound.on));
   const heard = s.sound.last ? `Last heard: ${s.sound.last}.` : "";
   const idle = s.sound.on ? "Listening. Your lights pulse for a doorbell, a smoke alarm and more."
@@ -842,6 +856,7 @@ $("photo-undo").onclick = async () => {
 };
 $("power").onclick = () => state && act({ do: "power", on: !((state.free === undefined ? state.on : state.free) > 0) });
 $("show").onclick = () => act({ do: "show" });
+$("busy").onclick = () => state && act({ do: "busy", action: "toggle" });
 $("sound").onclick = () => act({ do: "soundalerts", on: $("sound").getAttribute("aria-checked") !== "true" });
 $("find").onclick = () => act({ do: "findme" });
 $("last-change").onclick = () => { if ($("changes").hidden) openChanges(); else { closeChanges(); $("last-change").focus(); } };

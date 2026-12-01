@@ -8,6 +8,7 @@ import socket
 import threading
 import time
 import unittest
+from unittest import mock
 
 from glowstage.devices import govee
 from glowstage.devices.registry import Found
@@ -158,7 +159,7 @@ class TestDiscovery(GoveeTestCase):
     def test_probe_unreachable(self):
         light = self.fake(status=None, scan_reply=None)
         driver = govee.Driver(self.listener, scan_port=light.port, control_port=light.port)
-        with self.assertRaises(ValueError) as ctx:
+        with mock.patch.object(govee, "PROBE_WAIT", 0.3), self.assertRaises(ValueError) as ctx:     # (a light that is not there takes 2 s to give up: no need to wait that long to see it does)
             driver.probe({"host": "127.0.0.1"})
         self.assertIn("LAN Control", str(ctx.exception))
         with self.assertRaises(ValueError):
@@ -234,7 +235,7 @@ class TestStatus(GoveeTestCase):
     def test_connect_without_answer_fails(self):
         light = self.fake(status=None)
         dev = self.device(light)
-        with self.assertRaises(TimeoutError):
+        with mock.patch.object(govee, "CONNECT_WAIT", 0.3), self.assertRaises(TimeoutError):      # (it gives up after 1.5 s: no need to wait that long)
             dev.connect()
         self.assertFalse(dev.online)
 

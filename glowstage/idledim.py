@@ -308,10 +308,10 @@ class IdleDim:
         return out
 
     def _covered(self, dev_id: str) -> bool:
-        """The light shows something that keeps its color: the muted microphone, no internet, rain, a program's pulse or glow,
+        """The light shows something that keeps its color: the muted microphone, busy, no internet, rain, a program's pulse or glow,
         a flash for Find a light, a Balance test color."""
         m = self.manager
-        painted = {m.micmute.painted, m.netwatch.painted, m.rainwatch.painted, m.battery.painted}
+        painted = {m.micmute.painted, m.busy.painted, m.netwatch.painted, m.rainwatch.painted, m.battery.painted}
         return (dev_id in painted or dev_id in m.attention.painted or dev_id in m._identifying
                 or dev_id in getattr(m, "_white", {}))
 

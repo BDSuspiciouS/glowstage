@@ -267,6 +267,26 @@ def mic_mute(c: Ctx):
         return item("mic_mute", "Muted microphone", text[0].upper() + text[1:] + ".", "mic-mute")
 
 
+def busy_light(c: Ctx):
+    """The busy light (busy.py): when a light is chosen for it, and while you are busy, or the call option is on."""
+    b = getattr(c.m, "busy", None)
+    light = c.s.get("busy_light")
+    if b is None or not isinstance(light, str) or light not in c.m.devices:
+        return None
+    d = b.describe()
+    name = _light(c.m, light)
+    parts = []
+    if d["state"] == "busy":
+        parts.append(f"{d['text']}: {name} is red")
+    elif d["state"] == "free" and c.s.get("busy_free"):
+        parts.append(f"You're free: {name} is a soft green")
+    if c.s.get("busy_call"):
+        parts.append(f"{name} turns red while you're on a call (a camera or microphone in use)")
+    if parts:
+        text = ". ".join(parts) + "."
+        return item("busy", "Busy light", text, "busy")
+
+
 def internet_down(c: Ctx):
     if c.s.get("net_watch"):
         return item("net_watch", "Internet is down", f"{_light(c.m, c.s.get('net_watch_light'))} turns a dim warning color while the PC has no internet.",
@@ -488,7 +508,7 @@ ITEMS = (countdown, focus, sleep_timer, waking, breathe, cycle, wallpaper, light
          games, full_screen_look("auto_game", "A game in full screen", "a game is full screen"),
          full_screen_look("auto_video", "A video in full screen", "a video is full screen"),
          full_screen_look("auto_call", "A call", "your camera or microphone is on"),
-         on_air, obs_scenes, app_looks, music, stepping_away, idle_dim, on_battery, attention, sounds, clapping, mic_mute, internet_down, rain_on_the_way, lock_keys,
+         on_air, obs_scenes, app_looks, music, stepping_away, idle_dim, on_battery, attention, sounds, clapping, mic_mute, busy_light, internet_down, rain_on_the_way, lock_keys,
          volume_keys, timer_keys, game_keys, hotkey_glow,
          schedules, wake_up, night_limit, quiet_hours, ok_to_wake, break_reminders, presence, new_year,
          phone, home_assistant, hotkeys, updates)

@@ -5,6 +5,7 @@ import numpy as np
 
 from glowstage.effects import EFFECTS, SUN_GLOW
 from glowstage.state import LightState
+from tests.parallel import pmap
 
 LOOKS = ("fireflies", "rain", "plasma", "sunset")
 FPS = 30
@@ -37,6 +38,18 @@ def moved(fx, speed, **kw):
     """How much a light's picture changes in half a second: a measure of the pace."""
     a = frames(fx, 20, n=100, speed=speed, mem={"seed": 7}, **kw)
     return np.abs(a[15:] - a[:-15]).mean()
+
+
+def _moved(job) -> float:
+    """moved() for one look and speed, worked out in a helper process (see tests.parallel)."""
+    return float(moved(*job))
+
+
+def _biggest_jump(job) -> float:
+    """The biggest change between two frames of 30 s of one look, worked out in a helper process (see tests.parallel)."""
+    fx, ctx, speed, n = job
+    a = frames(fx, 30, n=n, speed=speed, ctx=ctx, mem={"seed": 7})
+    return float(np.abs(np.diff(a, axis=0)).max())
 
 
 class Basics(unittest.TestCase):
@@ -88,14 +101,10 @@ class Basics(unittest.TestCase):
     def test_no_jumps_between_frames(self):
         """Never a flash: even the quickest picture changes gently from one frame to the next."""
         worst = {}
-        for fx in LOOKS:
-            for ctx in ({}, STAGE):
-                for speed in (1, 50, 100):
-                    for n in (1, 8, 60, 300):
-                        a = frames(fx, 30, n=n, speed=speed, ctx=ctx, mem={"seed": 7})
-                        jump = float(np.abs(np.diff(a, axis=0)).max())
-                        worst[fx] = max(worst.get(fx, 0), jump)
-                        self.assertLessEqual(jump, MAX_JUMP, (fx, bool(ctx), speed, n))
+        jobs = [(fx, ctx, speed, n) for fx in LOOKS for ctx in ({}, STAGE) for speed in (1, 50, 100) for n in (1, 8, 60, 300)]
+        for (fx, ctx, speed, n), jump in zip(jobs, pmap(_biggest_jump, jobs)):
+            worst[fx] = max(worst.get(fx, 0), jump)
+            self.assertLessEqual(jump, MAX_JUMP, (fx, bool(ctx), speed, n))
         print("brightest change between two frames:", {k: round(v) for k, v in worst.items()})
 
     def test_the_whole_room_shares_the_run_seed(self):
@@ -115,9 +124,11 @@ class Basics(unittest.TestCase):
             self.assertFalse(np.array_equal(one(fx, 20.0, 60, a), one(fx, 20.0, 60, c)), fx)
 
     def test_speed_sets_the_pace(self):
+        pace = dict(zip([(fx, speed) for fx in LOOKS for speed in (1, 50, 100)],
+                        pmap(_moved, [(fx, speed) for fx in LOOKS for speed in (1, 50, 100)])))
         for fx in LOOKS:
-            self.assertLess(moved(fx, 1), moved(fx, 50), fx)
-            self.assertLess(moved(fx, 50), moved(fx, 100), fx)
+            self.assertLess(pace[fx, 1], pace[fx, 50], fx)
+            self.assertLess(pace[fx, 50], pace[fx, 100], fx)
 
 
 class FirefliesTest(unittest.TestCase):

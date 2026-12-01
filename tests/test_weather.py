@@ -6,6 +6,7 @@ from glowstage import weather
 from glowstage.effects import EFFECTS, Effect
 from glowstage.state import LightState
 from glowstage.weather import Weather
+from tests.parallel import pmap
 
 LOOK = EFFECTS["weather"]
 FPS = 30
@@ -234,6 +235,21 @@ def sample(kind, day=True, temp=12.0):
     return {"kind": kind, "words": kind, "temp": temp, "day": day, "cloud": 50.0, "rain": 0.0, "wind": 0.0}
 
 
+def _flash_starts(job) -> list:
+    """The frames where a flash starts in a minute of one kind of weather, worked out in a helper process
+    (see tests.parallel)."""
+    kind, fps = job
+    out = np.array([LOOK.render(i / 100, 3, LightState(speed=100), mem, {"weather": sample(kind), "fps": fps})
+                    for mem in [{}] for i in range(100 * 60)], float)
+    lum = out.sum(axis=2).mean(axis=1)
+    jump = np.where(np.diff(lum) > 60)[0]
+    starts = []
+    for j in jump:      # a flash is a rise after calm: merge the rises of one flash (within 0.05 s)
+        if not starts or j - starts[-1] > 5:
+            starts.append(int(j))
+    return starts
+
+
 class Colors(unittest.TestCase):
     def test_it_is_an_ordinary_look(self):
         self.assertIsInstance(LOOK, Effect)
@@ -303,22 +319,14 @@ class Colors(unittest.TestCase):
 
     def test_nothing_ever_flashes_faster_than_three_a_second(self):
         """Only the thunderstorm flashes at all; count the frames that jump up in brightness, in any second."""
-        for kind in weather.KINDS:
-            for fps in (100, 5):        # (a light that updates slowly is shown a held flash instead)
-                out = np.array([LOOK.render(i / 100, 3, LightState(speed=100), mem, {"weather": sample(kind), "fps": fps})
-                                for mem in [{}] for i in range(100 * 60)], float)
-                lum = out.sum(axis=2).mean(axis=1)
-                jump = np.where(np.diff(lum) > 60)[0]
-                starts = []
-                for j in jump:      # a flash is a rise after calm: merge the rises of one flash (within 0.05 s)
-                    if not starts or j - starts[-1] > 5:
-                        starts.append(j)
-                for s in starts:
-                    self.assertLessEqual(sum(1 for o in starts if 0 <= o - s < 100), 3, (kind, fps))
-                if kind != "storm":
-                    self.assertEqual(len(starts), 0, (kind, fps))
-                else:
-                    self.assertGreater(len(starts), 3)      # (the storm does strike)
+        jobs = [(kind, fps) for kind in weather.KINDS for fps in (100, 5)]     # (a light that updates slowly is shown a held flash instead)
+        for (kind, fps), starts in zip(jobs, pmap(_flash_starts, jobs)):
+            for s in starts:
+                self.assertLessEqual(sum(1 for o in starts if 0 <= o - s < 100), 3, (kind, fps))
+            if kind != "storm":
+                self.assertEqual(len(starts), 0, (kind, fps))
+            else:
+                self.assertGreater(len(starts), 3)      # (the storm does strike)
 
 
 if __name__ == "__main__":

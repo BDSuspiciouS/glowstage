@@ -29,7 +29,7 @@ const element = id => {
 const els = {};
 const document = {
   getElementById: id => els[id] || (els[id] = element(id)), createElement: () => element("new"), addEventListener() {},
-  hidden: false, activeElement: null, body: element("body"), head: { append(s) { if (s.src === "phone-mock.js") { try { vm.runInContext(fs.readFileSync(require("path").join(require("path").dirname(file), "phone-mock.js"), "utf8"), ctx); } catch (e) { out.crash = String(e); } setTimeout(() => s.onload && s.onload(), 0); } } },
+  hidden: false, activeElement: null, body: element("body"), head: { append(s) { if (s.src === "phone-mock.js") { try { vm.runInContext(fs.readFileSync(require("path").join(require("path").dirname(file), "phone-mock.js"), "utf8"), ctx); } catch (e) { out.crash = String(e); } timeout(() => s.onload && s.onload(), 0); } } },
 };
 const history = { replaceState(_s, _t, path) { out.replaced.push(path); loc.search = new URL(path, "http://127.0.0.1:8000").search; } };
 const state = { show: !!process.env.SHOW_RUNNING, on: 0, count: 0, free: 0, brightness: 0, presets: [], active: "", groups: [], lights: [], looks: [], current: {}, notes: [], now: 0,
@@ -42,16 +42,32 @@ const fetch = async (path, init = {}) => {
   const answer = body ? { ok: true, state } : state;       // (Glowstage answers a state request with the state itself)
   return { status: ok ? 200 : 400, ok, json: async () => (ok ? answer :{ ok: false, error: "There's no such preset" }) };
 };
-const ctx = { location: loc, history, document, fetch, console, URLSearchParams, URL, AbortController, setTimeout, clearTimeout, setInterval: () => 0,
+// The run lasts 400 ms, long enough for everything the page sets going to happen. But once nothing is left that
+// could still happen inside that time (no timer of the page, or of the sample backend's wait, under 400 ms is
+// pending), the answer is the one it would be at 400 ms, so the run ends then. Timers of 400 ms or more could not
+// have gone off in time and are not waited for.
+const RUN_FOR = 400;
+const pending = new Set();
+const quiet = () => { if (!pending.size) finish(); };
+const timeout = (fn, ms, ...args) => {
+  const delay = Number(ms) || 0;
+  const timer = setTimeout(() => { pending.delete(timer); fn(...args); setImmediate(quiet); }, delay);
+  if (delay < RUN_FOR) pending.add(timer);
+  return timer;
+};
+const untimeout = timer => { pending.delete(timer); clearTimeout(timer); setImmediate(quiet); };
+const ctx = { location: loc, history, document, fetch, console, URLSearchParams, URL, AbortController, setTimeout: timeout, clearTimeout: untimeout, setInterval: () => 0,
   clearInterval() {}, Date, JSON, Math, Object, Set, Map, Array, String, Number, Promise, Error, TypeError, encodeURIComponent, decodeURIComponent,
   RegExp, Symbol, Intl, Response, DOMException, navigator: {}, requestAnimationFrame() {}, matchMedia: () => ({ matches: false }), innerWidth: 400 };
 ctx.window = ctx;
 vm.createContext(ctx);
 try { vm.runInContext(code, ctx); } catch (e) { out.crash = String(e && e.stack || e); }
-setTimeout(() => {
+function finish() {
   out.toast = texts.toast || "";
   out.banner = texts.banner || "";
   out.search = loc.search;
   console.log(JSON.stringify(out));
   process.exit(0);
-}, 400);
+}
+setTimeout(finish, RUN_FOR);
+setImmediate(quiet);

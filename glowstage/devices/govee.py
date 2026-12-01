@@ -40,6 +40,8 @@ PAIRING = "Turn on LAN Control for the light in the Govee Home app (device setti
 LISTEN_RETRY_S = 15.0   # how long to wait before trying to bind port 4002 again after a failure
 HEARTBEAT = 8.0         # seconds between the checks on the light while it is streamed
 CHECK_WAIT = 2.0        # ... and how long one check waits for the answer
+PROBE_WAIT = 2.0        # how long adding a light by its address waits for it to answer
+CONNECT_WAIT = 1.5      # how long connecting to a light waits for its first status
 
 
 def _encode(cmd: str, data: dict) -> bytes:
@@ -222,7 +224,7 @@ class GoveeDevice(Device):
 
     def connect(self) -> None:
         if self.listener.ensure():
-            status = self._request_status(1.5)
+            status = self._request_status(CONNECT_WAIT)
             if status is None:
                 raise TimeoutError(f"No answer from the Govee light at {self.host}. "
                                    "Is LAN Control switched on in the Govee Home app?")
@@ -424,7 +426,7 @@ class Driver(registry.Driver):
         unsubscribe = self.listener.subscribe(on_datagram)
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-                deadline = time.monotonic() + 2.0
+                deadline = time.monotonic() + PROBE_WAIT
                 next_send = 0.0
                 while time.monotonic() < deadline and not scan_hit:
                     if time.monotonic() >= next_send:

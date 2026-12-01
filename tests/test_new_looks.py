@@ -7,6 +7,7 @@ import numpy as np
 
 from glowstage.effects import EFFECTS, own_colors
 from glowstage.state import LightState
+from tests.parallel import pmap
 
 LOOKS = ("matrix", "starfield", "disco_ball")
 NAMES = ["Matrix", "Starfield", "Disco ball"]
@@ -52,11 +53,9 @@ class Basics(unittest.TestCase):
                                 self.assertTrue(all(isinstance(v, int) and 0 <= v <= 255 for v in c), (fx, n, c))
 
     def test_a_long_run_stays_in_range_with_my_colors_too(self):
-        for fx in LOOKS:
-            for n in (1, 3, 30, 200):
-                for ctx in (FAST, SLOW):
-                    a = frames(fx, 90, n=n, fps=5, ctx=ctx, my_colors=MINE)
-                    self.assertTrue(((a >= 0) & (a <= 255)).all(), (fx, n))
+        jobs = [(fx, n, ctx) for fx in LOOKS for n in (1, 3, 30, 200) for ctx in (FAST, SLOW)]
+        for (fx, n, _), in_range in zip(jobs, pmap(_stays_in_range, jobs)):
+            self.assertTrue(in_range, (fx, n))
 
     def test_the_same_time_gives_the_same_colors(self):
         for fx in LOOKS:
@@ -73,27 +72,37 @@ class Basics(unittest.TestCase):
                 self.assertGreater(np.abs(np.diff(a, axis=0)).sum(), 100, (fx, n))
 
 
+def _stays_in_range(job) -> bool:
+    """Whether 90 s of a look with my colors stays between 0 and 255, worked out in a helper process (see tests.parallel)."""
+    fx, n, ctx = job
+    a = frames(fx, 90, n=n, fps=5, ctx=ctx, my_colors=MINE)
+    return bool(((a >= 0) & (a <= 255)).all())
+
+
+def _biggest_jump(job) -> float:
+    """The biggest change between two frames of frames(fx, seconds, **how), worked out in a helper process
+    (see tests.parallel)."""
+    fx, seconds, how = job
+    return float(np.abs(np.diff(frames(fx, seconds, **how), axis=0)).max())
+
+
 class Smooth(unittest.TestCase):
     def test_nothing_jumps_between_two_frames_at_30_fps(self):
-        for fx in LOOKS:
-            for n in (1, 3, 30, 200):
-                for ctx in ({}, FAST, STAGE):
-                    for speed in (1, 50, 100):
-                        a = frames(fx, 40, n=n, speed=speed, ctx=ctx)
-                        self.assertLess(np.abs(np.diff(a, axis=0)).max(), MAX_JUMP, (fx, n, speed, bool(ctx.get("flow"))))
+        jobs = [(fx, 40, {"n": n, "speed": speed, "ctx": ctx}, (fx, n, speed, bool(ctx.get("flow"))))
+                for fx in LOOKS for n in (1, 3, 30, 200) for ctx in ({}, FAST, STAGE) for speed in (1, 50, 100)]
+        for job, jump in zip(jobs, pmap(_biggest_jump, [job[:3] for job in jobs])):
+            self.assertLess(jump, MAX_JUMP, job[3])
 
     def test_nothing_jumps_with_my_colors(self):
-        for fx in LOOKS:
-            for n in (1, 30, 200):
-                a = frames(fx, 40, n=n, my_colors=MINE)
-                self.assertLess(np.abs(np.diff(a, axis=0)).max(), MAX_JUMP, (fx, n))
+        jobs = [(fx, 40, {"n": n, "my_colors": MINE}, (fx, n)) for fx in LOOKS for n in (1, 30, 200)]
+        for job, jump in zip(jobs, pmap(_biggest_jump, [job[:3] for job in jobs])):
+            self.assertLess(jump, MAX_JUMP, job[3])
 
     def test_slow_lights_change_gently_between_their_updates(self):
-        for fx in LOOKS:
-            for n in (1, 30, 200):
-                for speed in (50, 100):
-                    a = frames(fx, 60, n=n, speed=speed, ctx=SLOW, fps=10)
-                    self.assertLess(np.abs(np.diff(a, axis=0)).max(), MAX_JUMP, (fx, n, speed))
+        jobs = [(fx, 60, {"n": n, "speed": speed, "ctx": SLOW, "fps": 10}, (fx, n, speed))
+                for fx in LOOKS for n in (1, 30, 200) for speed in (50, 100)]
+        for job, jump in zip(jobs, pmap(_biggest_jump, [job[:3] for job in jobs])):
+            self.assertLess(jump, MAX_JUMP, job[3])
 
     def test_not_more_than_a_third_of_the_brightness_changes_in_a_tenth_of_a_second(self):
         for fx in LOOKS:

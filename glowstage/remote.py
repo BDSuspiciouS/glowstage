@@ -33,8 +33,9 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 from . import effects, signals
 from .attention import telling
 from .breathe import LENGTHS, PATTERNS, pattern_id
-from .netwatch import how_long
+from .busy import clean_minutes as busy_minutes
 from .countdown import CHOICES as COUNTDOWN_CHOICES, MAX_COUNTDOWNS
+from .netwatch import how_long
 from .paths import UI_DIR
 from .devices.net import QuickHTTPServer, body_size
 
@@ -96,6 +97,7 @@ LOOKS = (
 FOCUS_ACTIONS = ("start", "skip", "stop")
 COUNTDOWN_ACTIONS = ("start", "stop", "done")
 BREATHE_ACTIONS = ("start", "stop")
+BUSY_ACTIONS = ("busy", "free", "toggle")
 FIND_COLOR = "#ff9a3c"          # "Find me": a warm amber pulse (attention.notify) to spot the PC's lights
 FIND_ROUNDS = 3
 SHORTCUTS_MAX = 4               # what Android shows when you long-press the home screen icon
@@ -474,6 +476,7 @@ class Remote:
             "countdown": {"items": (m.countdown.describe() or {}).get("items", []), "choices": list(COUNTDOWN_CHOICES),
                           "ringing": m.countdown.ringing, "full": len(m.countdown.signature()) >= MAX_COUNTDOWNS},
             "sound": self._sound(),
+            "busy": m.busy.describe(),
             "sleep": m.sleep.describe(),
             "canUndo": m.can_undo(),
             "canRedo": m.can_redo(),
@@ -617,6 +620,8 @@ class Remote:
             return self._act_focus(req)
         if what == "countdown":
             return self._act_countdown(req)
+        if what == "busy":
+            return self._act_busy(req)
         if what == "breathe":
             return self._act_breathe(req)
         if what == "soundalerts":
@@ -774,6 +779,19 @@ class Remote:
             raise ValueError("There's no such countdown")
         m.countdown.cancel(number) if what == "stop" else m.countdown.done(number)
 
+    def _act_busy(self, req: dict) -> None:
+        """"I'm busy" (for a number of minutes, or until you say you're free), "I'm free", or the phone's one button that
+        switches between the two (busy.py). It paints the busy light only: it is no change of your lights to undo."""
+        m, what = self.manager, req.get("action")
+        if what not in BUSY_ACTIONS:
+            raise ValueError("Unknown busy action")
+        if what == "free":
+            m.busy.free()
+        elif what == "toggle":
+            m.busy.toggle()
+        else:
+            m.busy.busy(req.get("minutes"))
+
     def _act_breathe(self, req: dict) -> None:
         """Start the breathing exercise (with the pattern asked for, else the last one) or stop it."""
         m, what = self.manager, req.get("action")
@@ -913,6 +931,24 @@ class Remote:
                     m.countdown.start(minutes, args[1] if len(args) == 2 else "")
                 except ValueError as e:
                     return fail(400, str(e))
+        elif action == "busy" and len(args) in (0, 1):
+            # The busy light (busy.py): /do/busy is red until /do/free, /do/busy/<minutes> (1 to 480) ends by itself.
+            # Changes only that one light, so it isn't an Undo step.
+            try:
+                minutes = None
+                if args:
+                    if number(args[0]) is None:
+                        return fail(400, "Minutes must be a number")
+                    minutes = busy_minutes(args[0])
+            except ValueError as e:
+                return fail(400, str(e))
+            if not m.busy.light_id():
+                return fail(409, "Choose a light for busy first (Setup, Automatic)")
+            m.busy.busy(minutes)
+        elif action == "free" and not args:
+            if not m.busy.light_id():
+                return fail(409, "Choose a light for busy first (Setup, Automatic)")
+            m.busy.free()
         elif action == "soundalerts" and len(args) == 1 and args[0] in ("on", "off"):
             m.soundalerts.configure({"on": args[0] == "on"})
         elif action == "flash" and len(args) in (1, 2):

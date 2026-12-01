@@ -28,13 +28,13 @@ worker and the effects engine show a state that moves (an effect, a light's own 
 the music) as its plain color (LightState.plain), and the engine draws nothing on such a light (manager.stream_targets).
 The saved look is still the effect: when the charger is back it moves again, from the same state.
 
-Signals that keep their color: the light that shows the muted microphone, no internet or rain on the way keeps its
+Signals that keep their color: the light that shows the muted microphone, busy, no internet or rain on the way keeps its
 brightness while it shows it (the ceiling is lifted from it until it lets go: asked again as soon as one of them tells
 the log, and at every look). The same goes for the low-battery light itself.
 
 The low-battery light follows netwatch.py's rules, and is the last of the overlays on a light (after the muted
-microphone, no internet and rain on the way, which keep a light they share; this one stays "painted" behind them and
-is shown the moment the one in front lets go: the manager's effective() chain asks micmute, netwatch, rainwatch and
+microphone, busy, no internet and rain on the way, which keep a light they share; this one stays "painted" behind them and
+is shown the moment the one in front lets go: the manager's effective() chain asks micmute, busy, netwatch, rainwatch and
 then this): a dim amber of its own, never above 30% of the light, and never above the light's own brightness. Which light:
 the one you picked, else the first PC light. A light that is off stays off, and one that is off line waits. A change
 made to the light meanwhile is its real state and shows at once: the amber lets go and doesn't come back until the next
@@ -228,10 +228,10 @@ class BatteryEase:
         return self.level(), self.pausing()
 
     def _exempt_ids(self) -> set[str]:
-        """The lights that keep their own brightness: they show the muted microphone, no internet, rain or the low battery
+        """The lights that keep their own brightness: they show the muted microphone, busy, no internet, rain or the low battery
         (or a program's glow, or are flashing for Find a light), and so a ceiling would hide what they say."""
         m = self.m
-        out = {m.micmute.painted, m.netwatch.painted, m.rainwatch.painted, self.painted}
+        out = {m.micmute.painted, m.busy.painted, m.netwatch.painted, m.rainwatch.painted, self.painted}
         out |= set(m.attention.painted) | set(m._identifying)
         out.discard(None)
         return out
@@ -405,7 +405,7 @@ class BatteryEase:
         return did
 
     def _takeable(self, dev_id: str) -> bool:
-        """May this light take the amber now: there, on and left to us. (When the mute, no internet or rain has it, this takes
+        """May this light take the amber now: there, on and left to us. (When the mute, busy, no internet or rain has it, this takes
         it all the same and waits behind: sending nothing, but ready the moment the one in front lets go.)"""
         m = self.m
         dev, st = m.devices.get(dev_id), m.states.get(dev_id)
@@ -414,9 +414,9 @@ class BatteryEase:
         return dev_id not in m.left_alone_ids() and dev_id not in m._identifying
 
     def _covered(self, dev_id: str) -> bool:
-        """Does something in front of this overlay hold the light (the mute, no internet or rain)?"""
+        """Does something in front of this overlay hold the light (the mute, busy, no internet or rain)?"""
         m = self.m
-        return dev_id in (m.micmute.painted, m.netwatch.painted, m.rainwatch.painted)
+        return dev_id in (m.micmute.painted, m.busy.painted, m.netwatch.painted, m.rainwatch.painted)
 
     def _refit(self, dev_id: str) -> None:
         """The light took or gave up the amber: its ceiling follows."""
@@ -441,7 +441,7 @@ class BatteryEase:
             if worker is None or st is None:
                 return False
             if self._covered(dev_id):
-                return True                         # (the mute, no internet or rain has the light: it keeps it, and gives back what's right itself)
+                return True                         # (the mute, busy, no internet or rain has the light: it keeps it, and gives back what's right itself)
             if dev_id not in getattr(m, "_white", {}):      # (its Balance window is open: the color comes when it closes)
                 worker.submit(st if color is None else self._amber(st, color), instant=True)
         return True
@@ -491,8 +491,13 @@ class BatteryEase:
             if self._stop.is_set():
                 return
             self.applied, self.plain = None, False
-            self._give_back()
-            self._fit_lights()
+            if getattr(self.m, "lights_off_for_shutdown", False):
+                # Windows is shutting down and the PC's lights were switched off for it: their looks sent back now
+                # would light them again. Nothing is left to give back (the ceiling lives only in memory).
+                self.painted, self._seen = None, None
+            else:
+                self._give_back()
+                self._fit_lights()
             self._stop.set()
         self._wake.set()
 

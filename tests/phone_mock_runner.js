@@ -3,6 +3,9 @@
 // Usage: node phone_mock_runner.js <path to phone-mock.js> <query string such as ?mock&countdownring>; prints one JSON object.
 const [file, search] = process.argv.slice(2);
 globalThis.window = globalThis;
+// (the sample backend waits 60 to 180 ms before each answer, to feel like a network; this run only reads the answers, so a short wait is none)
+const realSetTimeout = globalThis.setTimeout;
+globalThis.setTimeout = (fn, ms, ...args) => realSetTimeout(fn, ms < 250 ? 0 : ms, ...args);
 globalThis.location = { search, href: "http://localhost:8000/phone.html" + search, origin: "http://localhost:8000" };
 require(file);
 const get = async path => (await fetch(path + "?k=")).json();

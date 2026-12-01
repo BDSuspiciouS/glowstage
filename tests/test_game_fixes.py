@@ -7,7 +7,7 @@ import unittest
 
 from glowstage import elite, gt7
 from glowstage.racing import RacingListener, RacingState
-from tests.test_gt7 import CONSOLE, Clock, FakeSocket, encrypt, plain_packet
+from tests.test_gt7 import CONSOLE, Clock, IdleSocket, encrypt, plain_packet
 from tests.test_racing import LOCAL, forza
 
 
@@ -131,7 +131,7 @@ class ASwitchFlippedOffAndOn(unittest.TestCase):
             def close(self):
                 held.discard(self.port)
 
-        lis = RacingListener(make_socket=Sock, gt7_socket=lambda port: FakeSocket(), sim_opener=lambda name: None)
+        lis = RacingListener(make_socket=Sock, gt7_socket=lambda port: IdleSocket(), sim_opener=lambda name: None)
         lis.start()
         time.sleep(0.1)
         lis.stop()

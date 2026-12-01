@@ -6,6 +6,7 @@ import re
 from dataclasses import asdict, dataclass, field, fields
 
 MODES = ("color", "effect", "native")
+STILL_LOOKS = ("my_keyboard",)      # effects that are drawn but never move (on battery they stay as they are: battery.py)
 
 
 @dataclass
@@ -61,8 +62,9 @@ class LightState:
 
     @property
     def moves(self) -> bool:
-        """A look that moves by itself: an effect, a light's own effect, or a color that pulses with the music."""
-        return self.on and (self.mode in ("effect", "native") or self.pulse > 0)
+        """A look that moves by itself: an effect, a light's own effect, or a color that pulses with the music.
+        A look that is drawn but holds still (the keys you painted: "my_keyboard") doesn't."""
+        return self.on and ((self.mode == "effect" and self.effect not in STILL_LOOKS) or self.mode == "native" or self.pulse > 0)
 
     def plain(self) -> "LightState":
         """The same light as one steady color (its own color), for when moving looks pause (battery.py). Not moving: itself."""

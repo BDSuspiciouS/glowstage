@@ -547,6 +547,8 @@ body.cb .note-ringing { border-left-width: 9px; }
 .code-run { min-width: 6px; box-shadow: inset 1px 0 0 var(--ring-soft); }
 .code-run:first-child { box-shadow: none; }
 .code-note { margin-top: 10px; }
+/* Import Hue scenes: a small strip of the scene's colors under its name */
+.hue-scenes .code-strip { height: 12px; width: 140px; max-width: 100%; margin: 4px 0 3px; border-radius: 6px; }
 .countdown-clock { font-variant-numeric: tabular-nums; }
 /* the Countdown window: room between the intro, the field names and what they name (as in the Sleep and Focus timer windows) */
 .dialog-label { display: block; width: auto; margin: 16px 0 6px; }

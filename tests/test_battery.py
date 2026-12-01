@@ -375,6 +375,17 @@ class PausingMovingLooks(Rig):
         self.assertEqual(self.fan.shown[-1], ("stream",))
         self.assertEqual(self.m.states["fan"].effect, "rainbow")
 
+    def test_painted_keys_stay_painted(self):
+        # (set straight in: this fake isn't a per-key keyboard, so the window wouldn't offer the look)
+        self.m.states["keys"] = self.m.states["keys"].patched({"mode": "effect", "effect": "my_keyboard"})
+        self.go(on_battery())
+        st = self.m.states["keys"]
+        self.assertFalse(st.moves)                          # (a painting holds still: nothing to pause)
+        self.assertIs(st.plain(), st)
+        self.keys.streaming = True
+        self.keys.pixel_count = self.keys.pixel_count or 4
+        self.assertIn(self.keys.id, [d.id for d, _ in self.m.stream_targets()])
+
     def test_a_color_that_pulses_with_the_music_holds_still_too(self):
         self.m.update(["keys"], {"pulse": 40})
         self.settle()
@@ -998,6 +1009,58 @@ class TheWindow(unittest.TestCase):
         for word in ("colour",):        # (US spelling in the window, like the rest)
             self.assertNotIn(word, self.part)
             self.assertNotIn(word, (SRC / "battery.py").read_text(encoding="utf-8"))
+
+
+class FindALightOnBattery(Rig):
+    """Find a light flashes a PC light white: its ceiling (or being off) must not hide that flash."""
+
+    def test_the_flash_looks_again_at_once_and_the_ceiling_comes_back_after_it(self):
+        self.s["battery_level"] = 0
+        self.b.changed()
+        self.go(on_battery())
+        self.assertEqual(self.keys.cap, 0)
+        flash = type(self.m)._flash
+        self.m._flash = lambda dev_id, seconds: None        # (the flashing itself isn't run here)
+        self.b._wake.clear()
+        self.m.identify("keys")
+        self.assertTrue(self.b._wake.is_set())              # (the thread that looks is woken at once: it doesn't wait for its next look)
+        self.b.check()
+        self.assertIsNone(self.keys.cap)                    # (a flash on a light that is off would show nothing)
+        self.assertEqual(self.fan.cap, 0)                   # (the others stay off)
+        self.b._wake.clear()
+        flash(self.m, "keys", 0)                            # (the flash is over)
+        self.assertNotIn("keys", self.m._identifying)
+        self.assertTrue(self.b._wake.is_set())
+        self.b.check()
+        self.assertEqual(self.keys.cap, 0)
+
+
+class ShuttingDown(Rig):
+    """Windows is shutting down: the PC's lights were switched off for it, and closing the app mustn't light them again."""
+
+    def test_closing_after_the_shutdown_lights_nothing(self):
+        self.go(on_battery())
+        self.assertEqual(self.keys.cap, 30)
+        self.m.lights_off_now(pc=True, room=False)
+        self.assertIn(("off",), self.keys.shown)
+        self.settle()
+        seen = {d.id: len(d.shown) for d in (self.keys, self.fan)}
+        self.b.stop()
+        self.settle()
+        self.assertEqual({d.id: len(d.shown) for d in (self.keys, self.fan)}, seen)
+        self.assertIsNone(self.b.applied)
+
+    def test_a_shutdown_that_was_called_off_lets_the_lights_come_back_as_before(self):
+        self.go(on_battery())
+        self.m.lights_off_now(pc=True, room=False)
+        self.assertTrue(self.m.lights_off_for_shutdown)
+        self.m.resume_after_shutdown_called_off()
+        self.assertFalse(self.m.lights_off_for_shutdown)
+        self.settle()
+        before = len(self.keys.shown)
+        self.b.stop()                                       # (a normal close later: the lights get their own brightness back)
+        self.settle()
+        self.assertGreater(len(self.keys.shown), before)
 
 
 class Wiring(unittest.TestCase):

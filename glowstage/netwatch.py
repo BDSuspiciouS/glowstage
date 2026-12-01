@@ -24,7 +24,8 @@ else (manager.py asks effective()). Where this goes further than micmute.py:
   - a light that is off stays off, and one that is off line waits (micmute switches an off light on,
     because a muted microphone is urgent; a dark room with the internet down isn't);
   - a light you leave alone is not used, even when you picked it (the same rule as micmute.py);
-  - the light that shows a muted microphone keeps the mute's color: the mute wins, this waits;
+  - the light that shows a muted microphone keeps the mute's color: the mute wins, this waits; so does the light that
+    shows "I'm busy" (busy.py, right behind the mute and in front of this one);
   - "Show when rain is on the way" (rainwatch.py) waits behind this one on a shared light, and comes back
     when this lets go;
   - the light show doesn't take the light away (as with the mute): while the show runs, the show plays
@@ -275,13 +276,20 @@ class NetWatch:
             log.info("Internet is down (no light can show it right now)")
             self._said = True
 
+    def _in_front(self) -> set:
+        """The lights something in front of this overlay holds: the one that shows the mute (micmute.py) and the one that
+        shows you are busy (busy.py). Neither is in the set when it holds no light."""
+        m = self.m
+        busy = getattr(m, "busy", None)
+        return {m.micmute.painted, busy.painted if busy is not None else None} - {None}
+
     def _takeable(self, dev_id: str) -> bool:
         """May this light take the color now: there, on, left to us, and nothing else holds it."""
         m = self.m
         dev, st = m.devices.get(dev_id), m.states.get(dev_id)
         if dev is None or st is None or not dev.online or not st.on:
             return False
-        if dev_id in m.left_alone_ids() or dev_id in m._identifying or dev_id == m.micmute.painted:
+        if dev_id in m.left_alone_ids() or dev_id in m._identifying or dev_id in self._in_front():
             return False
         return True
 
@@ -299,10 +307,10 @@ class NetWatch:
             worker, st = m.workers.get(dev_id), m.states.get(dev_id)
             if worker is None or st is None:
                 return False
-            if color is not None and dev_id == m.micmute.painted:
-                return False                        # (the mute is red on this light: it keeps it)
-            if color is None and dev_id == m.micmute.painted:
-                return True                         # (nothing to give back over the red: the mute lets go of it itself)
+            if color is not None and dev_id in self._in_front():
+                return False                        # (the mute is red on this light, or you are busy: they keep it)
+            if color is None and dev_id in self._in_front():
+                return True                         # (nothing to give back over the red: the mute or busy lets go of it itself)
             if dev_id not in getattr(m, "_white", {}):      # (its Balance window is open: the color comes when it closes)
                 back = st
                 if color is None:
@@ -322,7 +330,7 @@ class NetWatch:
         holder of a light makes of it (attention.py). The key overlays send a light "its state again" when
         their keys change, and the night limit sends it again under a new ceiling: for this light that has
         to be the warning (micmute.effective asks this)."""
-        if st is not None and dev_id == self.painted and st is self._seen and dev_id != self.m.micmute.painted:
+        if st is not None and dev_id == self.painted and st is self._seen and dev_id not in self._in_front():
             return self._warning(st, self.color())
         rain = getattr(self.m, "rainwatch", None)           # (the next in line: rainwatch.py, which asks attention next)
         if rain is not None:

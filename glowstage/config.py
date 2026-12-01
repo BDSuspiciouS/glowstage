@@ -127,6 +127,9 @@ DEFAULTS = {
                  "net_watch_light": "",  # ... which light (its id)
                  "rain_watch": False,    # one light turns a soft blue while rain is expected within 30 minutes (rainwatch.py)
                  "rain_watch_light": "", # ... which light (its id)
+                 "busy_light": "",       # the one light that tells the house you're busy ("" = none: busy is off; busy.py) ...
+                 "busy_free": False,     # ... shows a soft green when you say you're free (off: it goes dark)
+                 "busy_call": False,     # ... and goes busy by itself while you're on a call (a camera or microphone in use)
                  "volume_keys": False,   # the number keys of a per-key keyboard show the volume for a moment when it changes (volume.py)
                  "volume_color": "",     # ... in what color ("" = white)
                  "timer_keys": False,    # the F-keys of a per-key keyboard show how much of the focus or sleep timer is left (timerkeys.py)

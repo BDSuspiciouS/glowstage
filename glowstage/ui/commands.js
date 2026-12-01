@@ -20,6 +20,7 @@
      { type: "countdown", minutes: 1..180, label }   { type: "countdownStop" }   (the kitchen timer: "countdown 10 tea", "done")
      { type: "breathe", pattern: "calm" | "box" | "478" | null, minutes: 1 | 3 | 5 | 10 | null }   { type: "breatheStop" }
      { type: "pause", minutes: 60 | 180 | "tomorrow" }    { type: "resume" }
+     { type: "busy", minutes: null | 1..480 }   { type: "free" }   (the busy light: "busy", "busy 45", "free")
    target: { kind: "every" } (the lights that are on) | { kind: "group", name } | { kind: "light", id }
            | { kind: "scope", scope: "pc" | "room" } */
 const Commands = (() => {
@@ -180,6 +181,24 @@ const Commands = (() => {
     const label = kept.join(" ").replace(/^./, c => c.toUpperCase());
     if (label.length > 30) return null;
     return [{ label: `Countdown: ${label ? label + ", " : ""}${minutesText(m)}`, action: { type: "countdown", minutes: m, label } }];
+  }
+
+  /** "busy", "busy 45", "busy for an hour", "i'm busy", "free", "i'm free", "not busy", "stop busy": the busy light (a time of 1 to 480
+      minutes, or none: until you say you're free). Only these words and a time read as it: "busy" next to anything else is no command. */
+  function busyCommand(t) {
+    const word = t.includes("busy") ? "busy" : t.includes("free") ? "free" : "";
+    if (!word || (t.includes("busy") && t.includes("free"))) return null;
+    const others = t.filter(w => w !== word);
+    const noise = new Set(["i", "im", "am", "be", "is", "now", "for", "please", "mode", "light", "lights", "status", "start", "begin", "going", "to", "the", "my"]);
+    const flip = others.includes("not") || others.some(w => STOP_VERBS.has(w) || w === "off");
+    const kind = (word === "busy") !== flip ? "busy" : "free";
+    const left = dropArticles(others.filter(w => !noise.has(w) && !STOP_VERBS.has(w) && w !== "not" && w !== "off"));
+    if (kind === "free") return left.length ? null : [{ label: "I'm free", action: { type: "free" } }];
+    if (!left.length) return [{ label: "I'm busy", action: { type: "busy", minutes: null } }];
+    if (left.length === 1 && left[0].includes(".")) return null;       // (a bare 2.5 is not whole minutes)
+    const m = duration(left);
+    if (m === null || !Number.isInteger(m) || m < 1 || m > 480) return null;
+    return [{ label: `Busy for ${minutesText(m)}`, action: { type: "busy", minutes: m } }];
   }
 
   /** "breathe", "breathe 5", "breathe box", "breathe 4-7-8 10", "stop breathe": the breathing exercise (null: the last choice). */
@@ -361,7 +380,7 @@ const Commands = (() => {
     const isPreset = (ctx.presets || []).some(p => words(p).join(" ") === plain);
 
     let out = null;
-    for (const f of [countdownCommand, sleepCommand, focusCommand, breatheCommand, pauseCommand, showCommand]) {
+    for (const f of [countdownCommand, sleepCommand, focusCommand, breatheCommand, pauseCommand, showCommand, busyCommand]) {
       out = f(t, ctx, text);
       if (out) break;
     }
@@ -490,6 +509,8 @@ const Commands = (() => {
       words: "video film movie netflix youtube browser player fullscreen full screen look automatic cinema" },
     { name: "When your camera or microphone is on", where: "Setup · Automatic", go: "auto_call",
       words: "call meeting zoom teams webcam camera mic microphone video call look" },
+    { name: "Show when I'm busy", where: "Setup · Automatic", go: "busy",
+      words: "busy door light red green free available office home meeting call work status" },
     { name: "Show when the internet is down", where: "Setup · Automatic", go: "net-watch",
       words: "internet connection offline down network wifi wi-fi router lag disconnected outage warning light ping stream streamer gamer" },
     { name: "Show when rain is on the way", where: "Setup · Automatic", go: "rain-watch",

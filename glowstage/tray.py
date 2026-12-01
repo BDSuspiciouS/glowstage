@@ -128,6 +128,9 @@ def tray_lines(m, ids=None) -> list[str]:
         out.append(f"Breathing until {_clock(breathing['at'])}")
     if m.sleep.active:
         out.append(f"Sleep timer: lights off at {_clock(m.sleep.until)}")
+    busy = getattr(m, "busy", None)
+    if busy is not None and busy.light_id() and busy.state()[0] == "busy":
+        out.append(busy.line())
     alerts = getattr(m, "soundalerts", None)
     if alerts is not None and alerts.enabled():
         out.append(alerts.tip())
@@ -292,6 +295,7 @@ class Tray:
                                                for name in presets)))
         yield self._item("Color & looks", Menu(*self._quick_items()))
         yield self._item("Sleep timer", Menu(*self._sleep_items()))
+        yield self._item("Busy", Menu(*self._busy_items()))
         if m.cycle.active:
             yield self._item("Stop presets in turn", lambda: m.cycle.cancel())
         if m.focus.active:
@@ -371,6 +375,33 @@ class Tray:
             except ValueError:
                 pass   # no lights on: nothing to fade
         return start
+
+    def _busy_items(self):
+        """"I'm busy", for half an hour, for an hour, and "I'm free": the one light you chose for it (busy.py). Without a
+        light the entries are greyed out, and the last one says where to choose it."""
+        busy = self.app.manager.busy
+        has = lambda item: bool(busy.light_id())
+        yield self._item("I'm busy", self._busy_action(None), enabled=has)
+        yield self._item("Busy for 30 minutes", self._busy_action(30), enabled=has)
+        yield self._item("Busy for an hour", self._busy_action(60), enabled=has)
+        yield self._item("I'm free", lambda: self._say_free(), enabled=has)
+        if not busy.light_id():
+            yield Menu.SEPARATOR
+            yield self._item("Choose a light in Setup, Automatic", lambda: self.app.show_window())
+
+    def _busy_action(self, minutes):
+        def start():
+            try:
+                self.app.manager.busy.busy(minutes)
+            except ValueError:
+                pass   # no light chosen for it: the entries are greyed out, this is a click that came in between
+        return start
+
+    def _say_free(self) -> None:
+        try:
+            self.app.manager.busy.free()
+        except ValueError:
+            pass
 
     def _countdown_items(self):
         """A kitchen timer in light: 5, 10, 15 or 30 minutes (the lights pulse orange when it ends), and a way to

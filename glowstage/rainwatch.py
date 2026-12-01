@@ -34,11 +34,11 @@ doesn't come back until the next time rain is on the way); only the start of the
 Quiet hours do not hold it back: they are for what flashes by itself, and this is a steady color on a light
 that is already on.
 
-Three overlays can want one light: the muted microphone (micmute.py), no internet (netwatch.py) and this.
-The order is mute, then no internet, then rain: the one in front keeps the light and the others wait behind it
-without sending anything. This one stays "painted" while covered, so when the one in front lets go, the light
-goes to the blue (the manager's effective() chain asks micmute, then netwatch, then this), never to its own
-look in between.
+Four overlays can want one light: the muted microphone (micmute.py), "I'm busy" (busy.py), no internet
+(netwatch.py) and this. The order is mute, then busy, then no internet, then rain: the one in front keeps the
+light and the others wait behind it without sending anything. This one stays "painted" while covered, so when
+the one in front lets go, the light goes to the blue (the manager's effective() chain asks micmute, then busy,
+then netwatch, then this), never to its own look in between.
 
 It can't get stuck: switching the setting off, choosing another light, the app stopping, a forecast that
 turns dry or is no longer known all give the light back at once (switching and choosing don't wait).
@@ -362,9 +362,10 @@ class RainWatch:
         return dev_id not in m.left_alone_ids() and dev_id not in m._identifying
 
     def _covered(self, dev_id: str) -> bool:
-        """Does something in front of this overlay hold the light (the mute, or no internet)?"""
-        net = getattr(self.m, "netwatch", None)
-        return dev_id == self.m.micmute.painted or (net is not None and dev_id == net.painted)
+        """Does something in front of this overlay hold the light (the mute, busy, or no internet)?"""
+        net, busy = getattr(self.m, "netwatch", None), getattr(self.m, "busy", None)
+        return (dev_id == self.m.micmute.painted or (busy is not None and dev_id == busy.painted)
+                or (net is not None and dev_id == net.painted))
 
     def _give_back(self) -> None:
         dev_id, self.painted, self._seen = self.painted, None, None

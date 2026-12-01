@@ -5,15 +5,20 @@
    (the light shows the warning), ?netwatch=unknown Windows can't tell.
    The rain watch (a light that turns blue when rain is on the way): ?rain it is on with the Desk strip and rain is expected (the light is blue),
    ?rain=now it is raining, ?rain=dry the forecast is dry, ?rain=unknown the forecast can't be had.
+   The busy light (one light that is red while you say you're busy): ?busy it is on with the Desk strip and you are busy until half an hour from now (the
+   light is red), ?busy=call you are busy because you're on a call, ?busy=free you said you're free (soft green), ?busy=off the light is chosen and nothing is said.
    The countdown (a kitchen timer in light): ?countdown two that run (Tea and Pizza), ?countdownring one that rings and one that runs.
    The first start and the empty states:
      ?fresh       a first start: no lights found yet, no groups, schedules or looks per program, OpenRGB not installed, the welcome tour not done
      ?nolights    a search that found no lights at all (OpenRGB runs and has nothing to light)
      ?alloffline  every light has stopped answering
      ?drops       the Desk strip has dropped off 7 times today: Home's quiet note, and a row in Check my setup (?check opens it)
-     ?nopresets   every preset deleted */
+     ?nopresets   every preset deleted
+   Import Hue scenes (Presets page): ?huescenes the Hue bridge is paired and has six scenes (one with lights Glowstage doesn't have, one whose name is taken),
+   ?huescenes=none it has no scenes, ?huescenes=down it doesn't answer. Without it the bridge is not paired. */
 (() => {
   const OFFLINE = /[?&]offline\b/.test(location.search);   // ?offline: two lights stop answering
+  const HUE = (location.search.match(/[?&]huescenes=(none|down)(?=&|$)/) || [])[1] || (/[?&]huescenes(&|$)/.test(location.search) ? "yes" : "");   // ?huescenes: a paired Hue bridge with scenes
   const mockDay = ahead => {      // the day `ahead` days from today as 2026-12-24 (a "once" schedule that is still to come, or that has run)
     const d = new Date(Date.now() + ahead * 864e5);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -116,7 +121,7 @@
       { id: "wiz:a8bb50123456", kind: "wiz", group: "room", name: "Bedside lamp", online: true, error: null, pixels: 1,
         hasNative: true, label: "WiZ · color", host: "192.168.1.52", state: st({ color: "#ffb46b" }), hidden: false },
     ],
-    hubs: [{ id: "hue:001788", kind: "hue", name: "Hue bridge", host: "192.168.1.41", online: false, error: "Not paired", paired: false, lights: 1 },
+    hubs: [{ id: "hue:001788", kind: "hue", name: "Hue bridge", host: "192.168.1.41", online: !!HUE, error: HUE ? null : "Not paired", paired: !!HUE, lights: 1 },
       { id: "dmx:artnet-0", kind: "dmx", name: "Art-Net universe 0", host: "", online: true, error: null, paired: true, lights: 2,
         protocol: "artnet", universe: 0, layouts: ["RGB", "GRB", "RGBW", "DRGB", "DRGBW"],
         fixtures: [{ id: "f1", name: "Par left", start: 1, pixels: 1, layout: "DRGB" }, { id: "f2", name: "Par right", start: 5, pixels: 1, layout: "DRGB" }] }],
@@ -263,6 +268,7 @@
     battery: { present: /[?&]battery\b/.test(location.search), onBattery: /[?&]battery\b/.test(location.search), percent: /[?&]battery=low/.test(location.search) ? 12 : 64,
       text: "", active: false, shown: false },    // (?battery: a laptop on battery; ?battery=low: and the battery is low; filled in by batteryMock below)
     netWatch: { on: /[?&]netwatch/.test(location.search), light: /[?&]netwatch/.test(location.search) ? "wled:1" : "", shown: false, state: "", text: "" },    // (filled in by netWatchMock below)
+    busy: { on: false, light: "", state: "", source: "", until: 0, text: "", shown: false, call: false, free: false, choices: [30, 60] },    // (filled in by busyMock below)
     rainWatch: { on: /[?&]rain\b/.test(location.search), light: /[?&]rain\b/.test(location.search) ? "wled:1" : "", shown: false, state: "", text: "" },    // (filled in by rainWatchMock below)
     timerKeys: { on: /[?&]timerkeys\b/.test(location.search), shown: false,
       keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard" }] },
@@ -302,6 +308,7 @@
       battery_low: /[?&]battery=low/.test(location.search) ? 15 : 0, battery_low_light: "",
       net_watch: /[?&]netwatch/.test(location.search), net_watch_light: /[?&]netwatch/.test(location.search) ? "wled:1" : "",
       rain_watch: /[?&]rain\b/.test(location.search), rain_watch_light: /[?&]rain\b/.test(location.search) ? "wled:1" : "",
+      busy_light: /[?&]busy\b/.test(location.search) ? "wled:1" : "", busy_free: /[?&]busy=free/.test(location.search), busy_call: /[?&]busy=call/.test(location.search),
       volume_keys: /[?&]volume\b/.test(location.search), volume_color: "", timer_keys: /[?&]timerkeys\b/.test(location.search), hotkey_keys_glow: /[?&]hotkeyglow\b/.test(location.search),
       game_keys: /[?&]gamekeys\b/.test(location.search), game_keys_more: [], game_keys_color: "",
       attention: /[?&]attention/.test(location.search), attention_lights: "", attention_color: "#ffb000", attention_glow: false, attention_glow_light: "", attention_full_screen: true,
@@ -336,6 +343,19 @@
       text: { now: "Raining now", dry: "Dry for the next 30 minutes", unknown: "Can't tell right now", soon: "Rain expected around 17:45" }[state] || "" });
   }
   rainWatchMock();
+  // The busy light: what busy.py tells the window. Busy isn't kept across a restart, and neither is this (the address says where it starts).
+  const busySaid = { said: (location.search.match(/[?&]busy=(call|free|off)/) || [])[1] || (/[?&]busy\b/.test(location.search) ? "busy" : ""), until: Date.now() / 1000 + 30 * 60 };
+  function busyMock() {
+    const s = data.settings, b = data.busy, hhmm = t => new Date(t * 1000).toTimeString().slice(0, 5);
+    const watching = !!s.busy_light;
+    const kind = !watching ? "" : busySaid.said === "busy" ? "busy" : busySaid.said === "free" ? "free" : (busySaid.said === "call" && s.busy_call) ? "busy" : "";
+    const source = kind === "busy" ? (busySaid.said === "call" ? "call" : "you") : kind === "free" ? "you" : "";
+    const until = kind === "busy" && source === "you" && busySaid.until ? busySaid.until : 0;
+    Object.assign(b, { on: watching, light: s.busy_light || "", state: kind, source, until, call: !!s.busy_call, free: !!s.busy_free,
+      text: kind === "free" ? "Free" : kind === "busy" ? (source === "call" ? "Busy: on a call" : until ? `Busy until ${hhmm(until)}` : "Busy") : "",
+      shown: kind === "busy" || (kind === "free" && !!s.busy_free) });
+  }
+  busyMock();
   // The empty states (see the top): the same sample data with the lights, and what hangs on them, taken away.
   const FRESH = /[?&]fresh\b/.test(location.search), NOLIGHTS = FRESH || /[?&]nolights\b/.test(location.search);
   if (NOLIGHTS) {
@@ -485,6 +505,13 @@
       const text = parts.join("; ");
       add("battery", "Go easy on battery", text[0].toUpperCase() + text.slice(1) + ".", "battery");
     }
+    if (data.busy.on && (data.busy.state === "busy" || s.busy_call || (data.busy.state === "free" && s.busy_free))) {
+      const parts = [];
+      if (data.busy.state === "busy") parts.push(`${data.busy.text}: ${light(s.busy_light)} is red`);
+      else if (data.busy.state === "free" && s.busy_free) parts.push(`You're free: ${light(s.busy_light)} is a soft green`);
+      if (s.busy_call) parts.push(`${light(s.busy_light)} turns red while you're on a call (a camera or microphone in use)`);
+      add("busy", "Busy light", parts.join(". ") + ".", "busy");
+    }
     if (s.net_watch) add("net_watch", "Internet is down", `${light(s.net_watch_light)} turns a dim warning color while the PC has no internet.`, "net-watch");
     if (s.rain_watch) add("rain_watch", "Rain on the way", `${light(s.rain_watch_light)} turns a soft blue while rain is expected in the next 30 minutes.`, "rain-watch");
     const mine = (data.schedules || []).filter(x => x.enabled !== false);
@@ -587,7 +614,7 @@
       ["darker", "Darker (hold it to keep going)", "Ctrl+Alt+Shift+Down"], ["sleep", "Sleep timer: fade out in 30 minutes, or cancel it", "Ctrl+Alt+Shift+N"],
       ["undo", "Undo", "Ctrl+Alt+Shift+Z"], ["next_preset", "Next preset", ""], ["prev_preset", "Previous preset", ""],
       ["focus", "Focus timer: start it, or stop it", ""], ["breathe", "Breathing exercise: start it, or stop it", ""], ["stop_cycle", "Stop presets in turn", ""], ["wallpaper", "Colors from my wallpaper", ""], ["pause_auto", "Automatic looks: pause for an hour, or resume", ""],
-      ["mic_mute", "Mute the microphone, or unmute it (for every program)", ""]],
+      ["mic_mute", "Mute the microphone, or unmute it (for every program)", ""], ["busy", "I'm busy, or I'm free (the busy light)", ""]],
     over: {},
     reserved: ["Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z", "Ctrl+Y", "Ctrl+A", "Ctrl+S", "Alt+F4", "Alt+Tab", "Alt+Space", "Ctrl+Alt+Delete", "Win+L", "Win+D", "Win+E", "Win+R", "Win+Tab", "Win+Space"],
     keyNames: /^([A-Z0-9]|F([1-9]|1\d|2[0-4])|Up|Down|Left|Right|Home|End|PageUp|PageDown|Insert|Delete|Space|Tab|Num[0-9*+\-./])$/,
@@ -849,6 +876,7 @@
       if (k.startsWith("battery")) batteryMock();
       if (k.startsWith("net_watch")) netWatchMock();
       if (k.startsWith("rain_watch")) rainWatchMock();
+      if (k.startsWith("busy_")) busyMock();
       if (k.startsWith("attention")) Object.assign(data.attention, { on: !!data.settings.attention, lights: data.settings.attention_lights, color: data.settings.attention_color,
         glow: !!data.settings.attention_glow, glowLight: data.settings.attention_glow_light, fullScreen: data.settings.attention_full_screen !== false });
       data.revision++; return ok();
@@ -906,6 +934,16 @@
     done_countdown: id => { const cd = data.countdown; if (cd) { cd.items = cd.items.filter(c => !c.ringSince || (id != null && c.id !== id)); if (!cd.items.length) data.countdown = null; } data.revision++; return ok(); },
     start_sleep_timer: minutes => { const now = Date.now() / 1000; data.sleep = { started: now, until: now + minutes * 60, lights: 7 }; return ok(); },
     cancel_sleep_timer: () => { data.sleep = null; return ok(); },
+    set_busy: minutes => {       // (busy.py: no time, or 1 to 480 whole minutes; a light has to be chosen)
+      const n = minutes === null || minutes === undefined ? null : minutes;
+      if (n !== null && (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 480)) return Promise.resolve({ ok: false, error: "Choose between 1 and 480 minutes" });
+      if (!data.settings.busy_light) return Promise.resolve({ ok: false, error: "Choose a light for busy first (Setup, Automatic)" });
+      busySaid.said = "busy"; busySaid.until = n ? Date.now() / 1000 + n * 60 : 0; busyMock(); data.revision++;
+      return Promise.resolve({ ok: true, result: { text: data.busy.text } }); },
+    set_free: () => {
+      if (!data.settings.busy_light) return Promise.resolve({ ok: false, error: "Choose a light for busy first (Setup, Automatic)" });
+      busySaid.said = "free"; busySaid.until = 0; busyMock(); data.revision++;
+      return Promise.resolve({ ok: true, result: { text: data.busy.text } }); },
     start_cycle: (names, minutes, shuffle) => { if (names.length < 2) return Promise.resolve({ ok: false, error: "Choose at least two presets" });
       data.activePreset = names[0]; data.cycle = { names, minutes, shuffle, now: names[0], next: names[1], at: Date.now() / 1000 + minutes * 60 };
       data.settings.cycle_last = { names, minutes, shuffle }; data.revision++; return ok(); },
@@ -947,6 +985,28 @@
       lights: 5, of: 8, fallback: 0 }) : Promise.resolve({ ok: false, error: "That isn't a Glowstage preset code" }),
     add_preset_from_code: (code, name) => { const n = name || "Sunset pair"; if (data.presets.some(p => p.name === n)) return Promise.resolve({ ok: false, error: `There's already a preset called ${n}` });
       data.presets.push({ name: n, effects: ["aurora"], colors: ["#ff5a00", "#ff3b5c"], lights: 5, ids: data.devices.slice(0, 5).map(d => d.id) }); data.revision++; return ok(n); },
+    // Import Hue scenes: what huescenes.listing gives (scenes with their colors, rooms and the lights Glowstage hasn't), and the names the presets get.
+    hue_scenes: () => {
+      if (HUE === "down") return Promise.resolve({ ok: false, error: "Couldn't reach the Hue bridge at 192.168.1.41. Check that it's on and on the same network." });
+      if (HUE === "none") return ok({ scenes: [], problems: [] });
+      const mk = (id, name, room, colors, lights, extra = {}) => ({ id: "hue:001788|" + id, name, room, kind: room ? "Room" : "", bridge: "",
+        preset: room ? `${name} (${room})` : name, renamed: false, colors, lights, off: false, skipped: [], ...extra });
+      return ok({ scenes: [
+        mk("a1", "Relax", "Living room", ["#ff9631", "#ffab60"], 3),
+        mk("a2", "Concentrate", "Office", ["#fff9ff"], 1),
+        mk("a3", "Nightlight", "Bedroom", ["#ff9631"], 1, { skipped: ["Bed lamp", "Hall spot"] }),
+        mk("a4", "Savanna sunset", "Living room", ["#ff4300", "#ff9631", "#76a1ff", "#c11fd6"], 3),
+        mk("a5", "Relax", "Living room", ["#ff9631"], 1, { preset: "Relax (Living room) 2", renamed: true }),
+        mk("a6", "Gone for the night", "", [], 0, { skipped: ["Hall spot"] })], problems: [] });
+    },
+    import_hue_scenes: ids => {
+      if (!Array.isArray(ids) || !ids.length) return Promise.resolve({ ok: false, error: "Tick at least one scene" });
+      const known = { a1: "Relax (Living room)", a2: "Concentrate (Office)", a3: "Nightlight (Bedroom)", a4: "Savanna sunset (Living room)", a5: "Relax (Living room) 2" };
+      const names = ids.map(id => known[String(id).split("|")[1]]).filter(Boolean);
+      if (!names.length) return Promise.resolve({ ok: false, error: "A scene you ticked has none of the lights Glowstage has" });
+      names.forEach(n => { if (!data.presets.some(p => p.name === n)) data.presets.push({ name: n, effects: [], colors: ["#ff9631"], lights: 2, ids: data.devices.slice(0, 2).map(d => d.id) }); });
+      data.revision++; return ok({ names });
+    },
     duplicate_preset: name => { const i = data.presets.findIndex(x => x.name === name); let n = `${name} copy`, k = 2;
       while (data.presets.some(x => x.name === n)) n = `${name} copy ${k++}`;
       data.presets.splice(i + 1, 0, { ...data.presets[i], name: n }); data.revision++; return ok(n); },

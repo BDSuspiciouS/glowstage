@@ -222,7 +222,7 @@ class Following(unittest.TestCase):
         mic.sound = unplugged
         sc = FakeSoundcard([mic])
         an = analyzer_for(sc, "mic-a")
-        with mock.patch.object(audio.time, "sleep"), self.assertLogs("glowstage.audio", "WARNING"):
+        with mock.patch.object(audio.time, "sleep"), mock.patch.object(an, "_wait_for"), self.assertLogs("glowstage.audio", "WARNING"):   # (_wait_for would keep it for the 2 s of the first retry)
             an._step(sc)
         self.assertTrue(an.missing)
         self.assertEqual(mic.open_now, 0)       # (and it was let go)

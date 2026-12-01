@@ -20,6 +20,7 @@ import numpy as np
 from glowstage import audio, effects, elite, games, lol, racing, rocket_league, warthunder
 from glowstage.effects import EFFECTS, RiseGate
 from glowstage.state import LightState
+from tests.parallel import pmap
 
 FPS = 30
 SECONDS = 25
@@ -215,6 +216,13 @@ def configs(look: str):
                 yield n, speed, own
 
 
+def _worst_with_the_seed(job) -> int:
+    """worst() for one job, worked out in a helper process (see tests.parallel): the job names the run's seed."""
+    seed, look, n, speed, own = job
+    effects.NIGHT_SEED = seed
+    return worst(look, n, speed, own)
+
+
 def uses_the_seed(look: str) -> bool:
     """A look whose rain, stars or fields start where the run's seed puts them (effects.NIGHT_SEED, new every
     start): it can be calm with one seed and not with another."""
@@ -232,13 +240,10 @@ class FlashRule(unittest.TestCase):
 
     def test_no_look_flashes_more_than_three_times_a_second(self):
         bad = []
-        for look in EFFECTS:
-            if look in SKIP:
-                continue
-            for n, speed, own in configs(look):
-                w = worst(look, n, speed, own)
-                if w > LIMIT:
-                    bad.append(f"{look} n={n} speed={speed} own={own}: {w} flashes in one second")
+        jobs = [(look, n, speed, own) for look in EFFECTS if look not in SKIP for n, speed, own in configs(look)]
+        for (look, n, speed, own), w in zip(jobs, pmap(_worst_with_the_seed, [(4242, *job) for job in jobs])):
+            if w > LIMIT:
+                bad.append(f"{look} n={n} speed={speed} own={own}: {w} flashes in one second")
         self.assertEqual(bad, [], "\n" + "\n".join(bad))
 
     def test_nor_with_another_seed(self):
@@ -247,13 +252,12 @@ class FlashRule(unittest.TestCase):
         looks = [look for look in EFFECTS if look not in SKIP and uses_the_seed(look)]
         self.assertGreaterEqual(len(looks), 10)
         # (the first three made Plasma flash four times a second with five colors, before it kept to 2.5 steps)
-        for seed in [9743488, 10879977, 8296122] + random.Random(3).sample(range(1 << 24), 9):
-            effects.NIGHT_SEED = seed
-            for look in looks:
-                for own in ((None, 5) if "palette" in EFFECTS[look].uses else (None,)):
-                    w = worst(look, 1, 100, own)
-                    if w > LIMIT:
-                        bad.append(f"{look} seed={seed} own={own}: {w} flashes in one second")
+        jobs = [(seed, look, 1, 100, own)
+                for seed in [9743488, 10879977, 8296122] + random.Random(3).sample(range(1 << 24), 9)
+                for look in looks for own in ((None, 5) if "palette" in EFFECTS[look].uses else (None,))]
+        for (seed, look, _, _, own), w in zip(jobs, pmap(_worst_with_the_seed, jobs)):
+            if w > LIMIT:
+                bad.append(f"{look} seed={seed} own={own}: {w} flashes in one second")
         self.assertEqual(bad, [], "\n" + "\n".join(bad))
 
     def test_the_bomb_in_counter_strike_blinks_calmly_however_long_it_ticks(self):

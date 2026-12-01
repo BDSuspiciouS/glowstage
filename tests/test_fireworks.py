@@ -16,6 +16,7 @@ from glowstage.effects import (EFFECTS, FW_COLORS, FW_GAP, FW_LIFE, FW_RISE, Cou
 from glowstage.manager import DeviceManager
 from glowstage.soft import FALL, RISE, Softener
 from glowstage.state import LightState
+from tests.parallel import pmap
 
 FPS = 30
 STAGE = {"flow": True, "span": (0.0, 1.0, "front")}
@@ -32,6 +33,31 @@ def state(speed=50, **extra):
 def frames(seconds, n=8, speed=50, ctx=None, start=0.0, **extra):
     st, mem = state(speed, **extra), {"seed": 7}
     return np.array([EFFECTS["fireworks"].render(start + i / FPS, n, st, mem, ctx or {}) for i in range(int(seconds * FPS))], float)
+
+
+def _most_flashes_in_a_second(job) -> int:
+    """The most flashes (a rise of a fifth of full brightness within a quarter of a second) the light of three
+    LEDs shows in any second of five minutes, worked out in a helper process (see tests.parallel)."""
+    speed, ctx = job
+    a = frames(300, n=3, speed=speed, ctx=ctx)
+    level = a.mean(axis=(1, 2)) / 255
+    ahead = int(0.25 * FPS)
+    rises = (level[ahead:] - level[:-ahead]) > 0.2
+    starts = [i for i in range(len(rises)) if rises[i] and (i == 0 or not rises[i - 1])]
+    return max((sum(1 for j in starts if i <= j < i + FPS) for i in starts), default=0)
+
+
+def _softened(n: int) -> tuple:
+    """Two minutes of the fireworks on n lights, raw and through the Softener: the fastest rise and the fastest
+    fall of any LED once softened, the brightest it gets, and the fastest rise before softening. Worked out in a
+    helper process (see tests.parallel)."""
+    raw = frames(120, n=n, ctx=STAGE if n > 1 else {})
+    soft, out = Softener(), []
+    for i, row in enumerate(raw):
+        out.append(soft.apply("light", [tuple(c) for c in row], i / FPS))
+    out = np.array(out, float)
+    step = np.diff(out, axis=0)
+    return float(step.max()), float(step.min()), float(out.max()), float(np.abs(np.diff(raw, axis=0)).max())
 
 
 class TheLook(unittest.TestCase):
@@ -153,15 +179,9 @@ class FlashRule(unittest.TestCase):
     def test_what_you_see_never_flashes_more_than_three_times_a_second(self):
         # (measured on the pictures: the brightness of a light of three LEDs, a rise of a fifth of full
         # brightness within a quarter of a second counts as a flash)
-        for speed in (1, 50, 100):
-            for ctx in ({}, SLOW):
-                a = frames(300, n=3, speed=speed, ctx=ctx)
-                level = a.mean(axis=(1, 2)) / 255
-                ahead = int(0.25 * FPS)
-                rises = (level[ahead:] - level[:-ahead]) > 0.2
-                starts = [i for i in range(len(rises)) if rises[i] and (i == 0 or not rises[i - 1])]
-                worst = max((sum(1 for j in starts if i <= j < i + FPS) for i in starts), default=0)
-                self.assertLessEqual(worst, 3, (speed, bool(ctx)))
+        jobs = [(speed, ctx) for speed in (1, 50, 100) for ctx in ({}, SLOW)]
+        for (speed, ctx), worst in zip(jobs, pmap(_most_flashes_in_a_second, jobs)):
+            self.assertLessEqual(worst, 3, (speed, bool(ctx)))
 
     def test_a_burst_does_not_pop_in(self):
         a = frames(120, n=40, ctx=STAGE)
@@ -171,17 +191,11 @@ class FlashRule(unittest.TestCase):
         self.assertLess(np.abs(np.diff(quiet, axis=0)).max(), 100)
 
     def test_soft_flashes_turn_bursts_into_soft_swells(self):
-        for n in (1, 3, 100):
-            raw = frames(120, n=n, ctx=STAGE if n > 1 else {})
-            soft, out = Softener(), []
-            for i, row in enumerate(raw):
-                out.append(soft.apply("light", [tuple(c) for c in row], i / FPS))
-            out = np.array(out, float)
-            step = np.diff(out, axis=0)
-            self.assertLessEqual(step.max(), 255 / (RISE * FPS) + 1, n)   # (no LED rises faster than the softened limit)
-            self.assertGreaterEqual(step.min(), -255 / (FALL * FPS) - 1, n)
-            self.assertGreater(out.max(), 150, n)                         # (the burst is still there, only softer)
-            self.assertGreater(np.abs(np.diff(raw, axis=0)).max(), step.max(), n)  # (it was quicker before)
+        for n, (rise, fall, top, quicker) in zip((1, 3, 100), pmap(_softened, (1, 3, 100))):
+            self.assertLessEqual(rise, 255 / (RISE * FPS) + 1, n)   # (no LED rises faster than the softened limit)
+            self.assertGreaterEqual(fall, -255 / (FALL * FPS) - 1, n)
+            self.assertGreater(top, 150, n)                         # (the burst is still there, only softer)
+            self.assertGreater(quicker, rise, n)                    # (it was quicker before)
 
     def test_slow_lights_get_a_calm_version(self):
         sched = fireworks_schedule(3600.0, 100, 7, slow=True)

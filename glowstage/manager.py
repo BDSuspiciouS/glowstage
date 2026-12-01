@@ -22,6 +22,7 @@ from .idledim import IdleDim
 from .drops import DropLog
 from .lockkeys import LockKeys
 from .micmute import MicMute
+from .busy import Busy
 from .netwatch import NetWatch
 from .rainwatch import RainWatch
 from .volume import VolumeKeys
@@ -228,6 +229,7 @@ class DeviceManager:
         self._applied: set[str] = set()      # devices we have pushed a state to this session
         self._touches: dict[str, int] = {}   # how often each light was changed (away.py)
         self._identifying: set[str] = set()  # lights that are flashing so you can find them
+        self.lights_off_for_shutdown = False  # Windows is shutting down and the lights were switched off for it (lights_off_now): nothing may light them again
         self._white: dict[str, LightState] = {}   # lights showing a plain white (or a test color) while their Balance window is open
         self._tests: dict[str, threading.Event] = {}   # lights running the color test (set: stop it)
         self._test_step: dict[str, str] = {}      # which color of the test each of them shows right now
@@ -250,6 +252,7 @@ class DeviceManager:
         self.discovery = Discovery(self._on_discovered)
         self.locks = LockKeys(self)        # Caps Lock and the like on per-key keyboards (lockkeys.py)
         self.micmute = MicMute(self)       # the muted microphone in a key or a light (micmute.py)
+        self.busy = Busy(self)             # one light that is red while you say you are busy, in front of the internet and rain lights (busy.py)
         self.netwatch = NetWatch(self)     # one light that is a dim warning color while the PC has no internet (netwatch.py)
         self.rainwatch = RainWatch(self)   # one light that is a soft blue while rain is on the way (rainwatch.py)
         self.volume = VolumeKeys(self)     # the volume on the number keys when it changes (volume.py)
@@ -293,7 +296,7 @@ class DeviceManager:
         self.steelseries.start()
         self.discovery.start()
         self.engine.start()
-        for name in ("games", "obs", "mqtt", "automations", "night", "oktowake", "presence", "reminders", "idledim", "battery", "attention", "soundalerts", "newyear", "netwatch", "rainwatch"):
+        for name in ("games", "obs", "mqtt", "automations", "night", "oktowake", "presence", "reminders", "idledim", "battery", "attention", "soundalerts", "newyear", "busy", "netwatch", "rainwatch"):
             try:                    # (one part failing to start mustn't keep the rest from starting)
                 getattr(self, name).start()
             except Exception:
@@ -318,6 +321,7 @@ class DeviceManager:
         self._stop.set()
         self.locks.stop()
         self.micmute.stop()
+        self.busy.stop()
         self.netwatch.stop()
         self.rainwatch.stop()
         self.volume.stop()
@@ -359,6 +363,7 @@ class DeviceManager:
         self.engine.poke()      # (a flash that ended, a light you left alone: the engine sleeps while no light shows a look)
         self.locks.sync()
         self.micmute.sync()
+        self.busy.sync()
         self.netwatch.sync()
         self.rainwatch.sync()
         self.volume.sync()
@@ -495,6 +500,7 @@ class DeviceManager:
                 self._applied.add(dev.id)
                 self.workers[dev.id].submit(self.states[dev.id])
                 self.micmute.repaint(dev.id)     # (the light that shows the muted microphone is red again, not its own look)
+                self.busy.repaint(dev.id)        # (and the light that shows you are busy is red again)
                 self.netwatch.repaint(dev.id)    # (and the light that shows the internet is down is dim again)
                 self.rainwatch.repaint(dev.id)   # (and the light that shows rain is on the way is blue again)
                 self.battery.repaint(dev.id)     # (and the light that shows the battery is low is amber again)
@@ -615,10 +621,10 @@ class DeviceManager:
         out = []
         for dev_id, dev in list(self.devices.items()):
             st = self.states.get(dev_id)
-            if dev_id in self._identifying or dev_id == self.micmute.painted or dev_id == self.netwatch.painted or dev_id == self.rainwatch.painted or dev_id == self.battery.painted or dev_id in self.attention.painted:
-                continue   # (flashing, red for the muted microphone, dim for no internet, amber for a low battery, or pulsing for a program that wants you: the effect must not draw over it)
-            if getattr(dev, "cap", None) == 0 or getattr(dev, "plain_only", False):
-                continue   # (switched off, or moving looks paused, on battery: battery.py)
+            if dev_id in self._identifying or dev_id == self.micmute.painted or dev_id == self.busy.painted or dev_id == self.netwatch.painted or dev_id == self.rainwatch.painted or dev_id == self.battery.painted or dev_id in self.attention.painted:
+                continue   # (flashing, red for the muted microphone or for busy, dim for no internet, amber for a low battery, or pulsing for a program that wants you: the effect must not draw over it)
+            if getattr(dev, "cap", None) == 0 or (getattr(dev, "plain_only", False) and st is not None and st.moves):
+                continue   # (switched off, or moving looks paused, on battery: battery.py; painted keys hold still anyway)
             if st and dev.streaming and dev.online and st.on and (st.mode == "effect" or st.pulses_plain) and dev.pixel_count:
                 out.append((dev, st))
         return out
@@ -1858,6 +1864,7 @@ class DeviceManager:
     def resume_after_shutdown_called_off(self) -> None:
         """Windows asked to shut down, the lights went off and the effects stopped, and then it didn't
         (app.py): the effects run again and every light gets its own state back."""
+        self.lights_off_for_shutdown = False
         self.engine.restart()
         with self.lock:
             again = [(self.workers[i], self.micmute.effective(i, st)) for i, st in self.states.items()
@@ -1871,6 +1878,7 @@ class DeviceManager:
         as it is, so they come back as they were next time. Runs on the shutdown thread: no new
         threads and no unbounded waits, so it can never hold up the shutdown. The room lights go
         first, while the network is surely still up; each needs only one quick request."""
+        self.lights_off_for_shutdown = True
         self.engine.stop()
         if room:
             self._group_off_now("room", "room lights", budget=1.5)
@@ -1956,8 +1964,8 @@ class DeviceManager:
                 dev.use_white = bool(on)
                 shown = self.micmute.effective(dev.id, self.states.get(dev.id)) if dev.white_range else None
                 worker = self.workers.get(dev.id)
-                if worker is not None and shown is not None and shown.mode != "effect":
-                    again.append((worker, shown))
+                if worker is not None and shown is not None and shown.on and shown.mode == "color" and not shown.pulse:
+                    again.append((worker, shown))      # (only a steady color: a light's own effect would start over, an off light has no white to change)
         for worker, shown in again:      # (a plain color is sent again so you see the change at once; an effect needs nothing)
             worker.submit(shown, instant=True)
         self._changed()
@@ -2118,6 +2126,7 @@ class DeviceManager:
             if dev_id in self._identifying:
                 return   # already flashing
             self._identifying.add(dev_id)
+        self.battery.nudge()        # (a light that flashes keeps its brightness on battery, or you couldn't find it: battery.py looks again; takes no lock)
         threading.Thread(target=self._flash, args=(dev_id, seconds), name=f"identify:{dev_id}", daemon=True).start()
 
     def _flash(self, dev_id: str, seconds: float) -> None:
@@ -2143,6 +2152,7 @@ class DeviceManager:
                 self._identifying.discard(dev_id)
                 worker, st = self.workers.get(dev_id), self.states.get(dev_id)
                 st = self.micmute.effective(dev_id, st)    # (the red of the mute or the glow, when the light shows one)
+            self.battery.nudge()        # (and its ceiling comes back: battery.py)
             if worker is not None and st is not None:
                 worker.submit(st, instant=True)   # the light's real state now: a change made meanwhile wins
 
@@ -2452,8 +2462,13 @@ class DeviceManager:
             raise ValueError("That preset has no light that's still here to share")
         return presetcode.encode(name, groups)
 
-    def _unique_preset_name(self, name: str) -> str:
-        names = set(self.preset_names())
+    def unique_preset_name(self, name: str, taken=()) -> str:
+        """A name no preset has yet ("Relax", then "Relax 2", "Relax 3"), also not one of `taken` (names
+        about to be added)."""
+        return self._unique_preset_name(name, taken)
+
+    def _unique_preset_name(self, name: str, taken=()) -> str:
+        names = set(self.preset_names()) | set(taken)
         if name not in names:
             return name
         n = 2
@@ -2495,6 +2510,29 @@ class DeviceManager:
         self.config.save_soon()
         self._changed()
         return name
+
+    def add_scene_presets(self, items: list[tuple[str, dict]]) -> list[str]:
+        """Presets that set only the lights they name (Presets → Import Hue scenes): `items` are (name,
+        {light id: look}). A name a preset has already gets " 2", " 3" (nothing is ever saved over). A light
+        that is gone or hidden by now is left out; a preset with none left isn't made. The names it got."""
+        added: list[str] = []
+        with self.lock:
+            visible = set(self.visible_ids())
+            presets = list(self.config["presets"])
+            for name, looks in items:
+                states = {i: look for i, look in looks.items() if i in visible}
+                if not states:
+                    continue
+                order = [i for i in self.visible_ids() if i in states]
+                final = self._unique_preset_name(presetcode.clean_name(name) or "Hue scene", added)
+                presets.append({"name": final, "states": {i: states[i] for i in order}})
+                added.append(final)
+            if added:
+                self.config.data["presets"] = presets
+        if added:
+            self.config.save_soon()
+            self._changed()
+        return added
 
     def delete_preset(self, name: str) -> None:
         self.config.data["presets"] = [p for p in self.config["presets"] if p["name"] != name]

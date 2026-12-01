@@ -33,6 +33,11 @@ SIGNALS: dict[str, tuple[RGB, RGB]] = {
     "stop": ((255, 0, 0), (255, 105, 0)),
     # Offline: the one light that warns when the PC has no internet (netwatch.py). Orange-red, shown dim.
     "offline": ((255, 40, 0), (255, 105, 0)),
+    # "I'm busy" (busy.py): the one light by the door or on the desk. A steady red at the light's own brightness; for the
+    # color-blind setting the vermillion of the Okabe-Ito palette, which stays well apart from the blue of "free". "I'm free" is
+    # a soft green (shown dim), and blue with the setting, so the two also differ in brightness.
+    "busy": ((255, 20, 0), (213, 94, 0)),
+    "free": ((40, 210, 90), (40, 130, 230)),
     # Rain on the way (rainwatch.py): a soft calm blue, shown dim. Blue needs no color-blind variant.
     "rain": ((70, 130, 255), (70, 130, 255)),
     # Low battery (battery.py): the one PC light that warns the laptop is running out. A dim amber, neither green nor red,

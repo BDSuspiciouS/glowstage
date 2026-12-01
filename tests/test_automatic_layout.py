@@ -30,7 +30,7 @@ MARKS = {
     "auto_live": r'pick\("auto_live"', "auto_show": r'pick\("auto_show"', "away_lights": r'pick\("away_lights"',
     "idle_dim": r'pick\("idle_dim"', "battery": r'\), "battery"\)',
     "attention": r'\), "attention"\)', "sound-alerts": r'\), "sound-alerts"\)', "clap": r'\), "clap"\)',
-    "net-watch": r'"data-find": "net-watch"', "rain-watch": r'"data-find": "rain-watch"',
+    "net-watch": r'"data-find": "net-watch"', "rain-watch": r'"data-find": "rain-watch"', "busy": r'"data-find": "busy"',
     "app-looks": r'"data-find": "app-looks"',
     "obs": r'\), "obs"\)', "obs-scenes": r'\), "obs-scenes"\)',
 }
@@ -39,7 +39,7 @@ MARKS = {
 GROUPS = [
     ("Games, videos and calls", ['pick("auto_game"', 'pick("auto_video"', 'pick("auto_call"']),
     ("Music and apps", ['pick("auto_show"', "appLooks()"]),
-    ("Signals", ["attentionRows()", "soundAlertRows()", "clapRows()", "netWatchRows()", "rainWatchRows()"]),
+    ("Signals", ["attentionRows()", "soundAlertRows()", "clapRows()", "netWatchRows()", "rainWatchRows()", "busyRows()"]),
     ("When you're away or idle", ['pick("away_lights"', "idleDimRows(pick)"]),
 ]
 
@@ -110,7 +110,7 @@ class AutomaticLayout(unittest.TestCase):
 
     def test_whats_switched_on_change_links_land_on_a_row(self):
         wanted = ["auto_game", "auto_video", "auto_call", "auto_live", "obs-scenes", "app-looks", "auto_show", "away_lights",
-                  "idle_dim", "attention", "sound-alerts", "net-watch", "rain-watch"]
+                  "idle_dim", "attention", "sound-alerts", "net-watch", "rain-watch", "busy"]
         for key in wanted:
             self.assertIn(f'"{key}"', OVERVIEW, f"overview.py no longer goes to {key}")
             self.assertIn(key, MARKS, key)

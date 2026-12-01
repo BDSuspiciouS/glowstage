@@ -5,6 +5,7 @@ import numpy as np
 
 from glowstage.effects import BULBS, CANE_RED, CANE_WHITE, EFFECTS
 from glowstage.state import LightState
+from tests.parallel import pmap
 
 LOOKS = ("snow", "string_lights", "candy_cane")
 FPS = 30
@@ -24,6 +25,13 @@ def frames(fx, seconds, n=8, speed=50, ctx=None, mem=None, start=0.0, **extra):
 
 def one(fx, t, n, mem=None, speed=50, ctx=None, **extra):
     return np.array(EFFECTS[fx].render(t, n, state(speed, **extra), {"seed": 7} if mem is None else mem, ctx or {}), float)
+
+
+def _biggest_jump(job) -> float:
+    """The biggest change between two frames of 30 s of one look, worked out in a helper process (see tests.parallel)."""
+    fx, ctx, speed, n = job
+    a = frames(fx, 30, n=n, speed=speed, ctx=ctx, mem={"seed": 7})
+    return float(np.abs(np.diff(a, axis=0)).max())
 
 
 def shift_of(a, b, span=8):
@@ -87,14 +95,10 @@ class Basics(unittest.TestCase):
 
     def test_no_jumps_between_frames(self):
         worst = {}
-        for fx in LOOKS:
-            for ctx in ({}, STAGE):
-                for speed in (1, 50, 100):
-                    for n in (1, 8, 60, 300):
-                        a = frames(fx, 30, n=n, speed=speed, ctx=ctx, mem={"seed": 7})
-                        jump = float(np.abs(np.diff(a, axis=0)).max())
-                        worst[fx] = max(worst.get(fx, 0), jump)
-                        self.assertLess(jump, MAX_JUMP, (fx, bool(ctx), speed, n))
+        jobs = [(fx, ctx, speed, n) for fx in LOOKS for ctx in ({}, STAGE) for speed in (1, 50, 100) for n in (1, 8, 60, 300)]
+        for (fx, ctx, speed, n), jump in zip(jobs, pmap(_biggest_jump, jobs)):
+            worst[fx] = max(worst.get(fx, 0), jump)
+            self.assertLess(jump, MAX_JUMP, (fx, bool(ctx), speed, n))
         print("brightest change between two frames:", {k: round(v) for k, v in worst.items()})
 
 

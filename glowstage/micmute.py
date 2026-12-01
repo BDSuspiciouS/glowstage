@@ -447,7 +447,7 @@ class MicMute:
         m = self.m
         target = self.light_id() if lit else ""
         if self.painted and self.painted != target:
-            old, self.painted = self.painted, None      # (let go first: what comes next is asked of netwatch.effective)
+            old, self.painted = self.painted, None      # (let go first: what comes next is asked of busy.effective)
             self._send(old, None)
         if target and target != self.painted and not m.is_locked(target) and self._send(target, self.color()):
             self.painted = target
@@ -460,8 +460,8 @@ class MicMute:
         if worker is None or st is None:
             return False
         if dev_id not in getattr(m, "_white", {}):      # (its Balance window is open: the red comes when it closes)
-            net = getattr(m, "netwatch", None)          # (its own state again, or the warning when this light shows "no internet")
-            back = net.effective(dev_id, st) if net is not None else st
+            busy = getattr(m, "busy", None)             # (its own state again, or the next holder's: busy, then "no internet" ...)
+            back = busy.effective(dev_id, st) if busy is not None else st
             worker.submit(back if color is None else self._red(st, color), instant=True)
         return True
 
@@ -480,9 +480,9 @@ class MicMute:
             return white
         if st is not None and dev_id == self.painted:
             return self._red(st, self.color())
-        net = getattr(self.m, "netwatch", None)             # (the light that shows the internet is down: netwatch.py, which asks attention next)
-        if net is not None:
-            return net.effective(dev_id, st)
+        busy = getattr(self.m, "busy", None)                # (the next in line: busy.py, which asks netwatch.py, rainwatch.py ... after it)
+        if busy is not None:
+            return busy.effective(dev_id, st)
         attention = getattr(self.m, "attention", None)      # (a light that glows for a program keeps the glow the same way)
         return attention.effective(dev_id, st) if attention is not None else st
 

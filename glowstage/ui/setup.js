@@ -58,6 +58,7 @@ const SIG_PARTS = {
   micMute: ["keys", "keyboards"],
   netWatch: ["on", "light", "text"],
   rainWatch: ["on", "light", "text"],
+  busy: ["on", "light", "text", "call", "free"],
   battery: ["present"],
   volumeKeys: ["keyboards"],
   timerKeys: ["keyboards"],
@@ -969,6 +970,7 @@ function automaticSection() {
     ...clapRows(),
     ...netWatchRows(),
     ...rainWatchRows(),
+    ...busyRows(),
     h("h4", { class: "set-sub", text: "When you're away or idle" }),
     pick("away_lights", "When you step away: the PC is locked, its screen goes off or it sleeps",
       [["", "Nothing"], ["pc", "Switch the PC's lights off"], ["all", "Switch all lights off"]], s.away_lights || ""),
@@ -1115,6 +1117,46 @@ function rainWatchRows() {
     out.push(h("p", { class: "hint", text: "The light turns a soft blue while rain is expected within 30 minutes, or it is raining now, and goes back to its own look when the forecast is dry. A light that is off stays off." }));
   }
   out.push(h("p", { class: "hint", text: "Asks Open-Meteo every 10 minutes for the rain where you are (only your rough location is sent)." }));
+  return out;
+}
+
+/* "Show when I'm busy": one light you pick (by the door, on your desk) is a steady red while you say you're busy, and, if you like, a
+   soft green when you say you're free. You say it here, from the tray, from Ctrl+K ("busy 45", "free"), on the phone or with a link
+   for a Stream Deck. Off until you pick a light; it asks Windows about a call only while that option is on (busy.py). */
+function busyRows() {
+  const s = S.data.settings, b = S.data.busy || {};
+  const save = async (key, value) => {
+    const r = await callRaw("set_setting", key, value);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const say = async (name, ...args) => {
+    const r = await callRaw(name, ...args);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't do that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
+  const out = [h("label", { class: "toggle-row", "data-find": "busy" },
+    h("span", {}, "Show when I'm busy", b.text ? h("span", { class: "hint", text: ` · ${b.text}` }) : null),
+    h("select", { class: "auto-look", "aria-label": "The light that shows when I'm busy", onchange: e => save("busy_light", e.target.value) },
+      [["", "No light"], ...lights].map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.busy_light || "") }))))];
+  if (!s.busy_light) {
+    out.push(h("p", { class: "hint", text: "Pick the light by your door or on your desk: it turns red while you say you're busy, so the house knows not to disturb you." }));
+    return out;
+  }
+  out.push(h("label", { class: "toggle-row" }, h("span", { text: "Show a soft green when I'm free" }),
+    h("input", { type: "checkbox", checked: !!s.busy_free, onchange: e => save("busy_free", e.target.checked) })));
+  out.push(h("label", { class: "toggle-row" }, h("span", { text: "Show busy while I'm on a call" }),
+    h("input", { type: "checkbox", checked: !!s.busy_call, onchange: e => save("busy_call", e.target.checked) })));
+  out.push(h("div", { class: "toggle-row" }, h("span", { text: "Say it now" }),
+    h("div", { class: "form-actions", style: "margin:0" },
+      h("button", { class: "btn", type: "button", text: "I'm busy", onclick: () => say("set_busy", null) }),
+      h("button", { class: "btn", type: "button", text: "Busy for 30 minutes", onclick: () => say("set_busy", 30) }),
+      h("button", { class: "btn", type: "button", text: "Busy for an hour", onclick: () => say("set_busy", 60) }),
+      h("button", { class: "btn", type: "button", text: "I'm free", onclick: () => say("set_free") }))));
+  out.push(h("p", { class: "hint", text: "The light is red while you're busy, even if it was off, and goes back to its own look when you're free. You can say it from the tray, from Ctrl+K (busy, busy 45, free), on the phone or with a link for a Stream Deck (Setup, Phone remote). A call means a program uses your camera or microphone: Glowstage only looks whether they're in use, and what you say yourself wins. Busy isn't remembered when Glowstage restarts." }));
   return out;
 }
 
@@ -1939,6 +1981,7 @@ function linksPart(r) {
     ["flash/ff1a1a/3", "Flash red 3 times: a doorbell (1 to 5 times)"],
     ["show/start", "Start the light show"], ["show/stop", "Stop the light show"],
     ["sleep/30", "Sleep timer 30 min"], ["sleep/cancel", "Cancel the sleep timer"],
+    ["busy", "I'm busy (red until you say you're free)"], ["busy/30", "Busy for 30 minutes (1 to 480)"], ["free", "I'm free"],
     ["pause/60", "Pause automatic looks for an hour"], ["pause/tomorrow", "Pause automatic looks until tomorrow"],
     ["resume", "Resume automatic looks"], ["undo", "Undo"]];
   if (!actions.some(([v]) => v === linkPick)) linkPick = "on";

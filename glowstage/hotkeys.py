@@ -140,6 +140,7 @@ ACTIONS = [
     ("wallpaper", "Colors from my wallpaper", ""),
     ("pause_auto", "Automatic looks: pause for an hour, or resume", ""),
     ("mic_mute", "Mute the microphone, or unmute it (for every program)", ""),
+    ("busy", "I'm busy, or I'm free (the busy light)", ""),
 ]
 POSITIONS = [(f"preset_{n}", f"Preset {n}", f"{LABEL}{n}") for n in range(1, 10)]
 FIXED = {a[0]: a for a in ACTIONS + POSITIONS}
@@ -487,6 +488,11 @@ class Hotkeys:
                     m.automations.pause(60)
             elif action == "mic_mute":
                 m.micmute.pressed()     # (the one place that sets the Windows mute; the lights follow)
+            elif action == "busy":
+                try:
+                    m.busy.toggle()
+                except ValueError:
+                    pass                # no light chosen for busy: nothing to show it on
             elif action == "wallpaper":
                 try:
                     m.light_from_wallpaper()

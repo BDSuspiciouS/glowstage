@@ -9,12 +9,13 @@ import inspect
 import logging
 import re
 import threading
+import time
 import webbrowser
 from pathlib import Path
 
 import webview
 
-from . import attention, automations, backups, battery, commandline, diagnostics, genre_install, idledim, online, overview, paintkeys, palette, palette_text, screen, setup_check, show, wallpaper, weather, webfix, whatsnew, winutil
+from . import attention, automations, backups, battery, commandline, diagnostics, genre_install, huescenes, idledim, online, overview, paintkeys, palette, palette_text, screen, setup_check, show, wallpaper, weather, webfix, whatsnew, winutil
 from .devices import openrgb_install as installer
 from .manager import DeviceManager, friendly_error
 from .paths import APP_NAME, DONATE, REPO, VERSION
@@ -61,6 +62,7 @@ OWN_CALLS = ("hotkey_keys", "show_input", "obs_scenes", "weather_place", "sound_
              "support_asked", "seen_version", "presets_version")
 
 NAME_MOST = 40      # the window's name fields (a preset, a light) stop at 40 letters
+HUE_LIST_LIFE = 1800   # seconds the list of Hue scenes the window was shown can still be imported from (a window left open for a while asks again)
 
 
 def _short(name, what: str, kept=()) -> str:
@@ -168,6 +170,7 @@ class Api:
         self._check_run = None      # the latest "Check my setup" (setup_check.Run)
         self._restarting = False    # a restart is on its way (a second click must not start another)
         self._openrgb_busy = threading.Lock()   # held while OpenRGB is being restarted
+        self._hue_scenes: tuple[float, dict] | None = None   # the Hue scenes the window was just shown (when, by id): only these can be imported
 
     @property
     def _m(self):
@@ -218,6 +221,7 @@ class Api:
                  "presence": self._m.presence.describe(),
                  "lockKeys": self._m.locks.describe(),
                  "micMute": self._m.micmute.describe(),
+                 "busy": self._m.busy.describe(),
                  "netWatch": self._m.netwatch.describe(),
                  "rainWatch": self._m.rainwatch.describe(),
                  "battery": self._m.battery.describe(),
@@ -275,6 +279,16 @@ class Api:
     @_safe
     def cancel_sleep_timer(self):
         self._m.sleep.cancel()
+
+    @_safe
+    def set_busy(self, minutes=None):
+        """I'm busy: the busy light turns red, until you say you're free or for this many minutes (1 to 480). busy.py"""
+        return {"text": self._m.busy.busy(minutes)}
+
+    @_safe
+    def set_free(self):
+        """I'm free: the busy light goes dark, or soft green when you chose that."""
+        return {"text": self._m.busy.free()}
 
     @_safe
     def start_cycle(self, names, minutes, shuffle=False):
@@ -821,6 +835,30 @@ class Api:
         """A pasted code as a preset on these lights: the name it got."""
         return self._m.add_preset_from_code(code, name)
 
+    @_safe
+    def hue_scenes(self):
+        """The scenes on your paired Hue bridge, to pick from (Presets → Import Hue scenes): each with its name, its
+        room, a small preview of its colors, how many of its lights Glowstage has and which it hasn't. Asks only
+        the bridge on your own network."""
+        shown, keep = huescenes.listing(self._m)
+        self._hue_scenes = (time.monotonic(), keep)
+        return shown
+
+    @_safe
+    def import_hue_scenes(self, ids):
+        """The scenes ticked in that list as presets, each setting only its own lights: the names they got
+        (a name that is taken gets a 2, nothing is saved over) and how many lights the scenes had that
+        Glowstage hasn't. Only ids from the list the window was just shown."""
+        seen = self._hue_scenes
+        if seen is None or time.monotonic() - seen[0] > HUE_LIST_LIFE:
+            raise ValueError("Open the list of Hue scenes again first")
+        known = seen[1]
+        chosen = huescenes.check_ids(ids, known)
+        names = self._m.add_scene_presets([(known[i]["wanted"], known[i]["states"]) for i in chosen])
+        if not names:
+            raise ValueError("Those scenes have none of the lights Glowstage has now")
+        return {"names": names}
+
     # ---- your own groups of lights (Setup → Lights → Your groups, Home) ------------------------
 
     @_safe
@@ -1094,6 +1132,10 @@ class Api:
             value = clean_net_light(value)
             if value and value not in self._m.devices:
                 raise ValueError("Choose a light from the list")
+        if key == "busy_light":   # "" or the id of a light
+            value = clean_net_light(value)
+            if value and value not in self._m.devices:
+                raise ValueError("Choose a light from the list")
         if key == "mic_mute_color":   # "" (red) or #rrggbb
             value = clean_color(value)
         if key == "lock_keys_which":   # a list of "caps", "num" and "scroll"
@@ -1112,6 +1154,8 @@ class Api:
             self._m.locks.changed()
         if key.startswith("mic_mute"):
             self._m.micmute.changed()
+        if key.startswith("busy_") or key == "colorblind_signals":
+            self._m.busy.changed()      # (the color-blind setting recolors the light that shows it)
         if key.startswith("net_watch"):
             self._m.netwatch.changed()
         if key.startswith("rain_watch"):
