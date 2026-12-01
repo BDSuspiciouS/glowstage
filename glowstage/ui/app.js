@@ -156,7 +156,7 @@ function noLights() {
 /** What the empty Home and Light show say: what is missing and the next step. pc: OpenRGB isn't installed, so the lights inside the PC can't show up. */
 function noLightsText(openrgb) {
   const pc = !(openrgb && openrgb.path);
-  return { pc, text: "Glowstage looks for lights on your network all the time. Check that they are on and on the same Wi-Fi or network as this PC."
+  return { pc, text: "Check that your lights are on and on the same Wi-Fi or network."
     + (pc ? " Lights inside your PC need OpenRGB." : "") };
 }
 function renderNoLights(box) {
@@ -492,7 +492,7 @@ function dropsNote(lights) {
     h("div", { class: "note-text" },
       h("strong", { role: "heading", "aria-level": "2", text: many ? `${lights.length} lights keep dropping off` : `${lights[0].name} keeps dropping off` }),
       many ? h("ul", { class: "off-list", role: "list" }, lights.map(d => h("li", {}, h("span", { class: "muted", text: dropLine(d) }))))
-        : h("span", { class: "muted", text: `Dropped ${lights[0].drops.count} times ${dropWhen(lights[0])}, last at ${clockTime(lights[0].drops.last)}. It answers now, but this can make the light show stutter.` })),
+        : h("span", { class: "muted", text: `Dropped ${lights[0].drops.count} times ${dropWhen(lights[0])}, last at ${clockTime(lights[0].drops.last)}. This can make the light show stutter.` })),
     h("div", { class: "note-actions" },
       h("button", { class: "btn", type: "button", text: "What to do",
         "aria-label": many ? "What to do about the lights that keep dropping off" : `What to do about ${lights[0].name} dropping off`,
@@ -554,14 +554,14 @@ function renderHomeNotes() {
       h("span", { class: "note-icon" }, icon("power")),
       h("div", { class: "note-text" },
         h("strong", { role: "heading", "aria-level": "2", text: "Windows is asking about OpenRGB" }),
-        h("span", { class: "muted", text: "Your PC's lights come back once you choose Yes on the Windows prompt. Don't see it? It waits behind a blinking shield on the taskbar." }))) : null,
+        h("span", { class: "muted", text: "Choose Yes on the Windows prompt. Can't see it? Look for the blinking shield on the taskbar." }))) : null,
     home ? h("div", { class: "note card", role: "status" },
       h("span", { class: "note-icon" }, icon("bulb")),
       h("div", { class: "note-text" },
         h("strong", { text: home.plan
           ? `Someone's home mode is on: ${home.plan.day === "tomorrow" ? "tomorrow " : ""}lights on around ${home.plan.on}, off around ${home.plan.off}`
           : "Someone's home mode is on" }),
-        h("span", { class: "muted", text: "Your lights come on and go off at slightly different times each day, and now and then one changes, so it looks like someone is home. Your PC's own lights stay as they are." })),
+        h("span", { class: "muted", text: "Your lights come on and go off at slightly different times, so it looks like someone is home. Your PC's lights stay as they are." })),
       h("div", { class: "note-actions" },
         h("button", { class: "btn", type: "button", text: "Stop", onclick: async () => {
           if (await callDone("stop_presence")) toast("Someone's home mode is off: your lights are back as they were"); refresh(true); } }))) : null,
@@ -650,7 +650,7 @@ function renderHomeNotes() {
           : waiting ? `Glowstage ${upd.ready} is ready` : `Glowstage ${up.version} is out` }),
         h("span", { class: "muted", text: upd.state === "failed" ? upd.message
           : waiting ? "It installs when you quit, or now. Your lights, presets and settings stay as they are."
-          : upd.canInstall ? "Update with one click: Glowstage gets it from GitHub, checks it and restarts. Your lights, presets and settings stay as they are."
+          : upd.canInstall ? "One click gets it from GitHub and restarts Glowstage. Your lights, presets and settings stay."
           : "Download it from GitHub: your lights, presets and settings stay as they are." })),
       h("div", { class: "note-actions" },
         upd.canInstall ? h("button", { class: "btn btn-primary", type: "button", text: upd.state === "failed" ? "Try again" : waiting ? "Install now" : "Update now",
@@ -1301,6 +1301,7 @@ function updateTile(node, d) {
   $(".tile-name", node).textContent = d.name;
   node.setAttribute("aria-label", d.name);
   const open = $(".tile-open", node);
+  open.title = d.name;      // (a long name wraps to two lines and is cut after that: the whole name is in the tooltip)
   open.setAttribute("aria-label", `${d.name}${isLocked(d.id) ? ", left alone" : ""}, open color and effects`);
   open.setAttribute("aria-pressed", String(!!S.selected && S.selected.includes(d.id)));
   const meta = stripMeta(d), metaEl = $(".tile-meta", node);
@@ -1435,7 +1436,7 @@ function makeGroupCard(name) {
   const card = h("div", { class: "tile group-card", "data-name": name },
     h("div", { class: "tile-top" },
       h("span", { class: "tile-icon" }, icon("presets")),
-      h("div", { class: "tile-text" }, h("span", { class: "tile-name", text: name }), h("span", { class: "tile-meta" })),
+      h("div", { class: "tile-text", title: name }, h("span", { class: "tile-name", text: name }), h("span", { class: "tile-meta" })),
       power),
     slider, look);
   const ids = () => { const g = myGroup(name); return g ? myGroupIds(g) : []; };
@@ -2335,11 +2336,16 @@ function renderPulse() {
     rangeText(range);
     $(".pulse-val", box).textContent = st.pulse || PULSE_DEFAULT;
     const note = $(".pulse-note", box);
-    note.textContent = moving ? "This look already moves to the music, so the pulse isn't used."
-      : native && on ? "A built-in effect runs on the light itself, so it can't pulse. Pick a color or an effect from Glowstage."
-      : on ? "The light swells a little on each beat and eases back. In silence it keeps its own brightness. Slow lights (like Hue) get a gentler version."
+    note.textContent = moving ? "This look already moves to the music."
+      : native && on ? "Built-in effects can't pulse."
+      : on ? "The light swells on each beat."
       : "";
     note.hidden = !note.textContent;
+    // (the rest under How it works; each tab has its own, so its key names the tab)
+    setNoteMore($(".pulse-more", box), "pulse-" + box.closest(".tab-panel").id,
+      moving ? ""
+      : native && on ? "A built-in effect runs on the light itself. Pick a color or an effect from Glowstage to pulse."
+      : on ? "The light eases back after each beat. In silence it keeps its own brightness. Slow lights (like Hue) get a gentler version." : "");
   }
 }
 
@@ -3187,6 +3193,57 @@ function startFxMine() {
   setFxMine(seed);
 }
 
+/* What the Effects tab says about a look: [one short line, the rest]. The rest sits under "How it works" (setNoteMore). One line per look:
+   tests read them by their key. */
+const FX_NOTES = {
+  screen: ["Follows the main colors on your screen.", "Every light takes the part of the screen where it sits. Great for the monitor strip during games and films."],
+  weather: ["Your room shows the weather outside.", "Warm light when it's sunny, soft shade drifting when it's partly cloudy, grey-blue when overcast, rain, snow or a thunderstorm when it comes, and pale white in fog. Dimmer and bluer at night, a touch bluer in the cold and warmer in the heat."],
+  windows_accent: ["Your lights take Windows' accent color.", "The one of the Start menu and the taskbar. Change it in Windows (Settings, Personalization, Colors), or let Windows pick it from your wallpaper, and your lights glide over to the new one within a few seconds."],
+  app_color: ["Your lights take the color of the program you're in.", "Discord's blurple while you chat, Spotify's green, VS Code's blue. Other programs show the main color of their own icon. When you switch programs the color glides over, and nothing flashes. Glowstage looks at which program is in front a few times a second while this runs, and keeps and sends nothing."],
+  album_colors: ["Your lights take the colors of the cover that is playing.", "Whether it's Spotify, YouTube in a browser, Apple Music or anything else that shows up in Windows' media flyout. The colors drift slowly along the light, and when the song changes they glide over to the new cover's over about two seconds. With nothing playing the last cover's colors stay. Glowstage only reads what that flyout already shows, sends nothing anywhere, and keeps the cover in one file in its data folder that is overwritten for each song. It only looks while a light shows this look."],
+  follow: ["This light shows what another light shows, live.", "Its color when that light shows a plain color, the colors of its look when it runs one, its brightness, and dark when it is off. Only the look is taken, not what the other light shows on top of it, like the lights for Caps Lock, the muted microphone or busy. A strip shows a bulb's color, a bulb shows the average of a strip, and strips of different lengths are stretched or squeezed to fit. This light's own brightness, the night limit and the battery limit still apply to it alone. If the other light goes offline this one keeps its last colors; if it is removed, this one shows a calm warm white until you pick another light."],
+  gradient: ["A still blend from the first color to the second.", "It runs along each light, through the colors between them. With Flow on, one blend runs across your whole setup and every light takes the part where it stands."],
+  key_heat: ["Your keyboard as a heat map of your typing.", "Every key you press warms its spot a little, the keys you use most glow warm, and the heat cools slowly, about a minute. It runs from deep blue through teal and yellow to orange-red; your other lights show the board left to right. Speed sets how fast it cools. Glowstage only keeps where your keys sit, in memory while this runs, and saves and sends nothing."],
+  typing: ["Every key you press lights up and sends a ripple across your keyboard.", "Your other lights glow where the key sits, left to right. Speed sets how quickly it fades. Glowstage only looks at which key is down while this runs, keeps that for three seconds, and saves and sends nothing."],
+  my_keyboard: ["Your keyboard shows the colors you paint on its keys.", "The keys you don't paint show the color you choose for them. Brightness, the night limit and the lights for Caps Lock, the volume and your timers work as always."],
+  candle: ["A candle flame on every light, each one flickering on its own.", "A gust now and then makes it dip and recover. Speed sets how lively the flame is."],
+  ocean: ["Slow waves of deep blue and teal roll along your lights.", "A little foam sits on the crests. With Flow on, the waves roll across your whole setup."],
+  lava: ["Warm blobs of red, orange and magenta drift, merge and part.", "They move on a dark background and use their own colors. With Flow on, the blobs wander across your whole setup."],
+  storm: ["Clouds drift over your lights and now and then lightning strikes.", "Never more than three flashes a second. Speed sets how often it strikes. With Flow on, a strike lights up one part of your setup most. Lights that update slowly hold the flash a little longer."],
+  snow: ["Soft white flakes drift down through a winter-night blue.", "Now and then one catches the light. Flakes move towards the start of a strip, and a bulb brightens softly as one passes. Speed sets how fast it snows. With Flow on, the flakes drift across your whole setup."],
+  string_lights: ["A string of red, green, gold and blue bulbs, each twinkling on its own.", "Each bulb dims and brightens slowly, with a dark gap between them, and takes the four colors in turn. Speed sets how lively the twinkle is. With Flow on, the string runs on across your whole setup."],
+  candy_cane: ["Red and white stripes move slowly along your lights, like a candy cane.", "Pick two other colors for green and white, or anything you like. A bulb fades between the two. With Flow on, the stripes run across your whole setup."],
+  fireworks: ["Rockets climb along your lights as a warm spark, then burst.", "A soft bloom of color spreads to the lights around it and fades, with a few embers that glow and go out. With My colors on, each burst takes the next of your colors. Never more than two bursts a second, and Soften flashes makes each one a soft swell. Lights that update slowly get one calm swell at a time. Speed sets how often rockets go up. With Flow on, the rockets cross your whole setup. To see it at midnight on New Year's Eve, switch on the countdown under Setup, Schedule."],
+  fireflies: ["A summer night with soft glows that light up, drift and fade.", "A deep green-blue with a handful of soft yellow-green glows, each on its own rhythm. A bulb glows softly now and then. Speed sets how quick the rhythms are. With Flow on, the fireflies roam across your whole setup."],
+  rain: ["Thin drops run down through a dark slate-blue, some ending in a splash.", "Each has a bright head and a fading tail. Drops run towards the start of a strip, like Snowfall, and a bulb brightens softly as one passes. Speed sets how hard it rains. With Flow on, the drops run across your whole setup."],
+  matrix: ["Streams of code fall along your lights.", "A bright head with a green tail that fades and flickers behind it, at different speeds, a few at a time, over a near-black with a faint green. Streams run towards the start of a strip, like Rain. With My colors on, each stream takes the next of your colors. Lights that update slowly get a calm shimmer of greens instead. Speed sets how fast the streams run. With Flow on, the streams run across your whole setup."],
+  starfield: ["A flight through space: stars rush out from the middle to both ends.", "Points of blue-white light come faster and brighter over a deep dark blue. With My colors on, each star is tinted by the next of your colors. A single bulb twinkles gently, and lights that update slowly fly slower with fewer stars. Speed sets how fast you fly. With Flow on, the stars start in the middle of your whole setup."],
+  disco_ball: ["Small bright spots of light sweep across your lights like a mirror ball.", "They turn slowly over a dark room, white or the next of your colors with My colors on. A single bulb sees the spots go by as soft swells, and lights that update slowly get fewer, softer spots. Nothing flashes. Speed sets how fast the ball turns. With Flow on, the spots travel across your whole setup."],
+  plasma: ["Smooth flowing fields of color, like an old plasma screensaver.", "Vivid but slow. It uses the two colors you pick, magenta, violet and cyan while they are still the usual violet and cyan. Speed sets how fast the fields move. With Flow on, one plasma covers your whole setup."],
+  sunset: ["A slow gradient from deep orange through pink to violet-blue.", "It drifts very slowly, with a soft glow where the sun sits low. A bulb slowly breathes through the same colors. Speed sets how slowly it drifts. With Flow on, one sunset spans your whole setup."],
+  pc_load: ["Your lights fill up as your PC gets busy.", "From the first color when it's idle to the second when it's working hard. The graphics card shows its own load. Glowstage asks Windows twice a second while this runs and keeps nothing."],
+};
+/** The short line and the rest for the look (a look with a note that tells what is happening now builds its own). */
+function fxNote(fx, audio, mineOn) {
+  const ear = `Listening to ${audio.device || "your PC's sound output"}`;
+  if (!fx) return ["Pick an effect to start it.", ""];
+  if (mineOn && FX_MINE_NOTE[fx.id]) return [FX_MINE_NOTE[fx.id], "Dark and grey picks are brightened for LEDs."];
+  if (fx.id === "screen_sound") return [`Follows your screen · ${ear.toLowerCase()}.`, "Every shot or explosion in the game flashes the lights on the side it came from."];
+  if (fx.id === "daylight") return sunNote(S.data.sun);
+  if (fx.id === "music_show") return showNote(S.data.show, audio);
+  if (FX_NOTES[fx.id]) return FX_NOTES[fx.id];
+  if (fx.group === "music") return [`${ear}.`, "Speed sets how punchy it is. When the music stops, the lights glow softly."];
+  return [fx.uses.includes("color") || fx.uses.includes("palette") ? "" : "This effect uses its own colors.", ""];
+}
+/** Puts `more` under "How it works" in `host` (an empty one hides); drawn again only when the words change, so an open fold stays open. */
+function setNoteMore(host, key, more) {
+  host.hidden = !more;
+  const sig = key + "|" + more;
+  if (host.dataset.sig === sig) return;
+  host.dataset.sig = sig;
+  fill(host, more ? moreInfo(key, more) : null);
+}
+
 function renderEffects() {
   buildEffects();
   renderPulse();
@@ -3209,39 +3266,10 @@ function renderEffects() {
   $("#fx-flow").hidden = !(fx && fx.flows);
   $("#fx-flow-on").checked = !!(S.data.settings || {}).flow;
   const audio = S.data.audio || {};
-  $("#fx-note").textContent = !fx ? "Pick an effect to start it."
-    : fx.id === "screen" ? "Follows the main colors on your screen, every light the part where it sits. Great for the monitor strip during games and films."
-    : fx.id === "screen_sound" ? `Follows your screen, and every shot or explosion in the game flashes the lights on the side it came from. Listening to ${audio.device || "your PC's sound output"}.`
-    : fx.id === "daylight" ? sunNote(S.data.sun)
-    : fx.id === "weather" ? "Your room shows the weather outside: warm light when it's sunny, soft shade drifting when it's partly cloudy, grey-blue when overcast, rain, snow or a thunderstorm when it comes, and pale white in fog. Dimmer and bluer at night, a touch bluer in the cold and warmer in the heat."
-    : fx.id === "windows_accent" ? "Your lights take Windows' own accent color, the one of the Start menu and the taskbar. Change it in Windows (Settings, Personalization, Colors), or let Windows pick it from your wallpaper, and your lights glide over to the new one within a few seconds."
-    : fx.id === "app_color" ? "Your lights take the color of the program you're in: Discord's blurple while you chat, Spotify's green, VS Code's blue. Other programs show the main color of their own icon. When you switch programs the color glides over, and nothing flashes. Glowstage looks at which program is in front a few times a second while this runs, and keeps and sends nothing."
-    : fx.id === "album_colors" ? "Your lights take the colors of the cover of what your PC is playing, whether it's Spotify, YouTube in a browser, Apple Music or anything else that shows up in Windows' media flyout. The colors drift slowly along the light, and when the song changes they glide over to the new cover's over about two seconds. With nothing playing the last cover's colors stay. Glowstage only reads what that flyout already shows, sends nothing anywhere, and keeps the cover in one file in its data folder that is overwritten for each song. It only looks while a light shows this look."
-    : fx.id === FOLLOW_ID ? "This light shows what another light shows, live: its color when that light shows a plain color, the colors of its look when it runs one, its brightness, and dark when it is off. Only the look is taken, not what the other light shows on top of it, like the lights for Caps Lock, the muted microphone or busy. A strip shows a bulb's color, a bulb shows the average of a strip, and strips of different lengths are stretched or squeezed to fit. This light's own brightness, the night limit and the battery limit still apply to it alone. If the other light goes offline this one keeps its last colors; if it is removed, this one shows a calm warm white until you pick another light."
-    : fx.id === "gradient" ? "A still blend from the first color to the second along each light, through the colors between them. With Flow on, one blend runs across your whole setup and every light takes the part where it stands."
-    : fx.id === "key_heat" ? "Your keyboard as a heat map of your typing: every key you press warms its spot a little, the keys you use most glow warm, and the heat cools slowly, about a minute. It runs from deep blue through teal and yellow to orange-red; your other lights show the board left to right. Speed sets how fast it cools. Glowstage only keeps where your keys sit, in memory while this runs, and saves and sends nothing."
-    : fx.id === "typing" ? "Every key you press lights up and sends a ripple across your keyboard; your other lights glow where the key sits, left to right. Speed sets how quickly it fades. Glowstage only looks at which key is down while this runs, keeps that for three seconds, and saves and sends nothing."
-    : fx.id === "my_keyboard" ? "Your keyboard shows the colors you paint on its keys, and the keys you don't paint show the color you choose for them. Brightness, the night limit and the lights for Caps Lock, the volume and your timers work as always."
-    : fx.id === "candle" ? "A candle flame on every light, each one flickering on its own, with a gust now and then that makes it dip and recover. Speed sets how lively the flame is."
-    : fx.id === "ocean" ? "Slow waves of deep blue and teal roll along your lights, with a little foam on the crests. With Flow on, the waves roll across your whole setup."
-    : fx.id === "lava" ? "Warm blobs of red, orange and magenta drift, merge and part on a dark background. It uses its own colors. With Flow on, the blobs wander across your whole setup."
-    : fx.id === "storm" ? "Clouds drift over your lights and now and then lightning strikes, never more than three flashes a second. Speed sets how often it strikes. With Flow on, a strike lights up one part of your setup most. Lights that update slowly hold the flash a little longer."
-    : fx.id === "snow" ? "Soft white flakes drift down through a winter-night blue, now and then one catching the light. Flakes move towards the start of a strip, and a bulb brightens softly as one passes. Speed sets how fast it snows. With Flow on, the flakes drift across your whole setup."
-    : fx.id === "string_lights" ? "A string of red, green, gold and blue bulbs, each one dimming and brightening slowly on its own, with a dark gap between them. A bulb takes the four colors in turn. Speed sets how lively the twinkle is. With Flow on, the string runs on across your whole setup."
-    : fx.id === "candy_cane" ? "Red and white stripes with soft edges move slowly along your lights, like a candy cane. Pick two other colors for green and white, or anything you like. A bulb fades between the two. With Flow on, the stripes run across your whole setup."
-    : fx.id === "fireworks" ? "Rockets climb along your lights as a warm spark, then burst: a soft bloom of color spreads to the lights around it and fades, with a few embers that glow and go out. With My colors on, each burst takes the next of your colors. Never more than two bursts a second, and Soften flashes makes each one a soft swell. Lights that update slowly get one calm swell at a time. Speed sets how often rockets go up. With Flow on, the rockets cross your whole setup. To see it at midnight on New Year's Eve, switch on the countdown under Setup, Schedule."
-    : fx.id === "fireflies" ? "A deep summer-night green-blue with a handful of soft yellow-green glows that slowly light up, drift a little and fade, each on its own rhythm. A bulb glows softly now and then. Speed sets how quick the rhythms are. With Flow on, the fireflies roam across your whole setup."
-    : fx.id === "rain" ? "Thin drops run down through a dark slate-blue, each with a bright head and a fading tail, and some end in a splash. Drops run towards the start of a strip, like Snowfall, and a bulb brightens softly as one passes. Speed sets how hard it rains. With Flow on, the drops run across your whole setup."
-    : fx.id === "matrix" ? "Streams of code fall along your lights: a bright head with a green tail that fades and flickers behind it, at different speeds, a few at a time, over a near-black with a faint green. Streams run towards the start of a strip, like Rain. With My colors on, each stream takes the next of your colors. Lights that update slowly get a calm shimmer of greens instead. Speed sets how fast the streams run. With Flow on, the streams run across your whole setup."
-    : fx.id === "starfield" ? "A flight through space: points of blue-white light appear in the middle and rush out to both ends, faster and brighter as they come, over a deep dark blue. With My colors on, each star is tinted by the next of your colors. A single bulb twinkles gently, and lights that update slowly fly slower with fewer stars. Speed sets how fast you fly. With Flow on, the stars start in the middle of your whole setup."
-    : fx.id === "disco_ball" ? "Small bright spots of light sweep across your lights the way a mirror ball throws them round a room, slowly turning, over a dark room. They are white, or the next of your colors with My colors on. A single bulb sees the spots go by as soft swells, and lights that update slowly get fewer, softer spots. Nothing flashes. Speed sets how fast the ball turns. With Flow on, the spots travel across your whole setup."
-    : fx.id === "plasma" ? "Smooth flowing fields of color, like an old plasma screensaver: vivid but slow. It uses the two colors you pick, magenta, violet and cyan while they are still the usual violet and cyan. Speed sets how fast the fields move. With Flow on, one plasma covers your whole setup."
-    : fx.id === "sunset" ? "A slow gradient from deep orange through pink to violet-blue, drifting very slowly, with a soft glow where the sun sits low. A bulb slowly breathes through the same colors. Speed sets how slowly it drifts. With Flow on, one sunset spans your whole setup."
-    : fx.id === "pc_load" ? "Your lights fill up as your PC gets busy, from the first color when it's idle to the second when it's working hard. The graphics card shows its own load. Glowstage asks Windows twice a second while this runs and keeps nothing."
-    : fx.id === "music_show" ? showNote(S.data.show, audio)
-    : fx.group === "music" ? `Listening to ${audio.device || "your PC's sound output"}. Speed sets how punchy it is; when the music stops, the lights glow softly.`
-    : fx.uses.includes("color") || fx.uses.includes("palette") ? "" : "This effect uses its own colors.";
-  if (mineOn && FX_MINE_NOTE[fx.id]) $("#fx-note").textContent = FX_MINE_NOTE[fx.id] + " Dark and grey picks are brightened for LEDs.";
+  const [say, more] = fxNote(fx, audio, mineOn);
+  $("#fx-note").textContent = say;
+  $("#fx-note").hidden = !say;
+  setNoteMore($("#fx-note-more"), "fx:" + (fx ? fx.id : "none") + (mineOn ? ":mine" : ""), more);
   renderScreenPick(fx);
   renderWeatherPick(fx);
   renderAppColorPick(fx);
@@ -3555,8 +3583,8 @@ function renderWeatherPick(fx) {
   box.hidden = !wanted;
   if (!wanted) return;
   const w = (S.data && S.data.weather) || {};
-  setText($("#fx-weather-now"), `Asks Open-Meteo for the weather at ${w.place || "your country"} every 15 minutes while this look is on. Nothing else is sent. `
-    + (w.text ? `Now: ${w.text}.` : "No weather yet."));
+  setText($("#fx-weather-now"), `${w.place || "Your country"}: ` + (w.text ? `${w.text}.` : "no weather yet."));
+  setNoteMore($("#fx-weather-more"), "fx-weather", "Asks Open-Meteo for the weather every 15 minutes while this look is on. Nothing else is sent.");
 }
 
 function weatherNote(text, bad) {
@@ -3629,26 +3657,29 @@ function currentFxEffect() {
   return st.mode === "effect" && S.data.effects.find(e => e.id === st.effect);
 }
 
+/** [what the sun does now, how the look goes] */
 function sunNote(sun) {
   const how = "Cool and bright by day, golden as the sun sets, warm in the evening and a low amber glow at night.";
-  if (!sun) return how;
+  if (!sun) return ["Follows the sun through the day.", how];
   const times = sun.sunrise && sun.sunset ? `: sunrise ${sun.sunrise}, sunset ${sun.sunset}` : "";
-  return `Follows the sun in ${sun.place}${times}. Now: ${sun.phase}, ${sun.kelvin} K. ${how}`;
+  return [`Follows the sun in ${sun.place}${times}. Now: ${sun.phase}, ${sun.kelvin} K.`, how];
 }
 
 const SHOW_SECTIONS = { groove: "groove", break: "break", build: "build-up", gap: "about to drop", drop: "drop",
   calm: "calm part", silent: "waiting for music" };
 
+/** [what the show hears now, how it works] (the Effects tab note of the light show look) */
 function showNote(show, audio) {
   const ear = `Listening to ${audio.device || "your PC's sound output"}.`;
-  if (!show) return `${ear} A festival-style show across all your lights, styled by the genre the AI hears. Speed sets how wild it gets.`;
+  const more = "A festival-style show across all your lights, styled by the genre the AI hears. Speed sets how wild it gets.";
+  if (!show) return [ear, more];
   const genre = show.ai
     ? `AI hears ${show.style}${show.genres.length ? ` (${show.genres.slice(0, 2).join(", ")})` : ""}${show.mood ? `, ${show.mood.toLowerCase()}` : ""}`
     : show.aiError ? `${show.aiError}; style from the tempo: ${show.style}` : `Style: ${show.style} (the AI is still listening)`;
   const tempo = show.bpm ? ` · ${show.bpm} BPM${show.half ? " (half time)" : ""}` : "";
   const chord = show.chord ? ` · colors follow the chords (${show.chord})` : "";
   const mine = show.mine ? (showSource() === "album" ? " · in the colors of the album cover" : " · in your colors") : "";
-  return `${genre} · ${SHOW_SECTIONS[show.section] || show.section}${tempo}${chord}${mine}. Speed sets how wild it gets.`;
+  return [`${genre} · ${SHOW_SECTIONS[show.section] || show.section}${tempo}${chord}${mine}.`, more];
 }
 
 /* ---- light show page ---- */
@@ -3741,7 +3772,7 @@ function renderShow() {
   $("#show-strobe").closest(".switch-row").querySelector(".muted").textContent = soft ? "Off: flashes are softened (Setup → App)"
     : calm.active && $("#show-strobe").checked ? "Off tonight: the show is calmer in quiet hours" : "On the big moments";
   $("#show-calm").checked = S.data.settings.show_calmer_night !== false;
-  $("#show-calm-sub").textContent = calm.quietOn ? "In quiet hours" : "Set quiet hours in Setup → Schedule to use this";
+  $("#show-calm-sub").textContent = calm.quietOn ? "In quiet hours" : "Needs quiet hours (Setup)";      // (Setup → Schedule is in the row's tooltip)
   $("#show-calm-note").hidden = !calm.active;
   $("#show-calm-note").textContent = calm.active ? `Calmer now: quiet hours until ${calm.until}` : "";
   $("#show-auto").checked = !!S.data.settings.auto_show;
@@ -3761,11 +3792,11 @@ function renderShow() {
 /* Listen to: what this PC plays (the default), one program (only its sound moves the lights), or a
    microphone, for music that doesn't come from the PC. The lists of microphones and programs are asked
    for only once one of them is chosen; listing them opens none. */
-const MIC_NOTE = "Windows shows its microphone icon in the taskbar while the show or a music look is running, and the microphone is let go when it stops. "
-  + "The sound is analyzed on this PC as it comes in and thrown away: nothing is recorded, saved or sent. "
-  + "Start by itself still follows the PC's own sound, never the room.";
-const APP_NOTE = "Only this program's sound is analyzed, on this PC, as it plays and thrown away: nothing is recorded, saved or sent. "
-  + "When it plays nothing, the lights stay quiet. Start by itself still follows the PC's own sound.";
+/* (a short line under the pick, the rest under How it works: [line, rest]) */
+const MIC_NOTE = ["Heard on this PC and thrown away: nothing is recorded, saved or sent.",
+  "Windows shows its microphone icon in the taskbar while the show or a music look is running, and the microphone is let go when it stops. Start by itself still follows the PC's own sound, never the room."];
+const APP_NOTE = ["Heard on this PC and thrown away: nothing is recorded, saved or sent.",
+  "Only this program's sound is analyzed, as it plays. When it plays nothing, the lights stay quiet. Start by itself still follows the PC's own sound."];
 let micsLoading = false;
 
 async function loadMics() {
@@ -3795,11 +3826,16 @@ function renderApps(audio) {
   const note = $("#show-app-note"), state = audio.app && audio.app.state;
   const warn = state === "not_running" || state === "fallback";
   note.classList.toggle("is-warn", warn);
-  note.textContent = state === "not_running" ? `${audio.app.name} isn't running. The show waits for it and listens again when it starts.`
-    : state === "fallback" ? "Glowstage can't listen to just this program on this PC right now, so the show hears everything the PC plays."
-    : !chosen && !apps.length ? "No program is playing sound right now. Start one, play something, then pick it here."
+  const [say, more] = state === "not_running" ? [`${audio.app.name} isn't running. The show listens again when it starts.`, ""]
+    : state === "fallback" ? ["Can't listen to just this program right now: the show hears everything the PC plays.", ""]
+    : !chosen && !apps.length ? ["No program is playing sound right now. Play something, then pick it here.", ""]
     : APP_NOTE;
+  note.textContent = say;
+  listenMore("app", more);
 }
+
+/** The rest of what the Listen to card says, under How it works (nothing hides it). */
+function listenMore(which, more) { setNoteMore($("#show-listen-more"), "show-listen-" + which, more); }
 
 function renderListen(audio) {
   const app = !!audio.app || !!S.appPending, mic = !!audio.source && !audio.app && !S.appPending;
@@ -3810,11 +3846,12 @@ function renderListen(audio) {
   $("#show-listen-app").hidden = audio.appsOk === false && !app;      // (not on a Windows without it)
   rovingRadios($("#show-listen-pc").parentElement);
   $("#show-listen-sub").textContent = app
-    ? (audio.app ? `Only ${audio.app.name}: Discord and game sounds don't move the lights` : "Only the program you pick: other sounds don't move the lights")
-    : mic ? "A microphone hears the room: for a record player, a party or a band."
-    : "The sound this PC plays, as it always has. No microphone.";
+    ? (audio.app ? `Only ${audio.app.name}: other sounds don't move the lights` : "Only the program you pick: other sounds don't move the lights")
+    : mic ? "Hears the room: for a record player, a party or a band."
+    : "The sound this PC plays. No microphone.";
   $("#show-app-box").hidden = !app;
   $("#show-mic-box").hidden = !mic;
+  if (pc) listenMore("pc", "");
   if (app) {
     if (!S.apps && !micsLoading) loadMics();
     renderApps(audio);
@@ -3837,7 +3874,8 @@ function renderListen(audio) {
   }
   const note = $("#show-mic-note");
   note.classList.toggle("is-warn", !!audio.missing);
-  note.textContent = audio.missing ? "The microphone isn't there. The show waits for it and uses it again when it's back. " + MIC_NOTE : MIC_NOTE;
+  note.textContent = audio.missing ? "The microphone isn't there. The show uses it again when it's back." : MIC_NOTE[0];
+  listenMore("mic", MIC_NOTE[1]);
 }
 
 /* Colors of the show: "Follow the music" (none saved), "My colors" (2 to 5 of your own) or "From the album cover". */
@@ -3854,10 +3892,12 @@ function renderShowColors() {
   rovingRadios($("#show-colors-music").parentElement);
   const a = (S.data && S.data.album) || {}, covers = (a.colors || []).filter(c => hexToRgb(c));
   $("#show-colors-sub").textContent = album
-    ? (covers.length ? "The colors of the cover of what's playing, changing with each song. Glowstage only reads what Windows' media flyout shows."
-        : "No cover yet, so the show uses the music's own colors until one plays. Glowstage only reads what Windows' media flyout shows.")
-    : mine ? "Every color of the show comes from yours; the moves stay the same. Dark and grey picks are brightened for LEDs."
-    : "The music picks them: each style has its own, and they follow the chords.";
+    ? (covers.length ? "The cover's colors, changing with each song." : "No cover yet: the music's own colors until one plays.")
+    : mine ? "Every color comes from yours; the moves stay the same."
+    : "The music picks them, following the chords.";
+  // (the rest under How it works)
+  setNoteMore($("#show-colors-more"), "show-colors-" + source,
+    album ? "Glowstage only reads what Windows' media flyout shows." : mine ? "Dark and grey picks are brightened for LEDs." : "");
   $("#show-colors-album-box").hidden = !album;
   if (album) {
     setText($("#show-album-now"), a.playing && a.text ? `Now: ${a.text}` : covers.length ? "Nothing playing right now, the last cover's colors stay" : "Nothing playing right now");
@@ -3962,12 +4002,19 @@ function renderSync(audio) {
     $("#show-sync-val").textContent = syncText(sync.ms);
   }
   const out = audio.device ? audio.device.replace(/^\w+ \((?:\d+- )?(.+)\)$/, "$1") : "";
+  const mic = audio.source && !audio.app;
   $("#show-sync-hint").textContent = !sync.auto
-    ? `Set for ${out || (audio.source && !audio.app ? "this microphone" : "every sound output")}.`
-    : audio.source && !audio.app ? "A microphone hears the music as it plays, so the lights don't wait. Lights ahead of the music? Slide right."
-    : audio.kind === "bluetooth" ? "Bluetooth plays the sound about 0.2 s late, so the lights wait for it."
-    : audio.kind === "remote" ? "Remote Desktop delays the sound. Lights ahead of the music? Slide right."
+    ? `Set for ${out || (mic ? "this microphone" : "every sound output")}.`
+    : mic ? "A microphone needs no wait."
+    : audio.kind === "bluetooth" ? "Bluetooth delays the sound: the lights wait."
+    : audio.kind === "remote" ? "Remote Desktop delays the sound."
     : "Lights ahead of the music? Slide right. Behind it? Slide left.";
+  // (the why, under How it works)
+  setNoteMore($("#show-sync-more"), "show-sync",
+    !sync.auto ? "" : mic ? "A microphone hears the music as it plays, so the lights don't wait. Lights ahead of the music? Slide right."
+    : audio.kind === "bluetooth" ? "Bluetooth plays the sound about 0.2 s late, so the lights wait for it. Lights ahead of the music? Slide right. Behind it? Slide left."
+    : audio.kind === "remote" ? "Remote Desktop delays the sound. Lights ahead of the music? Slide right. Behind it? Slide left."
+    : "");
   $("#show-sync-auto").hidden = !!sync.auto;
 }
 
@@ -4595,6 +4642,7 @@ function bindStatic() {
   });
   bindSetup();
   bindSearch();
+  bindSetupFind();
   bindKeys();
   $("#modal-cancel").addEventListener("click", closeModal);
   $("#modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });
@@ -5110,6 +5158,96 @@ function bindSearch() {
   }, true);
 }
 /* ===== end of quick search ===== */
+
+/* ===== find a setting (the field in Setup's header) ===== */
+/* The same settings and the same ranking as Ctrl+K (Commands.SETTINGS, searchMatches), but settings only, at most
+   eight, in a short list under the field. Enter or a click jumps there with findSetting. */
+
+const SETUP_FIND_MAX = 8;
+const SF = { shown: [], active: 0, open: false };
+
+/** The settings a typed text finds, best first (nothing for an empty field). */
+function setupFindMatches(query) {
+  if (!String(query || "").trim()) return [];
+  const items = Commands.SETTINGS.map(s => ({ name: s.name, words: s.words, kind: 6, tag: s.where, go: s.go }));
+  return searchMatches(items, query).slice(0, SETUP_FIND_MAX);
+}
+
+function renderSetupFind() {
+  const input = $("#setup-find-input"), pop = $("#setup-find-pop"), list = $("#setup-find-list"), empty = $("#setup-find-empty");
+  SF.shown = setupFindMatches(input.value);
+  SF.open = SF.open && input.value.trim() !== "";
+  SF.active = clamp(SF.active, 0, Math.max(0, SF.shown.length - 1));
+  fill(list, SF.shown.map((it, i) => h("li", { class: "qs-row", id: "setup-find-" + i, role: "option", "aria-selected": "false" },
+    h("span", { class: "qs-name", text: it.name }), h("span", { class: "qs-kind", text: it.tag }))));
+  list.hidden = SF.shown.length === 0;
+  empty.hidden = SF.shown.length > 0;
+  pop.hidden = !SF.open;
+  input.setAttribute("aria-expanded", String(SF.open));
+  markSetupFind(true);
+}
+
+/** Highlight the chosen row (kept in view when the keys moved it) and tell the field which one it is. */
+function markSetupFind(scroll) {
+  const input = $("#setup-find-input");
+  const cur = SF.open ? SF.shown[SF.active] : null;
+  [...$("#setup-find-list").children].forEach((row, i) => {
+    const on = !!cur && i === SF.active;
+    row.setAttribute("aria-selected", String(on));
+    if (on && scroll) row.scrollIntoView({ block: "nearest" });
+  });
+  input.setAttribute("aria-activedescendant", cur ? "setup-find-" + SF.active : "");
+}
+
+function clearSetupFind() {
+  $("#setup-find-input").value = "";
+  SF.open = false; SF.active = 0;
+  renderSetupFind();
+}
+
+function runSetupFind(item) {
+  if (!item) return;
+  clearSetupFind();
+  findSetting(item.go);                                   // (switches the tab, unfolds the row and highlights it)
+}
+
+function bindSetupFind() {
+  const input = $("#setup-find-input"), box = $("#setup-find"), list = $("#setup-find-list");
+  input.addEventListener("input", () => { SF.active = 0; SF.open = true; renderSetupFind(); });
+  input.addEventListener("focus", () => { if (input.value.trim()) { SF.open = true; renderSetupFind(); } });
+  input.addEventListener("keydown", e => {
+    if (e.isComposing) return;
+    const n = SF.shown.length;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!input.value.trim()) return;
+      e.preventDefault();
+      if (!SF.open) { SF.open = true; renderSetupFind(); return; }
+      if (n) { SF.active = (SF.active + (e.key === "ArrowDown" ? 1 : n - 1)) % n; markSetupFind(true); }
+    } else if (e.key === "Enter") {
+      if (SF.open && n) { e.preventDefault(); runSetupFind(SF.shown[SF.active]); }
+    } else if (e.key === "Escape") {
+      if (SF.open) { e.preventDefault(); e.stopPropagation(); SF.open = false; renderSetupFind(); }          // (first Esc closes the list)
+      else if (input.value) { e.preventDefault(); e.stopPropagation(); clearSetupFind(); }                   // (the second clears the field)
+    }
+  });
+  list.addEventListener("mousedown", e => e.preventDefault());                       // (a click on a row keeps the focus in the field)
+  list.addEventListener("click", e => {
+    const row = e.target.closest(".qs-row");
+    if (row) runSetupFind(SF.shown[[...list.children].indexOf(row)]);
+  });
+  list.addEventListener("mousemove", e => {
+    const row = e.target.closest(".qs-row");
+    const at = row ? [...list.children].indexOf(row) : -1;
+    if (at >= 0 && at !== SF.active) { SF.active = at; markSetupFind(false); }
+  });
+  document.addEventListener("mousedown", e => {                                      // (a click outside closes the list)
+    if (SF.open && !box.contains(e.target)) { SF.open = false; renderSetupFind(); }
+  });
+  box.addEventListener("focusout", e => {                                            // (so does Tab to something else)
+    if (SF.open && e.relatedTarget && !box.contains(e.relatedTarget)) { SF.open = false; renderSetupFind(); }
+  });
+}
+/* ===== end of find a setting ===== */
 
 /* ===== keys in the window ===== */
 /* With the window in front and no text field in use: 1-9 a preset, L all on or off, S the light

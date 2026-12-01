@@ -7,6 +7,13 @@
 **A calmer Setup**
 - Setup shows one topic at a time: Lights, Games, Automatic, Schedule, Phone & home and App are tabs now instead of one long page, and Setup opens on the tab you left it on.
 - Far less to read: each part says in a line what it does, and the longer explanation sits under *How it works* when you want it. Games is one row per game with its status and its button; each time in Schedule is one line in plain words ("07:00 · Weekdays · Wake up slowly (30 min), then Focus") that opens its settings when you click it; the keyboard keys and the advanced settings in App are folded away. Search (Ctrl+K) still finds every setting: it opens the right tab and unfolds what hides it.
+- Find a setting: a search field at the top of Setup lists the settings that match what you type and takes you straight to the one you pick.
+- Each light in Setup → Lights is one row: its name, what it is, *Find*, and a *More* menu with Rename, Balance, Leave alone, Hide and Forget. A light that needs you (not paired yet) keeps its button on the row.
+- Home, Presets, the Light show and Color & effects say less too: a line per control, the rest under *How it works*. Light names on Home wrap to a second line instead of being cut off.
+
+**Glowstage Service and your PC's lights**
+- Before you sign in: when the PC starts, Glowstage Service puts the PC's lights back in the colors they had when it went down (with *Switch all lights on when Windows starts* on), before anybody has signed in. Glowstage takes over when you do.
+- At shutdown: the service switches the PC's lights off when Windows shuts down (with *Switch the PC's lights off when Windows shuts down* on), so they go off even when Windows ends Glowstage before it gets to it. Lights you leave alone stay as they are.
 
 Glowstage 0.9.13: your lights in the colors of the album cover, lights that tell the house you're busy, that rain is on the way or that the air outside is poor, and schedules that glide into a preset, fade off at bedtime or skip just the next time. Home shows what's coming up in the next 24 hours, your lights dim when you leave the PC alone, the window's text can be bigger, and a light can follow another light's look. Shelly color lights, WLED segments as lights of their own and your Hue scenes join in, Home Assistant gets your signals and timers, and the looks use far less CPU.
 

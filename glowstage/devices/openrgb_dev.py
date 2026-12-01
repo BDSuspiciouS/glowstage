@@ -20,7 +20,7 @@ import winreg
 from collections import Counter
 from pathlib import Path
 
-from .. import servicelink, winutil
+from .. import lightsplan, servicelink, winutil
 from ..colors import RGB, hex_to_rgb, rgb_to_hex, scale
 from ..paths import APP_NAME, DATA_DIR, INSTALL_DIR, SETUP_INSTALLED
 from . import openrgb_install as installer
@@ -151,6 +151,7 @@ class OpenRGBDevice(Device):
         self.reported_name = short
         self.parent_key = key                       # the OpenRGB device this light belongs to
         self.detected: dict[str, int | None] = {}   # zone name -> LEDs the hardware reports (None = empty)
+        self._last_colors: list[RGB] | None = None  # what this light was last sent, per LED (None: nothing yet, or a hardware effect)
         self.bind(dev)
 
     def _count(self, dev) -> int:
@@ -172,6 +173,7 @@ class OpenRGBDevice(Device):
         self._ensure_direct()
         if self.pixel_count:
             self._dev.set_colors([RGBColor(*rgb)] * self.pixel_count, fast=True)
+            self._last_colors = [rgb] * self.pixel_count
 
     def show_color(self, rgb: RGB, state: LightState) -> None:
         self._fill(scale(rgb, state.brightness / 100))
@@ -185,6 +187,7 @@ class OpenRGBDevice(Device):
     def send_frame(self, colors: list[RGB]) -> None:
         if self.pixel_count and len(colors) == self.pixel_count:
             self._dev.set_colors([RGBColor(*c) for c in colors], fast=True)
+            self._last_colors = list(colors)
 
     def show_native(self, state: LightState) -> None:
         mode = next((m for m in self._dev.modes if m.name == state.native), None)
@@ -197,6 +200,7 @@ class OpenRGBDevice(Device):
             mode.colors = (picks * mode.colors_max)[:max(mode.colors_min or 1, min(2, mode.colors_max))]
         self._dev.set_mode(mode)
         self._direct = False
+        self._last_colors = None
 
     def native_effects(self) -> list[dict]:
         return [{"id": m.name, "name": m.name} for m in self._dev.modes if m.name.lower() not in NON_EFFECT_MODES]
@@ -204,6 +208,32 @@ class OpenRGBDevice(Device):
     def desk_item(self) -> str:
         kind = getattr(getattr(self._dev, "type", None), "name", "")
         return kind if kind in DESK_ITEMS and not getattr(self, "zone_names", None) else ""
+
+    def plan_key(self) -> str:
+        """This light's controller as Glowstage Service knows it (lightsplan.plan_key): the same for every light on it."""
+        return lightsplan.plan_key(self._dev.name, getattr(self._dev.metadata, "location", ""))
+
+    def _own_leds(self) -> list[int]:
+        """The positions in the controller's LED list that this light drives."""
+        return list(range(len(self._dev.leds)))
+
+    @staticmethod
+    def controller_colors(lights: list["OpenRGBDevice"]) -> list[tuple[int, int, int]] | None:
+        """The last colors, one per LED, of the controller these lights (all of one controller) drive between them.
+        None when one of them has none to tell (never lit by Glowstage, or showing a hardware effect). An LED no
+        light drives keeps what OpenRGB reported for it."""
+        dev = lights[0]._dev
+        out: list = [None] * len(dev.leds)
+        for light in lights:
+            own, last = light._own_leds(), light._last_colors
+            if last is None or len(last) != len(own):
+                return None
+            for i, c in zip(own, last):
+                if 0 <= i < len(out):
+                    out[i] = (int(c[0]), int(c[1]), int(c[2]))
+        known = list(getattr(dev, "colors", None) or [])
+        return [c if c is not None else ((known[i].red, known[i].green, known[i].blue) if i < len(known) else (0, 0, 0))
+                for i, c in enumerate(out)]
 
     def zones(self) -> list[dict]:
         return [
@@ -258,11 +288,15 @@ class OpenRGBZoneDevice(OpenRGBDevice):
     def _count(self, dev) -> int:
         return sum(len(z.leds) for z in self._own(dev))
 
+    def _own_leds(self) -> list[int]:
+        return [led.id for z in self._own() for led in z.leds]
+
     def _fill(self, rgb: RGB) -> None:
         self._ensure_direct()
         for z in self._own():
             if z.leds:
                 z.set_colors([RGBColor(*rgb)] * len(z.leds), fast=True)
+        self._last_colors = [rgb] * self.pixel_count
 
     def send_frame(self, colors: list[RGB]) -> None:
         if len(colors) != self.pixel_count:
@@ -273,6 +307,7 @@ class OpenRGBZoneDevice(OpenRGBDevice):
             if n:
                 z.set_colors([RGBColor(*c) for c in colors[start:start + n]], fast=True)
             start += n
+        self._last_colors = list(colors)
 
     def native_effects(self) -> list[dict]:
         return []  # hardware modes run on the whole board, not on one header

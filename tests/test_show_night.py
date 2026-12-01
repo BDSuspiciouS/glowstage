@@ -342,7 +342,8 @@ class Wiring(unittest.TestCase):
 
     def test_the_page_says_it_follows_quiet_hours_and_the_note(self):
         js = self.read("glowstage", "ui", "app.js")
-        self.assertIn("Set quiet hours in Setup → Schedule to use this", js)
+        self.assertIn("Needs quiet hours (Setup)", js)      # (the way to them, Setup → Schedule, is in the row's tooltip)
+        self.assertIn("Set quiet hours in Setup → Schedule.", self.read("glowstage", "ui", "index.html"))
         self.assertIn("Calmer now: quiet hours until ${calm.until}", js)
         self.assertIn("Off tonight: the show is calmer in quiet hours", js)        # (the strobe switch says why it rests)
         self.assertIn('"set_setting", "show_calmer_night"', js)

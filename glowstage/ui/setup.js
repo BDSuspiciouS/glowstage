@@ -270,33 +270,131 @@ function buildSetupTabs(body) {
   paintSetupTabs(body);
 }
 
-/** "Leave this light alone": for a lamp you use yourself. All lights, groups, presets and everything automatic skip it. */
-function lockButton(d) {
-  const btn = h("button", { class: "btn btn-lock", type: "button", onclick: () => toggleLock(d.id) }, icon("unlock"), h("span", { class: "lock-text" }));
-  paintLock(btn, d);
-  $(".lock-text", btn).textContent = isLocked(d.id) ? "Left alone" : "Leave alone";
+/* ---- a small menu on a "More" button: Enter, Space or the down arrow opens it, the arrows move, Esc closes it and the focus goes back ---- */
+
+let actionMenu = null;      // (the one that is open: { menu, anchor, off })
+
+/** Closes the open menu; `back` puts the focus on the button that opened it. */
+function closeActionMenu(back = true) {
+  const m = actionMenu;
+  if (!m) return;
+  actionMenu = null;
+  m.off();
+  m.menu.remove();
+  m.anchor.setAttribute("aria-expanded", "false");
+  if (back && m.anchor.isConnected) m.anchor.focus();
+}
+
+/** Opens a menu of `items` under `anchor`. An item is { text, label, title, hint, disabled, quiet, rule, run }; one with
+    `rule: true` has a line above it. Choosing one closes the menu, puts the focus back on `anchor`, then runs it. */
+function openActionMenu(anchor, items, name) {
+  closeActionMenu(false);
+  const menu = h("div", { class: "pop-menu", role: "menu", "aria-label": name, tabindex: "-1" });
+  for (const it of items) {
+    menu.append(h("button", {
+      class: "pop-item" + (it.quiet ? " is-quiet" : "") + (it.rule ? " has-rule" : ""), type: "button", role: "menuitem", tabindex: "-1",
+      disabled: !!it.disabled, title: it.title, "aria-label": it.label,
+      onclick: () => { closeActionMenu(true); it.run(); },
+    }, h("span", { text: it.text }), it.hint ? h("span", { class: "pop-hint", text: it.hint }) : null));
+  }
+  const live = () => [...menu.querySelectorAll("[role=menuitem]")].filter(b => !b.disabled);
+  const go = (list, at) => { if (list.length) list[(at + list.length) % list.length].focus(); };
+  menu.addEventListener("keydown", e => {
+    const list = live(), at = list.indexOf(document.activeElement);
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeActionMenu(true); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); go(list, at + 1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); go(list, at < 0 ? -1 : at - 1); }
+    else if (e.key === "Home") { e.preventDefault(); go(list, 0); }
+    else if (e.key === "End") { e.preventDefault(); go(list, -1); }
+    else if (e.key === "Tab") closeActionMenu(true);       // (the focus carries on from the button)
+  });
+  document.body.append(menu);
+  // (where it goes: under the button, its right edge on the button's; above when there is no room below. The window may be zoomed:
+  // the button's place is on the screen's scale, the page's on its own)
+  const z = typeof uiZoom === "function" ? uiZoom() : 1;
+  const r = anchor.getBoundingClientRect(), vw = window.innerWidth / z, vh = window.innerHeight / z;
+  const w = menu.offsetWidth, ht = menu.offsetHeight;
+  const left = Math.max(8, Math.min(r.right / z - w, vw - w - 8));
+  const below = r.bottom / z + 4, above = r.top / z - ht - 4;
+  menu.style.left = left + "px";
+  menu.style.top = Math.max(8, below + ht > vh - 8 && above > 8 ? above : below) + "px";
+  const outside = e => { if (!menu.contains(e.target) && !anchor.contains(e.target)) closeActionMenu(false); };
+  const shut = () => closeActionMenu(false);
+  const body = $("#settings-body");
+  const watch = typeof MutationObserver === "function" && body ? new MutationObserver(() => { if (!anchor.isConnected) closeActionMenu(false); }) : null;
+  if (watch) watch.observe(body, { childList: true, subtree: true });
+  document.addEventListener("pointerdown", outside, true);
+  window.addEventListener("resize", shut);
+  window.addEventListener("scroll", shut, true);
+  const off = () => {
+    document.removeEventListener("pointerdown", outside, true);
+    window.removeEventListener("resize", shut);
+    window.removeEventListener("scroll", shut, true);
+    if (watch) watch.disconnect();
+  };
+  actionMenu = { menu, anchor, off };
+  anchor.setAttribute("aria-expanded", "true");
+  go(live(), 0);
+}
+
+/** The "More" button of a row: `items()` is asked when it opens, so the menu shows what is true then. */
+function moreButton(name, items) {
+  const btn = h("button", { class: "btn btn-more", type: "button", "aria-haspopup": "menu", "aria-expanded": "false",
+    "aria-label": `More for ${name}`, title: "More" }, icon("more"), h("span", { class: "sr-only", text: "More" }));
+  const toggle = () => { if (actionMenu && actionMenu.anchor === btn) closeActionMenu(true); else openActionMenu(btn, items(), `More for ${name}`); };
+  btn.addEventListener("click", toggle);
+  btn.addEventListener("keydown", e => { if (e.key === "ArrowDown") { e.preventDefault(); if (!(actionMenu && actionMenu.anchor === btn)) toggle(); } });
   return btn;
+}
+
+/** What else a light can do, in the order of its More menu (each does what its button did on the row). */
+function lightActions(d) {
+  const dr = driverOf(d.kind), child = hubOf(d);
+  const balance = balanceHint(d);
+  const kept = isLocked(d.id);
+  return [
+    { text: "Rename…", label: `Rename ${d.name}`, title: "Change the name of this light", run: () => openRenameDialog(d) },
+    { text: "Balance…", label: `Balance ${d.name}: its white and its brightness at full`, hint: balance || null,
+      title: "Make this light match the others: its white, and how bright it is at full", run: () => openBalanceDialog(d) },
+    { text: kept ? "Stop leaving alone" : "Leave alone", label: `${kept ? "Let Glowstage change this light again" : "Leave this light alone"}, ${d.name}`,
+      title: kept ? "Let Glowstage change this light again" : "All lights, groups, presets and everything automatic skip this light", run: () => toggleLock(d.id) },
+    { text: d.hidden ? "Show again" : "Hide", label: `${d.hidden ? "Show" : "Hide"} ${d.name}${d.hidden ? " again" : ""}`,
+      title: d.hidden ? "Show it on the stage and in the fader bank" : "Hide it from the stage and the fader bank",
+      run: async () => { await call("set_hidden", d.id, !d.hidden); refresh(true); } },
+    dr && !child ? { text: "Forget", label: `Forget ${d.name}`, quiet: true, rule: true, title: "Remove it; it comes back if Glowstage finds it again",
+      run: async () => { await call("forget", d.id); refresh(true); } } : null,
+  ].filter(Boolean);
+}
+
+/** The window to rename a light (it used to be a box in its row). */
+function openRenameDialog(d) {
+  const input = h("input", { class: "text-input", style: "width:100%", value: d.name, maxlength: "40", "aria-label": `Name of ${d.name}` });
+  openModal({
+    title: `Rename ${d.name}`,
+    body: input,
+    ok: "Save name",
+    onOk: async () => {
+      if (input.value.trim() === d.name) return true;
+      const r = await callRaw("rename", d.id, input.value);
+      if (!r || r.ok === false) return (r && r.error) || "That didn't work.";
+      await refresh(true);
+      return true;
+    },
+  });
+  setTimeout(() => { input.focus(); input.select(); }, 30);
+  input.addEventListener("keydown", e => { if (e.key === "Enter") $("#modal-ok").click(); });
 }
 
 function lightsSection() {
   const rows = S.data.devices.map(d => {
-    const name = h("input", { class: "text-input", value: d.name, "aria-label": `Name of ${d.name}`, maxlength: "40" });
-    const commit = async () => { if (name.value.trim() !== d.name) {
-      await call("rename", d.id, name.value);
-      await refresh(true);
-      const now = byId(d.id);
-      name.value = now ? now.name : d.name;                   // (a name that was turned down must not stay in the box)
-    } };
-    name.addEventListener("change", commit);
-    name.addEventListener("keydown", e => { if (e.key === "Enter") name.blur(); });
     const meta = stripMeta(d);
     const dotClass = "dev-dot" + (d.online ? " is-on" : meta.warn ? " is-warn" : "");
     const dotWord = d.online ? "Connected" : meta.warn ? "Needs attention" : "Not connected";
     const dr = driverOf(d.kind);
-    const sub = [kindTitle(d) + (dr && dr.beta ? " (beta)" : ""), d.host, d.online ? d.label : meta.text, balanceHint(d)]
+    const sub = [kindTitle(d) + (dr && dr.beta ? " (beta)" : ""), d.host, d.online ? d.label : meta.text, isLocked(d.id) ? "Left alone" : "", d.hidden ? "Hidden" : ""]
       .filter(Boolean).join(" · ");
-    const child = hubOf(d);
-    const actions = h("div", { class: "dev-actions" },
+    // (a light that needs you keeps its call to action on the row; the rest is under More)
+    const side = h("div", { class: "dev-side" }, placeTape(d),
       d.paired === false ? h("button", { class: "btn btn-primary", type: "button", text: "Pair", "aria-label": `Pair ${d.name}`, onclick: () => openPairDialog(d) }) : null,
       h("button", {
         class: "btn", type: "button", text: "Find", disabled: !d.online,
@@ -304,25 +402,10 @@ function lightsSection() {
         "aria-label": `Find ${d.name}: flash it for a few seconds`,
         onclick: async () => { const r = await callRaw("identify", d.id); if (r && r.ok !== false) toast(`${d.name} is flashing`); else toast((r && r.error) || "Couldn't make it flash", true); },
       }),
-      h("button", {
-        class: "btn", type: "button", text: "Balance",
-        title: "Make this light match the others: its white, and how bright it is at full",
-        "aria-label": `Balance ${d.name}: its white and its brightness at full`,
-        onclick: () => openBalanceDialog(d),
-      }),
-      lockButton(d),
-      h("button", {
-        class: "btn", type: "button", text: d.hidden ? "Show again" : "Hide", "aria-label": `${d.hidden ? "Show" : "Hide"} ${d.name}${d.hidden ? " again" : ""}`,
-        title: d.hidden ? "Show it on the stage and in the fader bank" : "Hide it from the stage and the fader bank",
-        onclick: async () => { await call("set_hidden", d.id, !d.hidden); refresh(true); },
-      }),
-      dr && !child ? h("button", {
-        class: "btn btn-quiet", type: "button", text: "Forget", "aria-label": `Forget ${d.name}`, title: "Remove it; it comes back if Glowstage finds it again",
-        onclick: async () => { await call("forget", d.id); refresh(true); },
-      }) : null);
+      moreButton(d.name, () => lightActions(d)));
     const zones = (d.zones || []).filter(z => z.resizable);
     const fans = zones.filter(z => z.detected > 0 || (z.detected === -1 && z.leds > 0)).length;
-    const zoneGrid = zones.length ? h("details", { class: "zones", open: S.openZones && S.openZones.has(d.id) ? "" : null,
+    const zoneGrid = zones.length ? h("details", { class: "zones fold", open: S.openZones && S.openZones.has(d.id) ? "" : null,
       ontoggle: e => { S.openZones = S.openZones || new Set(); e.target.open ? S.openZones.add(d.id) : S.openZones.delete(d.id); } },
       h("summary", { text: `LEDs per channel · ${zones.length} channels${fans ? `, ${fans} in use` : ""}` }),
       h("div", { class: "zone-grid" },
@@ -352,10 +435,15 @@ function lightsSection() {
           S.settingsSig = ""; refresh(true); } })) : null;
     const segHint = firstOfWled ? h("p", { class: "hint", style: "font-size: 12px",
       text: d.segments ? "Each segment is a light of its own." : "Off: the whole WLED is one light." }) : null;
+    const segFold = firstOfWled ? foldable("seg:" + d.controller, `Segments · ${d.segments ? "separate lights" : "one light"}`, segToggle, segHint) : null;
+    const touchFold = d.touch ? foldable("touch:" + d.id, `Touch actions (beta) · ${d.touch.on ? "on" : "off"}`, touchBlock(d)) : null;
     return h("div", { class: "dev-row" },
-      h("div", { class: "dev-line" }, h("span", { class: dotClass, role: "img", "aria-label": dotWord, title: dotWord }), name, placeTape(d)),
-      h("div", { class: "dev-sub", text: sub }),
-      actions, zoneGrid, segToggle, segHint, touchBlock(d));
+      h("div", { class: "dev-head" },
+        h("div", { class: "dev-main" },
+          h("div", { class: "dev-line" }, h("span", { class: dotClass, role: "img", "aria-label": dotWord, title: dotWord }), h("span", { class: "dev-name", text: d.name })),
+          h("div", { class: "dev-sub" + (!d.online && meta.warn ? " is-warn" : ""), text: sub })),
+        side),
+      zoneGrid, segFold, touchFold);
   });
   return h("section", { class: "set-section", id: "set-lights" },
     h("h3", {}, "Lights", h("span", { class: "section-tools" },
@@ -375,7 +463,7 @@ function lightsSection() {
       h("input", { type: "checkbox", checked: S.data.settings.white_leds !== false,
         onchange: async e => { await call("set_setting", "white_leds", e.target.checked); S.settingsSig = ""; refresh(true); } })),
     moreInfo("lights",
-      "Rename a light in its row, hide the ones you don't use, and set the LED count of a fan channel under LEDs per channel. A light that doesn't show up can be added by its IP address under Add a light.",
+      "Rename a light, balance it, leave it alone or hide it under More in its row, and set the LED count of a fan channel under LEDs per channel. A light that doesn't show up can be added by its IP address under Add a light.",
       "Dragging a slider or the color wheel always follows your hand at once, and effects move by themselves. Some lights (Govee, WiZ, Elgato, Magic Home, Twinkly) change at once whatever you pick.",
       "Warm white, Reading, Follow the sun and other whites are made by the white LEDs of Hue, LIFX, WiZ, Govee, Yeelight, Nanoleaf and Shelly RGBW lights: brighter and cleaner than a white mixed from red, green and blue. Any other color is sent as before. Switch the white LEDs off if you prefer the mixed white."));
 }
@@ -391,15 +479,17 @@ function groupsPart() {
     const away = g.ids.length - names.length;
     const sub = names.length ? `${plural(names.length, "light")}: ${names.join(", ")}` : "No lights right now";
     return h("div", { class: "dev-row" },
-      h("div", { class: "dev-line" }, h("span", { class: "group-row-name", text: g.name })),
-      h("div", { class: "dev-sub", text: sub + (away && names.length ? ` (and ${away} that ${away === 1 ? "isn't" : "aren't"} here now)` : "") }),
-      h("div", { class: "dev-actions" },
-        h("button", { class: "btn", type: "button", text: "Edit", "aria-label": `Edit ${g.name}`, onclick: () => openGroupDialog(g) }),
-        h("button", { class: "btn", type: "button", text: "Move up", "aria-label": `Move ${g.name} up`, disabled: i === 0,
-          onclick: async () => { await call("move_group", g.name, -1); refresh(true); } }),
-        h("button", { class: "btn", type: "button", text: "Move down", "aria-label": `Move ${g.name} down`, disabled: i === groups.length - 1,
-          onclick: async () => { await call("move_group", g.name, 1); refresh(true); } }),
-        h("button", { class: "btn btn-quiet", type: "button", text: "Delete", "aria-label": `Delete ${g.name}`, onclick: () => confirmDeleteGroup(g.name) })));
+      h("div", { class: "dev-head" },
+        h("div", { class: "dev-main" },
+          h("div", { class: "dev-line" }, h("span", { class: "group-row-name", text: g.name })),
+          h("div", { class: "dev-sub", text: sub + (away && names.length ? ` (and ${away} that ${away === 1 ? "isn't" : "aren't"} here now)` : "") })),
+        h("div", { class: "dev-side" },
+          h("button", { class: "btn", type: "button", text: "Edit", "aria-label": `Edit ${g.name}`, onclick: () => openGroupDialog(g) }),
+          moreButton(g.name, () => [
+            { text: "Move up", label: `Move ${g.name} up`, disabled: i === 0, run: async () => { await call("move_group", g.name, -1); refresh(true); } },
+            { text: "Move down", label: `Move ${g.name} down`, disabled: i === groups.length - 1, run: async () => { await call("move_group", g.name, 1); refresh(true); } },
+            { text: "Delete…", label: `Delete ${g.name}`, quiet: true, rule: true, run: () => confirmDeleteGroup(g.name) },
+          ]))));
   });
   return h("section", { class: "your-groups" },
     h("h4", {}, "Your groups", h("span", { class: "count", text: groups.length || "" })),
@@ -2609,7 +2699,9 @@ function appSection() {
     foldable("app-windows-lights", "Lights when Windows starts and shuts down",
       row("lights_on_at_startup", "Switch all lights on when Windows starts"),
       row("pc_lights_off_at_shutdown", "Switch the PC's lights off when Windows shuts down"),
-      row("room_lights_off_at_shutdown", "Switch the room lights off when Windows shuts down")),
+      row("room_lights_off_at_shutdown", "Switch the room lights off when Windows shuts down"),
+      (S.data.service || {}).running ? h("p", { class: "hint", "data-service": "lights",
+        text: "With Glowstage Service the PC's lights come on before you sign in and go off reliably when Windows shuts down." }) : null),
     h("h4", { class: "set-sub", text: "Updates" }),
     row("check_updates", "Check once a day for a new version (asks GitHub; sends nothing about you)"),
     ...autoUpdateRows(s),

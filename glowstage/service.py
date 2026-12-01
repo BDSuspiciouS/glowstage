@@ -16,6 +16,8 @@ side), one request per connection, one JSON object per line:
     openrgb_stop    stop the OpenRGB that runs from that folder, and no other
     install_update  check a signed update zip and start its installer as SYSTEM
     hello / bye     start / stop watching the client's process for a crash
+    lights_plan     keep which PC lights to switch off when Windows shuts down, and the colors to put on them
+                    when the PC starts before anybody has signed in (lightsplan.py, service_lights.py)
 
 What the service never does: run a program a client names (OpenRGB comes from one folder, the
 installer from a folder only SYSTEM can write, the app from its own folder), take a path from a client
@@ -48,7 +50,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path, PurePosixPath
 from typing import Callable
 
-from . import signing, updater, winsvc
+from . import lightsplan, service_lights, signing, updater, winsvc
 from .devices import openrgb_install
 from .paths import CRASH_EXIT_CODE, FROZEN, INSTALL_DIR, SERVICE_DIR, SERVICE_NAME, SERVICE_PIPE, VERSION
 from .winutil import SECURE_OPENRGB_DIR
@@ -557,9 +559,11 @@ class Client:
 
 class Requests:
     def __init__(self, keeper: OpenRgbKeeper, installer: UpdateInstaller, watchdog: Watchdog, own_exe: Path | None,
-                 *, version: str = VERSION, image_path=winsvc.process_image_path):
+                 *, version: str = VERSION, image_path=winsvc.process_image_path,
+                 lights: service_lights.PlanStore | None = None):
         self.keeper, self.installer, self.watchdog = keeper, installer, watchdog
         self.own_exe, self.version, self.image_path = own_exe, version, image_path
+        self.lights = lights
 
     def answer(self, line: bytes, client: Client) -> bytes:
         """One request line in, one answer line out. Never raises."""
@@ -598,7 +602,22 @@ class Requests:
         if cmd == "bye":
             self.watchdog.unwatch(client.pid)
             return {"ok": True}
+        if cmd == "lights_plan":
+            return self._lights_plan(request)
         raise ServiceError("The service doesn't know that request.")
+
+    def _lights_plan(self, request: dict) -> dict:
+        """Keep the plan (checked first, every part of it: it comes from any signed-in user)."""
+        if self.lights is None:
+            raise ServiceError("This service can't keep a lights plan.")
+        try:
+            self.lights.update({k: v for k, v in request.items() if k != "cmd"})
+        except lightsplan.PlanError as e:
+            raise ServiceError(f"That isn't a lights plan: {e}.") from None
+        except OSError as e:
+            log.error("The lights plan couldn't be saved: %s", e)
+            raise ServiceError("The service couldn't keep the lights plan. Its log has the details.") from None
+        return {"ok": True}
 
     def _hello(self, client: Client) -> bool:
         """Watched only when the client is the Glowstage.exe installed next to this service (a source checkout is never)."""
@@ -748,6 +767,11 @@ class Service:
         self.parts = parts          # (fakes for the tests: keeper, installer, watchdog)
         self.pipe: PipeServer | None = None
         self.watchdog: Watchdog | None = None
+        self.keeper = None
+        self.lights: service_lights.PlanStore | None = None
+        self._shutdown = False              # (Windows is shutting down: stop() switches the planned lights off first)
+        self._boot_stop = threading.Event()
+        self._boot_thread: threading.Thread | None = None
 
     def prepare(self) -> None:
         prepare_dir(self.service_dir, self.win)
@@ -756,13 +780,74 @@ class Service:
         self.watchdog = self.parts.get("watchdog") or Watchdog(
             lambda session, args: start_glowstage(session, args, self.install_dir, self.win.start_in_session),
             wait=self.win.wait_process, session_active=self.win.session_signed_in, shutting_down=_windows_shutting_down)
-        keeper = self.parts.get("keeper") or OpenRgbKeeper(self.openrgb_dir, self.service_dir)
+        keeper = self.keeper = self.parts.get("keeper") or OpenRgbKeeper(self.openrgb_dir, self.service_dir)
         installer = self.parts.get("installer") or UpdateInstaller(self.service_dir, self.install_dir)
-        requests = Requests(keeper, installer, self.watchdog, self.own_exe)
+        self.lights = self.parts.get("lights") or service_lights.PlanStore(self.service_dir)
+        requests = Requests(keeper, installer, self.watchdog, self.own_exe, lights=self.lights)
         self.pipe = PipeServer(self.pipe_name, requests.answer, win=self.win)
         self.pipe.start()
         self._relaunch()
+        self._start_boot_lights()
         shutil.rmtree(self.service_dir / "update", ignore_errors=True)      # (an installer still running from there keeps its files)
+
+    def _nobody_signed_in(self) -> bool:
+        """True only when Windows says nobody is: a list of sessions it can't give is "somebody may be"."""
+        ask = getattr(self.win, "any_session_signed_in", None)
+        if ask is None:
+            return False
+        try:
+            return not ask()
+        except Exception as e:
+            log.warning("Couldn't tell whether somebody is signed in (%s); taking it that somebody is", e)
+            return False
+
+    def _start_boot_lights(self) -> None:
+        """The PC started and nobody has signed in yet: put the lights back as the plan has them, with the OpenRGB
+        this service keeps (when it is there already: never a download now). On a thread of its own, so the
+        service is running at once. A service that starts while somebody is signed in (an update, a restart
+        of the service) leaves the lights alone: they are theirs."""
+        try:
+            entries = self.lights.load()["boot"] if self.lights else []
+            if not entries:
+                return
+            if not self._nobody_signed_in():
+                log.info("Boot lights: somebody is signed in, so they are left as they are")
+                return
+            if not self.keeper.installed():
+                log.info("Boot lights: OpenRGB isn't in %s yet, so there are no lights to set", self.openrgb_dir)
+                return
+        except Exception:
+            log.exception("Boot lights couldn't be planned")
+            return
+        self._boot_thread = threading.Thread(target=self._boot_lights, args=(entries,), name="boot-lights", daemon=True)
+        self._boot_thread.start()
+
+    def _boot_lights(self, entries: list[dict]) -> None:
+        try:
+            status = self.keeper.status()
+            port = status.get("port") if status.get("running") else None
+            port = port or service_lights.pick_port()
+            self.keeper.start(port)
+            n = service_lights.apply_boot(entries, port, stop=self._boot_stop, nobody_signed_in=self._nobody_signed_in,
+                                          **self.parts.get("lights_io", {}), **self.parts.get("lights_boot", {}))
+            log.info("Boot lights: %d of %d controllers set", n, len(entries))
+        except Exception:
+            log.exception("Boot lights failed")
+
+    def _lights_off(self) -> None:
+        """Windows is shutting down: switch off the controllers of the plan (about three seconds at most, whatever happens)."""
+        try:
+            keys = self.lights.load()["shutdown_off"] if self.lights else []
+            if not keys:
+                return
+            status = self.keeper.status() if self.keeper else {}
+            port = status.get("port") if status.get("running") else None
+            if not port:
+                log.info("Shutdown: the service's OpenRGB isn't running, so it can't switch lights off")
+                return
+            service_lights.switch_off(keys, port, **self.parts.get("lights_io", {}), **self.parts.get("lights_off", {}))
+        except Exception:
+            log.exception("Shutdown: switching the lights off failed")
 
     def _relaunch(self) -> None:
         """After an update the installer asked for Glowstage to be started again for the person who was using it."""
@@ -783,11 +868,17 @@ class Service:
             self.watchdog.forget_session(session)
 
     def windows_shutting_down(self) -> None:
+        self._shutdown = True
+        self._boot_stop.set()
         if self.watchdog:
             self.watchdog.shutdown = True
 
     def stop(self) -> None:
-        """OpenRGB is left running (the lights stay while an update goes in); the next start finds it again by its path."""
+        """OpenRGB is left running (the lights stay while an update goes in); the next start finds it again by its path.
+        Only when Windows shuts down are the planned lights switched off first (and then OpenRGB goes with the PC)."""
+        self._boot_stop.set()
+        if self._shutdown:
+            self._lights_off()
         if self.pipe:
             self.pipe.stop()
         if self.watchdog:

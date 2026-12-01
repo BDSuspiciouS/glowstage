@@ -344,7 +344,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .tile:hover { border-color: var(--line-2); }
 .tile.is-selected { border-color: color-mix(in srgb, var(--c) var(--sel-c), var(--sel-end) var(--sel-e)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 60%, transparent); }
 .tile.is-offline { opacity: .8; }
-.tile-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tile-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .tile .slider { flex: none; }
 .tile-icon {
   width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; flex: none;
@@ -356,7 +356,8 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .tile.is-off .tile-icon, .tile.is-offline .tile-icon { color: var(--faint); background: rgba(var(--ink), .05); }
 .tile-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 button.tile-open { align-items: stretch; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; text-align: left; font: inherit; }
-.tile-name { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* (a name wraps to two lines before it is cut with an ellipsis; the whole name is in the tooltip and the accessible name) */
+.tile-name { font-weight: 600; font-size: 14px; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: break-word; hyphens: auto; }
 .tile-meta { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile-meta.is-warn { color: var(--warn); }
 .tile-power {
@@ -683,6 +684,13 @@ body.cb .note-ringing { border-left-width: 9px; }
 .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; }
 .switch-row .muted { font-size: 12.5px; }
 .control-note .muted { font-size: 12.5px; }
+/* The rest of a short note, folded under "How it works" (the Effects tab, the Light show cards, Presets); no gap while it is empty */
+.note-more[hidden] { display: none; }
+.note-more .fold > summary { font-size: 12.5px; }
+.fx-note + .note-more, .pulse-note + .note-more { margin: -10px 0 12px; }
+.control .note-more { margin-top: -4px; }
+.page-fold { margin-top: 2px; }
+.control-note .fold > summary { color: var(--text); }
 .control-colors, .control-listen { grid-column: 1 / -1; }
 .control-listen .muted { font-size: 12.5px; }
 .listen-box { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
@@ -861,21 +869,30 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .set-section h3 { margin: 0 0 4px; font-family: var(--f-display); font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
 .set-section > .hint { margin-bottom: 14px; }
 .section-tools { margin-left: auto; display: flex; gap: 6px; }
-.dev-row { padding: 12px 0; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.dev-row { padding: 10px 0; border-top: 1px solid var(--line); display: grid; gap: 6px; }
 .dev-row:first-of-type { border-top: 0; }
 .dev-line { display: flex; align-items: center; gap: 10px; }
 /* A status dot is never told by its color alone: on is a filled dot, a warning a triangle, off a hollow ring. */
 .dev-dot { width: 8px; height: 8px; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 1.5px var(--faint); flex: none; }
 .dev-dot.is-on { background: var(--ok); box-shadow: none; }
 .dev-dot.is-warn { width: 10px; height: 9px; border-radius: 0; background: var(--warn); box-shadow: none; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
-.dev-line .text-input { flex: 1; font-weight: 600; background: transparent; border-color: transparent; padding-left: 6px; }
-.dev-line .text-input:hover { border-color: var(--line-2); }
-.dev-line .text-input:focus { border-color: var(--muted); background: var(--bg); }
-.dev-sub { color: var(--muted); font-size: 12.5px; padding-left: 18px; }
+.dev-sub { color: var(--muted); font-size: 12.5px; padding-left: 18px; overflow-wrap: anywhere; }
+.dev-sub.is-warn { color: var(--warn); }
+/* A light or a group is one row: its name and a muted line on the left, its place, Find and More on the right; the buttons drop below as a whole when the window is narrow. */
+.dev-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.dev-main { flex: 1 1 230px; min-width: 0; display: grid; gap: 2px; }
+.dev-main .dev-line { align-items: flex-start; }
+.dev-main .dev-dot { margin-top: 6px; }
+.dev-name { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.dev-side { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; padding-left: 18px; }
+.dev-side .btn { height: 30px; font-size: 12.5px; padding: 0 11px; }
+.dev-side .btn-more { padding: 0 9px; }
+.dev-side .btn-more svg { width: 16px; height: 16px; fill: currentColor; stroke: none; }
+.dev-row > .fold, .dev-row > .zones { padding-left: 18px; }
 .your-groups { margin-bottom: 18px; }
 .your-groups h4 { margin: 14px 0 4px; font-size: 14px; }
 .your-groups h4 .count { color: var(--faint); font-weight: 400; margin-left: 6px; }
-.group-row-name { flex: 1; min-width: 0; font-weight: 600; padding-left: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.group-row-name { flex: 1; min-width: 0; font-weight: 600; padding-left: 18px; overflow-wrap: anywhere; }
 .dev-actions { display: flex; gap: 6px; padding-left: 18px; flex-wrap: wrap; }
 .dev-actions .btn { height: 30px; font-size: 12.5px; padding: 0 11px; }
 .tape { font-size: 12px; color: var(--muted); padding: 2px 9px; border-radius: 999px; background: rgba(var(--ink), .06); flex: none; white-space: nowrap; }
@@ -992,6 +1009,16 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .qs-empty[hidden] { display: none; }
 @keyframes qs-in { from { opacity: 0; transform: translateY(-6px); } }
 
+/* find a setting (Setup's header): the field on the right, its short list of results under it (under the title when narrow) */
+.setup-find { position: relative; flex: 0 1 300px; min-width: 220px; }
+.setup-find-input { width: 100%; font: inherit; font-size: 13.5px; color: var(--text); }
+.setup-find-pop {
+  position: absolute; z-index: 25; top: calc(100% + 6px); right: 0; width: max(100%, 360px); max-width: calc(100 * var(--vw, 1vw) - 32px);
+  border-radius: var(--r-lg); background: var(--card); border: 1px solid var(--line-2); box-shadow: var(--shadow-pop); overflow: hidden;
+}
+.setup-find-pop[hidden], .setup-find-pop .qs-list[hidden] { display: none; }
+.setup-find-hint { margin: 0; padding: 8px 18px 10px; border-top: 1px solid var(--line); font-size: 12px; }
+
 /* ---------- modal & toasts ---------- */
 .modal { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: var(--scrim); backdrop-filter: blur(3px); }
 .modal-card {
@@ -1079,15 +1106,23 @@ input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; margin: 0; flex
 .tile-badge { display: inline-grid; place-items: center; flex: none; color: var(--muted); }
 .tile-badge[hidden] { display: none; }
 .tile-badge svg { width: 13px; height: 13px; stroke-width: 2; }
-.tile-lock {
-  width: 32px; height: 32px; border-radius: 50%; border: 0; display: grid; place-items: center; flex: none;
+.tile-lock {         /* (narrower than it is high: the light's name next to it needs the room more) */
+  width: 24px; height: 32px; border-radius: 8px; border: 0; display: grid; place-items: center; flex: none;
   background: transparent; color: var(--faint); transition: background .2s, color .2s;
 }
 .tile-lock:hover { background: rgba(255,255,255,.08); color: var(--text); }
 .tile-lock.is-on { background: rgba(255,255,255,.1); color: var(--text); }
 .tile-lock svg { width: 17px; height: 17px; stroke-width: 2; }
-.dev-actions .btn-lock { display: inline-flex; align-items: center; gap: 6px; }
-.dev-actions .btn-lock[aria-pressed="true"] { border-color: var(--text); }
+/* The small menu behind a More button (a light's, a group's): over the page, under the button, in the colors of a card. */
+.pop-menu { position: fixed; z-index: 24; min-width: 190px; max-width: min(320px, calc(100 * var(--vw, 1vw) - 16px)); padding: 5px; display: grid; gap: 1px;
+  border-radius: 12px; background: var(--card); border: 1px solid var(--line-2); box-shadow: var(--shadow-pop); }
+.pop-item { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-size: 13.5px; text-align: left; cursor: pointer; }
+.pop-item:hover, .pop-item:focus-visible { background: var(--hover); }
+.pop-item:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.pop-item:disabled { opacity: .5; cursor: default; background: transparent; }
+.pop-item.is-quiet { color: var(--muted); }
+.pop-item.has-rule { margin-top: 4px; box-shadow: 0 -3px 0 -2px var(--line); }
+.pop-hint { color: var(--muted); font-size: 12px; }
 
 /* ---------- Check my setup ---------- */
 .check-list { list-style: none; margin: 8px 0 0; padding: 0; }

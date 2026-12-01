@@ -154,14 +154,18 @@ if (input.case === "refusedSwitch") {
     settings: {}, drivers: [], stage: {} } };
   const ctx = { S, h, fill, driverOf: k => ({ hue: "Philips Hue", dmx: "DMX", wled: "WLED" }[k] ? { kind: k, title: { hue: "Philips Hue", dmx: "DMX", wled: "WLED" }[k] } : null),
     hubOf: () => null, kindTitle: () => "WLED", stripMeta: () => ({ warn: false, text: "" }), balanceHint: () => "", placeTape: () => null,
-    lockButton: () => null, groupsPart: () => null, icon: () => null, callRaw: async () => ({ ok: true }), call: async () => null,
+    isLocked: () => false, toggleLock: noop, openRenameDialog: noop, groupsPart: () => null, icon: () => null, callRaw: async () => ({ ok: true }), call: async () => null,
     callDone: async () => true, toast: noop, refresh: async () => {}, clamp: (v, a, b) => Math.min(b, Math.max(a, v)), byId: () => null,
     openPairDialog: noop, openBalanceDialog: noop, openDmxEditor: noop, touchBlock: () => null };
+  // (what a light's More menu holds counts as its buttons: the menu itself is drawn when it opens)
+  const menus = [];
+  ctx.moreButton = (name, items) => { menus.push(...items()); return h("button", { text: "More", "aria-label": `More for ${name}` }); };
   vm.createContext(ctx);
   vm.runInContext(FOLDS, ctx);
-  vm.runInContext(cut(src, "function lightsSection() {", "}") + "\n" + cut(src, "function hubsSection() {", "}") + "\nthis.l = lightsSection; this.hb = hubsSection;", ctx);
+  vm.runInContext(cut(src, "function lightActions(d) {", "}") + "\n" + cut(src, "function lightsSection() {", "}") + "\n" + cut(src, "function hubsSection() {", "}") + "\nthis.l = lightsSection; this.hb = hubsSection;", ctx);
   const names = tree => all(tree, n => n.tag === "button").map(b => [b.attrs.text || b.textContent, b.attrs["aria-label"] || ""]);
-  done({ lights: names(ctx.l()), hubs: names(ctx.hb()) });
+  const lights = names(ctx.l()).concat(menus.map(m => [m.text.replace("…", ""), m.label]));
+  done({ lights, hubs: names(ctx.hb()) });
 } else if (input.case === "balance") {
   // A light that doesn't take the balance: one message, not one for every step of the drag.
   const toasts = [], saves = [];

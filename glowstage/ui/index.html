@@ -148,7 +148,7 @@
       <div id="light-groups"></div>
       <div id="home-empty" class="empty-state" hidden>
         <p class="empty-title">No lights yet</p>
-        <p class="empty-text">Glowstage looks for lights on your network all the time. Check that they are on and on the same Wi-Fi or network as this PC.</p>
+        <p class="empty-text">Check that your lights are on and on the same Wi-Fi or network.</p>
         <div class="empty-actions">
           <button id="home-setup" class="btn btn-primary" type="button">Find lights</button>
           <button id="home-pc" class="btn empty-pc" type="button">Set up PC lighting</button>
@@ -161,7 +161,8 @@
       <header class="page-head">
         <div>
           <h1 id="presets-title">Presets</h1>
-          <p class="page-sub">One click sets every light. Presets also show up in the tray menu. Drag one to change the order.</p>
+          <p class="page-sub">One click sets every light.</p>
+          <details class="fold page-fold" data-fold="info:presets"><summary>How it works</summary><div class="fold-body"><p class="hint">Presets also show up in the tray menu. Drag one to change the order.</p></div></details>
         </div>
         <div class="head-actions">
           <button id="take-turns" class="btn" type="button" title="Switch between a few presets by itself, every few minutes"><svg aria-hidden="true" focusable="false"><use href="#i-presets"/></svg>Take turns</button>
@@ -198,7 +199,7 @@
           <canvas id="plot-canvas" role="img" aria-label="Your lights on the stage, as seen from your chair"></canvas>
           <div id="plot-empty" class="empty-state plot-empty" hidden>
             <p class="empty-title">No lights yet</p>
-            <p class="empty-text">Glowstage looks for lights on your network all the time. Check that they are on and on the same Wi-Fi or network as this PC.</p>
+            <p class="empty-text">Check that your lights are on and on the same Wi-Fi or network.</p>
             <div class="empty-actions">
               <button id="plot-setup" class="btn btn-primary" type="button">Find lights</button>
               <button id="plot-pc" class="btn empty-pc" type="button">Set up PC lighting</button>
@@ -221,13 +222,14 @@
           <div id="show-sync" class="slider slider-zero" role="slider" tabindex="0" data-own-valuetext aria-label="When the lights react: earlier or later" aria-valuemin="0" aria-valuemax="100"><div class="slider-fill"></div></div>
           <div class="range-ends"><span>Earlier</span><span>Later</span></div>
           <div class="control-hint"><span id="show-sync-hint"></span> <button id="show-sync-auto" class="link-btn" type="button" hidden>Auto</button></div>
+          <div id="show-sync-more" class="note-more" hidden></div>
         </div>
         <div class="card control control-switches">
           <label class="switch-row">
             <span class="control-text"><span class="control-title">Strobe</span><span class="muted">On the big moments</span></span>
             <input type="checkbox" id="show-strobe" class="switch" role="switch">
           </label>
-          <label class="switch-row" data-find="show_calmer_night" title="While quiet hours are on and it is inside them, the show leaves out its strobes, swells instead of flashing and plays softer">
+          <label class="switch-row" data-find="show_calmer_night" title="While quiet hours are on and it is inside them, the show leaves out its strobes, swells instead of flashing and plays softer. Set quiet hours in Setup → Schedule.">
             <span class="control-text"><span class="control-title">Calmer at night</span><span class="muted" id="show-calm-sub">In quiet hours</span></span>
             <input type="checkbox" id="show-calm" class="switch" role="switch">
           </label>
@@ -254,6 +256,7 @@
             <select id="show-mic-pick" aria-label="Microphone"></select>
             <span id="show-mic-note" class="muted"></span>
           </div>
+          <div id="show-listen-more" class="note-more" hidden></div>
         </div>
         <div class="card control control-colors">
           <div class="colors-head">
@@ -267,6 +270,7 @@
               <button id="show-colors-paste" class="link-btn" type="button">Paste colors</button>
             </div>
           </div>
+          <div id="show-colors-more" class="note-more" hidden></div>
           <div id="show-colors-album-box" class="colors-box" hidden>
             <p class="hint"><span id="show-album-now" role="status">Nothing playing right now</span> <span id="show-album-dots"></span></p>
           </div>
@@ -279,8 +283,10 @@
           </div>
         </div>
         <div class="card control control-note">
-          <span class="control-title" role="heading" aria-level="2">How it works</span>
-          <span id="show-how" class="muted">Listens to what your PC plays (no microphone), hears the genre with a small AI model on this PC, and follows the beat, build-ups and drops.</span>
+          <details class="fold" data-fold="info:show-how">
+            <summary><span class="control-title" role="heading" aria-level="2">How it works</span></summary>
+            <div class="fold-body"><span id="show-how" class="muted">Listens to what your PC plays (no microphone), hears the genre with a small AI model on this PC, and follows the beat, build-ups and drops.</span></div>
+          </details>
           <button id="show-ai-get" class="link-btn" type="button" hidden>Let it hear 400 music styles</button>
         </div>
       </div>
@@ -292,6 +298,14 @@
         <div>
           <h1 id="setup-title">Setup</h1>
           <p class="page-sub">Lights and brands, the RGB in your PC, and how Glowstage starts.</p>
+        </div>
+        <div id="setup-find" class="setup-find">
+          <input id="setup-find-input" class="text-input setup-find-input" type="search" role="combobox" placeholder="Find a setting" aria-label="Find a setting" autocomplete="off" spellcheck="false" aria-expanded="false" aria-controls="setup-find-list" aria-autocomplete="list" aria-activedescendant="">
+          <div id="setup-find-pop" class="setup-find-pop" hidden>
+            <ul id="setup-find-list" class="qs-list" role="listbox" aria-label="Matching settings" hidden></ul>
+            <p id="setup-find-empty" class="qs-empty muted" role="status" hidden>Nothing matches that</p>
+            <p class="setup-find-hint muted">Ctrl+K searches everything</p>
+          </div>
         </div>
       </header>
       <div id="settings-body" class="setup-body"></div>
@@ -356,6 +370,7 @@
           <span class="num muted fx-speed-val pulse-val"></span>
         </div>
         <p class="hint pulse-note" hidden></p>
+        <div class="pulse-more note-more" hidden></div>
       </div>
     </section>
 
@@ -408,8 +423,10 @@
           <span class="num muted fx-speed-val pulse-val"></span>
         </div>
         <p class="hint pulse-note" hidden></p>
+        <div class="pulse-more note-more" hidden></div>
       </div>
       <p id="fx-note" class="hint fx-note"></p>
+      <div id="fx-note-more" class="note-more" hidden></div>
       <div id="fx-screen" hidden>
         <label id="fx-screen-row" class="field-row fx-screen">
           <span class="field-label">Screen</span>
@@ -424,6 +441,7 @@
       </div>
       <div id="fx-weather" hidden>
         <p id="fx-weather-now" class="hint fx-note" role="status"></p>
+        <div id="fx-weather-more" class="note-more" hidden></div>
         <form id="fx-weather-form" class="field-row fx-screen">
           <label class="field-label" for="fx-weather-town">Town</label>
           <input type="text" id="fx-weather-town" maxlength="60" autocomplete="off" placeholder="Type a town">
@@ -454,7 +472,7 @@
       </div>
       <div id="fx-paint" hidden>
         <div id="fx-paint-list" class="field-row fx-screen"></div>
-        <p class="hint fx-note">Click or drag over the keys to give each its own color. Every key you don't paint shows one color you choose.</p>
+        <p class="hint fx-note">Click or drag over the keys to paint them. The rest show one color you choose.</p>
       </div>
       <div id="fx-grid" class="fx-grid"></div>
     </section>

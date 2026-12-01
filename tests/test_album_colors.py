@@ -626,10 +626,10 @@ class WiredIn(unittest.TestCase):
         self.assertIn('id="fx-album"', index)
         self.assertIn('id="fx-album-now"', index)
         self.assertIn('"album_colors"', mock)
-        self.assertEqual(app.count("album_colors:"), 3)                  # (the swatch, the palette and the preview)
+        self.assertEqual(app.count("album_colors:"), 4)                  # (the swatch, the palette, the preview and the note)
         self.assertIn('fx.id === "album_colors"', app)
         self.assertIn("Nothing playing", app)
-        note = app[app.index('fx.id === "album_colors" ?'):]
+        note = app[app.index('  album_colors: ["Your lights take'):]
         note = note[:note.index('\n')]
         for said in ("media flyout", "sends nothing anywhere", "one file", "overwritten", "only looks while a light shows this look"):
             self.assertIn(said, note)

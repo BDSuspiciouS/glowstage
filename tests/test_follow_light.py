@@ -539,12 +539,12 @@ class TheWindow(unittest.TestCase):
         self.assertIn("Choose a light to follow", self.mock)
 
     def test_the_card_has_a_swatch_a_palette_and_a_preview(self):
-        self.assertEqual(self.app.count("  follow: "), 3)         # (the swatch, the palette and the preview)
+        self.assertEqual(self.app.count("  follow: "), 4)         # (the swatch, the palette, the preview and the note)
         self.assertIn("  follow: (t, n) =>", self.app)
 
     def test_the_description_and_the_choice_of_light(self):
-        self.assertIn('fx.id === FOLLOW_ID ?', self.app)
-        note = self.app[self.app.index('fx.id === FOLLOW_ID ?'):]
+        self.assertIn('  follow: ["This light shows', self.app)
+        note = self.app[self.app.index('  follow: ["This light shows'):]
         note = note[:note.index('\n')]
         for words in ("what another light shows", "not what the other light shows on top", "keeps its last colors", "calm warm white"):
             self.assertIn(words, note)

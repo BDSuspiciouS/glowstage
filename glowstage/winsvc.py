@@ -169,6 +169,7 @@ def _load() -> SimpleNamespace:
     _declare(a.SetServiceStatus, B, H, V)
     _declare(w.WTSQueryUserToken, B, D, ctypes.POINTER(H))
     _declare(w.WTSQuerySessionInformationW, B, H, D, wt.INT, ctypes.POINTER(H), PD)
+    _declare(w.WTSEnumerateSessionsW, B, H, D, D, ctypes.POINTER(H), PD)
     _declare(w.WTSFreeMemory, None, H)
     _declare(u.CreateEnvironmentBlock, B, ctypes.POINTER(H), H, B)
     _declare(u.DestroyEnvironmentBlock, B, H)
@@ -437,6 +438,29 @@ def session_signed_in(session: int) -> bool:
                                                                WTS_CONNECTSTATE_CLASS_DISCONNECTED)
     finally:
         d.wtsapi32.WTSFreeMemory(buf)
+
+
+class WTS_SESSION_INFOW(ctypes.Structure):
+    _fields_ = [("SessionId", wt.DWORD), ("pWinStationName", wt.LPWSTR), ("State", wt.INT)]
+
+
+def session_ids() -> list[int]:
+    """The ids of every session Windows has (the services' own, the sign-in screen's, each person's)."""
+    d = dlls()
+    buf, count = ctypes.c_void_p(), wt.DWORD()
+    if not d.wtsapi32.WTSEnumerateSessionsW(None, 0, 1, ctypes.byref(buf), ctypes.byref(count)):
+        raise _fail("Listing the sessions")
+    try:
+        items = ctypes.cast(buf, ctypes.POINTER(WTS_SESSION_INFOW))
+        return [int(items[i].SessionId) for i in range(count.value)]
+    finally:
+        d.wtsapi32.WTSFreeMemory(buf)
+
+
+def any_session_signed_in() -> bool:
+    """Somebody is signed in to some session (session_signed_in says what that is). False on a PC that waits at the
+    sign-in screen. OSError when Windows can't list the sessions: the caller must then not take it for "nobody"."""
+    return any(session_signed_in(s) for s in session_ids() if s != 0)
 
 
 def start_in_session(session: int, exe: str, args: list[str], cwd: str) -> int:

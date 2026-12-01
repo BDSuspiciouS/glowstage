@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from logging.handlers import RotatingFileHandler
 
 import webview
@@ -17,6 +18,7 @@ from . import commandline, servicelink, webfix, whatsnew, winutil
 from .api import Api
 from .config import Config
 from .hotkeys import Hotkeys
+from .lightsync import LightsSync
 from .online import Online
 from .remote import Remote
 from .updater import AutoUpdate, Updater, recover_interrupted
@@ -29,9 +31,12 @@ log = logging.getLogger(__name__)
 
 
 class App:
+    lightsync: LightsSync | None = None     # (the plan for Glowstage Service: lightsync.py)
+
     def __init__(self, start_minimized: bool, autostart: bool = False):
         self.config = Config()
         self.manager = DeviceManager(self.config)
+        self.lightsync = LightsSync(self.manager)
         self.manager.force_on = autostart and bool(self.config["settings"].get("lights_on_at_startup", True))
         self.tray = Tray(self)
         self.hotkeys = Hotkeys(self.manager)
@@ -129,15 +134,22 @@ class App:
 
     def _say_bye(self) -> None:
         """Tell the service this copy quits on purpose (once), so it isn't started again. Waits a moment for the
-        answer: the service must hear it before it sees this process end."""
+        answer: the service must hear it before it sees this process end. The lights plan goes with it (the colors
+        the lights are on now: made here, before they go off, and sent next to the bye), and the same moment is all
+        the two get together."""
         if self._said_bye or not FROZEN:
             return
         self._said_bye = True
         if not servicelink.available():
             return
+        sync = getattr(self, "lightsync", None)          # (a stand-in app of the tests may have none)
+        plan = sync.final() if sync else None
         t = threading.Thread(target=servicelink.bye, name="service-bye", daemon=True)
         t.start()
-        t.join(2.5)
+        end = time.monotonic() + 2.5
+        for thread in (t, plan):
+            if thread is not None:
+                thread.join(max(0.0, end - time.monotonic()))
 
     def _settle(self) -> None:
         try:
@@ -152,6 +164,9 @@ class App:
         commandline.run(self.manager, command)
 
     def _on_change(self) -> None:
+        sync = getattr(self, "lightsync", None)
+        if sync:
+            sync.changed()              # (a setting, the lights you leave alone or the lights there are: the service's plan for them)
         self.hotkeys.sync(wait=False)   # (a preset renamed or deleted moves or drops its key)
         self.tray.refresh_look()   # (the icon's color; it decides itself if that changed)
         # The tray menu shows the presets, the one that's on and whether the show runs.
@@ -189,6 +204,9 @@ class App:
         self._windows_shutdown = False
         if self._said_bye:      # (we stay: the service watches this copy again)
             self._said_bye = False
+            sync = getattr(self, "lightsync", None)
+            if sync:
+                sync.thaw()
             self._say_hello()
         self.manager.resume_after_shutdown_called_off()
 

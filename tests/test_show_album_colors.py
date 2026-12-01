@@ -397,8 +397,9 @@ class TheWindow(unittest.TestCase):
 
     def test_the_hint_is_the_agreed_one_and_the_page_says_when_there_is_no_cover_yet(self):
         fn = APP[APP.index("function renderShowColors()"):APP.index("async function setShowColors(")]
-        self.assertIn("The colors of the cover of what's playing, changing with each song. Glowstage only reads what Windows' media flyout shows.", fn)
-        self.assertIn("No cover yet, so the show uses the music's own colors until one plays.", fn)
+        self.assertIn("The cover's colors, changing with each song.", fn)
+        self.assertIn("Glowstage only reads what Windows' media flyout shows.", fn)      # (the privacy line stays, under How it works)
+        self.assertIn("No cover yet: the music's own colors until one plays.", fn)
 
     def test_the_source_is_read_the_way_the_app_reads_it(self):
         self.assertIn('const showSource = () => S.data.settings.show_colors_source === "album" ? "album" : showColors().length >= SHOW_COLORS_MIN ? "mine" : "music";', APP)

@@ -11,6 +11,8 @@ false an "error" for the user:
   {"cmd":"openrgb_stop"}                -> {"ok":true}
   {"cmd":"install_update","zip","sig","then":"minimized"|"window"|"closed"} -> {"ok":true} (then this app quits)
   {"cmd":"hello"} / {"cmd":"bye"}       -> the service starts / stops watching this process for a crash
+  {"cmd":"lights_plan","shutdown_off":[...],"boot":[...]}   -> {"ok":true}   (lightsplan.py: which PC lights to switch
+                                           off when Windows shuts down, and the colors for the start before sign-in)
 
 People who run the zip, or the source, have no service. Then everything here is quiet and says "no":
 available() asks the Service Control Manager (not the pipe) whether the service is there and running,
@@ -350,3 +352,11 @@ def hello() -> bool:
 def bye() -> bool:
     """This process quits on purpose: don't start it again."""
     return _request({"cmd": "bye"}, QUICK) is not None
+
+
+def lights_plan(plan: dict) -> bool:
+    """Hand the service the plan for the PC's lights (lightsplan.build). True when it kept it."""
+    if not isinstance(plan, dict) or "cmd" in plan:
+        _fail("That isn't a lights plan.")
+        return False
+    return _request({"cmd": "lights_plan", **plan}, QUICK) is not None
