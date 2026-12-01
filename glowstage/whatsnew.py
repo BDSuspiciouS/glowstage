@@ -20,6 +20,22 @@ GOES = ("sleep", "focus", "breathe", "countdown", "automatic", "search", "pulse"
         "setup:games", "setup:lights", "setup:app", "presets:picture", "presets:turns")
 
 NOTES: dict[str, list[dict]] = {
+    "0.9.14": [
+        {"title": "A real Windows app", "go": "setup:app",
+         "text": "Install Glowstage with its setup: Program Files, the Start menu, Windows' list of apps and an uninstaller."},
+        {"title": "Glowstage Service", "go": "setup:app",
+         "text": "Starts OpenRGB without a prompt, puts updates in place and starts Glowstage again after a crash."},
+        {"title": "Lights before you sign in", "go": "setup:app",
+         "text": "With the service, the PC's lights come back in their last colors before you sign in, and go off at shutdown."},
+        {"title": "A calmer Setup", "go": "setup:schedule",
+         "text": "Six tabs, a line per setting and the rest under How it works; each scheduled time is one line."},
+        {"title": "Find any setting", "go": "search",
+         "text": "Type in the field at the top of Setup, or press Ctrl+K, and go straight to the setting you mean."},
+        {"title": "A calmer phone remote", "go": "setup:phone",
+         "text": "Tabs at the bottom, and whatever runs shows on every tab with its Stop."},
+        {"title": "No more freezes", "go": "setup:app",
+         "text": "Opening the window from the tray could freeze Glowstage. Fixed, and parts that gave up after one error keep trying."},
+    ],
     "0.9.13": [
         {"title": "Album colors", "go": "effect:album_colors",
          "text": "Your lights take the colors of the cover of whatever your PC plays, and the light show can too."},

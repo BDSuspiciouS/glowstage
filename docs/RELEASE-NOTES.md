@@ -1,4 +1,6 @@
-**Coming in the next version**
+Glowstage 0.9.14: a real Windows app. A setup installs Glowstage into Program Files with Glowstage Service, which starts OpenRGB without a prompt, puts updates in place, starts Glowstage again after a crash and lights your PC before you sign in. Setup, the pages, the dialogs, the tray menu and the phone remote are far calmer: tabs, a line per thing and the rest under *How it works*, with a field to find any setting or preset. And Glowstage no longer freezes when you open its window from the tray.
+
+**Install:** download `GlowstageSetup-0.9.14.exe` and run it: one Windows prompt, and Glowstage is in Program Files, the Start menu and Windows' list of apps. Windows may say the publisher is unknown: choose *More info → Run anyway*. For a portable copy, download `Glowstage-0.9.14-windows.zip` instead, unzip it anywhere and run `Glowstage.exe`. **Updating?** From 0.9.4, click *Update now* on Home. To move a copy from the zip to the installed app, run the setup: your lights and settings stay.
 
 **A real Windows app**
 - A setup (`GlowstageSetup-x.y.z.exe`): Glowstage installs into Program Files like any other program, with one Windows prompt. It gets its own entry in the Start menu (and on the desktop if you like), starts when you sign in if you leave that ticked, shows as Glowstage in Task Manager, and is in Windows Settings → Apps with an uninstaller that asks whether to keep your lights, presets and settings. Installing over an older Glowstage keeps everything you set up. The zip is still there for a portable copy.
@@ -26,9 +28,7 @@
 - Before you sign in: when the PC starts, Glowstage Service puts the PC's lights back in the colors they had when it went down (with *Switch all lights on when Windows starts* on), before anybody has signed in. Glowstage takes over when you do.
 - At shutdown: the service switches the PC's lights off when Windows shuts down (with *Switch the PC's lights off when Windows shuts down* on), so they go off even when Windows ends Glowstage before it gets to it. Lights you leave alone stay as they are.
 
-Glowstage 0.9.13: your lights in the colors of the album cover, lights that tell the house you're busy, that rain is on the way or that the air outside is poor, and schedules that glide into a preset, fade off at bedtime or skip just the next time. Home shows what's coming up in the next 24 hours, your lights dim when you leave the PC alone, the window's text can be bigger, and a light can follow another light's look. Shelly color lights, WLED segments as lights of their own and your Hue scenes join in, Home Assistant gets your signals and timers, and the looks use far less CPU.
-
-**Install:** download `Glowstage-0.9.13-windows.zip`, unzip it anywhere and run `Glowstage.exe`. It adds itself to the Start menu. Windows may say the publisher is unknown: choose *More info → Run anyway*. **Updating?** From 0.9.4, click *Update now* on Home. From an older version, quit Glowstage from its tray icon and unzip over the old folder: your lights and settings stay.
+**New in 0.9.13**
 
 **Your music in your lights, and lights that follow each other**
 - A calmer light show at night (Light show → *Calmer at night*): while your quiet hours are on, the show plays gently by itself: no strobes, beats swell instead of flashing, and it plays at 60% of the intensity slider. It glides in and out over about 20 seconds when the hours start or end, and the page says "Calmer now: quiet hours until 07:00". It only does anything when you have quiet hours on.
