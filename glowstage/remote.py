@@ -853,11 +853,15 @@ class Remote:
         def number(text: str) -> int | None:
             return int(text) if text.isascii() and text.isdigit() and len(text) <= 4 else None
 
-        if action in ("on", "off", "toggle", "brighter", "darker", "undo") and not args:
+        if action in ("on", "off", "toggle", "brighter", "darker", "dimmer", "undo", "next-preset") and not args:
             if action == "undo":
                 if not m.undo():
                     return fail(409, "There's nothing to undo")
-            elif action in ("brighter", "darker"):
+            elif action == "next-preset":
+                if not m.preset_names():
+                    return fail(409, "There are no presets yet")
+                m.step_preset(1)                    # (it remembers the step itself: one Undo step, like the hotkey)
+            elif action in ("brighter", "darker", "dimmer"):      # ("dimmer" is the word of the command line)
                 m.nudge_brightness(LINK_STEP if action == "brighter" else -LINK_STEP)
             else:
                 on = not m.any_on() if action == "toggle" else action == "on"
@@ -896,16 +900,27 @@ class Remote:
             args = [look]
         elif action == "group" and len(args) in (2, 3):
             return self._group_link(args)
-        elif action == "pause" and len(args) == 1:
-            try:
-                m.automations.pause("tomorrow" if args[0] == "tomorrow" else number(args[0]))
+        elif action == "pause" and len(args) in (0, 1):
+            try:        # (/do/pause alone is an hour, like the hotkey and the command line)
+                m.automations.pause("tomorrow" if args and args[0] == "tomorrow" else (number(args[0]) if args else 60))
             except ValueError as e:
                 return fail(400, str(e))
         elif action == "resume" and not args:
             m.automations.resume()
-        elif action == "show" and len(args) == 1 and args[0] in ("start", "stop"):
-            m.remember("Light show " + ("on" if args[0] == "start" else "off"))
-            m.start_show() if args[0] == "start" else m.stop_show()
+        elif action == "show" and len(args) == 1 and args[0] in ("on", "off", "toggle", "start", "stop"):
+            # (start and stop are the first words of this link; on, off and toggle are the command line's)
+            want = (not m.show_running()) if args[0] == "toggle" else args[0] in ("on", "start")
+            m.remember("Light show " + ("on" if want else "off"))
+            m.start_show() if want else m.stop_show()
+        elif action == "focus" and len(args) == 1 and args[0] in ("start", "stop"):
+            if args[0] == "stop":
+                m.focus.cancel()
+            else:
+                try:
+                    with m.remembered("Focus timer"):     # (the work light is a preset: Undo brings the lights back)
+                        m.focus.start_last()
+                except ValueError as e:
+                    return fail(409, str(e))
         elif action == "sleep" and len(args) == 1:
             if args[0] == "cancel":
                 m.sleep.cancel()

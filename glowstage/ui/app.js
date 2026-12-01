@@ -3728,8 +3728,9 @@ function renderShow() {
   const soft = !!S.data.settings.soft_flashes;      // (Soften flashes leaves the strobes out: say so here)
   $("#show-strobe").checked = S.data.settings.show_strobe !== false && !soft;
   $("#show-strobe").disabled = soft;
-  $("#show-strobe").closest(".switch-row").querySelector(".muted").textContent = soft ? "Off: flashes are softened (Setup → App)" : "On the big moments";
   const calm = S.data.showCalm || { on: true, quietOn: false, active: false, until: "" };      // (Calmer at night: it follows quiet hours, showcalm.py)
+  $("#show-strobe").closest(".switch-row").querySelector(".muted").textContent = soft ? "Off: flashes are softened (Setup → App)"
+    : calm.active && $("#show-strobe").checked ? "Off tonight: the show is calmer in quiet hours" : "On the big moments";
   $("#show-calm").checked = S.data.settings.show_calmer_night !== false;
   $("#show-calm-sub").textContent = calm.quietOn ? "In quiet hours" : "Set quiet hours in Setup → Schedule to use this";
   $("#show-calm-note").hidden = !calm.active;
@@ -4770,6 +4771,12 @@ async function runCommand(a, label) {
     }
     case "breatheStop":
       return S.data.breathe && S.data.breathe.phase !== "done" ? stopBreathe() : toast("No breathing exercise is running");
+    case "nextPreset": {
+      const r = await callRaw("next_preset");
+      if (!r || r.ok === false) return toast((r && r.error) || "Couldn't change the preset", true);
+      refresh(true);
+      return undoable(label);
+    }
     case "pause":
       return pauseAutomatic(a.minutes);
     case "resume":

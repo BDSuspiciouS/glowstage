@@ -557,7 +557,7 @@ class Wiring(unittest.TestCase):
 
     def test_the_block_is_on_the_light_row_with_names_for_screen_readers(self):
         self.assertIn("touchBlock(d))", self.setup)
-        self.assertIn('h("span", { text: "Touch actions" })', self.setup)
+        self.assertIn('h("span", { text: "Touch actions (beta)" })', self.setup)
         self.assertIn('"aria-label": `Touch actions on ${d.name}`', self.setup)
         self.assertIn('"aria-label": `${label} on ${d.name}`', self.setup)
         self.assertIn('role: "group"', self.setup[self.setup.index("function touchBlock"):])

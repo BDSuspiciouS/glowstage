@@ -430,7 +430,7 @@ function touchBlock(d) {
     return h("label", { class: "toggle-row touch-row" }, h("span", { text: label }), selects[g]);
   });
   return h("div", { class: "touch-block", role: "group", "aria-label": `Touch actions of ${d.name}`, "data-find": "nanoleaf_touch" },
-    h("label", { class: "toggle-row" }, h("span", { text: "Touch actions" }), toggle),
+    h("label", { class: "toggle-row" }, h("span", { text: "Touch actions (beta)" }), toggle),
     h("p", { class: "hint", style: "font-size: 12px",
       text: t.on ? "Touch the panels to do something. With a double tap set, a single tap waits a moment to see if a second one follows."
         : "Let a tap, a double tap or a swipe on the panels switch lights, change presets and more. Needs panels that feel touch (Shapes, Canvas, Lines, Elements)." }),
@@ -2036,7 +2036,7 @@ function linksPart(r) {
   const actions = [["on", "All on"], ["off", "All off"], ["toggle", "Switch all on or off"],
     ...(S.data.presets || []).map(p => ["preset/" + encodeURIComponent(p.name), `Preset: ${p.name}`]),
     ...[100, 75, 50, 25, 10].map(v => ["brightness/" + v, `Brightness ${v} %`]),
-    ["brighter", "Brighter"], ["darker", "Darker"],
+    ["brighter", "Brighter by 10 %"], ["dimmer", "Dimmer by 10 %"], ["next-preset", "Next preset"],
     ...[["ffb46b", "Warm white"], ["f2f5ff", "Cool white"], ["ff1a1a", "Red"], ["00e05a", "Green"], ["1f4bff", "Blue"]]
       .map(([hex, name]) => ["color/" + hex, `Color: ${name} (swap the code for any color)`]),
     ...[["rainbow", "Rainbow wave"], ["fire", "Fire"], ["candle", "Candle"], ["aurora", "Aurora"], ["ocean", "Ocean"],
@@ -2047,8 +2047,10 @@ function linksPart(r) {
       [`group/${encodeURIComponent(g.name)}/brightness/50`, `Group ${g.name}: brightness 50 % (0 to 100)`]]),
     ["flash/00e05a", "Flash: a soft green pulse, then back (swap the code for any color)"],
     ["flash/ff1a1a/3", "Flash red 3 times: a doorbell (1 to 5 times)"],
-    ["show/start", "Start the light show"], ["show/stop", "Stop the light show"],
-    ["sleep/30", "Sleep timer 30 min"], ["sleep/cancel", "Cancel the sleep timer"],
+    ["show/on", "Start the light show"], ["show/off", "Stop the light show"], ["show/toggle", "Light show on or off"],
+    ["sleep/30", "Sleep timer 30 min (1 to 240)"], ["sleep/cancel", "Cancel the sleep timer"],
+    ["focus/start", "Start the focus timer"], ["focus/stop", "Stop the focus timer"],
+    ["countdown/10", "Countdown of 10 minutes (1 to 180)"], ["countdown/10/Tea", "Countdown of 10 minutes with a label"],
     ["busy", "I'm busy (red until you say you're free)"], ["busy/30", "Busy for 30 minutes (1 to 480)"], ["free", "I'm free"],
     ["pause/60", "Pause automatic looks for an hour"], ["pause/tomorrow", "Pause automatic looks until tomorrow"],
     ["resume", "Resume automatic looks"], ["undo", "Undo"]];

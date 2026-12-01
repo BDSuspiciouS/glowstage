@@ -14,6 +14,8 @@ import logging
 import threading
 import time
 
+from . import signals
+
 log = logging.getLogger(__name__)
 
 CHOICES = (15, 30, 60, 90)    # minutes, as offered
@@ -116,6 +118,7 @@ class SleepTimer:
             if now < self._last:                # the clock was set back: the time that was left stays what it was
                 self.started -= self._last - now
                 self.until -= self._last - now
+                signals.announce(m)             # (the end moved: Home Assistant hears the new time through the manager)
             self._last = now
             preset = m.config["settings"].get("active_preset", "")
             if now >= self.until:

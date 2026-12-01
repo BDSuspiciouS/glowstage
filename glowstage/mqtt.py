@@ -31,6 +31,12 @@ What is published (<base> is "glowstage/<PC name>" unless you choose another):
   <base>/control/show/set             "ON" or "OFF"
   <base>/control/all_off/set          "PRESS" (the All off button)
   <base>/control/all_on/set           "PRESS" (the All on button)
+  <base>/control/focus/state|set      "ON" while the focus timer runs, else "OFF" / "ON" or "OFF" (starts it with your last choice, or stops it)
+  <base>/control/countdown_start/set  a whole number of minutes, 1 to 180 (the "Start a countdown" number: starts one)
+  <base>/control/countdown_done/set   "PRESS" (the Countdown done button)
+  <base>/control/sleep_start/set      a whole number of minutes, 1 to 240 (the "Start the sleep timer" number)
+  <base>/control/sleep_cancel/set     "PRESS" (the Cancel the sleep timer button)
+  <base>/timer/<key>/state            when a timer ends, as a timestamp (retained, sent only when it changes; "None": no timer)
 
 A command that names one light is a change by hand on that light, like its row on the phone: it
 reaches the light even when you leave it alone. The "All lights" entity goes the way of the tray's
@@ -51,6 +57,17 @@ at" (rainwatch.py), "Plugged in", "Battery" and "Battery low" (battery.py, only 
 "Microphone muted" (micmute.py) and "Idle dimmed" (idledim.py). The modules that know these know nothing of
 MQTT: they say "my state changed" through the manager (signals.announce), and this file reads them and
 publishes what is different. What a signal can't tell right now (still checking, no forecast) shows as unknown.
+
+The timers are on the device too, always (they have no setting to switch on). Countdown (countdown.py): "Countdown
+ends at" (a timestamp: the soonest one that runs, unknown when none), "Countdown ringing" (on until you press Done),
+a "Countdown done" button and a "Start a countdown (minutes)" number from 1 to 180: setting it starts a countdown,
+which is what an automation does with number.set_value (a button per length would only give the few lengths
+someone thought of). Focus timer (focus.py): a "Focus timer" sensor (work, break or idle), "Focus phase ends at"
+and a "Focus timer" switch (on starts it the way the tray does, with your last choice; off stops it). Sleep timer
+(timer.py): "Lights off at", a "Cancel the sleep timer" button and a "Start the sleep timer (minutes)" number from
+1 to 240. Home Assistant gets the moment a timer ends, not a ticking time that is left: it can count down by
+itself, and nothing is sent each second. The timers say "something changed" the way they always did (the
+manager's _changed) and know nothing of MQTT either.
 
 The password is kept protected for this Windows user (obs.py's DPAPI helpers), never as text in
 config.json, never shown back and never in the log or the problem report."""
@@ -90,8 +107,16 @@ LOOK_IDS = tuple(i for i, _ in LOOKS)
 COMMAND_MAX = 256                # bytes: a command on the control topics is a preset's name, ON, OFF or PRESS
 LIGHT_COMMAND_MAX = 1024         # bytes: a light's command is a short JSON object (state, brightness, color, effect)
 SEGMENT_MAX = 60                 # the longest topic level a light's id may make
-CONTROLS = ("preset", "show", "busy", "all_off", "all_on")      # the entities next to the lights, as topic levels
-CONTROL_DOMAIN = {"preset": "select", "show": "switch", "busy": "switch", "all_off": "button", "all_on": "button"}
+CONTROLS = ("preset", "show", "busy", "all_off", "all_on", "focus", "countdown_start", "countdown_done", "sleep_start",
+            "sleep_cancel")      # the entities next to the lights, as topic levels
+CONTROL_DOMAIN = {"preset": "select", "show": "switch", "busy": "switch", "all_off": "button", "all_on": "button",
+                  "focus": "switch", "countdown_start": "number", "countdown_done": "button", "sleep_start": "number",
+                  "sleep_cancel": "button"}
+TIMERS = ("countdown_end", "countdown_ringing", "focus_phase", "focus_end", "sleep_end")     # what the timers tell Home Assistant (read only)
+TIMER_DOMAIN = {"countdown_end": "sensor", "countdown_ringing": "binary_sensor", "focus_phase": "sensor",
+                "focus_end": "sensor", "sleep_end": "sensor"}
+TIMER_MINUTES = {"countdown_start": (1, 180), "sleep_start": (1, 240)}      # what the two number entities take
+STAMP_SLACK = 2.0                # seconds: a countdown's end that moves less than this is the same end, only measured again
 SIGNALS = ("net_down", "rain", "rain_at", "plugged", "battery_level", "battery_low", "mic_muted", "idle_dimmed")   # what Glowstage tells Home Assistant (read only)
 SIGNAL_DOMAIN = {"net_down": "binary_sensor", "rain": "binary_sensor", "rain_at": "sensor", "plugged": "binary_sensor",
                  "battery_level": "sensor", "battery_low": "binary_sensor", "mic_muted": "binary_sensor",
@@ -565,6 +590,21 @@ def _int(value, low: int, high: int):
     return max(low, min(high, int(round(value))))
 
 
+def whole(text: str, low: int, high: int):
+    """A whole number from `low` to `high` written the way Home Assistant's number sends it ("12", or "12.0"):
+    digits only, no sign, no spaces, no exponent. None for anything else."""
+    m = re.fullmatch(r"([0-9]{1,3})(?:\.0)?", text)
+    if m is None:
+        return None
+    value = int(m.group(1))
+    return value if low <= value <= high else None
+
+
+def stamp(epoch: float) -> str:
+    """A moment as Home Assistant's timestamp sensors want it: ISO 8601 in UTC, to the second."""
+    return datetime.datetime.fromtimestamp(round(epoch), datetime.timezone.utc).isoformat()
+
+
 # ---- the bridge to Home Assistant -------------------------------------------------------------------
 
 class HomeAssistant:
@@ -592,6 +632,7 @@ class HomeAssistant:
         self._stop = threading.Event()
         self._pump: threading.Thread | None = None
         self._ready = False                     # connected and the topics are subscribed
+        self._stamps: dict[str, tuple[float, str]] = {}     # timer key -> (the end we measured, the text we sent for it)
         self._configs: dict[str, str] = {}      # config topic -> payload text, as published
         self._sent: dict[str, tuple[str, float]] = {}   # state topic -> (payload text, when)
         self._segments: dict[str, str | None] = {}      # topic level -> light id (None: all lights)
@@ -778,7 +819,7 @@ class HomeAssistant:
                 self._clear_published(client)
             if client.connected:
                 client.publish(self.base() + "/status", "offline", qos=1, retain=True)
-            self._configs, self._sent, self._segments = {}, {}, {}
+            self._configs, self._sent, self._segments, self._stamps = {}, {}, {}, {}
         client.stop()
 
     def _on_client_status(self, status: str) -> None:
@@ -885,6 +926,40 @@ class HomeAssistant:
                         return False        # (already so)
                     m.remember("Light show on" if word == "ON" else "Light show off")
                     m.start_show() if word == "ON" else m.stop_show()
+                elif key == "focus":
+                    if text not in ("ON", "OFF"):               # (exactly what the switch sends)
+                        log.debug("MQTT: the focus timer can't do %r", text[:20])
+                        return False
+                    if (text == "ON") == m.focus.active:
+                        return False        # (already so: a running timer isn't started over)
+                    if text == "OFF":
+                        m.focus.cancel()
+                    else:
+                        try:
+                            with m.remembered("Focus timer"):   # (its work light is a change by hand: Undo goes back to before it)
+                                m.focus.start_last()
+                        except ValueError as e:
+                            log.info("MQTT: the focus timer was not started: %s", e)     # (no light is on: the switch stays off)
+                            return False
+                elif key in TIMER_MINUTES:
+                    minutes = whole(text, *TIMER_MINUTES[key])
+                    if minutes is None:
+                        log.debug("MQTT: %s can't do %r", key, text[:20])
+                        return False
+                    try:
+                        m.countdown.start(minutes) if key == "countdown_start" else m.sleep.start(minutes)
+                    except ValueError as e:
+                        log.info("MQTT: the timer was not started: %s", e)           # (three countdowns already, no light on)
+                        return False
+                elif key in ("countdown_done", "sleep_cancel"):
+                    if text != "PRESS":
+                        log.debug("MQTT: a button can't do %r", text[:20])
+                        return False
+                    if key == "countdown_done":
+                        return m.countdown.done() > 0
+                    if not m.sleep.active:
+                        return False
+                    m.sleep.cancel()
                 else:
                     if text.strip().upper() != "PRESS":
                         log.debug("MQTT: a button can't do %r", text[:20])
@@ -1061,6 +1136,21 @@ class HomeAssistant:
                     "ON" if m.busy.signal() else "OFF"))
         out.append(("all_off", entity("all_off", "All off", "all_off", payload_press="PRESS"), None))
         out.append(("all_on", entity("all_on", "All on", "all_on", payload_press="PRESS"), None))
+        out.append(("focus", entity("focus", "Focus timer", "focus_timer", state_topic=self._control_topics("focus")[1],
+                                    payload_on="ON", payload_off="OFF", state_on="ON", state_off="OFF", optimistic=False,
+                                    icon="mdi:timer-sand"),
+                    "ON" if m.focus.active else "OFF"))
+        # (no state topic on the numbers: one that starts something has nothing to show, so Home Assistant keeps what was typed)
+        out.append(("countdown_start", entity("countdown_start", "Start a countdown (minutes)", "countdown_start",
+                                              min=1, max=180, step=1, mode="box", unit_of_measurement="min",
+                                              optimistic=True, icon="mdi:timer-play-outline"), None))
+        out.append(("countdown_done", entity("countdown_done", "Countdown done", "countdown_done", payload_press="PRESS",
+                                             icon="mdi:bell-check-outline"), None))
+        out.append(("sleep_start", entity("sleep_start", "Start the sleep timer (minutes)", "sleep_start",
+                                          min=1, max=240, step=1, mode="box", unit_of_measurement="min",
+                                          optimistic=True, icon="mdi:power-sleep"), None))
+        out.append(("sleep_cancel", entity("sleep_cancel", "Cancel the sleep timer", "sleep_cancel", payload_press="PRESS",
+                                           icon="mdi:timer-off-outline"), None))
         return [(self._control_topics(k)[0], cfg, state) for k, cfg, state in out]
 
     def _signal_topics(self, key: str) -> tuple[str, str]:
@@ -1131,6 +1221,68 @@ class HomeAssistant:
             log.debug("MQTT: the idle dim signal couldn't be read", exc_info=True)
         return out
 
+    def _timer_topics(self, key: str) -> tuple[str, str]:
+        """(discovery topic, state topic) of one of the read-only timer entities."""
+        return (f"{DISCOVERY}/{TIMER_DOMAIN[key]}/glowstage_{self._node()}_timer_{key}/config",
+                f"{self.base()}/timer/{key}/state")
+
+    def _countdown_end(self, items: list) -> str:
+        """When the soonest running countdown ends. The countdown works its end out from two clocks, so it moves by a
+        few milliseconds from one look to the next: an end within STAMP_SLACK of the one sent last time is the same
+        end and keeps its text, or it would be sent again whenever anything else changes."""
+        ends = [i["at"] for i in items if i["state"] == "running"]
+        if not ends:
+            self._stamps.pop("countdown_end", None)
+            return UNKNOWN
+        end = min(ends)
+        before = self._stamps.get("countdown_end")
+        if before and abs(before[0] - end) < STAMP_SLACK:
+            return before[1]
+        self._stamps["countdown_end"] = (end, stamp(end))
+        return self._stamps["countdown_end"][1]
+
+    def _timers(self) -> list[tuple[str, dict, str]]:
+        """(discovery topic, discovery payload, state text) of the timers' sensors. They are always there: a timer that
+        doesn't run is "unknown" (or "idle"), not gone. Each one is read on its own, like the signals."""
+        m, base, node = self.manager, self.base(), self._node()
+        device = {"identifiers": [f"glowstage_{node}"], "name": f"Glowstage on {self.pc()}",
+                  "manufacturer": "Glowstage", "sw_version": _version()}
+
+        def entity(key: str, name: str, state: str, **extra) -> tuple[str, dict, str]:
+            topics = self._timer_topics(key)
+            cfg = {"name": name, "unique_id": f"glowstage_{node}_timer_{key}", "object_id": f"glowstage_{key}",
+                   "device": device, "availability_topic": base + "/status", "payload_available": "online",
+                   "payload_not_available": "offline", "state_topic": topics[1], **extra}
+            if TIMER_DOMAIN[key] == "binary_sensor":
+                cfg.update(payload_on="ON", payload_off="OFF")
+            return topics[0], cfg, state
+
+        out = []
+        try:
+            running = m.countdown.describe()
+            items = running["items"] if running else []
+            out.append(entity("countdown_end", "Countdown ends at", self._countdown_end(items), device_class="timestamp",
+                              icon="mdi:timer-outline"))
+            out.append(entity("countdown_ringing", "Countdown ringing",
+                              "ON" if any(i["state"] == "ringing" for i in items) else "OFF", icon="mdi:bell-ring"))
+        except Exception:
+            log.debug("MQTT: the countdown couldn't be read", exc_info=True)
+        try:
+            focus = m.focus.describe()
+            out.append(entity("focus_phase", "Focus timer", focus["phase"] if focus else "idle", device_class="enum",
+                              options=["work", "break", "idle"], icon="mdi:timer-sand"))
+            out.append(entity("focus_end", "Focus phase ends at", stamp(focus["at"]) if focus else UNKNOWN,
+                              device_class="timestamp"))
+        except Exception:
+            log.debug("MQTT: the focus timer couldn't be read", exc_info=True)
+        try:
+            sleep = m.sleep.describe()
+            out.append(entity("sleep_end", "Lights off at", stamp(sleep["until"]) if sleep else UNKNOWN,
+                              device_class="timestamp", icon="mdi:power-sleep"))
+        except Exception:
+            log.debug("MQTT: the sleep timer couldn't be read", exc_info=True)
+        return out
+
     def _flush(self) -> float | None:
         """Make what Home Assistant knows match what is true now: announce new lights, remove gone ones,
         send the states that changed (a light at most once per STATE_GAP). Seconds until it has to look
@@ -1146,7 +1298,7 @@ class HomeAssistant:
                 want[f"{DISCOVERY}/light/glowstage_{self._node()}_{seg}/config"] = json.dumps(self._config(dev, seg, name), sort_keys=True)
             self._segments = segments
             controls = self._controls()
-            signals = self._signals()
+            signals = self._signals() + self._timers()      # (the timers go the way of the signals: one state topic each, sent when it changes)
             for topic, cfg, _state in controls + signals:
                 want[topic] = json.dumps(cfg, sort_keys=True)
             prefix = f"{DISCOVERY}/light/glowstage_{self._node()}_"
@@ -1160,13 +1312,18 @@ class HomeAssistant:
                     self._sent.pop(state_topic, None)
                 for key in CONTROLS:
                     config_topic, state_topic = self._control_topics(key)
-                    if topic == config_topic and CONTROL_DOMAIN[key] != "button":
+                    if topic == config_topic and CONTROL_DOMAIN[key] in ("select", "switch"):
                         client.publish(state_topic, b"", qos=1, retain=True)       # (the Preset entity with no presets left)
                         self._sent.pop(state_topic, None)
                 for key in SIGNALS:
                     config_topic, state_topic = self._signal_topics(key)
                     if topic == config_topic:
                         client.publish(state_topic, b"", qos=1, retain=True)       # (a signal whose setting went off)
+                        self._sent.pop(state_topic, None)
+                for key in TIMERS:
+                    config_topic, state_topic = self._timer_topics(key)
+                    if topic == config_topic:
+                        client.publish(state_topic, b"", qos=1, retain=True)
                         self._sent.pop(state_topic, None)
             for topic, text in want.items():
                 if self._configs.get(topic) != text:

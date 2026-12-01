@@ -150,6 +150,29 @@ class InTheEngine(unittest.TestCase):
         self.assertEqual(self.e.showcalm.level, 0.0)
         self.assertEqual(self.given, [])
 
+    def test_a_light_that_shows_what_the_show_shows_swells_too(self):
+        """A lamp set to "Same as" a show light (straight or through another lamp) would flash with every beat
+        while the show's own lights swell: it is softened at night as well."""
+        lamp, far = FakeStrip("lamp"), FakeStrip("far")
+        self.m._register(lamp)
+        self.m._register(far)
+        self.m.update(["lamp"], {"on": True, "mode": "effect", "effect": "follow", "follow": "a"})
+        self.m.update(["far"], {"on": True, "mode": "effect", "effect": "follow", "follow": "lamp"})
+        blink = lambda k: FULL if (k // 3) % 2 == 0 else DARK
+        self.quiet()
+        self.run_frames(60, look=blink)
+        by_day = [brightness(f[0])[0] for f in lamp.frames]
+        self.assertGreater(len(flash_starts(by_day)), 5)            # (by day it flashes with the show)
+        lamp.frames.clear()
+        far.frames.clear()
+        self.clock = at(2)
+        self.e.showcalm._at = None
+        self.run_frames(60, look=blink)
+        for light in (lamp, far):
+            night = [brightness(f[0])[0] for f in light.frames][12:]
+            self.assertEqual(flash_starts(night), [], light.id)
+            self.assertLess(max(night), 0.9, light.id)
+
     # ---- the swell and the boundary ------------------------------------------------------------
 
     def test_beats_swell_in_the_night_and_flash_by_day(self):
@@ -321,6 +344,7 @@ class Wiring(unittest.TestCase):
         js = self.read("glowstage", "ui", "app.js")
         self.assertIn("Set quiet hours in Setup → Schedule to use this", js)
         self.assertIn("Calmer now: quiet hours until ${calm.until}", js)
+        self.assertIn("Off tonight: the show is calmer in quiet hours", js)        # (the strobe switch says why it rests)
         self.assertIn('"set_setting", "show_calmer_night"', js)
         self.assertIn("S.data.showCalm", js)
 

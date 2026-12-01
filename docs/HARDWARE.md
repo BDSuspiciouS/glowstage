@@ -42,6 +42,13 @@ If a Hue light keeps dropping off, put the bridge on a network cable instead of 
 
 Press **Pair** on its fader, hold the controller's power button for 5-7 seconds until the panels flash, then press **Pair** in the dialog.
 
+**Touch actions** *(beta)*. Nanoleaf Shapes, Canvas, Lines and Elements panels feel a touch, and Glowstage can do something for it. Under *Setup → Lights*, on the Nanoleaf's row, switch on *Touch actions* (off until you do) and pick what each gesture does: a tap, a double tap, or a swipe up, down, left or right. Each gesture can do nothing, switch to a preset you pick, go to the next preset, switch all lights or the light show on or off, make the lights 10% brighter or darker, toggle *I'm busy* and *I'm free*, or start a 10-minute countdown. To start with, a double tap switches all lights on or off and the rest do nothing.
+
+- **Where the touches come from:** the panels' own event stream on your network. Glowstage keeps one connection open to each Nanoleaf that has touch actions on and answers, reconnects by itself if it drops (slowly when something is wrong), and sends nothing to the panels over it. Nothing leaves your network. It needs a paired Nanoleaf that is online.
+- **Double taps:** when a light has an action for the double tap, a single tap's action waits a moment to see whether a second tap follows, and only the double tap's action runs. Without a double tap action a single tap runs at once.
+- **Undo:** each touch is one Undo step and shows in *Why did my lights change?* as "Touch on" and the light's name. Lights you leave alone stay as they are.
+- **Beta:** this is new and hasn't been tested on every panel type. If a gesture does nothing or the wrong thing, please open an issue with your Nanoleaf model.
+
 ## Shelly
 
 Shelly color lights *(beta)* are found by themselves on your network and driven locally, with no Shelly cloud and no account. Supported: Gen1 Shelly Bulb RGBW and RGBW2 (in color mode), and Gen2 and newer (Plus, Pro, Gen3, Gen4) outputs set up as RGB or RGBW, such as the Plus RGBW PM. You get colors, brightness, switching on and off, every Glowstage look and the light show. White-only Shellys (dimmers, relays, the Duo) are not color lights and are left out. Shellys are slow, so effects reach them a few times a second and the light show gives them calmer looks.

@@ -20,7 +20,7 @@
      { type: "sleep", minutes }   { type: "sleepStop" }   { type: "focus", work, rest | null }   { type: "focusStop" }
      { type: "countdown", minutes: 1..180, label }   { type: "countdownStop" }   (the kitchen timer: "countdown 10 tea", "done")
      { type: "breathe", pattern: "calm" | "box" | "478" | null, minutes: 1 | 3 | 5 | 10 | null }   { type: "breatheStop" }
-     { type: "pause", minutes: 60 | 180 | "tomorrow" }    { type: "resume" }
+     { type: "pause", minutes: 60 | 180 | "tomorrow" }    { type: "resume" }    { type: "nextPreset" }   ("next preset")
      { type: "busy", minutes: null | 1..480 }   { type: "free" }   (the busy light: "busy", "busy 45", "free")
      { type: "later", when: "2026-12-01T21:00", schedule: "preset:Cozy", lights: "all", done }   (a once schedule entry: "at 21:00 cozy", "in 20 min off"; or { problem }, a refusal to show)
    target: { kind: "every" } (the lights that are on) | { kind: "group", name } | { kind: "light", id }
@@ -225,6 +225,14 @@ const Commands = (() => {
     const label = pattern || minutes !== null
       ? "Breathe: " + [name, minutes !== null ? plural(minutes, "minute") : ""].filter(Boolean).join(", ") : "Breathe with your lights";
     return [{ label, action: { type: "breathe", pattern, minutes } }];
+  }
+
+  /** "next preset": the one after the preset that is on (a preset that is really called that wins: it is applied by name). */
+  function nextPresetCommand(t, ctx) {
+    const rest = t.filter(w => !["please", "the", "go", "to", "switch", "my"].includes(w));
+    if (rest.length !== 2 || rest[0] !== "next" || (rest[1] !== "preset" && rest[1] !== "presets")) return null;
+    if ((ctx.presets || []).some(p => words(p).join(" ") === t.join(" "))) return null;
+    return [{ label: "Next preset", action: { type: "nextPreset" } }];
   }
 
   function pauseCommand(t) {
@@ -547,7 +555,7 @@ const Commands = (() => {
     const isPreset = (ctx.presets || []).some(p => words(p).join(" ") === plain);
 
     let out = null;
-    for (const f of [laterCommand, countdownCommand, sleepCommand, focusCommand, breatheCommand, pauseCommand, showCommand, busyCommand]) {
+    for (const f of [laterCommand, countdownCommand, sleepCommand, focusCommand, breatheCommand, pauseCommand, showCommand, busyCommand, nextPresetCommand]) {
       out = f(t, ctx, text);
       if (out) break;
     }

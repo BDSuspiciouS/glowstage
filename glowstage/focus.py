@@ -302,6 +302,7 @@ class FocusTimer:
             span = (self.work if self.phase == "work" else self.rest) * 60
             if self.at - now > span + CLOCK_SLACK:      # (the clock was set back: this phase doesn't get longer for it)
                 self.at = now + span
+                signals.announce(self.manager)      # (the end moved: Home Assistant hears the new time through the manager)
             if now >= self.at:
                 self._next(now)
             return self.active

@@ -34,7 +34,13 @@ log = logging.getLogger(__name__)
 
 EVENT = "Glowstage.Command"
 POWER = {"--on": "on", "--off": "off", "--toggle": "toggle"}
-VALUED = ("--preset", "--brightness", "--color", "--effect", "--group", "--flash", "--times")
+VALUED = ("--preset", "--brightness", "--color", "--effect", "--group", "--flash", "--times",
+          "--show", "--sleep", "--focus", "--countdown")
+OPTIONAL = ("--busy", "--pause")        # (a value is welcome but not needed: --busy, or --busy 30)
+STEP = 10            # percent, for --brighter and --dimmer (the same step as the hotkeys and the links)
+SHOW_WORDS = ("on", "off", "toggle")
+FOCUS_WORDS = ("start", "stop")
+PAUSES = (60, 180)   # minutes the automatic looks can rest for (automations.PAUSE_CHOICES), or "tomorrow"
 MAX_NAME = 80
 _COUNT = itertools.count()    # (every command of this process gets its own name, whichever box sent it)
 STALE = 120          # seconds: a command file older than this was left by a copy that never ran it
@@ -53,6 +59,17 @@ HELP = (
     ('--effect "Aurora"', "A look, by its name"),
     ("--group room --off", "Only the lights of pc, room or one of your groups"),
     ('--flash "#00e05a" --times 3', "A soft pulse in a color, then your lights go on as they were: a doorbell, a finished download (1 to 5 times)"),
+    ("--next-preset", "The next preset in your list"),
+    ("--brighter", "Brighter by 10 %, for the lights that are on"),
+    ("--dimmer", "Dimmer by 10 %, for the lights that are on"),
+    ("--show toggle", "The light show: on, off or toggle"),
+    ("--busy 30", "The busy light, for 30 minutes (1 to 480), or until --free without a number"),
+    ("--free", "The busy light goes out"),
+    ('--countdown 10 "Tea"', "A countdown in light, from 1 to 180 minutes, with a label if you like"),
+    ("--sleep 30", "The sleep timer: fade out and switch off in 30 minutes (1 to 240), or --sleep cancel"),
+    ("--focus start", "Start or stop the focus timer (--focus stop)"),
+    ("--pause 60", "Pause the automatic looks for 60 or 180 minutes, or until tomorrow (--pause tomorrow)"),
+    ("--resume", "Let the automatic looks work again"),
 )
 
 
@@ -84,6 +101,17 @@ class Command:
     group: str | None = None
     flash: str | None = None          # #rrggbb: a pulse in this color, then back (attention.notify)
     times: int | None = None          # ... this many times (1 to 5)
+    next_preset: bool | None = None   # the next preset in the list (True)
+    nudge: int | None = None          # brighter (+10) or dimmer (-10), for the lights that are on
+    show: str | None = None           # the light show: on | off | toggle
+    busy: str | None = None           # the busy light: busy | free
+    busy_minutes: int | None = None   # ... busy for this long (1 to 480); None: until free
+    countdown: int | None = None      # a countdown of this many minutes (1 to 180)
+    countdown_label: str | None = None
+    sleep: int | None = None          # the sleep timer in minutes (1 to 240); 0 cancels it
+    focus: str | None = None          # the focus timer: start | stop
+    pause: int | str | None = None    # the automatic looks rest: 60, 180 or "tomorrow"
+    resume: bool | None = None        # ... or work again (True)
 
     def is_empty(self) -> bool:
         return all(getattr(self, f.name) is None for f in fields(self))
@@ -106,6 +134,12 @@ class Command:
             parts.append(f'--effect "{self.effect}"' if " " in self.effect else f"--effect {self.effect}")
         if self.group:
             parts.append(f'--group "{self.group}"' if " " in self.group else f"--group {self.group}")
+        if self.next_preset:
+            parts.append("--next-preset")
+        if self.nudge:
+            parts.append("--brighter" if self.nudge > 0 else "--dimmer")
+        if self.show:
+            parts.append(f"--show {self.show}")
         return "Command: " + " ".join(parts)
 
     @classmethod
@@ -116,7 +150,11 @@ class Command:
         return cls(preset=_name(data.get("preset")), power=power if power in ("on", "off", "toggle") else None,
                    brightness=_brightness(data.get("brightness")), color=_color(data.get("color")),
                    effect=_name(data.get("effect")), group=_name(data.get("group")),
-                   flash=_color(data.get("flash")), times=_times(data.get("times")))
+                   flash=_color(data.get("flash")), times=_times(data.get("times")),
+                   next_preset=True if data.get("next_preset") is True else None, nudge=_nudge(data.get("nudge")),
+                   show=_word(data.get("show"), SHOW_WORDS), **_busy_from(data), **_countdown_from(data),
+                   sleep=_sleep(data.get("sleep")), focus=_word(data.get("focus"), FOCUS_WORDS),
+                   pause=_pause(data.get("pause")), resume=True if data.get("resume") is True else None)
 
 
 @dataclass
@@ -156,6 +194,72 @@ def _times(value) -> int | None:
     return n if 1 <= n <= 5 else None
 
 
+def _whole(value, low: int, high: int) -> int | None:
+    """A whole number from `low` to `high`: an int, or plain digits (not "4.5", "-5", "1e3" or digits of another script)."""
+    if isinstance(value, str):
+        value = value.strip()
+        if not re.fullmatch(r"[0-9]{1,6}", value):
+            return None
+    elif isinstance(value, bool) or not isinstance(value, int):
+        return None
+    n = int(value)
+    return n if low <= n <= high else None
+
+
+def _word(value, allowed: tuple) -> str | None:
+    """One of the words in `allowed` (typed in any case), as it is written there."""
+    text = value.strip().casefold() if isinstance(value, str) else ""
+    return text if text in allowed else None
+
+
+def _nudge(value) -> int | None:
+    return value if value in (STEP, -STEP) and not isinstance(value, bool) else None
+
+
+def _busy_minutes(value) -> int | None:
+    """How long --busy lasts: 1 to 480 minutes (busy.clean_minutes)."""
+    return _whole(value, 1, 480)
+
+
+def _countdown_minutes(value) -> int | None:
+    return _whole(value, 1, 180)       # (countdown.MINUTES)
+
+
+def _label(value) -> str | None:
+    """The words that go with a countdown: control characters made into spaces, and no longer than a countdown takes."""
+    from .countdown import LABEL_MAX
+    text = _name(value)
+    text = " ".join(text.split()) if text else ""
+    return text if text and len(text) <= LABEL_MAX and text.isprintable() else None
+
+
+def _sleep(value) -> int | None:
+    """Minutes for the sleep timer, 1 to 240 (timer.py), or "cancel" (0)."""
+    if isinstance(value, str) and value.strip().casefold() == "cancel":
+        return 0
+    if isinstance(value, int) and not isinstance(value, bool) and value == 0:
+        return 0
+    return _whole(value, 1, 240)
+
+
+def _pause(value) -> int | str | None:
+    """How long the automatic looks rest: 60 or 180 minutes, or "tomorrow" (automations.py)."""
+    if isinstance(value, str) and value.strip().casefold() == "tomorrow":
+        return "tomorrow"
+    n = _whole(value, 1, 100000)
+    return n if n in PAUSES else None
+
+
+def _busy_from(data: dict) -> dict:
+    which = _word(data.get("busy"), ("busy", "free"))
+    return {"busy": which, "busy_minutes": _busy_minutes(data.get("busy_minutes")) if which == "busy" else None}
+
+
+def _countdown_from(data: dict) -> dict:
+    minutes = _countdown_minutes(data.get("countdown"))
+    return {"countdown": minutes, "countdown_label": _label(data.get("countdown_label")) if minutes else None}
+
+
 def _color(value) -> str | None:
     """#rrggbb, rrggbb or #rgb, as #rrggbb. (The # is optional: it starts a comment in some scripts.)"""
     text = value.strip().lstrip("#").lower() if isinstance(value, str) else ""
@@ -171,7 +275,21 @@ def parse(argv: list[str]) -> Parsed:
     problems: list[str] = []
     asked = False
     power = None
+    nudge = None                        # +STEP (--brighter) or -STEP (--dimmer)
+    next_preset = resume = False
+    busy_word = pause_word = None       # what the last --busy/--free (--pause/--resume) said
+    optional: dict[str, str | None] = {}    # --busy and --pause: their value, or None when they came without one
+    label = None
     i = 0
+
+    def take() -> str | None:
+        """The next argument when it is a value (not another option)."""
+        nonlocal i
+        if i < len(argv) and not argv[i].startswith("--"):
+            i += 1
+            return argv[i - 1]
+        return None
+
     while i < len(argv):
         arg = argv[i]
         i += 1
@@ -181,18 +299,48 @@ def parse(argv: list[str]) -> Parsed:
             if power and power != POWER[arg]:
                 problems.append(f"{arg} replaces --{power}: only one of --on, --off and --toggle counts")
             power = POWER[arg]
+        elif arg == "--next-preset":
+            asked = next_preset = True
+        elif arg in ("--brighter", "--dimmer"):
+            asked = True
+            step = STEP if arg == "--brighter" else -STEP
+            if nudge is not None and nudge != step:
+                problems.append(f"{arg} replaces --{'dimmer' if step > 0 else 'brighter'}: only one of them counts")
+            nudge = step
+        elif arg == "--free":
+            asked = True
+            if busy_word == "busy":
+                problems.append("--free replaces --busy: only one of them counts")
+            busy_word = "free"
+        elif arg == "--resume":
+            asked = True
+            if pause_word == "pause":
+                problems.append("--resume replaces --pause: only one of them counts")
+            pause_word = "resume"
+        elif key in OPTIONAL:
+            asked = True
+            if key == "--busy":
+                if busy_word == "free":
+                    problems.append("--busy replaces --free: only one of them counts")
+                busy_word = "busy"
+            else:
+                if pause_word == "resume":
+                    problems.append("--pause replaces --resume: only one of them counts")
+                pause_word = "pause"
+            optional[key] = value if eq else take()
         elif key in VALUED:
             asked = True
             if not eq:
-                if i < len(argv) and not argv[i].startswith("--"):
-                    value = argv[i]
-                    i += 1
-                else:
+                value = take()
+                if value is None:
                     problems.append(f"{key} needs a value")
                     continue
             seen[key] = value
+            if key == "--countdown":            # (a label may follow the minutes: --countdown 10 "Tea")
+                label = take()
     clean = {"--preset": _name, "--brightness": _brightness, "--color": _color, "--effect": _name, "--group": _name,
-             "--flash": _color, "--times": _times}
+             "--flash": _color, "--times": _times, "--show": lambda v: _word(v, SHOW_WORDS), "--sleep": _sleep,
+             "--focus": lambda v: _word(v, FOCUS_WORDS), "--countdown": _countdown_minutes}
     got: dict[str, object] = {}
     for key, value in seen.items():
         result = clean[key](value)
@@ -206,7 +354,35 @@ def parse(argv: list[str]) -> Parsed:
     if "color" in got and "effect" in got:
         problems.append("--color and --effect together: the effect counts")
         del got["color"]
-    return Parsed(Command(power=power, **got), asked, problems)
+    if "countdown" in got and label is not None:
+        got["countdown_label"] = _label(label)
+        if got["countdown_label"] is None:
+            problems.append(f"The countdown's label {label!r} can't be used (up to 30 letters, nothing that doesn't print): ignored")
+            del got["countdown_label"]
+    if next_preset and "preset" in got:
+        problems.append("--next-preset and --preset together: the preset counts")
+        next_preset = False
+    # (a --busy or --pause whose time is wrong is left out whole: it would otherwise last until you said otherwise)
+    if busy_word == "free":
+        got["busy"] = "free"
+    elif busy_word == "busy":
+        minutes = optional.get("--busy")
+        if minutes is not None and _busy_minutes(minutes) is None:
+            problems.append(f"--busy {minutes!r} isn't a valid value (1 to 480 minutes): ignored")
+        else:
+            got["busy"] = "busy"
+            if minutes is not None:
+                got["busy_minutes"] = _busy_minutes(minutes)
+    if pause_word == "resume":
+        got["resume"] = True
+    elif pause_word == "pause":
+        length = optional.get("--pause")
+        chosen = 60 if length is None else _pause(length)
+        if chosen is None:
+            problems.append(f"--pause {length!r} isn't a valid value (60, 180 or tomorrow): ignored")
+        else:
+            got["pause"] = chosen
+    return Parsed(Command(power=power, nudge=nudge, next_preset=True if next_preset else None, **got), asked, problems)
 
 
 # ---- handing a command to the running copy ---------------------------------------------------
@@ -364,6 +540,7 @@ def run(m, command: Command) -> bool:
     changed (a flash changes nothing: the lights go on as they were)."""
     with m.cause("Command line"):
         changed = _change(m, command)
+        _timers(m, command)
     if command.flash:
         _flash(m, command)
     return changed
@@ -405,6 +582,32 @@ def _change(m, command: Command) -> bool:
             m.apply_preset(name)
             if command.group:
                 log.info("Command: a preset sets the lights it names, --group %s doesn't narrow it", command.group)
+    elif command.next_preset:
+        if not m.preset_names():
+            log.info("Command: there are no presets to step through")
+        else:
+            # (step_preset remembers its step itself, as the hotkey does: one Undo step, "Command: Preset Cozy")
+            with m.origin("Command"):
+                m.step_preset(1)
+            changed = True
+            if command.group:
+                log.info("Command: a preset sets the lights it names, --group %s doesn't narrow it", command.group)
+    _lights(m, command, change)
+    if command.nudge:
+        if command.group:
+            log.info("Command: --group %s doesn't narrow --brighter or --dimmer: every light that is on changes", command.group)
+        m.nudge_brightness(command.nudge)        # (as the hotkeys and the window's + and - keys do: no Undo step of its own)
+    if command.show:
+        running = m.show_running()
+        want = (not running) if command.show == "toggle" else command.show == "on"
+        if want != running:
+            change()
+            m.start_show() if want else m.stop_show()
+    return changed
+
+
+def _lights(m, command: Command, change) -> None:
+    """The look, the switch and the brightness of a command, on the lights it names."""
     look: dict | None = None
     if command.effect:
         fx = _effect_id(command.effect)
@@ -415,15 +618,15 @@ def _change(m, command: Command) -> bool:
     elif command.color:
         look = {"mode": "color", "color": command.color}
     if look is None and command.power is None and command.brightness is None:
-        return changed
+        return
     try:
         ids, any_on = _scope(m, command.group)
     except ValueError as e:
         log.warning("Command: %s", e)
-        return changed
+        return
     if ids is not None and not ids:
         log.info("Command: no lights in %s right now", command.group)
-        return changed
+        return
     power = {"on": True, "off": False}.get(command.power)
     if command.power == "toggle":
         power = not any_on()
@@ -442,4 +645,38 @@ def _change(m, command: Command) -> bool:
     if power is not None:
         change()
         m.update(ids, {"on": power})
-    return changed
+
+
+def _timers(m, command: Command) -> None:
+    """The busy light, a countdown, the sleep and focus timers and the pause of the automatic looks, with the same
+    calls as the window. They change no light by hand, so only the focus timer (whose work look is a preset) is an
+    Undo step. A refusal (no light chosen for busy, no light on to fade) is logged and the rest goes on."""
+    def attempt(option: str, do) -> None:
+        try:
+            do()
+        except ValueError as e:
+            log.warning("Command: %s: %s", option, e)
+
+    def busy() -> None:
+        if not m.busy.wanted():
+            raise ValueError("Choose a light for busy first (Setup, Automatic)")
+        m.busy.free() if command.busy == "free" else m.busy.busy(command.busy_minutes)
+
+    def focus() -> None:
+        with m.remembered("Command: --focus start"):       # (the work look is a preset: Undo brings the lights back)
+            m.focus.start_last()
+
+    if command.busy:
+        attempt("--" + command.busy, busy)
+    if command.countdown:
+        attempt("--countdown", lambda: m.countdown.start(command.countdown, command.countdown_label or ""))
+    if command.sleep is not None:
+        attempt("--sleep", lambda: m.sleep.cancel() if command.sleep == 0 else m.sleep.start(command.sleep))
+    if command.focus == "stop":
+        m.focus.cancel()
+    elif command.focus == "start":
+        attempt("--focus", focus)
+    if command.resume:
+        m.automations.resume()
+    elif command.pause is not None:
+        attempt("--pause", lambda: m.automations.pause(command.pause))

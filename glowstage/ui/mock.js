@@ -166,7 +166,15 @@
         { args: "--brightness 40", text: "Brightness from 0 to 100, for the lights that are on" },
         { args: "--color \"#ffb46b\"", text: "A plain color on the lights" }, { args: "--effect \"Aurora\"", text: "A look, by its name" },
         { args: "--group room --off", text: "Only the lights of pc, room or one of your groups" },
-        { args: "--flash \"#00e05a\" --times 3", text: "A soft pulse in a color, then your lights go on as they were: a doorbell, a finished download (1 to 5 times)" }] } },
+        { args: "--flash \"#00e05a\" --times 3", text: "A soft pulse in a color, then your lights go on as they were: a doorbell, a finished download (1 to 5 times)" },
+        { args: "--next-preset", text: "The next preset in your list" }, { args: "--brighter", text: "Brighter by 10 %, for the lights that are on" },
+        { args: "--dimmer", text: "Dimmer by 10 %, for the lights that are on" }, { args: "--show toggle", text: "The light show: on, off or toggle" },
+        { args: "--busy 30", text: "The busy light, for 30 minutes (1 to 480), or until --free without a number" },
+        { args: "--free", text: "The busy light goes out" }, { args: "--countdown 10 \"Tea\"", text: "A countdown in light, from 1 to 180 minutes, with a label if you like" },
+        { args: "--sleep 30", text: "The sleep timer: fade out and switch off in 30 minutes (1 to 240), or --sleep cancel" },
+        { args: "--focus start", text: "Start or stop the focus timer (--focus stop)" },
+        { args: "--pause 60", text: "Pause the automatic looks for 60 or 180 minutes, or until tomorrow (--pause tomorrow)" },
+        { args: "--resume", text: "Let the automatic looks work again" }] } },
     openrgb: { ...(/[?&]asking/.test(location.search)
         ? { status: "asking", message: "Windows asks whether OpenRGB may start as administrator. Choose Yes on that prompt: if you don't see it, it waits behind a blinking shield on the taskbar." }
         : { status: "connected", message: "Connected · 2 devices" }),

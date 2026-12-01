@@ -772,6 +772,14 @@ class Api:
         self._m.apply_preset(name)
 
     @_safe
+    def next_preset(self):
+        """The next preset in the list, round the corner at the end (Ctrl+K "next preset"; the hotkey, the
+        command line and the link do the same). One Undo step."""
+        if not self._m.preset_names():
+            raise ValueError("There are no presets yet")
+        self._m.step_preset(1)
+
+    @_safe
     def pick_picture(self):
         """Choose a picture to light the room from: its path (None if cancelled)."""
         path = _picked(self._app.window.create_file_dialog(

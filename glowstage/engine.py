@@ -259,7 +259,7 @@ class EffectEngine:
                     for i, lit in paint.items():
                         if i < len(colors):
                             colors[i] = lit
-                if soft or (calm and st.effect == "music_show"):    # (a calm night softens the show's lights only)
+                if soft or (calm and (st.effect == "music_show" or (followers and self._follows_show(st, states)))):    # (a calm night softens the show's lights, and the lights that show what they show)
                     colors = self._soft.apply(dev.id, colors, now)
             except Exception:
                 # (one look that fails on one light: that light skips this frame, the others are drawn.
@@ -293,6 +293,20 @@ class EffectEngine:
         self._looks.update(drawn)
         for gone in [i for i in self._looks if i not in self.manager.devices]:      # (a light that was removed)
             del self._looks[gone]
+
+    @staticmethod
+    def _follows_show(st, states: dict) -> bool:
+        """Whether this light shows what a light show light shows, straight or through other lights that follow:
+        at night it is softened like the show's own lights, or it would flash with every beat while they swell."""
+        seen: set[str] = set()
+        while st.mode == "effect" and st.effect == follow.EFFECT and st.follow and st.follow not in seen:
+            seen.add(st.follow)
+            st = states.get(st.follow)
+            if st is None:
+                return False
+            if st.mode == "effect" and st.effect == "music_show":
+                return True
+        return False
 
     def _followed(self, dev, st, states: dict) -> list | None:
         """The colors the light `dev` (running "Same as another light") takes this frame: those of the light it
