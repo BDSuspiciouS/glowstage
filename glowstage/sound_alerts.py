@@ -100,7 +100,9 @@ UNKNOWN = "That isn't a kind of sound"
 # ---- the settings -----------------------------------------------------------------------------
 
 def kind_settings(raw) -> dict[str, dict]:
-    """{key: {"on", "color"}} for every kind: what is saved, and the kind's own for what isn't (or is damaged)."""
+    """{key: {"on", "color"}} for every kind: what is saved, and the kind's own for what isn't (or is damaged).
+    A kind that shows on lights of its own also has "lights" (the same values as the general one, and "all" for
+    every light); without it a kind uses the general choice ("Same as the others")."""
     raw = raw if isinstance(raw, dict) else {}
     out = {}
     for kind in KINDS:
@@ -111,12 +113,25 @@ def kind_settings(raw) -> dict[str, dict]:
         except ValueError:
             color = kind.color
         out[kind.key] = {"on": bool(one["on"]) if "on" in one else kind.on, "color": color}
+        own = one.get("lights")
+        if isinstance(own, str) and own.strip():
+            out[kind.key]["lights"] = own.strip()
     return out
+
+
+def clean_kind_lights(value, groups: list[str], light_ids) -> str:
+    """A kind's own lights as saved: "" for "Same as the others", "all" for every light, else "group:<name>" or
+    "light:<id>". Raises ValueError for a group or light that isn't there."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return ""
+    if not isinstance(value, str):
+        raise ValueError("Choose a light or group from the list")
+    return clean_lights(value, groups, light_ids) or "all"
 
 
 def clean_settings(raw, current: dict, groups: list[str], light_ids) -> dict:
     """The saved setting with `raw` (any of "on", "mic", "lights", "kinds") put over `current`, checked.
-    Raises ValueError for what can't be: a kind that doesn't exist, a color, a group or a light."""
+    Raises ValueError for what can't be: a kind that doesn't exist, a color, a group or a light (also a kind's own)."""
     if not isinstance(raw, dict):
         raise ValueError("Nothing to change")
     cur = current if isinstance(current, dict) else {}
@@ -141,6 +156,12 @@ def clean_settings(raw, current: dict, groups: list[str], light_ids) -> dict:
         if "color" in one:
             color = clean_color(one["color"])
             out["kinds"][key]["color"] = color or BY_KEY[key].color
+        if "lights" in one:
+            own = clean_kind_lights(one["lights"], groups, light_ids)
+            if own:
+                out["kinds"][key]["lights"] = own
+            else:
+                out["kinds"][key].pop("lights", None)
     return out
 
 
@@ -346,9 +367,23 @@ class SoundAlerts:
         except ValueError:
             return ""
 
-    def lights(self) -> list[str] | None:
-        """The ids to hand attention.notify: None is every light."""
-        pick = self.pick()
+    def kind_pick(self, key: str) -> tuple[str, bool]:
+        """(the lights setting a kind shows on, its own choice is gone). The kind's own choice when it has one
+        and it is still there; else the general one ("Same as the others"). The flag is True when the kind's
+        own group or light was removed, so it fell back to the general choice."""
+        own = self.settings["kinds"][key].get("lights", "")
+        if not own:
+            return self.pick(), False
+        if own == "all":
+            return "", False
+        try:
+            return clean_lights(own, [g["name"] for g in self.m.my_groups()], self.m.devices), False
+        except ValueError:
+            return self.pick(), True
+
+    def lights(self, key: str | None = None) -> list[str] | None:
+        """The ids to hand attention.notify for a kind (or, without one, the general choice): None is every light."""
+        pick = self.pick() if key is None else self.kind_pick(key)[0]
         if pick.startswith("group:"):
             return list(self.m.group_lights(pick[6:]))
         if pick.startswith("light:"):
@@ -565,7 +600,7 @@ class SoundAlerts:
             return 0
         try:
             with telling(f"Sound alert: {kind.label}", "Sound alerts"):
-                return self.m.attention.notify(color, self.lights(), kind.rounds)
+                return self.m.attention.notify(color, self.lights(key), kind.rounds)
         except ValueError as e:
             log.info("Sound alert %s not shown: %s", key, e)
             return 0
@@ -578,7 +613,7 @@ class SoundAlerts:
         if key not in BY_KEY:
             raise ValueError(UNKNOWN)
         with telling(f"Sound alert: {BY_KEY[key].label}", "Try it in Setup"):
-            return self.m.attention.notify(self.shown_color(key), self.lights(), BY_KEY[key].rounds)
+            return self.m.attention.notify(self.shown_color(key), self.lights(key), BY_KEY[key].rounds)
 
     # ---- for the window and the report ----------------------------------------------------
 
@@ -592,7 +627,16 @@ class SoundAlerts:
                 "missing": self.missing, "device": self.device, "error": self.error, "last": last,
                 "groups": [g["name"] for g in self.m.my_groups()],
                 "kinds": [{"key": k.key, "label": k.label, "on": s["kinds"][k.key]["on"], "color": self.shown_color(k.key),
-                           "rounds": k.rounds} for k in KINDS]}
+                           "rounds": k.rounds, **self._own_lights(k.key)} for k in KINDS]}
+
+    def _own_lights(self, key: str) -> dict:
+        """For the window: the kind's own lights ("" is "Same as the others", also when its own are gone) and
+        whether they are gone. Nothing for a kind that has none."""
+        own = self.settings["kinds"][key].get("lights", "")
+        if not own:
+            return {}
+        gone = self.kind_pick(key)[1]
+        return {"lights": "" if gone else own, "lightsGone": gone}
 
     def summary(self) -> str:
         if not self.enabled():

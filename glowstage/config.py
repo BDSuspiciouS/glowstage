@@ -92,6 +92,7 @@ DEFAULTS = {
     "show_sync": {},      # sound output name -> ms the music lights wait for the sound ("" = any output)
     "show_excluded": [],  # ids of lights that keep their own look while the light show runs
     "locked": [],         # ids of lights Glowstage leaves alone: they change only when you change them yourself (manager.py)
+    "nanoleaf_touch": {},   # id of a Nanoleaf -> {"on": bool, "actions": {"tap"|"double"|"up"|"down"|"left"|"right": "none"|"lights"|"show"|"brighter"|"darker"|"next_preset"|"busy"|"countdown"|"preset:<name>"}} (nanotouch.py)
     "online": {},         # what online.py last heard from GitHub (latest version, support links)
     "schedules": [],      # [{"time": "23:00" | "sunrise" | "sunset", "offset": minutes (-180..180, sun times only),
                           #   "days": [0..6] (Monday = 0), "action": "off" | "on" | "show" | "preset:<name>" | "wake:15|30|45" | "sleep:15|30|45|60", "enabled": true,
@@ -149,7 +150,7 @@ DEFAULTS = {
                  "attention_glow": False,  # ... and one light keeps a dim glow until you look
                  "attention_glow_light": "",   # ... which light (its id)
                  "attention_full_screen": True,   # ... but not while a game runs full screen
-                 "sound_alerts": {"on": False, "mic": "default", "lights": "", "kinds": {}},   # the doorbell, a knock, a smoke alarm, a phone, a baby, a dog, a beep as a pulse of light, heard by a microphone (sound_alerts.py): the switch, the microphone ("default" or its id), which lights ("" = all, "group:<name>", "light:<id>") and per kind {"on", "color"} (a kind that isn't there has its own defaults)
+                 "sound_alerts": {"on": False, "mic": "default", "lights": "", "kinds": {}},   # the doorbell, a knock, a smoke alarm, a phone, a baby, a dog, a beep as a pulse of light, heard by a microphone (sound_alerts.py): the switch, the microphone ("default" or its id), which lights ("" = all, "group:<name>", "light:<id>") and per kind {"on", "color", optional "lights" of its own: "all", "group:<name>", "light:<id>"; none = the general choice} (a kind that isn't there has its own defaults)
                  "clap": {"on": False, "lights": "room"},   # two claps switch the lights off when any are on, on when all are off, heard by the microphone of sound alerts (clap.py): the switch and which lights ("room", "all" or "group:<name>")
                  "glide": "smooth",      # how lights change: "instant", "smooth" or "slow" (devices/base.py GLIDES)
                  "white_leds": True,     # a white goes to the white LEDs of lights that have them (Hue, LIFX, WiZ, Govee, Yeelight, Nanoleaf, Shelly RGBW) instead of an RGB mix; off = always RGB (devices/base.py white_for)

@@ -241,6 +241,20 @@ def read_segments(state: dict, total: int) -> list[dict]:
     return out
 
 
+def segment_color(raw: dict) -> RGB:
+    """What a segment shows as one color, by what the controller reports: its first color at the segment's own
+    brightness, or dark when the segment is off. A damaged answer is dark, never an error."""
+    try:
+        if raw.get("on") is False:
+            return (0, 0, 0)
+        r, g, b = (int(c) for c in raw["col"][0][:3])
+        own = raw.get("bri", 255)
+        level = own / 255 if isinstance(own, (int, float)) and not isinstance(own, bool) else 1.0
+        return scale((max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b))), level)
+    except (KeyError, IndexError, TypeError, ValueError):
+        return (0, 0, 0)
+
+
 class WledLink:
     """One controller as its segment lights share it: the address, what it reported, the one frame its
     segments write into, and the threads that send that frame and keep an eye on the controller."""
@@ -262,6 +276,7 @@ class WledLink:
         self._uptime: float | None = None
         self.cv = threading.Condition()
         self.frame: list[RGB] = []
+        self._known = bytearray()       # (1 for each LED of the frame that a segment painted: the others show what the controller says)
         self.streamers: set[str] = set()      # the segments that play a streamed look right now
         self.failed: set[str] = set()         # streamers that are told the controller stopped answering (once each)
         self._dirty = False
@@ -305,6 +320,12 @@ class WledLink:
             self.total = max([count, *(s["stop"] for s in segs)])
             if len(self.frame) != self.total:
                 self.frame = (self.frame + [(0, 0, 0)] * self.total)[:self.total]
+            self._known = (self._known + bytearray(self.total))[:self.total]
+            for seg in segs:        # (a segment nobody painted yet shows its own color while a neighbor streams, not black)
+                shown = segment_color(seg["raw"])
+                for i in range(seg["start"], min(seg["stop"], len(self.frame))):
+                    if not self._known[i]:
+                        self.frame[i] = shown
         self.segs, self.fetched = segs, time.monotonic()
         return segs
 
@@ -328,6 +349,7 @@ class WledLink:
             if dev.rev:
                 colors.reverse()
             self.frame[dev.start:dev.start + width] = colors
+            self._known[dev.start:dev.start + width] = b"\x01" * width
             self._dirty = True
             self.cv.notify_all()
 
@@ -500,6 +522,8 @@ class WledSegmentLight(Device):
                 for i in range(old[0], min(old[1], len(self.link.frame))):
                     if not self.start <= i < self.stop:
                         self.link.frame[i] = (0, 0, 0)
+                        if i < len(self.link._known):
+                            self.link._known[i] = 0
 
     def mark_gone(self) -> None:
         self.gone = True

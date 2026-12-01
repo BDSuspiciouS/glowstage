@@ -157,9 +157,10 @@ def read(bridge: HueBridge, here: Callable[[str], bool], budget: float = BUDGET)
         raise RuntimeError(f"Couldn't reach the Hue bridge at {bridge.host}. Check that it's on and on the same network.") from None
     if not isinstance(listed, dict):
         raise RuntimeError(UNDERSTOOD)
-    groups = _quietly(bridge, "groups")
-    names = {str(lid): str(info.get("name") or "") for lid, info in (_quietly(bridge, "lights") or {}).items()
-             if isinstance(info, dict)}
+    late = time.monotonic() - started >= budget       # (no time left: the names of rooms and lights are not worth another wait)
+    groups = {} if late else _quietly(bridge, "groups")
+    names = {} if late else {str(lid): str(info.get("name") or "") for lid, info in (_quietly(bridge, "lights") or {}).items()
+                             if isinstance(info, dict)}
     by_light = {str(d.light_id): d for d in bridge.devices.values() if isinstance(d, HueLight)}
 
     mine = sorted(((str(sid), s) for sid, s in listed.items()
@@ -234,9 +235,14 @@ def listing(manager) -> tuple[dict, dict]:
         shown = set(manager.visible_ids())
     taken: set[str] = set()
     rows, keep, problems, first = [], {}, [], None
-    for bridge in paired:
+    deadline = time.monotonic() + BUDGET       # (one budget for all the bridges together: the window waits 15 seconds for the whole list)
+    for n, bridge in enumerate(paired):
+        left = deadline - time.monotonic()
+        if n and left <= 0:
+            problems.append(f"{bridge.name}: not listed, the time ran out. Open the list again")
+            continue
         try:
-            got = read(bridge, shown.__contains__)
+            got = read(bridge, shown.__contains__, max(0.0, left))
         except (NotPairedError, RuntimeError, ValueError) as e:
             first = first or e
             problems.append(f"{bridge.name}: {e}")

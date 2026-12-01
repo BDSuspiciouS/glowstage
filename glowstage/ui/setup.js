@@ -72,7 +72,7 @@ function settingsSignature() {
   const d = S.data;
   const g = d.games || {};
   const genre = d.genreAi ? { ...d.genreAi, active: undefined, progress: Math.round((d.genreAi.progress || 0) * 20) } : null;    // (the bar moves in steps of 5 %)
-  return JSON.stringify([d.devices.map(x => [x.id, x.name, x.online, x.error, x.paired, x.hidden, x.zones, x.label, x.balance, x.segments]), d.locked,
+  return JSON.stringify([d.devices.map(x => [x.id, x.name, x.online, x.error, x.paired, x.hidden, x.zones, x.label, x.balance, x.segments, x.touch]), d.locked, d.touchChoices,
     d.hubs, d.openrgb, d.razer, d.steelseries, genre, d.settings,
     Object.keys(SIG_KEYS).filter(k => k !== "obs" && k !== "mqtt").map(k => sigPick(g[k], SIG_KEYS[k])),
     sigPick(d.obs, SIG_KEYS.obs), sigPick(d.mqtt, SIG_KEYS.mqtt), (d.drivers || []).length, d.stage, d.schedules, d.scheduleToday,
@@ -294,7 +294,7 @@ function lightsSection() {
     return h("div", { class: "dev-row" },
       h("div", { class: "dev-line" }, h("span", { class: dotClass, role: "img", "aria-label": dotWord, title: dotWord }), name, placeTape(d)),
       h("div", { class: "dev-sub", text: sub }),
-      actions, zoneGrid, segToggle, segHint);
+      actions, zoneGrid, segToggle, segHint, touchBlock(d));
   });
   return h("section", { class: "set-section", id: "set-lights" },
     h("h3", {}, "Lights", h("span", { class: "section-tools" },
@@ -404,6 +404,37 @@ function openGroupDialog(group) {
   });
   setTimeout(() => input.focus(), 30);
   input.addEventListener("keydown", e => { if (e.key === "Enter") $("#modal-ok").click(); });
+}
+
+/** Touch actions of a Nanoleaf: what a tap, a double tap or a swipe on its panels does (off until you switch it on). */
+const TOUCH_GESTURES = [["tap", "Tap"], ["double", "Double tap"], ["up", "Swipe up"], ["down", "Swipe down"], ["left", "Swipe left"], ["right", "Swipe right"]];
+
+function touchBlock(d) {
+  const t = d.touch;
+  if (!t) return null;
+  const choices = (S.data.touchChoices || []).map(c => [c[0], c[1]])
+    .concat((S.data.presets || []).map(p => ["preset:" + p.name, "Preset " + p.name]));
+  const selects = {};
+  const save = async () => {
+    const actions = {};
+    for (const [g] of TOUCH_GESTURES) actions[g] = selects[g].value;
+    const r = await callRaw("set_nanoleaf_touch", d.id, toggle.checked, actions);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+    S.settingsSig = ""; refresh(true);
+  };
+  const toggle = h("input", { type: "checkbox", checked: !!t.on, "aria-label": `Touch actions on ${d.name}`, onchange: save });
+  const rows = TOUCH_GESTURES.map(([g, label]) => {
+    const current = (t.actions || {})[g] || "none";
+    selects[g] = h("select", { "aria-label": `${label} on ${d.name}`, onchange: save },
+      choices.map(([v, text]) => h("option", { value: v, text, selected: v === current })));
+    return h("label", { class: "toggle-row touch-row" }, h("span", { text: label }), selects[g]);
+  });
+  return h("div", { class: "touch-block", role: "group", "aria-label": `Touch actions of ${d.name}`, "data-find": "nanoleaf_touch" },
+    h("label", { class: "toggle-row" }, h("span", { text: "Touch actions" }), toggle),
+    h("p", { class: "hint", style: "font-size: 12px",
+      text: t.on ? "Touch the panels to do something. With a double tap set, a single tap waits a moment to see if a second one follows."
+        : "Let a tap, a double tap or a swipe on the panels switch lights, change presets and more. Needs panels that feel touch (Shapes, Canvas, Lines, Elements)." }),
+    t.on ? rows : null);
 }
 
 /** "Balanced: warmer, 70% at full, colors in GRB order" for a light that has something set; nothing for one that hasn't. */
@@ -1219,17 +1250,27 @@ function soundAlertRows() {
   for (const k of sa.kinds || []) {
     const current = (k.color || "").toLowerCase();
     const colors = SOUND_COLORS.some(([v]) => v === current) ? SOUND_COLORS : [...SOUND_COLORS, [current, "Your color"]];
-    out.push(h("div", { class: "toggle-row", style: "cursor:default" },
-      h("label", { style: "display:flex;align-items:center;gap:8px;flex:1" },
+    // (the lights this sound shows on: "" is the choice above; a group or light that was removed shows as that too, with a note)
+    const own = k.lights || "";
+    const ownThere = !own || own === "all" || (own.startsWith("group:") ? (sa.groups || []).includes(own.slice(6)) : lights.some(([id]) => "light:" + id === own));
+    out.push(h("div", { class: "toggle-row sound-kind", style: "cursor:default;flex-wrap:wrap" },
+      h("label", { style: "display:flex;align-items:center;gap:8px;flex:1 1 160px" },
         h("input", { type: "checkbox", checked: !!k.on, onchange: e => save({ kinds: { [k.key]: { on: e.target.checked } } }) }),
         h("span", { text: k.label })),
       h("select", { class: "auto-look", "aria-label": `Color for ${k.label.toLowerCase()}`, style: `border-left:6px solid ${current}`,
         onchange: e => save({ kinds: { [k.key]: { color: e.target.value } } }) },
         colors.map(([v, t]) => h("option", { value: v, text: t, selected: v === current }))),
+      h("select", { class: "auto-look", "aria-label": `Lights for ${k.label.toLowerCase()}`, style: "flex:0 1 220px;min-width:0",
+        onchange: e => save({ kinds: { [k.key]: { lights: e.target.value } } }) },
+        [["", "Lights: same as the others"], ["all", "Lights: all lights"], ...(sa.groups || []).map(g => ["group:" + g, "Lights: group " + g]),
+          ...lights.map(([id, name]) => ["light:" + id, "Lights: " + name])]
+          .map(([v, t]) => h("option", { value: v, text: t, selected: v === (ownThere && !k.lightsGone ? own : "") }))),
       h("button", { class: "btn", type: "button", text: "Test", "aria-label": `Test the light for ${k.label.toLowerCase()}`, onclick: async () => {
         const r = await callRaw("test_sound_alert", k.key);
         if (!r || r.ok === false) toast((r && r.error) || "Couldn't show that", true);
-      } })));
+      } }),
+      k.lightsGone ? h("p", { class: "hint", style: "flex:1 0 100%;margin:0;font-size:12px",
+        text: `The lights chosen for ${k.label.toLowerCase()} were removed, so it uses the same as the others.` }) : null));
   }
   const status = sa.error ? sa.error + ". Switch it off and on again to try again."
     : sa.missing ? "The microphone isn't there. Sound alerts wait for it and listen again when it's back."

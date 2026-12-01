@@ -25,6 +25,7 @@ from .lockkeys import LockKeys
 from .signalkeys import SignalKeys
 from .micmute import MicMute
 from .busy import Busy
+from .nanotouch import CHOICES as NANO_CHOICES, NanoTouch
 from .netwatch import NetWatch
 from .rainwatch import RainWatch
 from .volume import VolumeKeys
@@ -262,6 +263,7 @@ class DeviceManager:
         self.micmute = MicMute(self)       # the muted microphone in a key or a light (micmute.py)
         self.signalkeys = SignalKeys(self)   # busy, no internet, rain and a low battery on keys of a per-key keyboard (signalkeys.py)
         self.busy = Busy(self)             # one light that is red while you say you are busy, in front of the internet and rain lights (busy.py)
+        self.nanotouch = NanoTouch(self)   # touch actions on Nanoleaf panels: a tap, a double tap or a swipe does something (nanotouch.py)
         self.netwatch = NetWatch(self)     # one light that is a dim warning color while the PC has no internet (netwatch.py)
         self.rainwatch = RainWatch(self)   # one light that is a soft blue while rain is on the way (rainwatch.py)
         self.volume = VolumeKeys(self)     # the volume on the number keys when it changes (volume.py)
@@ -337,6 +339,7 @@ class DeviceManager:
         self.locks.stop()
         self.micmute.stop()
         self.busy.stop()
+        self.nanotouch.stop()
         self.netwatch.stop()
         self.rainwatch.stop()
         self.volume.stop()
@@ -389,6 +392,7 @@ class DeviceManager:
         self.micmute.sync()
         self.signalkeys.sync()
         self.busy.sync()
+        self.nanotouch.sync()
         self.netwatch.sync()
         self.rainwatch.sync()
         self.volume.sync()
@@ -1210,6 +1214,13 @@ class DeviceManager:
             alerts = s.get("sound_alerts")
             if isinstance(alerts, dict) and str(alerts.get("lights", "")).startswith("group:") and same(alerts["lights"][6:]):
                 s["sound_alerts"] = {**alerts, "lights": "group:" + new}
+            alerts = s.get("sound_alerts")
+            kinds = alerts.get("kinds") if isinstance(alerts, dict) else None
+            if isinstance(kinds, dict):             # (a sound with lights of its own follows the rename too)
+                moved = {key: {**one, "lights": "group:" + new} for key, one in kinds.items()
+                         if isinstance(one, dict) and str(one.get("lights", "")).startswith("group:") and same(one["lights"][6:])}
+                if moved:
+                    s["sound_alerts"] = {**alerts, "kinds": {**kinds, **moved}}
             clapping = s.get("clap")
             if isinstance(clapping, dict) and str(clapping.get("lights", "")).startswith("group:") and same(clapping["lights"][6:]):
                 s["clap"] = {**clapping, "lights": "group:" + new}
@@ -2340,6 +2351,7 @@ class DeviceManager:
                 if worker is not None:
                     worker.stop()
                 self.config["states"].pop(i, None)
+                self.nanotouch.forget(i)
                 self.config.data["locked"] = [x for x in self.config.data.get("locked") or [] if x != i]
             self.config["devices"].pop(dev_id, None)
         self.config.save_soon()
@@ -2556,6 +2568,23 @@ class DeviceManager:
                     walk(v)
         walk(self.config.data.get("settings"))
         walk(self.config.data.get("schedules"))
+        # (and the lights that show what this light shows, "Same as another light": in the lights' own looks and in
+        # the presets. A light that would end up following itself, as a segment that followed its sibling does when
+        # they become one light again, follows nobody.)
+        def mend(owner: str, held) -> None:
+            old = held.get("follow") if isinstance(held, dict) else getattr(held, "follow", None)
+            if isinstance(old, str) and old in replace:
+                new = "" if replace[old] in (owner, replace.get(owner)) else replace[old]
+                if isinstance(held, dict):
+                    held["follow"] = new
+                else:
+                    held.follow = new
+        for owner, held in list((self.config.data.get("states") or {}).items()) + list(self.states.items()):
+            mend(owner, held)
+        for p in self.config.data.get("presets") or []:
+            if isinstance(p, dict) and isinstance(p.get("states"), dict):
+                for owner, held in p["states"].items():
+                    mend(owner, held)
 
     def pair(self, dev_id: str) -> None:
         """Pair a light or hub after the user did what its brand asks (press the link button,
@@ -2735,6 +2764,7 @@ class DeviceManager:
         hotkeys.rename_preset_key(self.config["settings"], old, new)
         self.cycle.rename(old, new)     # (before the settings change: it accepts both names for a moment)
         self.focus.rename(old, new)
+        self.nanotouch.rename_preset(old, new)
         self.automations.rename(old, new)
         with self.lock:
             self._rename_held(old, new)
@@ -2913,6 +2943,7 @@ class DeviceManager:
         self.config.data["presets"] = [p for p in self.config["presets"] if p["name"] != name]
         self.cycle.forget(name)
         self.focus.forget(name)
+        self.nanotouch.forget_preset(name)
         hotkeys.forget_preset_key(self.config["settings"], name)
         self.config.save_soon()
         self._changed()
@@ -2928,6 +2959,8 @@ class DeviceManager:
                 d["state"] = self.states[dev_id].to_dict()
                 d["hidden"] = dev_id in hidden
                 d["balance"] = self.balance(dev_id)
+                if d.get("kind") == "nanoleaf":
+                    d["touch"] = self.nanotouch.describe(dev_id)
                 d["keys"] = paintkeys.has_keys(dev)      # (a keyboard whose keys Glowstage knows: My keyboard, paintkeys.py)
                 trouble = self.drops.trouble(dev_id)     # (a light that keeps dropping off: Home says so, with advice; drops.py)
                 if trouble:
@@ -2938,6 +2971,7 @@ class DeviceManager:
             "revision": self.revision,
             "devices": devices,
             "presets": self.preset_previews(),
+            "touchChoices": [list(c) for c in NANO_CHOICES],
             "groups": self.groups_info(),
             "activePreset": self.config["settings"].get("active_preset", ""),
             "showExcluded": list(self.config.data.get("show_excluded") or []),

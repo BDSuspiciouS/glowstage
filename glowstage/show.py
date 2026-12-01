@@ -1500,4 +1500,4 @@ def render(f: Frame, n: int, span: tuple, mem: dict, fixture: dict | None = None
         rgb = _hold(rgb, f.t, mem)
     elif slow:
         mem.pop("hold", None)
-    return [tuple(px) for px in (np.clip(rgb, 0, 1) * 255).astype(np.uint8).tolist()]
+    return list(zip(*(np.clip(rgb, 0, 1) * 255).astype(np.uint8).T.tolist()))      # (a list of colors for the whole array)

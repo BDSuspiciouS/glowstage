@@ -856,6 +856,8 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .zone-found { display: block; color: var(--muted); font-size: 11.5px; }
 .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
 .set-section h3 + .toggle-row { border-top: 0; margin-top: 6px; }
+.touch-block { margin-top: 4px; }
+.touch-block .touch-row { padding: 6px 0 6px 16px; cursor: default; }
 .status-line { display: flex; align-items: center; gap: 8px; margin: 6px 0 12px; font-size: 13.5px; }
 .form-grid { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 10px 12px; align-items: center; }
 .form-grid > span { color: var(--muted); font-size: 13px; }

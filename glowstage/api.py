@@ -398,7 +398,7 @@ class Api:
 
     @_safe
     def set_sound_alerts(self, patch):
-        """Sound alerts (sound_alerts.py): any of {"on", "mic", "lights", "kinds": {key: {"on", "color"}}}."""
+        """Sound alerts (sound_alerts.py): any of {"on", "mic", "lights", "kinds": {key: {"on", "color", "lights"}}} (a kind's lights: "" is the general choice, "all", "group:<name>" or "light:<id>")."""
         self._m.soundalerts.configure(patch)
 
     @_safe
@@ -974,6 +974,12 @@ class Api:
     @_safe
     def set_balance(self, dev_id, warmth, top):
         self._m.set_balance(dev_id, warmth, top)
+
+    @_safe
+    def set_nanoleaf_touch(self, dev_id, on, actions):
+        """What a tap, a double tap or a swipe on a Nanoleaf's panels does: `on` and {"tap": "lights", "up": "preset:Cozy", ...}
+        (only what the window offers; a preset that exists)."""
+        self._m.nanotouch.set_settings(self._light(dev_id), {"on": on, "actions": actions})
 
     @_safe
     def set_color_order(self, dev_id, order):

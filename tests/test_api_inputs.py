@@ -166,6 +166,7 @@ def table(m):
         "set_hidden": ["desk", True],
         "identify": ["desk"],
         "set_balance": ["desk", 10, 80],
+        "set_nanoleaf_touch": ["desk", True, {"tap": "lights", "up": "brighter"}],
         "set_color_order": ["desk", "GRB"],
         "color_test": ["desk", True],
         "color_test_step": ["desk"],

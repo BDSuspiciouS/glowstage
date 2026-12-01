@@ -674,6 +674,20 @@ class Calls(Base):
         self.assertIn("Couldn't reach", shown["problems"][0])
         self.assertTrue(all(s["bridge"] == "Hue Test" for s in shown["scenes"]))     # (with two bridges each scene says which)
 
+    def test_several_bridges_share_one_time_budget_and_the_list_says_it_was_cut_short(self):
+        self.connected()
+        second = self.hub(bridge_id="001788fffe000002")
+        self.assertTrue(second.paired)
+        old = huescenes.BUDGET
+        huescenes.BUDGET = 0.0                              # (the time is up before the second bridge's turn)
+        self.addCleanup(setattr, huescenes, "BUDGET", old)
+        _, shown = self.listed()
+        self.assertEqual(len(self.bridge.asked("scenes")), 1, self.bridge.paths)    # (only the first bridge's list was asked for: no second one, no scene, no room names)
+        self.assertEqual(self.bridge.asked("groups"), [])
+        self.assertFalse([p for p in self.bridge.paths if "/scenes/" in p], self.bridge.paths)
+        self.assertEqual(len(shown["problems"]), 2, shown["problems"])
+        self.assertTrue(any("time ran out" in p and p.startswith(second.name) for p in shown["problems"]), shown["problems"])
+
     def test_it_only_talks_to_the_bridge_it_was_paired_with(self):
         hub, _ = self.listed()
         self.assertTrue(self.bridge.paths)

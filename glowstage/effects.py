@@ -81,6 +81,25 @@ def _places_arr(n: int, ctx: dict) -> np.ndarray:
 # numpy call costs ~20 us before it has done anything, a loop turn 0.4 us), and the numbers are the same either way.
 VECTOR_FROM_HSV = 80
 VECTOR_FROM_NOISE = 24
+# ... and the music looks, each from where it has been measured to win (a look with a lot to set up goes later):
+VECTOR_FROM = {"music_spectrum": 40, "music_ripple": 60, "music_vu": 32, "music_party": 56, "music_romantic": 32,
+               "music_organ": 28, "music_bloom": 64, "music_meteor": 48, "music_fire": 28, "music_aurora": 36}
+
+
+@functools.lru_cache(maxsize=256)
+def _iota(n: int) -> np.ndarray:
+    """0 .. n-1 as a read-only array (the LEDs of a light of n)."""
+    out = np.arange(n)
+    out.setflags(write=False)
+    return out
+
+
+@functools.lru_cache(maxsize=256)
+def _along(n: int, d: int) -> np.ndarray:
+    """i / d for every LED i of a light of n, as a read-only array: how far along the light each LED is."""
+    out = np.arange(n) / d
+    out.setflags(write=False)
+    return out
 
 
 def _tuples(a: np.ndarray) -> list[RGB]:
@@ -88,12 +107,13 @@ def _tuples(a: np.ndarray) -> list[RGB]:
     return list(zip(*a.T.tolist()))
 
 
-def _hsv_np(h: np.ndarray, s: float, v) -> list[RGB]:
+def _hsv_arr(h: np.ndarray, s: float, v) -> np.ndarray:
     """hsv() of colors.py for a whole array of hues (and, if you like, an array of values), the very same numbers:
-    colorsys's steps in the same order, so every color is the one the loop over hsv() gave."""
+    colorsys's steps in the same order, so every color is the one the loop over hsv() gave. An n x 3 array of whole
+    numbers (_hsv_np makes the list of colors of it; a look that goes on with the numbers asks for the array)."""
     s = min(1.0, max(0.0, s))
     if s == 0.0:
-        return [hsv(float(x), s, float(y)) for x, y in zip(h, np.broadcast_to(v, np.shape(h)))]
+        return np.array([hsv(float(x), s, float(y)) for x, y in zip(h, np.broadcast_to(v, np.shape(h)))], dtype=np.int32).reshape(-1, 3)
     v = np.clip(v, 0.0, 1.0)
     h6 = np.mod(h, 1.0) * 6.0
     i = h6.astype(np.int64)
@@ -104,7 +124,12 @@ def _hsv_np(h: np.ndarray, s: float, v) -> list[RGB]:
     v = np.broadcast_to(v, h6.shape)
     k = i % 6
     out = np.stack([np.choose(k, (v, q, p, p, t, v)), np.choose(k, (t, v, v, q, p, p)), np.choose(k, (p, p, t, v, v, q))], axis=1)
-    return _tuples((out * 255 + 0.5).astype(np.int32))
+    return (out * 255 + 0.5).astype(np.int32)
+
+
+def _hsv_np(h: np.ndarray, s: float, v) -> list[RGB]:
+    """_hsv_arr as a list of (r, g, b)."""
+    return _tuples(_hsv_arr(h, s, v))
 
 
 class Effect:
@@ -438,7 +463,23 @@ def _noise_np(x: np.ndarray, seed: int) -> np.ndarray:
     i = np.floor(x)
     f = x - i
     i = i.astype(np.int64)
-    a, b = _hash_np(i, seed), _hash_np(i + 1, seed)
+    ab = _hash_np(np.stack((i, i + 1)), seed)       # (both corners in one go: the same numbers, half the numpy calls)
+    a, b = ab[0], ab[1]
+    f = f * f * (3 - 2 * f)
+    return a + (b - a) * f
+
+
+def _noise_rows(xs: np.ndarray, seeds: tuple[int, ...]) -> np.ndarray:
+    """_noise_np of every row of xs (k x n) with the seed of its row, in one go: the very same numbers."""
+    i = np.floor(xs)
+    f = xs - i
+    i = i.astype(np.int64)
+    sd = (np.array(seeds, dtype=np.int64) * 668265263)[:, None]
+    ii = np.stack((i, i + 1))
+    h = (ii * 374761393 + sd) & 0xFFFFFFFF
+    h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
+    ab = (h ^ (h >> 16)) / 0xFFFFFFFF
+    a, b = ab[0], ab[1]
     f = f * f * (3 - 2 * f)
     return a + (b - a) * f
 
@@ -468,20 +509,41 @@ class Candle(Effect):
         if n == 0:
             return []
         k = st.speed / 100
-        i = np.arange(n)
-        x, off = t * (1.2 + 4.0 * k), i * 97.13
-        flame = 0.5 * _noise_np(x + off, 11) + 0.3 * _noise_np(x * 2.7 + off * 1.3, 12) + 0.2 * _noise_np(x * 6.1 + off * 0.7, 13)
+        off, off13, off07, gap = _candle_row(n)
+        x = t * (1.2 + 4.0 * k)
+        three = _noise_rows(np.stack((x + off, x * 2.7 + off13, x * 6.1 + off07)), (11, 12, 13))
+        flame = 0.5 * three[0] + 0.3 * three[1] + 0.2 * three[2]
         level = np.clip(0.68 + (flame - 0.5) * (0.9 + 0.9 * k), 0.0, 1.0)
         period = 7.0 - 4.0 * k
         slot = math.floor(t / period)
         dip = np.zeros(n)
         for s in (slot - 1, slot):          # a gust can still be recovering from the slot before
-            at = (s + 0.15 + 0.7 * _hash01(s, 21)) * period + i / n * 0.25
+            at = (s + 0.15 + 0.7 * _hash01(s, 21)) * period + gap
             d = t - at
-            depth = (0.35 + 0.5 * _hash_np(i * 131 + s, 22)) * (_hash_np(i * 131 + s, 23) > 0.2)
             shape = np.where(d < 0, 0.0, np.where(d < 0.12, d / 0.12, np.exp(-(d - 0.12) / 0.7)))
-            dip = np.maximum(dip, depth * shape)
+            dip = np.maximum(dip, _candle_depth(n, s) * shape)
         return _rgb(_ramp(level * (1 - dip), CANDLE))
+
+
+@functools.lru_cache(maxsize=64)
+def _candle_row(n: int) -> tuple[np.ndarray, ...]:
+    """What Candle needs of a light of n that does not change with the time: where each flame sits in the noise
+    (three scales) and when the gust reaches it (read-only arrays)."""
+    i = np.arange(n)
+    off = i * 97.13
+    rows = (off, off * 1.3, off * 0.7, i / n * 0.25)
+    for a in rows:
+        a.setflags(write=False)
+    return rows
+
+
+@functools.lru_cache(maxsize=256)
+def _candle_depth(n: int, s: int) -> np.ndarray:
+    """How deep the gust of slot s dips each flame of a light of n (0 for the flames it misses)."""
+    i = np.arange(n)
+    depth = (0.35 + 0.5 * _hash_np(i * 131 + s, 22)) * (_hash_np(i * 131 + s, 23) > 0.2)
+    depth.setflags(write=False)
+    return depth
 
 
 OCEAN = [(0.0, (0, 18, 85)), (0.4, (0, 70, 160)), (0.75, (0, 150, 165))]
@@ -629,11 +691,27 @@ SNOW_GLINT = np.array((255.0, 255.0, 255.0))  # a flake that catches the light
 SNOW_FLAKES = 8
 
 
-def _places_mid(n: int, ctx: dict) -> np.ndarray:
-    """Where each LED sits, 0..1, at the middle of its slot (_places puts a light's first LED at its start)."""
+def _mid_key(n: int, ctx: dict) -> tuple:
+    """What _places_mid depends on, as something a cache can hold: (n, flow, start, end)."""
     if ctx.get("flow"):
-        return np.array(_places(n, ctx))
-    return (np.arange(n) + 0.5) / n
+        start, end, _ = ctx.get("span", (0.0, 1.0, "front"))
+        return n, True, float(start), float(end)
+    return n, False, 0.0, 0.0
+
+
+@functools.lru_cache(maxsize=256)
+def _mid_by(n: int, flow: bool, start: float, end: float) -> np.ndarray:
+    """The numbers of _places_mid as a read-only array, worked out once for each light."""
+    out = _places_of(n, True, start, end) if flow else (np.arange(n) + 0.5) / n
+    if not flow:
+        out.setflags(write=False)
+    return out
+
+
+def _places_mid(n: int, ctx: dict) -> np.ndarray:
+    """Where each LED sits, 0..1, at the middle of its slot (_places puts a light's first LED at its start).
+    A read-only array: the same one every frame."""
+    return _mid_by(*_mid_key(n, ctx))
 
 
 def _spacing(n: int, ctx: dict) -> float:
@@ -852,6 +930,19 @@ def fireworks_schedule(seconds: float, speed: int = 50, seed: int = HOLIDAY_SEED
                   for b in _fw_volley(s, speed, seed, slow) if b["at"] <= seconds)
 
 
+@functools.lru_cache(maxsize=64)
+def _embers(burst: int, seed: int) -> tuple[np.ndarray, ...]:
+    """What a burst's embers are made of, from the burst's number and the seed alone: when each starts, how long it
+    lives, where in its flicker it begins, how far it drifts from the burst's place and how wide it is. Worked out
+    once for each burst (read-only arrays); the bursts of a light are the same for every frame of their life."""
+    k = burst * 31 + np.arange(FW_EMBERS)
+    out = (0.15 + 0.7 * _hash_np(k, seed + 21), 0.9 + 1.4 * _hash_np(k, seed + 22), _hash_np(k, seed + 23),
+           (_hash_np(k, seed + 24) - 0.5) * 0.5, 0.006 + 0.006 * _hash_np(k, seed + 25))
+    for a in out:
+        a.setflags(write=False)
+    return out
+
+
 class Fireworks(Effect):
     """Fireworks: a dark night-blue room where rockets rise along the light (or the whole stage) as a
     warm spark with a short tail, then burst: a soft bloom of color grows from where they stopped,
@@ -916,15 +1007,13 @@ class Fireworks(Effect):
             d = u - b["place"]
             add = add + FW_ROCKET * (0.85 * (1.0 - _s1(0.0, 0.12, age)) * np.exp(-0.5 * (d / max(0.015, 1.2 * space)) ** 2))[:, None]
         ember = FW_EMBER * 0.55 + color * 0.45
-        k = b["k"] * 31 + np.arange(FW_EMBERS)
-        delay = 0.15 + 0.7 * _hash_np(k, seed + 21)
-        life = 0.9 + 1.4 * _hash_np(k, seed + 22)
+        delay, life, turn, drift, width = _embers(b["k"], seed)
         q = np.clip((age - delay) / life, 0.0, 1.0)
-        glow = np.sin(np.pi * q) ** 2 * (0.65 + 0.35 * np.sin(2 * math.pi * (age * 2.0 + _hash_np(k, seed + 23))))
+        glow = np.sin(np.pi * q) ** 2 * (0.65 + 0.35 * np.sin(2 * math.pi * (age * 2.0 + turn)))
         if bulb:
             return add + ember * min(0.3, 0.06 * float(glow.sum()))
-        pos = b["place"] + (_hash_np(k, seed + 24) - 0.5) * 0.5 - 0.04 * (age - delay)
-        sigma = np.maximum(0.006 + 0.006 * _hash_np(k, seed + 25), 0.7 * space)
+        pos = b["place"] + drift - 0.04 * (age - delay)
+        sigma = np.maximum(width, 0.7 * space)
         spot = np.exp(-0.5 * ((u[:, None] - pos[None, :]) / sigma[None, :]) ** 2) * glow[None, :]
         gentle = 0.8 - 0.45 * min(max((space - 0.02) / 0.08, 0.0), 1.0)      # (an ember on a short light is a big share of it: softer)
         return add + ember * (gentle * np.minimum(spot.sum(axis=1), 1.0))[:, None]
@@ -1536,10 +1625,18 @@ class MusicSpectrum(MusicEffect):
         a = _audio(ctx)
         bands = a["bands"]
         if a["silent"]:
+            if n >= VECTOR_FROM["music_spectrum"]:
+                return _hsv_np(_along(n, max(n, 1)) * 0.78, 1.0, 0.12)
             return [hsv(i / max(n, 1) * 0.78, 1, 0.12) for i in range(n)]
         if n == 1:  # one light: the color of the loudest band
             k = max(range(len(bands)), key=bands.__getitem__)
             out = [hsv(k / (len(bands) - 1) * 0.78, 1, 0.15 + 0.85 * a["level"])]
+        elif n >= VECTOR_FROM["music_spectrum"]:
+            p = _along(n, n - 1)                          # bass on the left, treble on the right
+            f = p * (len(bands) - 1)
+            k = np.minimum(f.astype(np.int64), len(bands) - 2)
+            b = np.array(bands, float)
+            out = _hsv_arr(p * 0.78, 1.0, 0.05 + 0.95 * (b[k] + (b[k + 1] - b[k]) * (f - k)))
         else:
             out = []
             for i in range(n):
@@ -1569,6 +1666,8 @@ class Party(MusicEffect):
         punch = st.speed / 100
         if a["silent"]:
             hue = _glide(mem, "hue", mem.get("hue", 0.0) + 0.02, t, 0.5)
+            if n >= VECTOR_FROM["music_party"]:
+                return _hsv_np(hue + 0.1 * _iota(n) / max(n, 1), 1.0, 0.35)
             return [hsv(hue + 0.1 * i / max(n, 1), 1, 0.35) for i in range(n)]
         # Each beat moves the color a step around the wheel; the lights glide there instead of jumping.
         step = 0.05 + 0.07 * punch
@@ -1576,6 +1675,8 @@ class Party(MusicEffect):
         env = _glide(mem, "env", a["level"], t, 0.08, 0.4)
         swell = math.exp(-a["since_beat"] / (0.25 + 0.35 * (1 - punch)))
         v = min(1.0, 0.4 + 0.35 * env + (0.15 + 0.15 * punch) * swell)
+        if n >= VECTOR_FROM["music_party"]:
+            return _hsv_np(hue + 0.1 * _iota(n) / max(n, 1), 1.0, v)
         return [hsv(hue + 0.1 * i / max(n, 1), 1, v) for i in range(n)]
 
 
@@ -1586,6 +1687,13 @@ class BassRipple(MusicEffect):
         a = _audio(ctx)
         travel = 0.6 + 1.6 * st.speed / 100          # strip lengths per second
         base = 0.05 + (0.0 if a["silent"] else 0.18 * a["level"])
+        if n >= VECTOR_FROM["music_ripple"]:
+            x = _along(n, max(n - 1, 1))
+            v = np.full(n, base)
+            for age in a["beats_ago"]:
+                d = np.abs(x - age * travel)
+                v = v + np.where(d < 0.12, (1 - d / 0.12) * math.exp(-age * 1.2), 0.0)
+            return _hsv_np(t * 0.04 + x * 0.35, 1.0, np.minimum(1.0, v))
         out = []
         for i in range(n):
             x = i / max(n - 1, 1)
@@ -1610,6 +1718,13 @@ class VuMeter(MusicEffect):
         if n <= 2:
             return [scale(lerp(low, high, level), 0.1 + 0.9 * level)] * n
         lit, top = level * n, min(n - 1, int(peak * n))
+        if n >= VECTOR_FROM["music_vu"]:
+            x = _along(n, n - 1)[:, None]
+            lo, hi = np.array(low, float), np.array(high, float)
+            out = np.where(_iota(n)[:, None] < lit, (lo + (hi - lo) * x + 0.5).astype(np.int64), scale(low, 0.04))
+            if peak > 0.05 and not top < lit:
+                out[top] = (255, 255, 255)
+            return _tuples(out)
         out = []
         for i in range(n):
             x = i / (n - 1)
@@ -1634,6 +1749,19 @@ class Romantic(MusicEffect):
         env = _glide(mem, "env", 0.3 if a["silent"] else a["level"], t, 0.18, 0.7)
         bass = _glide(mem, "bass", 0.0 if a["silent"] else a["bass"], t, 0.2, 0.8)
         r = rate(st.speed) * 0.25
+        if n >= VECTOR_FROM["music_romantic"]:
+            x = _along(n, max(n - 1, 1))
+            wave = np.array([math.sin(u) for u in (2 * math.pi * (x * 1.2 - t * r)).tolist()])     # (math.sin, not numpy's: the last bit)
+            mix = np.clip(0.5 + 0.35 * wave + 0.5 * (bass - 0.35), 0.0, 1.0)
+            swell = np.zeros(n)
+            for age in a["beats_ago"]:
+                d = np.abs(np.abs(x - 0.5) * 2 - age * 0.9)   # rings moving out from the center
+                swell = swell + np.where(d < 0.35, (1 - d / 0.35) * math.exp(-age * 1.4) * 0.35, 0.0)
+            texture = 0.85 + 0.15 * _noise_np(x * 3 + t * r * 2, 6)
+            v = np.clip(np.minimum(1.0, 0.12 + 0.88 * env * texture + swell), 0.0, 1.0)
+            a1, a2 = np.array(c1, float), np.array(c2, float)
+            mixed = (a1 + (a2 - a1) * mix[:, None] + 0.5).astype(np.int64)
+            return _tuples((mixed * v[:, None] + 0.5).astype(np.int64))
         out = []
         for i in range(n):
             x = i / max(n - 1, 1)
@@ -1663,6 +1791,10 @@ class ColorOrgan(MusicEffect):
         h = _glide(mem, "h", a["treble"], t, 0.04, fall)
         if a["silent"]:
             b = m = h = 0.12
+        if n >= VECTOR_FROM["music_organ"]:
+            x = _along(n, max(n - 1, 1))
+            rgb = np.stack((b * (0.55 + 0.45 * (1 - x)), m * (0.55 + 0.45 * (1 - np.abs(x - 0.5) * 2)), h * (0.55 + 0.45 * x)), axis=1)
+            return _tuples((np.minimum(1.0, rgb) * 255).astype(np.int64))
         out = []
         for i in range(n):
             x = i / max(n - 1, 1)
@@ -1688,6 +1820,13 @@ class CenterBloom(MusicEffect):
         peak = mem["peak"] = max(size, mem.get("peak", 0.0) - 0.01)
         if n <= 2:
             return [scale(lerp(c1, c2, size), 0.1 + 0.9 * size)] * n
+        if n >= VECTOR_FROM["music_bloom"]:
+            d = np.abs(_along(n, n - 1) - 0.5) * 2         # 0 in the middle, 1 at the ends
+            a1, a2 = np.array(c1, float), np.array(c2, float)
+            lit = (a1 + (a2 - a1) * np.clip(d, 0.0, 1.0)[:, None] + 0.5).astype(np.int64)
+            glow = (a2 * np.clip(0.25 * (1 - (d - size) / max(peak - size, 1e-3)), 0.0, 1.0)[:, None] + 0.5).astype(np.int64)
+            out = np.where((d <= size)[:, None], lit, np.where((d <= peak)[:, None], glow, scale(c1, 0.04)))
+            return _tuples(out)
         out = []
         for i in range(n):
             d = abs(i / (n - 1) - 0.5) * 2               # 0 in the middle, 1 at the ends
@@ -1749,9 +1888,26 @@ class Meteor(MusicEffect):
         if n == 0:
             return out
         base = scale(hsv(t * 0.02, 0.8, 1), 0.03 + (0.0 if a["silent"] else 0.05 * a["level"]))
-        out = [base] * n
         ages = a["beats_ago"]
         first = a["beat_count"] - len(ages) + 1
+        if n >= VECTOR_FROM["music_meteor"]:
+            out = np.tile(np.array(base, dtype=np.int64), (n, 1))
+            x = _along(n, max(n - 1, 1))
+            for j, age in enumerate(ages):
+                index = first + j
+                head = age * travel
+                if head > 1 + tail:
+                    continue
+                d = head - (x if index % 2 == 0 else 1 - x)       # (alternate direction)
+                lit = np.nonzero((d >= 0) & (d < tail))[0]
+                if not len(lit):
+                    continue
+                fade = math.exp(-age * 0.6)
+                v = np.array([q ** 2 for q in (1 - d[lit] / tail).tolist()]) * fade        # (the square of a plain float, as in the loop below)
+                c = (np.array(hsv(_hash01(index, 11), 0.9, 1), float) * np.clip(v, 0.0, 1.0)[:, None] + 0.5).astype(np.int64)
+                out[lit] = np.maximum(out[lit], c)
+            return _tuples(out)
+        out = [base] * n
         for j, age in enumerate(ages):
             index = first + j
             head = age * travel
@@ -1781,6 +1937,13 @@ class MusicFire(MusicEffect):
         phase = mem["phase"] = mem.get("phase", 0.0) + max(0.0, t - mem.get("t", t)) * rate(st.speed) * (1.5 + 6 * env)
         mem["t"] = t
         glow = 0.35 + 0.65 * min(1.0, max(env, kick))   # the whole fire breathes with the music
+        if n >= VECTOR_FROM["music_fire"]:
+            i = _iota(n)
+            flicker = 0.6 * _noise_np(phase + i * 3.7, 1) + 0.4 * _noise_np(phase * 2.3 + i * 5.1, 2)
+            pos = np.minimum(1.0, 0.15 + (0.45 + 0.4 * env) * flicker + 0.25 * kick) * (len(FIRE) - 1)
+            k = np.minimum(pos.astype(np.int64), len(FIRE) - 2)
+            flame = (_FIRE_A[k] + _FIRE_D[k] * np.clip(pos - k, 0.0, 1.0)[:, None] + 0.5).astype(np.int64)
+            return _tuples((flame * min(1.0, max(0.0, glow)) + 0.5).astype(np.int64))
         out = []
         for i in range(n):
             flicker = 0.6 * _noise(phase + i * 3.7, 1) + 0.4 * _noise(phase * 2.3 + i * 5.1, 2)
@@ -1801,6 +1964,11 @@ class NorthernLights(MusicEffect):
         swell = 0.0 if a["silent"] else 0.25 * math.exp(-a["since_beat"] / 0.6)
         phase = mem["phase"] = mem.get("phase", 0.0) + max(0.0, t - mem.get("t", t)) * rate(st.speed) * (0.3 + 2.5 * env)
         mem["t"] = t
+        if n >= VECTOR_FROM["music_aurora"]:
+            x = _along(n, max(n, 1)) * 3
+            hue = 0.33 + 0.42 * _noise_np(x + phase, 3)
+            val = np.minimum(1.0, (0.2 + 0.6 * env + swell) * (0.35 + 0.65 * _noise_np(x * 1.7 - phase * 1.3, 4)))
+            return _hsv_np(hue, 0.85, val)
         out = []
         for i in range(n):
             x = i / max(n, 1) * 3
@@ -2391,8 +2559,7 @@ class EliteDangerous(Effect):
 
 
 def _rgb(arr: np.ndarray) -> list[RGB]:
-    a = np.clip(arr, 0, 255).astype(int)
-    return [(int(r), int(g), int(b)) for r, g, b in a]
+    return _tuples(np.clip(arr, 0, 255).astype(int))      # (a list for the whole array, not a turn of the loop for each color)
 
 
 _WT_OLIVE = np.array([95.0, 120.0, 30.0])      # War Thunder: the calm base, olive
@@ -2473,11 +2640,6 @@ class WarThunder(Effect):
             level = 0.95 if slow and a < max(length, self.HOLD) else 0.95 * (1 - a / length)
             out = _mix(out * (1 - a / length), _WT_LOST, level)
         return _rgb(out)
-
-
-def _rgb(arr: np.ndarray) -> list[RGB]:
-    a = np.clip(arr, 0, 255).astype(int)
-    return [(int(r), int(g), int(b)) for r, g, b in a]
 
 
 class WeatherOutside(Effect):
@@ -2611,6 +2773,17 @@ MATRIX_STREAMS = 5
 MATRIX_REACH = 5.0                             # a tail is this many of its lengths long before it is gone
 
 
+@functools.lru_cache(maxsize=256)
+def _matrix_cells(n: int, flow: bool, start: float, end: float, seed: int) -> tuple[np.ndarray, np.ndarray]:
+    """How fast the code of each LED's cell shimmers and where in its round it starts: they only depend on the
+    light and the seed, so they are worked out once (read-only arrays)."""
+    cell = np.floor(_mid_by(n, flow, start, end) * 96).astype(np.int64)
+    out = (0.5 + 0.8 * _hash_np(cell, seed + 61), _hash_np(cell, seed + 62))
+    for a in out:
+        a.setflags(write=False)
+    return out
+
+
 class Matrix(Effect):
     """Matrix: streams of code falling along the light, each a bright head with a green tail that fades
     and flickers behind it, on a near-black background with a faint drifting green. Streams run towards
@@ -2667,8 +2840,8 @@ class Matrix(Effect):
         strength = f["amp"][:count] * (1.0 - _smooth(1.0 + sigma, 1.0 + 3 * sigma, head))      # (it comes in from beyond the far end)
         d = u[:, None] - head[None, :]
         tip = np.exp(-0.5 * (d / sigma[None, :]) ** 2)
-        cell = np.floor(u * 96).astype(np.int64)
-        flick = 1.0 - 0.35 * (0.5 + 0.5 * np.sin(2 * math.pi * (t * (0.5 + 0.8 * _hash_np(cell, seed + 61)) + _hash_np(cell, seed + 62))))   # (code that shimmers, slowly)
+        pace_of, phase_of = _matrix_cells(*_mid_key(n, ctx), seed)
+        flick = 1.0 - 0.35 * (0.5 + 0.5 * np.sin(2 * math.pi * (t * pace_of + phase_of)))   # (code that shimmers, slowly)
         shimmer = 1.0 - (1.0 - flick[:, None]) * _smooth(0.0, 2.0, d / sigma[None, :])       # (the code flickers behind the head, not in it)
         behind = np.exp(-np.maximum(d, 0.0) / tail[None, :]) * (0.25 + 0.75 * tip) * shimmer
         shape = np.where(d < 0, tip, behind) * strength[None, :]

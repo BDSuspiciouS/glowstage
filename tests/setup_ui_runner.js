@@ -143,7 +143,7 @@ if (input.case === "refusedSwitch") {
     hubOf: () => null, kindTitle: () => "WLED", stripMeta: () => ({ warn: false, text: "" }), balanceHint: () => "", placeTape: () => null,
     lockButton: () => null, groupsPart: () => null, icon: () => null, callRaw: async () => ({ ok: true }), call: async () => null,
     callDone: async () => true, toast: noop, refresh: async () => {}, clamp: (v, a, b) => Math.min(b, Math.max(a, v)), byId: () => null,
-    openPairDialog: noop, openBalanceDialog: noop, openDmxEditor: noop };
+    openPairDialog: noop, openBalanceDialog: noop, openDmxEditor: noop, touchBlock: () => null };
   vm.createContext(ctx);
   vm.runInContext(cut(src, "function lightsSection() {", "}") + "\n" + cut(src, "function hubsSection() {", "}") + "\nthis.l = lightsSection; this.hb = hubsSection;", ctx);
   const names = tree => all(tree, n => n.tag === "button").map(b => [b.attrs.text || b.textContent, b.attrs["aria-label"] || ""]);

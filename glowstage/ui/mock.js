@@ -7,6 +7,7 @@
    ?rain=now it is raining, ?rain=dry the forecast is dry, ?rain=unknown the forecast can't be had.
    The busy light (one light that is red while you say you're busy): ?busy it is on with the Desk strip and you are busy until half an hour from now (the
    light is red), ?busy=call you are busy because you're on a call, ?busy=free you said you're free (soft green), ?busy=off the light is chosen and nothing is said.
+   Touch actions of a Nanoleaf (Setup → Lights): ?nanotouch the Shapes has them on (double tap, swipes); without it they are off.
    The countdown (a kitchen timer in light): ?countdown two that run (Tea and Pizza), ?countdownring one that rings and one that runs.
    The first start and the empty states:
      ?fresh       a first start: no lights found yet, no groups, schedules or looks per program, OpenRGB not installed, the welcome tour not done
@@ -18,6 +19,7 @@
    ?huescenes=none it has no scenes, ?huescenes=down it doesn't answer. Without it the bridge is not paired. */
 (() => {
   const OFFLINE = /[?&]offline\b/.test(location.search);   // ?offline: two lights stop answering
+  const NANOTOUCH = /[?&]nanotouch\b/.test(location.search);   // ?nanotouch: the Nanoleaf has its touch actions on (a double tap, swipes)
   const HUE = (location.search.match(/[?&]huescenes=(none|down)(?=&|$)/) || [])[1] || (/[?&]huescenes(&|$)/.test(location.search) ? "yes" : "");   // ?huescenes: a paired Hue bridge with scenes
   const mockDay = ahead => {      // the day `ahead` days from today as 2026-12-24 (a "once" schedule that is still to come, or that has run)
     const d = new Date(Date.now() + ahead * 864e5);
@@ -118,7 +120,8 @@
       { id: "wled:2", kind: "wled", group: "room", name: "Monitor", online: !OFFLINE, error: OFFLINE ? "Not responding" : null, pixels: 99, hasNative: true,
         label: "WLED 0.15.3", host: "192.168.1.27", state: st({ mode: "effect", effect: "music_show", speed: 70 }), hidden: false },
       { id: "nanoleaf:1", kind: "nanoleaf", group: "room", name: "Shapes", online: !OFFLINE, error: OFFLINE ? "Unreachable" : null, pixels: 9,
-        hasNative: true, label: "Nanoleaf Shapes · 9 panels", host: "192.168.1.30", paired: true, state: st({ mode: "effect", effect: "music_show", speed: 70 }), hidden: false },
+        hasNative: true, label: "Nanoleaf Shapes · 9 panels", host: "192.168.1.30", paired: true, state: st({ mode: "effect", effect: "music_show", speed: 70 }), hidden: false,
+        touch: { on: NANOTOUCH, listening: NANOTOUCH && !OFFLINE, actions: NANOTOUCH ? { tap: "none", double: "lights", up: "brighter", down: "darker", left: "next_preset", right: "preset:Warm white" } : { tap: "none", double: "lights", up: "none", down: "none", left: "none", right: "none" } } },
       { id: "hue:001788:3", kind: "hue", group: "room", name: "Floor lamp", online: false, error: "Not paired", pixels: 1,
         hasNative: false, label: "Hue color lamp", host: "192.168.1.41", paired: false, state: st({ color: "#ffb46b" }), hidden: false },
       { id: "wiz:a8bb50123456", kind: "wiz", group: "room", name: "Bedside lamp", online: true, error: null, pixels: 1,
@@ -177,6 +180,7 @@
     genreAi: { state: "idle", progress: 0, message: "", name: "Discogs-EffNet", maker: "Music Technology Group, Universitat Pompeu Fabra",
       license: "CC BY-NC-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-nc-sa/4.0/",
       aboutUrl: "https://essentia.upf.edu/models.html", mb: 18, installed: false, active: "YAMNet" },
+    touchChoices: [["none", "Nothing"], ["next_preset", "Next preset"], ["lights", "All lights on or off"], ["show", "Light show on or off"], ["brighter", "Brighter by 10%"], ["darker", "Darker by 10%"], ["busy", "I'm busy or I'm free"], ["countdown", "Start a 10-minute countdown"]],
     presets: [{ name: "Rainbow", effects: ["rainbow"], colors: [] }, { name: "Warm white", effects: [], colors: ["#ffb46b"] },
       { name: "Follow the sun", effects: ["daylight"], colors: [], split: true },
       { name: "Focus", effects: [], colors: ["#eaf1ff"], split: true },
@@ -290,10 +294,11 @@
     attention: { on: /[?&]attention/.test(location.search), lights: "", color: "#ffb000", glow: false, glowLight: "", fullScreen: true, failed: false, groups: [],
       programs: [["Discord", "#5865f2"], ["Teams", "#6264a7"], ["WhatsApp", "#25d366"], ["Slack", "#e01e5a"], ["Telegram", "#2aabee"], ["Signal", "#3a76f0"],
         ["Outlook", "#0078d4"], ["Thunderbird", "#0a84ff"], ["Steam", "#66c0f4"], ["Zoom", "#2d8cff"]].map(([name, color]) => ({ name, color })) },
-    soundAlerts: { on: /[?&]soundalerts/.test(location.search), mic: "default", lights: "", listening: /[?&]soundalerts/.test(location.search), missing: false, device: "Microphone (USB)", error: "", last: null, groups: [],
+    soundAlerts: { on: /[?&]soundalerts/.test(location.search), mic: "default", lights: "", listening: /[?&]soundalerts/.test(location.search), missing: false, device: "Microphone (USB)", error: "", last: null, groups: ["Hallway", "Bedroom"],
       kinds: [["alarm", "Smoke or fire alarm", true, "#ff2a2a", 5], ["baby", "Baby crying", true, "#ff8fc0", 3], ["phone", "Phone ringing", true, "#25d366", 3],
         ["doorbell", "Doorbell", true, "#ffb000", 3], ["knock", "Knocking", true, "#ff8c00", 2], ["dog", "Dog barking", false, "#2d9cff", 2],
-        ["beep", "Beep or timer", false, "#ffffff", 2]].map(([key, label, on, color, rounds]) => ({ key, label, on, color, rounds })) },
+        ["beep", "Beep or timer", false, "#ffffff", 2]].map(([key, label, on, color, rounds]) => ({ key, label, on, color, rounds,
+        lights: key === "doorbell" ? "group:Hallway" : key === "alarm" ? "all" : "", lightsGone: key === "baby" })) },   // (the doorbell and the alarm have lights of their own; the baby's were removed)
     clap: { on: /[?&]clap/.test(location.search), lights: "room", groups: [], hasRoom: true, testing: false, heard: null,   // (add ?clap to start with it on)
       listening: /[?&]clap/.test(location.search), missing: false, device: "Microphone (USB)", error: "" },
     games: { cs2: { found: true, connected: /[?&]cs2\b/.test(location.search), fileThere: true, receiving: /[?&]cs2\b/.test(location.search),
@@ -865,6 +870,8 @@
     apply_preset: name => { data.activePreset = name; data.revision++; return ok(); }, save_preset: (name, ids) => ok(), delete_preset: () => ok(),
     pair_nanoleaf: () => Promise.resolve({ ok: false, error: "The panels aren't in pairing mode." }),
     add_device: () => ok(), rename: () => ok(), set_hidden: () => ok(), forget: () => ok(), set_wled_segments: () => ok(), identify: () => ok(), resize_zone: () => ok(),
+    set_nanoleaf_touch: (id, on, actions) => { const d = data.devices.find(x => x.id === id);
+      if (d && d.touch) { d.touch = { on: !!on, listening: !!on && d.online, actions: { ...actions } }; data.revision++; } return ok(); },
     set_balance: (id, warmth, max) => { const d = data.devices.find(x => x.id === id);
       if (d) { d.balance = { warmth: Math.round(Math.max(-50, Math.min(50, warmth))), max: Math.round(Math.max(20, Math.min(100, max))),
         order: d.balance && d.balance.order || "RGB" }; data.revision++; } return ok(); },
@@ -1189,7 +1196,7 @@
       if ("on" in patch) { sa.on = !!patch.on; sa.listening = sa.on; }
       if ("mic" in patch) sa.mic = patch.mic;
       if ("lights" in patch) sa.lights = patch.lights;
-      for (const [key, one] of Object.entries(patch.kinds || {})) Object.assign(sa.kinds.find(k => k.key === key) || {}, one);
+      for (const [key, one] of Object.entries(patch.kinds || {})) Object.assign(sa.kinds.find(k => k.key === key) || {}, one, "lights" in one ? { lightsGone: false } : {});
       data.revision++; return ok();
     },
     test_sound_alert: () => ok(1),

@@ -305,7 +305,7 @@ class Streaming(Base):
         frame = fake.wait_frame(lambda f: len(f) == 60 and f[0] == (10, 0, 0) and f[55] == (0, 0, 30))
         self.assertIsNotNone(frame)
         self.assertEqual(frame[:20], [(10, 0, 0)] * 20)
-        self.assertEqual(frame[20:50], [OFF] * 30)                        # (the segment that plays nothing: dark)
+        self.assertEqual(frame[20:50], [scale((0, 0, 255), 200 / 255)] * 30)    # (the segment that plays nothing shows what the controller says it is: its blue at its own brightness)
         self.assertEqual(frame[50:], [(0, 0, 30)] * 10)
         self.assertEqual(set(len(f) for _, f in fake.frames()), {60})          # (every frame is the whole strip)
 
@@ -387,7 +387,7 @@ class Mixed(Base):
         frame = fake.wait_frame(lambda f: f[0] == (10, 20, 30) and f[30] == want)
         self.assertIsNotNone(frame)
         self.assertEqual(frame[20:50], [want] * 30)                 # (it keeps its plain color, at its brightness, in the stream)
-        self.assertEqual(frame[50:], [OFF] * 10)
+        self.assertEqual(frame[50:], [(0, 255, 0)] * 10)            # (a segment nobody painted: the controller's own green)
 
     def test_a_segment_that_stopped_streaming_keeps_its_plain_color_in_the_frame(self):
         fake = self.fake()
@@ -435,6 +435,30 @@ class Mixed(Base):
         hub.devices[SEG(0)].send_frame([(1, 1, 1)] * 20)
         frame = fake.wait_frame(lambda f: f[0] == (1, 1, 1))
         self.assertEqual(frame[20:50], [(255, 0, 0)] * 30)
+
+    def test_a_segment_nobody_painted_yet_shows_what_the_controller_says_not_black(self):
+        fake = self.fake()
+        fake.segs[2]["on"] = False                       # (the TV segment is off on the controller)
+        hub = self.hub(fake)
+        hub.devices[SEG(0)].apply(LightState(mode="effect"))
+        hub.devices[SEG(0)].send_frame([(5, 5, 5)] * 20)
+        frame = fake.wait_frame(lambda f: f[0] == (5, 5, 5))
+        self.assertEqual(frame[20:50], [scale((0, 0, 255), 200 / 255)] * 30)
+        self.assertEqual(frame[50:], [OFF] * 10)
+
+    def test_what_a_segment_painted_is_not_replaced_by_the_controllers_colors_on_the_next_look(self):
+        fake = self.fake()
+        hub = self.hub(fake)
+        hub.devices[SEG(1)].apply(LightState(color="#ff00ff", brightness=100))
+        fake.segs[2]["col"] = [[1, 2, 3], [0, 0, 0], [0, 0, 0]]            # (someone changes the unpainted TV in WLED's own app)
+        hub.link.fetch()
+        self.assertEqual(hub.link.frame[25], (255, 0, 255))                 # (painted: stays)
+        self.assertEqual(hub.link.frame[55], (1, 2, 3))                     # (never painted: follows the controller)
+
+    def test_damaged_segment_colors_never_break_the_frame(self):
+        for raw in ({"col": "red"}, {"col": [[1, 2]]}, {"col": []}, {}, {"col": [["a", 1, 2]], "bri": "x"}):
+            self.assertEqual(wled.segment_color(raw), OFF, raw)
+        self.assertEqual(wled.segment_color({"col": [[300, -4, 10]], "bri": True}), (255, 0, 10))
 
     def test_a_switched_off_segment_is_dark_in_the_stream(self):
         fake = self.fake()
@@ -757,6 +781,35 @@ class Switching(WithManager):
         self.switch(False, [ID])
         self.assertEqual((s["busy_light"], s["net_watch_light"], s["ok_to_wake"]["light"]), (ID,) * 3)
 
+    def test_a_light_that_follows_this_light_follows_its_segments_and_back(self):
+        from glowstage.devices.base import Device
+
+        class Lamp(Device):
+            def apply(self, state):
+                pass
+
+        self.add(False)
+        lamp = Lamp("pc:lamp", "Lamp")
+        lamp.online = True
+        self.m._register(lamp)
+        self.m.update(["pc:lamp"], {"on": True, "mode": "effect", "effect": "follow", "follow": ID}, by_hand=True)
+        self.preset("Follow", {"pc:lamp": {"on": True, "mode": "effect", "effect": "follow", "follow": ID}})
+        self.switch(True, [SEG(0), SEG(1), SEG(2)])
+        self.assertEqual(self.m.states["pc:lamp"].follow, SEG(0))        # (not a light that isn't there: a calm warm white)
+        self.assertEqual(self.m.config.data["states"]["pc:lamp"]["follow"], SEG(0))
+        self.assertEqual(self.m.config.data["presets"][-1]["states"]["pc:lamp"]["follow"], SEG(0))
+        self.switch(False, [ID])
+        self.assertEqual(self.m.states["pc:lamp"].follow, ID)
+        self.assertEqual(self.m.config.data["states"]["pc:lamp"]["follow"], ID)
+        self.assertEqual(self.m.config.data["presets"][-1]["states"]["pc:lamp"]["follow"], ID)
+
+    def test_a_segment_that_followed_its_neighbor_does_not_follow_itself_when_they_become_one_light(self):
+        self.add(True)
+        self.m.update([SEG(0)], {"on": True, "mode": "effect", "effect": "follow", "follow": SEG(1)}, by_hand=True)
+        self.switch(False, [ID])
+        self.assertEqual(self.m.states[ID].follow, "")
+        self.assertEqual(self.m.config.data["states"][ID].get("follow", ""), "")
+
     def test_a_hub_that_was_let_go_while_it_connected_does_not_take_the_light_over(self):
         self.add(False)
         self.m.update([ID], {"color": "#ff0000"}, by_hand=True)
@@ -876,6 +929,7 @@ class SegmentsComeAndGo(WithManager):
         self.add(True)
         link = self.m.hubs[ID].link
         link.frame[20:50] = [(9, 9, 9)] * 30
+        link._known[20:50] = bytes([1]) * 30        # (painted by that segment)
         self.fake_.segs[1]["stop"] = 40
         self.fake_.segs[2]["start"] = 40
         self.poll()
