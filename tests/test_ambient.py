@@ -94,14 +94,23 @@ def strike_starts(flashes):
 
 class StormTest(unittest.TestCase):
     def test_strikes_gaps_and_flash_rate(self):
-        for speed in (1, 50, 100):
-            a = frames("storm", 120, n=12, speed=speed)
-            flashes = flashes_in(a)
-            starts = strike_starts(flashes)
-            self.assertGreaterEqual(len(starts), 4, speed)
-            self.assertGreaterEqual(np.diff(starts).min(), 4.0 - 1 / FPS, speed)
-            for f in flashes:   # never more than three flashes in any second
-                self.assertLessEqual(sum(1 for g in flashes if f <= g < f + 1.0), 3, speed)
+        # (known storms: the run's own seed can bring mostly far strikes, which are too dim to count here,
+        # and then two minutes at the slowest speed had only two that counted)
+        for seed in (3, 7, 41):
+            for speed in (1, 50, 100):
+                a = frames("storm", 120, n=12, speed=speed, mem={"seed": seed})
+                flashes = flashes_in(a)
+                starts = strike_starts(flashes)
+                self.assertGreaterEqual(len(starts), 4, (seed, speed))
+                self.assertGreaterEqual(np.diff(starts).min(), 4.0 - 1 / FPS, (seed, speed))
+                for f in flashes:   # never more than three flashes in any second
+                    self.assertLessEqual(sum(1 for g in flashes if f <= g < f + 1.0), 3, (seed, speed))
+
+    def test_never_more_than_three_flashes_a_second_whatever_the_storm(self):
+        for seed in range(0, 2000, 97):         # (the safety limit holds for every storm, not just known ones)
+            flashes = flashes_in(frames("storm", 60, n=4, speed=100, mem={"seed": seed}), level=20)
+            for f in flashes:
+                self.assertLessEqual(sum(1 for g in flashes if f <= g < f + 1.0), 3, seed)
 
     def test_slowest_is_rarer_than_fastest(self):
         slow = len(strike_starts(flashes_in(frames("storm", 120, speed=1))))

@@ -22,7 +22,7 @@ from pathlib import Path
 
 from .. import servicelink, winutil
 from ..colors import RGB, hex_to_rgb, rgb_to_hex, scale
-from ..paths import APP_NAME, DATA_DIR, INSTALL_DIR
+from ..paths import APP_NAME, DATA_DIR, INSTALL_DIR, SETUP_INSTALLED
 from . import openrgb_install as installer
 from ..state import LightState
 from . import commander_core
@@ -351,7 +351,22 @@ class OpenRGBProvider:
         for candidate in (Path(custom) if custom else None, bundled_exe(), INSTALLED_EXE):
             if candidate and candidate.is_file():
                 return candidate
+        return self._service_exe()
+
+    @staticmethod
+    def _service_exe() -> Path | None:
+        """Installed by the setup, with Glowstage Service running and no OpenRGB of its own: the one the service
+        keeps in Program Files. It may not be there yet: the service gets it the first time it starts it."""
+        if SETUP_INSTALLED and servicelink.available():
+            return winutil.SECURE_OPENRGB_DIR / "OpenRGB.exe"
         return None
+
+    @staticmethod
+    def _services_copy(exe: Path) -> bool:
+        try:
+            return exe.parent.resolve() == winutil.SECURE_OPENRGB_DIR.resolve()
+        except OSError:
+            return False
 
     def found(self) -> tuple[Path | None, bool]:
         """Where OpenRGB.exe is and whether it's the app's own copy, for the window, which asks
@@ -388,6 +403,8 @@ class OpenRGBProvider:
             self._detect_fan_leds()  # only safe while OpenRGB isn't talking to the controller
         port = self.port
         args = self._args(exe, port)
+        if self._services_copy(exe) and servicelink.available():
+            elevated = True         # (the service's OpenRGB only ever runs through the service, as SYSTEM)
         if elevated:
             self._launch_elevated(exe, args, port)
         else:
@@ -435,6 +452,9 @@ class OpenRGBProvider:
         instead: no task, no prompt. Any trouble there goes on to the task and the prompt below."""
         if self._managed(exe) and servicelink.available() and self._start_by_service(port):
             return
+        if self._services_copy(exe) and SETUP_INSTALLED:
+            # (no task or prompt for the service's own copy: it may not even be there yet)
+            raise OSError(f"Glowstage Service couldn't start OpenRGB: {servicelink.last_error() or 'it isn’t running'}")
         if winutil.openrgb_task_current(exe):
             if winutil.run_openrgb_task(port):
                 return
@@ -453,10 +473,11 @@ class OpenRGBProvider:
 
     @staticmethod
     def _managed(exe: Path) -> bool:
-        """The OpenRGB the app downloaded itself (the pinned one the service knows how to get), not one the
-        user picked or installed: that one keeps the task and the prompt."""
+        """The OpenRGB the app downloaded itself (the pinned one the service knows how to get), or the service's
+        own copy; not one the user picked or installed: that one keeps the task and the prompt."""
         try:
-            return exe.resolve().is_relative_to(installer.TARGET.resolve())
+            return (exe.resolve().is_relative_to(installer.TARGET.resolve())
+                    or OpenRGBProvider._services_copy(exe))
         except OSError:
             return False
 
@@ -467,7 +488,7 @@ class OpenRGBProvider:
         self.on_change()
         if servicelink.openrgb_start(port) is not None:
             return True
-        log.warning("OpenRGB: Glowstage Service couldn't start it (%s); trying the scheduled task", servicelink.last_error())
+        log.warning("OpenRGB: Glowstage Service couldn't start it (%s)", servicelink.last_error())
         return False
 
     def _asking(self) -> None:

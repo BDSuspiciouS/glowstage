@@ -155,6 +155,50 @@ class OpenRGBStart(unittest.TestCase):
         self.assertFalse(OpenRGBProvider._managed(Path(self.tmp.name) / "OpenRGB" / ".." / "mine" / "OpenRGB.exe"))
         self.assertFalse(OpenRGBProvider._managed(Path(r"C:\Program Files\OpenRGB\OpenRGB.exe")))
 
+    def services_copy(self, setup=True):
+        secure = Path(self.tmp.name) / "Glowstage OpenRGB"
+        for p in (mock.patch.object(winutil, "SECURE_OPENRGB_DIR", secure),
+                  mock.patch.object(openrgb_dev, "SETUP_INSTALLED", setup),
+                  mock.patch.object(openrgb_dev, "INSTALLED_EXE", Path(self.tmp.name) / "none" / "OpenRGB.exe")):
+            p.start()
+            self.addCleanup(p.stop)
+        return secure / "OpenRGB.exe"
+
+    def test_from_the_setup_with_no_openrgb_of_its_own_it_is_the_services_copy(self):
+        # (the service gets it the first time: it needn't be there for the app to count on it)
+        exe = self.services_copy()
+        self.assertEqual(self.p.exe_path(), exe)
+        self.assertFalse(exe.exists())
+
+    def test_a_copy_from_the_zip_or_without_the_service_has_no_such_openrgb(self):
+        self.services_copy(setup=False)
+        self.assertIsNone(self.p.exe_path())
+        self.services_copy(setup=True)
+        self.service.running = False
+        self.assertIsNone(self.p.exe_path())
+
+    def test_an_openrgb_of_its_own_comes_first(self):
+        self.services_copy()
+        self.p.settings["path"] = str(self.custom)
+        self.assertEqual(self.p.exe_path(), self.custom)
+
+    def test_the_services_copy_always_starts_through_the_service_even_when_not_asked_as_administrator(self):
+        self.services_copy()
+        with mock.patch.object(openrgb_dev, "openrgb_running", lambda: True), \
+                mock.patch.object(openrgb_dev.subprocess, "Popen") as popen:
+            self.p.launch(elevated=False)
+        popen.assert_not_called()
+        self.assertEqual(self.service.calls, [("openrgb_start", self.p.port)])
+        self.assertEqual(self.events, [])
+
+    def test_when_the_service_cant_start_its_copy_there_is_no_task_and_no_prompt(self):
+        exe = self.services_copy()
+        self.service.start_ok = False
+        with self.assertRaises(OSError) as caught:
+            self.launch(exe, 6745)
+        self.assertIn("The service said no.", str(caught.exception))
+        self.assertEqual(self.events, [])
+
     def test_kill_asks_the_service_first(self):
         fake_run = mock.Mock(side_effect=lambda *a, **k: self.service.calls.append(("taskkill",)))
         with mock.patch.object(openrgb_dev.subprocess, "run", fake_run), \
