@@ -21,6 +21,9 @@ FROZEN = bool(getattr(sys, "frozen", False))
 INSTALL_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parents[1]
 # Where read-only resources are unpacked (PyInstaller puts them next to the exe in _internal).
 RES_DIR = Path(getattr(sys, "_MEIPASS", INSTALL_DIR))
+# Put there by Glowstage's setup (its uninstaller, unins000.exe, is next to the app), not unpacked from the zip.
+# That folder is under Program Files: the app writes nothing into it, and the setup made the Start menu entry.
+SETUP_INSTALLED = FROZEN and (INSTALL_DIR / "unins000.exe").exists()
 PKG_DIR = Path(__file__).resolve().parent
 UI_DIR = PKG_DIR / "ui"
 MODEL_DIR = RES_DIR / "tools" / "yamnet"
@@ -41,6 +44,8 @@ SERVICE_PIPE = r"\\.\pipe\Glowstage.Service"
 # and administrators may change them, so nothing in there can be swapped by another program.
 SERVICE_DIR = Path(os.environ.get("ProgramData") or r"C:\ProgramData") / APP_NAME / "Service"
 CRASH_EXIT_CODE = 70        # the app's exit code after an error it couldn't survive: the service starts it again
+# The setup's AppId (tools/glowstage.iss): Windows keeps the setup's entry in Settings → Apps under it.
+SETUP_APP_ID = "{174EE261-6506-4EB0-871C-2CE0CA6EB685}"
 
 
 def launch_command(*args: str) -> list[str]:

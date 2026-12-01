@@ -120,9 +120,13 @@ Lights marked *beta* are new and haven't been tested on every model. If yours mi
 
 ## Install
 
-1. Download `Glowstage-x.y.z-windows.zip` from the [latest release](https://github.com/BDSuspiciouS/glowstage/releases/latest).
-2. Unzip it anywhere (your Documents is fine) and run `Glowstage.exe`. It adds itself to the Start menu.
+1. Download `GlowstageSetup-x.y.z.exe` from the [latest release](https://github.com/BDSuspiciouS/glowstage/releases/latest) and run it. Windows asks once for permission, because Glowstage goes into Program Files and adds Glowstage Service.
+2. Glowstage is in your Start menu when setup is done (and starts right away if you leave that ticked).
 3. The welcome tour finds your lights. Open **Light show**, press **Start the show** and play some music.
+
+Glowstage Service is a small Windows service that starts OpenRGB with administrator rights for Glowstage, installs its updates and starts it again if it stops unexpectedly, so you never see a permission prompt for those. To remove everything, uninstall Glowstage in Windows **Settings → Apps**; it asks whether to keep your lights, presets and settings.
+
+Prefer a portable copy without the service? Download `Glowstage-x.y.z-windows.zip` instead, unzip it anywhere (your Documents is fine) and run `Glowstage.exe`. It adds itself to the Start menu.
 
 Windows 10 or 11, 64-bit. Windows may say the app is from an unknown publisher, because it isn't code-signed (that costs money every year): choose *More info → Run anyway*. When a new version is out, Glowstage tells you and updates itself with one click: it gets the new version from this page, checks its signature against the maker's key built into Glowstage (so nobody else can slip in an update, even with the GitHub account) and the checksum, and restarts. Or let it install updates by themselves (Setup → App): a new version is then downloaded and checked in the background, and goes in when you quit Glowstage or while your PC sits unused.
 

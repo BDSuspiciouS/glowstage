@@ -12,6 +12,8 @@
    Calmer light show at night: ?nightshow quiet hours are on and inside their hours: the Light show page says "Calmer now: quiet hours until 07:00"; without it quiet hours are off.
    Coming up (Home): ?upcoming four sample rows (a schedule's next time is skipped, the others can be skipped), ?upcoming=none nothing planned (the empty state);
    without it the list is worked out from the sample schedules, the night limit (?night) and the sleep timer (?sleep).
+   Glowstage Service (Setup → App, under Updates): ?service the setup installed this app and the service runs, ?service=stopped it is installed but not running;
+   without it this is the zip version and the page says nothing about a service.
    Touch actions of a Nanoleaf (Setup → Lights): ?nanotouch the Shapes has them on (double tap, swipes); without it they are off.
    The countdown (a kitchen timer in light): ?countdown two that run (Tea and Pizza), ?countdownring one that rings and one that runs.
    The first start and the empty states:
@@ -248,6 +250,10 @@
     // ?update=ready: downloaded and checked, waiting for a good moment; ?cantinstall: a folder it can't write to
     updating: { state: "idle", progress: 0, message: "", canInstall: !/[?&]cantinstall/.test(location.search),
       ready: /[?&]update=ready/.test(location.search) ? "0.9.14" : "" },
+    // ?service: the setup installed this app and Glowstage Service runs; ?service=stopped: installed, but not running (Setup → App)
+    service: /[?&]service(&|=|$)/.test(location.search)
+      ? { setup: true, installed: true, running: !/[?&]service=stopped(&|$)/.test(location.search) }
+      : { setup: false, installed: false, running: false },
     whatsNew: /[?&]new/.test(location.search) ? { version: "0.9.13", items: [
       { title: "Album colors", go: "effect:album_colors", text: "Your lights take the colors of the cover of whatever your PC plays, and the light show can too." },
       { title: "Rain and poor air", go: "setup:automatic", text: "A light of your choice turns soft blue when rain is on the way, or amber to magenta while the air outside is poor." },

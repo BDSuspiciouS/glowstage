@@ -15,10 +15,10 @@ from pathlib import Path
 
 import webview
 
-from . import attention, automations, backups, battery, commandline, diagnostics, genre_install, huescenes, idledim, online, overview, paintkeys, palette, palette_text, screen, setup_check, show, upcoming, wallpaper, weather, webfix, whatsnew, winutil
+from . import attention, automations, backups, battery, commandline, diagnostics, genre_install, huescenes, idledim, online, overview, paintkeys, palette, palette_text, screen, servicelink, setup_check, show, upcoming, wallpaper, weather, webfix, whatsnew, winutil
 from .devices import openrgb_install as installer
 from .manager import DeviceManager, friendly_error
-from .paths import APP_NAME, DONATE, REPO, VERSION
+from .paths import APP_NAME, DONATE, REPO, SETUP_INSTALLED, VERSION
 from .away import SCOPES
 from .gamekeys import clean_more
 from .lockkeys import clean_color, clean_which
@@ -200,6 +200,7 @@ class Api:
                            "donate": self._app.online.donate_links(), "commandLine": commandline.help_for_window()},
                  "update": self._app.online.update(),
                  "updating": self._app.updater.describe(),
+                 "service": {"setup": SETUP_INSTALLED, **servicelink.describe()},     # (Glowstage Service: Setup → App says whether it runs)
                  "updateResult": self._app.update_result,
                  "recovered": self._app.config.recovered,
                  "canUndo": bool(history["steps"]),

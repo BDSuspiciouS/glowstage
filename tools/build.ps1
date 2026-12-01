@@ -2,8 +2,10 @@
 #   dist\Glowstage\Glowstage.exe              the app
 #   dist\Glowstage-<version>-windows.zip      what goes on the GitHub release
 #   dist\Glowstage-<version>-windows.zip.sig  its signature, which goes on the release too
-# Needs once: python -m pip install pyinstaller, and the update key (python tools\sign_update.py new-key)
-# -Release also creates a draft GitHub release with the zip (publish it on github.com when ready).
+#   dist\GlowstageSetup-<version>.exe         the setup (+ .sig), made by Inno Setup 7 from tools\glowstage.iss
+# Needs once: python -m pip install pyinstaller, Inno Setup 7 (or GLOWSTAGE_ISCC = its ISCC.exe),
+# and the update key (python tools\sign_update.py new-key)
+# -Release also creates a draft GitHub release with the zip and the setup (publish it on github.com when ready).
 
 param([switch]$Release)
 
@@ -44,6 +46,28 @@ python tools\sign_update.py sign $zip $version
 if ($LASTEXITCODE -ne 0) { throw "Signing the update failed" }
 $sig = "$zip.sig"
 
+# The setup (GlowstageSetup-<version>.exe, made with Inno Setup 7 from tools\glowstage.iss).
+$iscc = @(
+    $env:GLOWSTAGE_ISCC,
+    (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 7\ISCC.exe'),
+    (Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe'),
+    (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe')
+) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+$setup = $null
+if ($iscc) {
+    & $iscc "/DAppVersion=$version" "/DDistDir=$root\dist\Glowstage" "/DOutputDir=$root\dist" `
+        "/DIconFile=$root\build\icon.ico" /Q tools\glowstage.iss
+    if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+    $setup = "dist\GlowstageSetup-$version.exe"
+    "Built $setup ({0:N1} MB)" -f ((Get-Item $setup).Length / 1MB)
+    python tools\sign_update.py sign $setup $version
+    if ($LASTEXITCODE -ne 0) { throw "Signing the setup failed" }
+} else {
+    $how = "Install Inno Setup 7 (https://jrsoftware.org/isdl.php), or point GLOWSTAGE_ISCC at its ISCC.exe."
+    if ($Release) { throw "Inno Setup 7 not found, so there is no setup to release. $how" }
+    Write-Warning "Inno Setup 7 not found: the setup was NOT made (the zip is). $how"
+}
+
 if ($Release) {
-    gh release create "v$version" $zip $sig --draft --title "Glowstage $version" --notes-file docs\RELEASE-NOTES.md
+    gh release create "v$version" $zip $sig $setup "$setup.sig" --draft --title "Glowstage $version" --notes-file docs\RELEASE-NOTES.md
 }

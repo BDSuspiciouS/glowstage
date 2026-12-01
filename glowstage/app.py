@@ -13,7 +13,7 @@ from logging.handlers import RotatingFileHandler
 
 import webview
 
-from . import commandline, webfix, whatsnew, winutil
+from . import commandline, servicelink, webfix, whatsnew, winutil
 from .api import Api
 from .config import Config
 from .hotkeys import Hotkeys
@@ -22,7 +22,7 @@ from .remote import Remote
 from .updater import AutoUpdate, Updater, recover_interrupted
 from .icon import icon_file
 from .manager import DeviceManager
-from .paths import APP_DIR, APP_NAME, INSTALL_DIR, UI_DIR, VERSION, launch_command
+from .paths import APP_DIR, APP_NAME, CRASH_EXIT_CODE, FROZEN, INSTALL_DIR, SERVICE_DIR, UI_DIR, VERSION, launch_command
 from .tray import Tray
 
 log = logging.getLogger(__name__)
@@ -54,6 +54,7 @@ class App:
         self._restarting = False
         self._show_asked = False        # (another start asked for the window before it was there)
         self._windows_shutdown = False
+        self._said_bye = False          # (Glowstage Service was told this is a deliberate quit)
         self._preset_names: tuple = ()
         self._watch_stop = threading.Event()
         self._lights_ready = threading.Event()   # the saved lights have had their chance to connect (commands wait for it)
@@ -83,6 +84,7 @@ class App:
         self.online.start()
         self.autoupdate.start()
         self.remote.start()
+        self._say_hello()
         # Straight from the files (file://), not through pywebview's own web server: that one listens
         # on a fixed port, and WebView2 kept its pages in a cache, so after an update the window
         # could get an old index.html with the new scripts, and stay empty.
@@ -103,6 +105,7 @@ class App:
         webview.start(gui="edgechromium", icon=str(icon_file(APP_DIR)), private_mode=False,
                       storage_path=str(APP_DIR / "webview"))
         self._watch_stop.set()
+        self._say_bye()         # (a close with "keep running in the tray" off ends up here, not in quit())
         try:
             self.hotkeys.set_enabled(False)
             self.online.stop()
@@ -115,6 +118,26 @@ class App:
             self.manager.stop()         # (always: it puts the lights to rest and saves the settings)
         if not self._restarting:    # (the settings are saved by now; the new copy swaps itself in as we close)
             self.autoupdate.install_on_quit(windows_shutdown=self._windows_shutdown)
+
+    def _say_hello(self) -> None:
+        """Tell Glowstage Service (the installed app's helper) that this copy runs, so it starts it again after a
+        crash. From its own thread: the service may be slow, and a copy without one never gets that far."""
+        def hello() -> None:
+            if FROZEN and servicelink.available() and servicelink.hello():
+                log.info("Glowstage Service watches this copy")
+        threading.Thread(target=hello, name="service-hello", daemon=True).start()
+
+    def _say_bye(self) -> None:
+        """Tell the service this copy quits on purpose (once), so it isn't started again. Waits a moment for the
+        answer: the service must hear it before it sees this process end."""
+        if self._said_bye or not FROZEN:
+            return
+        self._said_bye = True
+        if not servicelink.available():
+            return
+        t = threading.Thread(target=servicelink.bye, name="service-bye", daemon=True)
+        t.start()
+        t.join(2.5)
 
     def _settle(self) -> None:
         try:
@@ -143,6 +166,7 @@ class App:
     def _on_windows_shutdown(self) -> None:
         self._quitting = True  # let the window close instead of hiding to the tray
         self._windows_shutdown = True
+        self._say_bye()        # (Windows ends the process its own way: that is not a crash to start again)
         # If this ever takes too long, write down where every thread is so it can be fixed.
         trace = open(APP_DIR / "shutdown-trace.txt", "w", encoding="utf-8")
         faulthandler.dump_traceback_later(6, exit=False, file=trace)
@@ -163,6 +187,9 @@ class App:
         log.info("Windows didn't shut down after all: carrying on")
         self._quitting = False
         self._windows_shutdown = False
+        if self._said_bye:      # (we stay: the service watches this copy again)
+            self._said_bye = False
+            self._say_hello()
         self.manager.resume_after_shutdown_called_off()
 
     def _on_loaded(self) -> None:
@@ -201,6 +228,7 @@ class App:
 
     def quit(self) -> None:
         self._quitting = True
+        self._say_bye()
         if self.window:
             self.window.destroy()
 
@@ -215,8 +243,16 @@ class App:
 
 
 def main() -> None:
-    APP_DIR.mkdir(parents=True, exist_ok=True)
-    handlers: list[logging.Handler] = [RotatingFileHandler(APP_DIR / "glowstage.log", maxBytes=1_000_000,
+    if "--service" in sys.argv:     # Glowstage Service (service.py): before anything touches %APPDATA%, which here is SYSTEM's own
+        from . import service
+        code = service.main()
+        if code:
+            sys.exit(code)
+        return
+    # (An install that Glowstage Service started runs as SYSTEM, too: its log goes to the service's folder.)
+    log_dir = SERVICE_DIR if "--from-service" in sys.argv else APP_DIR
+    log_dir.mkdir(parents=True, exist_ok=True)
+    handlers: list[logging.Handler] = [RotatingFileHandler(log_dir / "glowstage.log", maxBytes=1_000_000,
                                                            backupCount=2, encoding="utf-8")]
     if sys.stderr:
         handlers.append(logging.StreamHandler())
@@ -228,7 +264,8 @@ def main() -> None:
     threading.excepthook = lambda a: log.critical("Uncaught error in thread %s", a.thread and a.thread.name,
                                                   exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
     log.info("%s %s starting (%s)", APP_NAME, VERSION, " ".join(sys.argv[1:]) or "no options")
-    webfix.enable_crash_log()
+    if "--from-service" not in sys.argv:
+        webfix.enable_crash_log()
     if "--install-update" in sys.argv:   # the new version, started from the update folder: swap and go
         from . import updater
         updater.run_install(sys.argv)
@@ -265,5 +302,6 @@ def main() -> None:
         app.run()
     except Exception:
         log.critical("%s stopped because of an error", APP_NAME, exc_info=True)
-        raise
+        # An exit code of its own: Glowstage Service starts the app again after it (and after a native crash).
+        sys.exit(CRASH_EXIT_CODE)
     log.info("%s closed", APP_NAME)

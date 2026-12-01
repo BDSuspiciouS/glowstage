@@ -75,6 +75,15 @@ if (input.case === "refusedSwitch") {
   box.on.change({ target: { checked: true } }).then(() => {
     done({ sig: S.settingsSig, refreshed, toasts });
   });
+} else if (input.case === "serviceLine") {
+  // Setup → App → Updates: the line about Glowstage Service (only for the app the setup installed) and the other hints.
+  const S = { data: { settings: {}, updating: { canInstall: input.can }, service: input.service } };
+  const ctx = { S, h, callDone: async () => false, refresh: noop, toast: noop, JSON, Object };
+  vm.createContext(ctx);
+  vm.runInContext(cut(src, "function autoUpdateRows(", "}") + "\nthis.f = autoUpdateRows;", ctx);
+  const hints = ctx.f({ auto_update: input.auto, check_updates: false }).filter(n => n && n.tag === "p");
+  done({ service: hints.filter(n => n.attrs["data-service"]).map(n => n.textContent),
+         hints: hints.filter(n => !n.attrs["data-service"]).map(n => n.textContent) });
 } else if (input.case === "focus") {
   // After a redraw the focus goes back to the same control, also when many controls share a name or have none.
   const body = { id: "settings-body" };

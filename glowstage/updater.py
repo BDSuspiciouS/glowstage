@@ -35,8 +35,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from . import signing
-from .paths import DATA_DIR, FROZEN, INSTALL_DIR, REPO, VERSION
+from . import servicelink, signing
+from .paths import DATA_DIR, FROZEN, INSTALL_DIR, REPO, SERVICE_DIR, SERVICE_NAME, SETUP_APP_ID, VERSION
 
 log = logging.getLogger(__name__)
 
@@ -56,10 +56,7 @@ def _version(text: str) -> tuple[int, ...]:
     return tuple(int(n) for n in re.findall(r"\d+", text)[:3]) or (0,)
 
 
-def can_install(folder: Path = INSTALL_DIR) -> bool:
-    """The built app, in a folder it may write to."""
-    if not FROZEN:
-        return False
+def _writable(folder: Path) -> bool:
     probe = folder / ".glowstage-write-test"
     try:
         probe.write_bytes(b"")
@@ -67,6 +64,24 @@ def can_install(folder: Path = INSTALL_DIR) -> bool:
         return True
     except OSError:
         return False
+
+
+def via_service() -> bool:
+    """The built app sits in a folder it may not write to (Program Files, from the setup) and Glowstage
+    Service is there: the service puts the update in place."""
+    return FROZEN and not _writable(INSTALL_DIR) and servicelink.available()
+
+
+def can_install(folder: Path = INSTALL_DIR) -> bool:
+    """The built app, in a folder it may write to, or with Glowstage Service to do the writing."""
+    if not FROZEN:
+        return False
+    return _writable(folder) or servicelink.available()
+
+
+def sig_file(package: Path) -> Path:
+    """Where the signature text of a downloaded zip is kept: next to it."""
+    return package.with_name(package.name + ".sig")
 
 
 def idle_seconds() -> float | None:
@@ -89,12 +104,15 @@ def idle_seconds() -> float | None:
 
 
 def ready_update() -> dict | None:
-    """A download that was checked and unpacked and is newer than this app: {"version", "exe"}, else None.
-    The files are looked at again here, so a folder somebody cleaned out is never offered."""
+    """A download that was checked and is newer than this app: {"version", "exe"}, else None. "exe" is the
+    unpacked new Glowstage.exe, or, when Glowstage Service is to install it (the app's folder can't be written
+    to), the checked zip with its signature next to it. The files are looked at again here, so a folder
+    somebody cleaned out is never offered."""
     try:
         info = json.loads((UPDATE_DIR / READY_FILE).read_text(encoding="utf-8"))
         version, exe = str(info["version"]), Path(info["exe"])
-        if _version(version) > _version(VERSION) and exe.is_file() and exe.resolve().is_relative_to(UPDATE_DIR.resolve()):
+        if (_version(version) > _version(VERSION) and exe.is_file() and exe.resolve().is_relative_to(UPDATE_DIR.resolve())
+                and (exe.suffix.lower() != ".zip" or sig_file(exe).is_file())):
             return {"version": version, "exe": exe}
     except (OSError, ValueError, KeyError, TypeError):
         pass
@@ -157,7 +175,14 @@ class Updater:
             self.on_change()
 
     def launch_install(self, exe: Path, show_window: bool, stay_closed: bool = False) -> None:
-        """Start the new copy so it swaps itself in once this one has closed."""
+        """Start the new copy so it swaps itself in once this one has closed. With a zip (the folder can't be
+        written to) Glowstage Service does it all: it checks the signature itself, installs, and starts
+        Glowstage again. Raises when the service says no, with its words for the user."""
+        if exe.suffix.lower() == ".zip":
+            then = "closed" if stay_closed else "window" if show_window else "minimized"
+            if not servicelink.install_update(exe, sig_file(exe), then):
+                raise RuntimeError(servicelink.last_error().rstrip(".") or "Glowstage Service couldn't install it")
+            return
         extra = ["--stay-closed"] if stay_closed else [] if show_window else ["--minimized"]
         subprocess.Popen([str(exe), "--install-update", str(INSTALL_DIR), "--after", str(os.getpid()), *extra],
                          cwd=str(exe.parent),
@@ -210,7 +235,8 @@ class Updater:
             raise ValueError("the download isn't on Glowstage's GitHub page")
         # The signature says what the zip is: its version, name, size and SHA-256. GitHub's own listing
         # has to agree with it (a listing from somewhere else could say anything).
-        signed = self._signature(sig_url)
+        sig_text = self._signature_file(sig_url)
+        signed = signing.check(sig_text)
         if signed["version"] != version or signed["file"] != name:
             raise ValueError("the signature is for another download")
         size, sha = signed["size"], signed["sha256"]
@@ -221,6 +247,8 @@ class Updater:
         UPDATE_DIR.mkdir(parents=True, exist_ok=True)
         zip_path = UPDATE_DIR / name
         target = UPDATE_DIR / version
+        if via_service():
+            return self._keep_for_service(url, zip_path, sig_text, size, sha, version, quiet)
         try:
             self._fetch(url, zip_path, size, "sha256:" + sha, quiet)
             shutil.rmtree(target, ignore_errors=True)
@@ -244,13 +272,33 @@ class Updater:
         (UPDATE_DIR / READY_FILE).write_text(json.dumps({"version": version, "exe": str(exe)}), encoding="utf-8")
         return exe
 
+    def _keep_for_service(self, url: str, zip_path: Path, sig_text: bytes, size: int, sha: str, version: str,
+                          quiet: bool) -> Path:
+        """The app's folder can't be written to, so Glowstage Service installs: download and check the zip as
+        usual, but don't unpack it. It stays with its signature next to it (<zip>.sig), which the service
+        checks again itself before it unpacks anything. Returns the zip."""
+        sig_path = sig_file(zip_path)
+        try:
+            self._fetch(url, zip_path, size, "sha256:" + sha, quiet)
+            if not zipfile.is_zipfile(zip_path):
+                raise ValueError("the download isn't a zip")
+            sig_path.write_bytes(sig_text)
+        except BaseException:
+            zip_path.unlink(missing_ok=True)
+            sig_path.unlink(missing_ok=True)
+            raise
+        (UPDATE_DIR / READY_FILE).write_text(json.dumps({"version": version, "exe": str(zip_path)}), encoding="utf-8")
+        return zip_path
+
+    def _signature_file(self, url: str) -> bytes:
+        """The release's signature file as downloaded."""
+        req = urllib.request.Request(url, headers={"User-Agent": f"Glowstage/{VERSION}"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.read(signing.MAX_SIG_FILE + 1)
 
     def _signature(self, url: str) -> dict:
         """The release's signature file, checked against the maker's key (signing.check)."""
-        req = urllib.request.Request(url, headers={"User-Agent": f"Glowstage/{VERSION}"})
-        with urllib.request.urlopen(req, timeout=15) as r:
-            data = r.read(signing.MAX_SIG_FILE + 1)
-        return signing.check(data)
+        return signing.check(self._signature_file(url))
 
     def _fetch(self, url: str, zip_path: Path, size: int, digest: str, quiet: bool) -> None:
         """Download the zip and check it against the size and SHA-256 its signature names."""
@@ -384,19 +432,117 @@ def install(source: Path, target: Path, attempts: int = 10) -> bool:
     return True
 
 
-def run_install(argv: list[str]) -> None:
-    """`Glowstage.exe --install-update <folder> --after <pid> [--minimized]`, run from the update folder."""
+def extract_update(zip_path: Path, target: Path) -> Path:
+    """Unpack a checked update zip into `target` with the rules prepare() uses (nothing may land outside
+    the folder, the unpacked size has a limit, Glowstage/Glowstage.exe must be in it). Returns that
+    Glowstage.exe. ValueError (or BadZipFile) when the zip isn't an update; the folder is gone then.
+    The service (service.py) unpacks the copy of an update it has made and checked in its own folder with this."""
+    shutil.rmtree(target, ignore_errors=True)
+    try:
+        with zipfile.ZipFile(zip_path) as z:
+            root = target.resolve()
+            if sum(i.file_size for i in z.infolist()) > MAX_UNPACKED:
+                raise ValueError("the download unpacks to far more than an update should")
+            for member in z.namelist():
+                if member.startswith(("/", "\\")) or ":" in member or not (target / member).resolve().is_relative_to(root):
+                    raise ValueError("the download has unexpected contents")
+            z.extractall(target)
+        if not (target / "Glowstage" / EXE).is_file():
+            raise ValueError("the download has no Glowstage.exe")
+    except BaseException:
+        shutil.rmtree(target, ignore_errors=True)
+        raise
+    return target / "Glowstage" / EXE
+
+
+RELAUNCH_FILE = "relaunch.json"     # in SERVICE_DIR: who the new service starts Glowstage for, and how
+
+
+def write_relaunch(session: int, args: list[str], directory: Path | None = None, now=time.time) -> None:
+    """Leave a note for the service that starts after the install: start Glowstage in this session, with these
+    options. Written aside and moved into place, so the service never reads half of it."""
+    directory = directory or SERVICE_DIR
+    tmp = directory / (RELAUNCH_FILE + ".tmp")
+    tmp.write_text(json.dumps({"session": session, "args": args, "at": now()}), encoding="utf-8")
+    os.replace(tmp, directory / RELAUNCH_FILE)
+
+
+def _service_control():
+    from . import winsvc
+    return winsvc
+
+
+def run_install(argv: list[str], control=None) -> None:
+    """`Glowstage.exe --install-update <folder> --after <pid> [--minimized]`, run from the update folder.
+
+    With --from-service (started by Glowstage Service as SYSTEM, in Windows' session 0, to install into Program
+    Files): after the old copy has closed, stop the service (it holds Glowstage.exe and _internal open),
+    install, then leave the service a note about which session to start Glowstage in (--session) and start
+    the service again, which starts it. This copy never starts the app itself in that mode: it would
+    run as SYSTEM, in a session nobody sees. `control` is where the service is stopped and started (winsvc)."""
     from . import winutil
     target = Path(argv[argv.index("--install-update") + 1])
+    from_service = "--from-service" in argv
     if "--after" in argv:
         winutil.wait_for_exit(int(argv[argv.index("--after") + 1]), timeout=30)
     source = Path(sys.executable).resolve().parent
+    control = control or (_service_control() if from_service else None)
+    if from_service:
+        try:
+            stopped = control.stop_service(SERVICE_NAME, 30)
+        except OSError as e:
+            stopped = False
+            log.warning("Update: couldn't stop the service (%s)", e)
+        if not stopped:
+            log.warning("Update: the service isn't stopped; trying the install anyway")
     ok = install(source, target)
     log.info("Update %s: %s", "installed" if ok else "failed, the old version is back", target)
+    if from_service:
+        _hand_back_to_service(argv, ok, control)
+        return
     if "--stay-closed" in argv:     # swapped in while Glowstage was being quit: it stays quit, the next start is the new one
         return
     args = [str(target / EXE), *(["--minimized"] if "--minimized" in argv else []), "--updated" if ok else "--update-failed"]
     subprocess.Popen(args, cwd=str(target), creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+
+
+def note_version_for_windows(version: str = VERSION, registry=None) -> bool:
+    """Windows Settings → Apps shows the version the setup wrote into its uninstall entry. An update that
+    Glowstage Service put in place (as SYSTEM, so it may) writes the new one there too, or Apps would keep
+    showing the version the setup installed. True when it was written; nothing happens without that entry
+    (a copy from the zip has none)."""
+    import winreg
+    registry = registry or winreg
+    key_path = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{SETUP_APP_ID}_is1"
+    try:
+        with registry.OpenKey(registry.HKEY_LOCAL_MACHINE, key_path, 0,
+                              registry.KEY_SET_VALUE | registry.KEY_WOW64_64KEY) as key:
+            registry.SetValueEx(key, "DisplayVersion", 0, registry.REG_SZ, version)
+        return True
+    except OSError as e:
+        log.warning("Update: couldn't tell Windows' list of apps about version %s (%s)", version, e)
+        return False
+
+
+def _hand_back_to_service(argv: list[str], ok: bool, control) -> None:
+    """The install is over (it worked, or the old version is back): note where Glowstage starts again, then start the service."""
+    if ok:
+        note_version_for_windows()
+    try:
+        if "--stay-closed" not in argv:
+            session = int(argv[argv.index("--session") + 1]) if "--session" in argv else None
+            if session is None:
+                log.warning("Update: no session to start Glowstage in")
+            else:
+                write_relaunch(session, [*(["--minimized"] if "--minimized" in argv else []),
+                                         "--updated" if ok else "--update-failed"])
+    except (OSError, ValueError, IndexError) as e:
+        log.error("Update: couldn't leave the service its note (%s)", e)
+    try:
+        if not control.start_service(SERVICE_NAME):
+            log.error("Update: the service didn't start again")
+    except OSError as e:
+        log.error("Update: the service didn't start again (%s)", e)
 
 
 def clean_up() -> None:
@@ -408,7 +554,10 @@ def clean_up() -> None:
             if ready is None:
                 shutil.rmtree(UPDATE_DIR, ignore_errors=True)
             else:
-                keep = {ready["exe"].resolve().parents[1], (UPDATE_DIR / READY_FILE).resolve()}
+                exe = ready["exe"].resolve()
+                # (the unpacked folder, or the zip and its signature: a leftover of either kind that isn't it goes)
+                keep = {(UPDATE_DIR / READY_FILE).resolve(),
+                        *({exe, sig_file(exe)} if exe.suffix.lower() == ".zip" else {exe.parents[1]})}
                 for item in UPDATE_DIR.iterdir():
                     if item.resolve() not in keep:
                         shutil.rmtree(item, ignore_errors=True) if item.is_dir() else item.unlink(missing_ok=True)
@@ -515,7 +664,11 @@ class AutoUpdate:
         if self.cut_off_lately(ready["version"]):
             return False
         log.info("Automatic update: installing %s while Glowstage quits", ready["version"])
-        self.updater.launch_install(ready["exe"], show_window=False, stay_closed=True)
+        try:
+            self.updater.launch_install(ready["exe"], show_window=False, stay_closed=True)
+        except RuntimeError as e:       # (Glowstage Service said no: Glowstage just quits, the update waits)
+            log.warning("Automatic update: the service didn't take it (%s)", e)
+            return False
         return True
 
     def install_at_start(self, show_window: bool, after_update: bool = False) -> bool:
@@ -529,5 +682,9 @@ class AutoUpdate:
         self.online.cache["auto_start_tried"] = ready["version"]
         self.config.save_now()
         log.info("Automatic update: installing %s at the start", ready["version"])
-        self.updater.launch_install(ready["exe"], show_window=show_window)
+        try:
+            self.updater.launch_install(ready["exe"], show_window=show_window)
+        except RuntimeError as e:       # (Glowstage Service said no: start as usual; one try per version)
+            log.warning("Automatic update: the service didn't take it (%s)", e)
+            return False
         return True

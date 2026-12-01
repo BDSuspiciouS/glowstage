@@ -17,7 +17,7 @@ from ctypes import wintypes as wt
 from pathlib import Path
 from xml.sax.saxutils import unescape
 
-from .paths import APP_DIR, APP_ID, APP_NAME, FROZEN, INSTALL_DIR, LEGACY_APP_DIR, RES_DIR, launch_command
+from .paths import APP_DIR, APP_ID, APP_NAME, FROZEN, INSTALL_DIR, LEGACY_APP_DIR, RES_DIR, SETUP_INSTALLED, launch_command
 
 log = logging.getLogger(__name__)
 
@@ -177,8 +177,40 @@ def make_shortcut() -> bool:
     return r.returncode == 0
 
 
+_SHORTCUT_TARGET_PS = "(New-Object -ComObject WScript.Shell).CreateShortcut($env:GS_LNK).TargetPath"
+
+
+def drop_old_shortcut(lnk: Path | None = None, here: str | None = None, run=subprocess.run) -> bool:
+    """The setup made the Start menu entry, so the one the zip version of the app made for itself (in the
+    user's own Start menu) goes, or Start would show Glowstage twice. Only one that points to a Glowstage.exe
+    other than this one: an entry of the setup's that happens to be in this folder stays. True when it was removed."""
+    lnk = Path(lnk) if lnk else START_MENU / f"{APP_NAME}.lnk"
+    if not lnk.is_file():
+        return False
+    try:
+        r = run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", _SHORTCUT_TARGET_PS],
+                capture_output=True, text=True, env={**os.environ, "GS_LNK": str(lnk)}, creationflags=NO_WINDOW, timeout=30)
+        target = (r.stdout or "").strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if not target or Path(target).name.lower() != "glowstage.exe":
+        return False
+    try:
+        if os.path.normcase(Path(target).resolve()) == os.path.normcase(Path(here or sys.executable).resolve()):
+            return False
+        lnk.unlink()
+    except OSError:
+        return False
+    log.info("Removed the app's own Start menu entry (%s): the setup made one", target)
+    return True
+
+
 def ensure_shortcut() -> None:
-    """The installed app adds itself to the Start menu on its first start (and after a move)."""
+    """The installed app adds itself to the Start menu on its first start (and after a move). From the
+    setup the entry is the setup's own: nothing is added, and the zip version's entry is taken away."""
+    if SETUP_INSTALLED:
+        drop_old_shortcut()
+        return
     lnk = START_MENU / f"{APP_NAME}.lnk"
     marker = APP_DIR / "shortcut.txt"
     here = sys.executable if FROZEN else str(INSTALL_DIR)

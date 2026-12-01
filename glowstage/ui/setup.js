@@ -66,6 +66,7 @@ const SIG_PARTS = {
   timerKeys: ["keyboards"],
   hotkeyGlow: ["mods", "keyboards"],
   updating: ["canInstall"],
+  service: ["setup", "running"],
   sun: ["sunrise", "sunset"],
 };
 
@@ -2350,6 +2351,7 @@ function hotkeyGlowRows() {
 
 function autoUpdateRows(s) {
   const can = !!(S.data.updating || {}).canInstall;
+  const service = S.data.service || {};     // Glowstage Service: only the app the setup installed has a line about it
   return [
     h("label", { class: "toggle-row", "data-find": "auto-update" }, h("span", { text: "Install updates by themselves" }),
       h("input", { type: "checkbox", checked: !!s.auto_update && can, disabled: !can,
@@ -2362,7 +2364,12 @@ function autoUpdateRows(s) {
           refresh(true);
         } })),
     !can ? h("p", { class: "hint", text: "This copy of Glowstage can't update itself (it isn't the installed app, or its folder can't be written to), so this setting does nothing." })
-      : s.auto_update ? h("p", { class: "hint", text: "New versions are downloaded and checked in the background. They go in when you quit Glowstage, or when this PC has had no keyboard or mouse use for 20 minutes and no light show, game or app look, call, focus timer, breathing exercise, countdown or sleep timer is running (and only with “Restore my lights when the app starts” on, so your lights come back as they were). Never while you are using the window." }) : null,
+      : null,
+    service.setup ? h("p", { class: "hint", "data-service": service.running ? "running" : "stopped",
+      text: service.running
+        ? "Glowstage Service is running: it starts OpenRGB with administrator rights, installs updates without asking and starts Glowstage again if it stops unexpectedly."
+        : "Glowstage Service isn't running, so Glowstage can't install updates by itself and OpenRGB needs Windows' permission to start as administrator. Start the service in Windows' Services app, or run the setup again." }) : null,
+    can && s.auto_update ? h("p", { class: "hint", text: "New versions are downloaded and checked in the background. They go in when you quit Glowstage, or when this PC has had no keyboard or mouse use for 20 minutes and no light show, game or app look, call, focus timer, breathing exercise, countdown or sleep timer is running (and only with “Restore my lights when the app starts” on, so your lights come back as they were). Never while you are using the window." }) : null,
   ];
 }
 

@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlencode
 
-from . import backups, hotkeys
+from . import backups, hotkeys, servicelink
 from .paths import APP_DIR, FROZEN, REPO, VERSION
 
 LOG = APP_DIR / "glowstage.log"
@@ -87,6 +87,12 @@ def scrub(text: str, app=None) -> str:
     return USER_DIR.sub(lambda m: m.group(1) + "<user>", text)       # (anyone else's folder, or a name the lines above didn't know)
 
 
+def service_summary() -> str:
+    """Glowstage Service (the setup installs it): "running", "not running" or "not installed"."""
+    state = servicelink.describe()
+    return "running" if state["running"] else "not running" if state["installed"] else "not installed"
+
+
 def report(app) -> str:
     m = app.manager
     s = app.config["settings"]
@@ -116,6 +122,7 @@ def report(app) -> str:
     o = m.openrgb.describe()
     out.append(f"OpenRGB: {o.get('status') or '?'}" + (f" ({o['message']})" if o.get("message") else "")
                + (", as administrator" if o.get("elevated") else ""))
+    out.append(f"Service: {service_summary()}")
     out.append(f"Razer Synapse: {m.razer.summary()}")
     out.append(f"SteelSeries GG: {m.steelseries.summary()}")
     apps = _size(app.config.data.get("app_looks"))

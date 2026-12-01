@@ -20,7 +20,7 @@ import winreg
 from collections import Counter
 from pathlib import Path
 
-from .. import winutil
+from .. import servicelink, winutil
 from ..colors import RGB, hex_to_rgb, rgb_to_hex, scale
 from ..paths import APP_NAME, DATA_DIR, INSTALL_DIR
 from . import openrgb_install as installer
@@ -82,6 +82,7 @@ SPARE_PORTS = tuple(range(1, 31)) + tuple(range(1000, 30001, 1000))
 
 ASKING = ("Windows asks whether OpenRGB may start as administrator. Choose Yes on that prompt: "
           "if you don't see it, it waits behind a blinking shield on the taskbar.")
+GETTING_READY = "Getting OpenRGB ready…"
 DECLINED = ("OpenRGB didn't start: the Windows prompt got a No. Press Restart as administrator to be asked again, "
             "or Restart normally to start it without the RAM lighting.")
 
@@ -428,7 +429,12 @@ class OpenRGBProvider:
         The task runs a copy of this OpenRGB in Program Files, out of reach of other programs (see
         winutil.create_openrgb_task), with its settings next to it and the port filled in at each
         start. A task from before ran OpenRGB where any program could change it, and a copy older than
-        the OpenRGB here is out of date: either is registered again, which is one prompt."""
+        the OpenRGB here is out of date: either is registered again, which is one prompt.
+
+        With Glowstage Service (the setup installs it) the app's own OpenRGB is started by the service
+        instead: no task, no prompt. Any trouble there goes on to the task and the prompt below."""
+        if self._managed(exe) and servicelink.available() and self._start_by_service(port):
+            return
         if winutil.openrgb_task_current(exe):
             if winutil.run_openrgb_task(port):
                 return
@@ -444,6 +450,25 @@ class OpenRGBProvider:
         rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", str(exe), params, str(exe.parent), 0)
         if rc <= 32:
             raise PermissionError(DECLINED)
+
+    @staticmethod
+    def _managed(exe: Path) -> bool:
+        """The OpenRGB the app downloaded itself (the pinned one the service knows how to get), not one the
+        user picked or installed: that one keeps the task and the prompt."""
+        try:
+            return exe.resolve().is_relative_to(installer.TARGET.resolve())
+        except OSError:
+            return False
+
+    def _start_by_service(self, port: int) -> bool:
+        """Ask Glowstage Service to start OpenRGB with administrator rights. The first time it downloads
+        OpenRGB into a folder of its own, which takes a while, so the window says what it waits for."""
+        self.status, self.message = "launching", GETTING_READY
+        self.on_change()
+        if servicelink.openrgb_start(port) is not None:
+            return True
+        log.warning("OpenRGB: Glowstage Service couldn't start it (%s); trying the scheduled task", servicelink.last_error())
+        return False
 
     def _asking(self) -> None:
         """A Windows prompt is about to open, and this thread waits until it is answered: maybe for
@@ -467,6 +492,8 @@ class OpenRGBProvider:
                 self.client = None
             for dev in self.devices.values():
                 dev.online = False
+        if servicelink.available():
+            servicelink.openrgb_stop()      # (the service started it as SYSTEM: a normal taskkill can't end that one)
         subprocess.run(["taskkill", "/IM", "OpenRGB.exe", "/F"], capture_output=True,
                        creationflags=subprocess.CREATE_NO_WINDOW)
         if openrgb_running() and winutil.openrgb_task_command() is not None:
