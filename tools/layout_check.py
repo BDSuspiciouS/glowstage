@@ -35,12 +35,15 @@ NARROW_WIDTH = 600
 # What a view lists at most per kind of finding; the rest is counted ("and 3 more").
 MAX_PER_KIND = 6
 
+# Setup shows one tab at a time (setup.js, SETUP_TABS): every tab is scanned
+SETUP_TAB_IDS = ("lights", "games", "automatic", "schedule", "phone", "app")
+
 # the pages, the sheet and the dialogs, each opened the way the app's own buttons open them (and closed again after)
 LAYOUT_VIEWS = {
     "home": "go('home')",
     "presets": "go('presets')",
     "light show": "go('show')",
-    "setup": "(async () => { closeSheet(); go('setup'); })()",
+    **{f"setup: {tab}": f"(async () => {{ closeSheet(); go('setup'); showSetupTab('{tab}'); }})()" for tab in SETUP_TAB_IDS},
     "color": "(async () => { go('home'); document.querySelector('#all-color').click(); await new Promise(r => setTimeout(r, 300)); switchTab('color'); })()",
     "effects": "(async () => { switchTab('effects'); })()",
     "focus timer": "(async () => { closeSheet(); go('home'); openFocus(); })()",

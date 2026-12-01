@@ -154,10 +154,15 @@ class Off(Base):
         self.assertFalse(self.auto.install_on_quit())
 
     def test_can_install_says_no_for_a_folder_it_cannot_write(self):
-        with mock.patch.object(updater, "FROZEN", True):
+        # (without Glowstage Service: the PC that runs the tests may have it installed)
+        with mock.patch.object(updater, "FROZEN", True), mock.patch.object(updater.servicelink, "available", return_value=False):
             self.assertFalse(REAL_CAN_INSTALL(self.root / "does" / "not" / "exist"))
             self.assertTrue(REAL_CAN_INSTALL(self.root))
         self.assertFalse(REAL_CAN_INSTALL(self.root))     # (a source checkout is never the built app)
+
+    def test_can_install_into_a_folder_it_cannot_write_with_the_service(self):
+        with mock.patch.object(updater, "FROZEN", True), mock.patch.object(updater.servicelink, "available", return_value=True):
+            self.assertTrue(REAL_CAN_INSTALL(self.root / "does" / "not" / "exist"))
 
     def test_no_newer_version_nothing_happens(self):
         self.switch_on()

@@ -444,6 +444,13 @@ body.cb .note-ringing { border-left-width: 9px; }
 .sched-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 12px; background: var(--card-2); }
 .sched-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sched-line > .switch { margin-left: auto; }      /* (the switch and Remove keep to the right end of the first line) */
+.sched-row { position: relative; }
+.sched-row > .fold > summary { display: flex; width: auto; min-height: 34px; padding: 0 84px 0 0; color: var(--text); font-size: 14px; }      /* (the one line of a time; room on the right for its switch and Remove) */
+.sched-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.sched-tag { font-size: 12px; color: var(--muted); padding: 1px 7px; border-radius: 999px; background: var(--card); }
+.sched-tag.is-warn { color: var(--text); box-shadow: inset 0 0 0 1px currentColor; }
+.sched-ctl { position: absolute; top: 8px; right: 10px; height: 34px; display: flex; align-items: center; gap: 8px; }      /* (beside the line, outside the summary) */
+.sched-row > .fold > .fold-body { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
 .sched-row.is-paused { opacity: .8; }
 .sched-time { width: 112px; height: 34px; }
 .sched-when, .sched-offset { flex: 0 0 auto; }
@@ -885,6 +892,17 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .fold > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .fold-body { margin-top: 6px; }
 .fold-body > .hint + .hint { margin-top: 6px; }
+/* Setup → Games: one row per game (name and status, one line, the main control on the right), its folds under it */
+.game-card { padding: 12px 0; border-top: 1px solid var(--line); }
+.game-card:first-of-type { border-top: 0; }
+.game-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.game-main { min-width: 0; }
+.game-main .status-line { margin: 0 0 2px; flex-wrap: wrap; }
+.game-line { font-size: 12.5px; }
+.game-control { flex: none; display: flex; align-items: center; gap: 8px; }
+.game-note { margin-top: 6px; font-size: 12.5px; }
+.game-extra { margin-top: 6px; }
+.game-card > .fold { margin-top: 4px; }
 @media (prefers-reduced-motion: reduce) { .fold > summary::before { transition: none; } }
 .zone-grid { display: grid; grid-template-columns: 1fr 90px; gap: 6px 10px; align-items: center; font-size: 13px; }
 .zone-grid .text-input { width: 90px; }
@@ -902,17 +920,15 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .progress > span { display: block; height: 100%; background: var(--text); transition: width .3s; }
 .set-section.is-flash { border-color: var(--primary); transition: border-color .4s; }
 
-/* the index at the top of Setup: a link to each section, the one you are in marked (setup.js, buildIndex) */
-.set-index { position: sticky; top: 0; z-index: 3; margin: 0; padding: 4px 0 10px; background: var(--bg); }
-.set-index ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.set-index a {
-  display: inline-flex; align-items: center; min-height: 28px; padding: 0 12px; border-radius: 999px;
-  border: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: 12.5px; text-decoration: none; white-space: nowrap;
-}
-.set-index a:hover { background: var(--hover); color: var(--text); }
-.set-index a[aria-current="location"] { background: var(--hover); border-color: var(--text); color: var(--text); }
+/* the tabs at the top of Setup: the look of the .tabs row of the color panel, sticky, and it scrolls sideways inside itself when the window is narrow (setup.js, buildSetupTabs) */
+.set-tabbar { position: sticky; top: 0; z-index: 3; margin: 0; padding: 4px 0 10px; background: var(--bg); }
+.set-tabs { margin: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.set-tabs::-webkit-scrollbar { display: none; }
+.set-tabs button { flex: 1 0 auto; padding: 0 14px; white-space: nowrap; }
+.set-tabs button:focus-visible { outline-offset: -2px; }
+.set-section[hidden] { display: none; }
 .set-section, .set-section h3, [data-find] { scroll-margin-top: calc(var(--index-h, 0px) + 8px); }
-:where(html[data-fit~="w720"]) .set-index { position: static; }
+:where(html[data-fit~="w720"]) .set-tabbar { position: static; }
 :where(html[data-fit~="w720"]) .set-section { scroll-margin-top: 8px; }
 
 /* what Ctrl+K jumped to: a short outline that fades (a plain outline for a moment when motion is off) */
@@ -1043,8 +1059,16 @@ input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; margin: 0; flex
 }
 
 /* Setup → Schedule → Night limit */
-.night-part { margin-top: 18px; }
-.night-part h4 { margin: 0 0 6px; }
+.sched-parts { margin-top: 16px; }
+.night-part { padding: 10px 0; border-top: 1px solid var(--line); }      /* (a part of Schedule is a row: title, state, switch; its options come under it) */
+.night-part h4 { margin: 0; }
+.part-head { display: flex; align-items: center; gap: 12px; }
+.part-name { flex: 1 1 auto; min-width: 0; }
+.part-what { font-size: 12.5px; }
+.part-state { flex: none; font-size: 12.5px; text-align: right; }
+.part-state.is-on { color: var(--text); }
+.break-kind .break-title { flex: 1 1 8em; }
+.break-kind .switch { margin-left: auto; }
 .night-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 4px; }
 .night-row.is-off { opacity: .8; }
 .night-time { width: auto; min-width: 7.5em; }

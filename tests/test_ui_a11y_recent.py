@@ -105,7 +105,7 @@ class SetupRows(unittest.TestCase):
     def test_every_sub_heading_is_a_real_heading(self):
         subs = re.findall(r'h\("h4", \{ class: "set-sub", text: "([^"]+)"', SETUP)
         for name in ("Games, videos and calls", "Music and apps", "Signals", "When you're away or idle",
-                     "Look and comfort", "Starting and closing", "Updates", "Your keyboard", "Hotkeys", "Help and about"):
+                     "Look and comfort", "Starting and closing", "Updates", "Hotkeys", "Help and about"):
             with self.subTest(heading=name):
                 self.assertIn(name, subs)
         self.assertRegex(CSS, r"\.set-sub\s*\{[^}]*font-weight: 600")

@@ -27,9 +27,15 @@ function moreInfo(key, ...body) {
   return foldable("info:" + key, "How it works", ...body.map(b => typeof b === "string" ? h("p", { class: "hint", text: b }) : b));
 }
 
-/** Opens what hides `el` on Setup, so a jump to it (Ctrl+K, a link) can land: every fold around it. */
+/** Opens what hides `el` on Setup, so a jump to it (Ctrl+K, a link) can land: every fold around it, and its tab. */
 function unfoldTo(el) {
   for (let d = el && el.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
+  // (and its tab: a section of another tab is hidden)
+  const body = $("#settings-body");
+  let sec = el;
+  while (sec && sec.parentElement !== body) sec = sec.parentElement;
+  const own = sec && SETUP_TABS.find(t => t.sections.includes(sec.id));
+  if (own && sec.hidden) showSetupTab(own.id);
 }
 
 function kindTitle(d) {
@@ -111,12 +117,13 @@ function renderSettings(force = false) {
   S.settingsSig = sig;
   const scroll = body.scrollTop;
   const back = body.contains(active) && active !== body ? focusLocator(active) : null;
-  fill(body, lightsSection(), hubsSection(), addSection(), openrgbSection(), razerSection(), steelseriesSection(), genreSection(), gamesSection(), automaticSection(), scheduleSection(), phoneSection(), mqttSection(), backupSection(), appSection());
+  // (in the order of the tabs: SETUP_TABS)
+  fill(body, lightsSection(), hubsSection(), addSection(), openrgbSection(), razerSection(), steelseriesSection(), gamesSection(), genreSection(), automaticSection(), scheduleSection(), phoneSection(), mqttSection(), appSection(), backupSection());
   // (the page title is a level 1: the sections are level 2 and what's inside them level 3, whatever their size)
   for (const hd of body.querySelectorAll("h3")) hd.setAttribute("aria-level", "2");
   for (const hd of body.querySelectorAll("h4")) hd.setAttribute("aria-level", "3");
   body.scrollTop = scroll;
-  buildIndex(body);
+  buildSetupTabs(body);
   const again = back && refocus(body, back);
   if (!again) refindSetting(body);
 }
@@ -162,72 +169,105 @@ function refocus(body, loc) {
   return true;
 }
 
-/* ---- the index at the top of Setup: one link to each section shown, in order; the one you are in is marked ---- */
+/* ---- the tabs at the top of Setup: one topic at a time. Every section is still drawn (Ctrl+K and the code look them up);
+        the ones of the other tabs are hidden ---- */
 
-let indexWatch = null;                                   // (the observer of the sections: made again each time the page is drawn)
-let indexNow = "";                                       // (the id of the section you are in, kept while the page redraws)
+/** The tabs of Setup and the sections (ids) each one shows, in order. A section that is in no tab stays shown on every tab. */
+const SETUP_TABS = [
+  { id: "lights", title: "Lights", sections: ["set-lights", "set-hubs", "add-section", "set-pc", "set-razer", "set-steelseries"] },
+  { id: "games", title: "Games", sections: ["set-games", "set-genre"] },
+  { id: "automatic", title: "Automatic", sections: ["set-automatic"] },
+  { id: "schedule", title: "Schedule", sections: ["set-schedule"] },
+  { id: "phone", title: "Phone & home", sections: ["set-phone", "set-mqtt"] },
+  { id: "app", title: "App", sections: ["set-app", "set-backups"] },
+];
+const SETUP_TAB_KEY = "glowstage.setupTab";
 
-/** A section's title: the words of its heading, without the buttons that may sit in it. */
-const sectionTitle = h3 => ([...h3.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join("").trim() || h3.textContent.trim());
+/** The sections drawn on the page, and the tabs that have at least one of them (a tab of sections this PC doesn't show is left out). */
+const setupSections = body => [...body.children].filter(el => el.tagName === "SECTION");
+function setupTabsHere(body) {
+  const ids = new Set(setupSections(body).map(sec => sec.id));
+  return SETUP_TABS.filter(t => t.sections.some(id => ids.has(id)));
+}
 
-function markIndex(id) {
-  indexNow = id;
-  for (const a of document.querySelectorAll("#set-index a")) {
-    if (a.dataset.to === id) a.setAttribute("aria-current", "location"); else a.removeAttribute("aria-current");
+/** The tab that shows: the last one chosen (kept in S, and in the browser's storage for the next start), else the first there is. */
+function setupTabNow(tabs) {
+  if (!S.setupTab) {
+    try { S.setupTab = localStorage.getItem(SETUP_TAB_KEY) || "lights"; }
+    catch (e) { S.setupTab = "lights"; }                   // (storage may be blocked: the first tab then)
+  }
+  return (tabs.find(t => t.id === S.setupTab) || tabs[0]).id;
+}
+
+/** Hides the sections of the other tabs and marks the tab that shows (no redraw: only `hidden` and the tab states). */
+function paintSetupTabs(body) {
+  const tabs = setupTabsHere(body);
+  if (!tabs.length) return;
+  const now = setupTabNow(tabs);
+  for (const sec of setupSections(body)) {
+    const own = SETUP_TABS.find(t => t.sections.includes(sec.id));
+    sec.hidden = !!own && own.id !== now;
+    if (own) { sec.setAttribute("role", "tabpanel"); sec.setAttribute("aria-labelledby", "set-tab-" + own.id); }
+  }
+  for (const b of body.querySelectorAll(".set-tabs [role=tab]")) {
+    const on = b.getAttribute("data-tab") === now;
+    b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;                              // (one stop in the row; the arrow keys move between the tabs)
   }
 }
 
-function buildIndex(body) {
-  if (indexWatch) { indexWatch.disconnect(); indexWatch = null; }
-  const sections = [...body.children].filter(el => el.tagName === "SECTION" && el.querySelector(":scope > h3"));
-  sections.forEach((sec, i) => { if (!sec.id) sec.id = "set-part-" + i; });
-  if (sections.length < 2) return;
-  const links = sections.map(sec => {
-    const title = sectionTitle(sec.querySelector(":scope > h3"));
-    return h("li", {}, h("a", { href: "#" + sec.id, "data-to": sec.id, text: title, onclick: e => {
-      e.preventDefault();
-      sec.scrollIntoView({ block: "start", behavior: smoothScroll() });
-      const head = sec.querySelector(":scope > h3");
-      head.tabIndex = -1;
-      head.focus({ preventScroll: true });
-      markIndex(sec.id);
-    } }));
-  });
-  const nav = h("nav", { class: "set-index", id: "set-index", "aria-label": "Setup sections" }, h("ul", {}, links));
-  body.prepend(nav);
-  const room = () => document.documentElement.style.setProperty("--index-h", (nav.offsetHeight + 6) + "px");      // (page pixels in, page pixels out: nothing to scale)
-  room();
-  if (!sections.some(sec => sec.id === indexNow)) indexNow = sections[0].id;
-  markIndex(indexNow);
-  if (typeof IntersectionObserver === "undefined") return;
-  // the section you are in is the one that crosses a thin line just under the index: only one section can
-  // (the gaps between them hold none, and then the last one stays marked)
-  const watch = () => {
-    if (indexWatch) indexWatch.disconnect();
-    const root = document.querySelector(".main");
-    // (offsetHeight and clientHeight are in the page's own pixels, the observer's margins and getBoundingClientRect() on the screen's:
-    //  times "Text and control size" gives the line's place on the screen)
-    const zoom = uiZoom();
-    const line = ((getComputedStyle(nav).position === "sticky" ? nav.offsetHeight : 0) + 24) * zoom;
-    const below = Math.max(0, root.clientHeight * zoom - line - 1);
+/** Shows a tab; `top` also scrolls the page to the top of its content (a click on a tab: not a jump to a row, which scrolls to the row). */
+function showSetupTab(id, top = false) {
+  if (!SETUP_TABS.some(t => t.id === id)) return false;
+  S.setupTab = id;
+  try { localStorage.setItem(SETUP_TAB_KEY, id); }
+  catch (e) { /* no storage: it stays chosen until the window closes */ }
+  const body = $("#settings-body");
+  if (body) paintSetupTabs(body);
+  const page = top && $(".main");
+  if (page) page.scrollTop = 0;
+  return true;
+}
+
+/** Switches to the tab that holds a section and gives the section (null when this PC doesn't draw it). */
+function showSetupSection(id) {
+  const own = SETUP_TABS.find(t => t.sections.includes(id));
+  if (own) showSetupTab(own.id);
+  return document.getElementById(id);
+}
+
+/** Left and Right (round the row), Home and End move between the tabs and show the one they land on. */
+function setupTabKeys(e) {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const tabs = [...e.currentTarget.querySelectorAll("[role=tab]")];
+  const at = tabs.indexOf(e.target), n = tabs.length;
+  const to = { ArrowRight: (at + 1) % n, ArrowLeft: (at - 1 + n) % n, Home: 0, End: n - 1 }[e.key];
+  if (at < 0 || to === undefined) return;
+  e.preventDefault();
+  showSetupTab(tabs[to].getAttribute("data-tab"), true);
+  tabs[to].focus();
+}
+
+function buildSetupTabs(body) {
+  const tabs = setupTabsHere(body);
+  const drawn = new Set(setupSections(body).map(sec => sec.id));
+  if (tabs.length > 1) {
+    const list = h("div", { class: "tabs set-tabs", role: "tablist", "aria-label": "Setup topics", onkeydown: setupTabKeys },
+      tabs.map(t => h("button", { type: "button", role: "tab", id: "set-tab-" + t.id, "data-tab": t.id, text: t.title,
+        "aria-controls": t.sections.filter(id => drawn.has(id)).join(" "), "aria-selected": "false", onclick: () => showSetupTab(t.id, true) })));
+    const nav = h("div", { class: "set-tabbar", id: "set-tabbar" }, list);
+    body.prepend(nav);
+    // (page pixels in, page pixels out: nothing to scale) the space a jump leaves under the bar
+    const room = () => document.documentElement.style.setProperty("--index-h", (nav.offsetHeight + 6) + "px");
     room();
-    indexWatch = new IntersectionObserver(entries => {
-      let here = entries.filter(en => en.isIntersecting).map(en => en.target)[0];
-      if (!here) {                                       // (the line is between two sections, or above the first: the last one that began above it)
-        const top = root.getBoundingClientRect().top + line;
-        here = sections.filter(sec => sec.getBoundingClientRect().top <= top).pop() || sections[0];
-      }
-      markIndex(here.id);
-    }, { root, rootMargin: `-${line}px 0px -${below}px 0px`, threshold: 0 });
-    for (const sec of sections) indexWatch.observe(sec);
-  };
-  watch();
-  if (!buildIndex.sized) {                               // (a window of another height or width draws the line elsewhere)
-    buildIndex.sized = true;
-    let later = 0;
-    window.addEventListener("resize", () => { clearTimeout(later); later = setTimeout(() => buildIndex.again && buildIndex.again(), 150); });
+    if (!buildSetupTabs.sized) {                           // (a window of another width or zoom wraps the bar differently)
+      buildSetupTabs.sized = true;
+      let later = 0;
+      window.addEventListener("resize", () => { clearTimeout(later); later = setTimeout(() => buildSetupTabs.again && buildSetupTabs.again(), 150); });
+    }
+    buildSetupTabs.again = room;
   }
-  buildIndex.again = watch;
+  paintSetupTabs(body);
 }
 
 /** "Leave this light alone": for a lamp you use yourself. All lights, groups, presets and everything automatic skip it. */
@@ -311,8 +351,7 @@ function lightsSection() {
           if (!r || r.ok === false) toast((r && r.error) || "Couldn't change that", true);
           S.settingsSig = ""; refresh(true); } })) : null;
     const segHint = firstOfWled ? h("p", { class: "hint", style: "font-size: 12px",
-      text: d.segments ? "Each segment of this WLED is a light of its own, with its own color, brightness and place. Switch this off to make it one light again."
-        : "Gives each segment you set up in WLED its own color, brightness, effect and place on the stage. Off: the whole WLED is one light." }) : null;
+      text: d.segments ? "Each segment is a light of its own." : "Off: the whole WLED is one light." }) : null;
     return h("div", { class: "dev-row" },
       h("div", { class: "dev-line" }, h("span", { class: dotClass, role: "img", "aria-label": dotWord, title: dotWord }), name, placeTape(d)),
       h("div", { class: "dev-sub", text: sub }),
@@ -322,9 +361,9 @@ function lightsSection() {
     h("h3", {}, "Lights", h("span", { class: "section-tools" },
       h("button", { class: "btn", type: "button", text: "Search now",
         onclick: async () => { if (await callDone("search")) toast("Looking for lights on your network…"); } }))),
-    h("p", { class: "hint", text: "Everything Glowstage found, in your PC and on your network. Rename lights, hide ones you don't use, set up fan LED counts." }),
+    h("p", { class: "hint", text: "Everything Glowstage found, in your PC and on your network." }),
     rows.length ? groupsPart() : null,
-    rows.length ? rows : h("p", { class: "hint", text: "No lights found yet. Check that they are on and on the same Wi-Fi or network as this PC, then press Search now. A light that doesn't show up can be added by its IP address below." }),
+    rows.length ? rows : h("p", { class: "hint", text: "No lights found yet. Check that they are on and on the same Wi-Fi or network as this PC, then press Search now." }),
     h("label", { class: "toggle-row", style: "margin-top:12px" }, h("span", { text: "When a light changes to a new color or preset" }),
       h("select", { "aria-label": "How lights change", onchange: async e => {
           const r = await callRaw("set_setting", "glide", e.target.value);
@@ -332,11 +371,13 @@ function lightsSection() {
           S.settingsSig = ""; refresh(true); } },
         [["instant", "Change at once"], ["smooth", "Glide (a third of a second)"], ["slow", "Fade slowly (two seconds)"]]
           .map(([v, t]) => h("option", { value: v, text: t, selected: v === (S.data.settings.glide || "smooth") })))),
-    h("p", { class: "hint", text: "Dragging a slider or the color wheel always follows your hand at once, and effects move by themselves. Some lights (Govee, WiZ, Elgato, Magic Home, Twinkly) change at once whatever you pick." }),
     h("label", { class: "toggle-row", "data-find": "white_leds" }, h("span", { text: "Use the white LEDs of lights that have them" }),
       h("input", { type: "checkbox", checked: S.data.settings.white_leds !== false,
         onchange: async e => { await call("set_setting", "white_leds", e.target.checked); S.settingsSig = ""; refresh(true); } })),
-    h("p", { class: "hint", text: "Warm white, Reading, Follow the sun and other whites are made by the white LEDs of Hue, LIFX, WiZ, Govee, Yeelight, Nanoleaf and Shelly RGBW lights: brighter and cleaner than a white mixed from red, green and blue. Any other color is sent as before. Switch this off if you prefer the mixed white." }));
+    moreInfo("lights",
+      "Rename a light in its row, hide the ones you don't use, and set the LED count of a fan channel under LEDs per channel. A light that doesn't show up can be added by its IP address under Add a light.",
+      "Dragging a slider or the color wheel always follows your hand at once, and effects move by themselves. Some lights (Govee, WiZ, Elgato, Magic Home, Twinkly) change at once whatever you pick.",
+      "Warm white, Reading, Follow the sun and other whites are made by the white LEDs of Hue, LIFX, WiZ, Govee, Yeelight, Nanoleaf and Shelly RGBW lights: brighter and cleaner than a white mixed from red, green and blue. Any other color is sent as before. Switch the white LEDs off if you prefer the mixed white."));
 }
 
 /* ---- your own groups: "Desk", "Bed", "Living room"... Home, the phone, the tray and links use them ---- */
@@ -363,8 +404,8 @@ function groupsPart() {
   return h("section", { class: "your-groups" },
     h("h4", {}, "Your groups", h("span", { class: "count", text: groups.length || "" })),
     h("p", { class: "hint", text: groups.length
-      ? "Each group has its own card on Home, a row on your phone and a place in the tray menu. A light can be in more than one."
-      : "Put lights together under your own name, like Desk or Bed, to switch them with one button. A light can be in more than one group." }),
+      ? "Each group has a card on Home, a row on your phone and a place in the tray menu."
+      : "Put lights together under a name like Desk or Bed to switch them with one button." }),
     rows,
     h("div", { class: "form-actions" },
       h("button", { class: "btn", type: "button", text: "Make a group", disabled: groups.length >= MAX_GROUPS, onclick: () => openGroupDialog(null) }),
@@ -454,8 +495,8 @@ function touchBlock(d) {
   return h("div", { class: "touch-block", role: "group", "aria-label": `Touch actions of ${d.name}`, "data-find": "nanoleaf_touch" },
     h("label", { class: "toggle-row" }, h("span", { text: "Touch actions (beta)" }), toggle),
     h("p", { class: "hint", style: "font-size: 12px",
-      text: t.on ? "Touch the panels to do something. With a double tap set, a single tap waits a moment to see if a second one follows."
-        : "Let a tap, a double tap or a swipe on the panels switch lights, change presets and more. Needs panels that feel touch (Shapes, Canvas, Lines, Elements)." }),
+      text: t.on ? "With a double tap set, a single tap waits a moment to see if a second one follows."
+        : "Needs panels that feel touch (Shapes, Canvas, Lines, Elements)." }),
     t.on ? rows : null);
 }
 
@@ -633,7 +674,7 @@ function hubsSection() {
   });
   return h("section", { class: "set-section", id: "set-hubs" },
     h("h3", { text: "Bridges and hubs" }),
-    h("p", { class: "hint", text: "One bridge can run many lights: a Hue bridge, Home Assistant, a DMX universe, a WLED with its segments as lights." }),
+    h("p", { class: "hint", text: "Each bridge or hub runs several lights." }),
     rows);
 }
 
@@ -673,10 +714,10 @@ function addSection() {
   });
   return h("section", { class: "set-section", id: "add-section" },
     h("h3", { text: "Add a light" }),
-    h("p", { class: "hint", text: "Most lights show up on their own. If yours doesn't, pick its brand and fill in where it is." }),
+    h("p", { class: "hint", text: "Most lights show up on their own. If yours doesn't, pick its brand and say where it is." }),
     h("div", { class: "form-grid" }, h("span", { text: "Brand" }), kind, inputs.flat()),
     dr && dr.beta ? h("p", { class: "hint", style: "margin-top:8px; font-size:12px",
-      text: `${dr.title} support is new. If something doesn't work, please open an issue on the project page.` }) : null,
+      text: `${dr.title} support is new: if something doesn't work, open an issue on the project page.` }) : null,
     dr && dr.pairing ? h("div", { class: "pairing", text: dr.pairing }) : null,
     h("div", { class: "form-actions" }, add));
 }
@@ -699,8 +740,8 @@ function openrgbSection() {
     installBlock(o),
     o.path ? h("p", { class: "hint", style: "margin-bottom:12px",
       text: o.pawnio
-        ? "Memory (RAM) and some motherboard lighting only appear when OpenRGB runs as administrator."
-        : "Memory (RAM) lighting needs the PawnIO driver (pawnio.eu) and OpenRGB running as administrator." }) : null,
+        ? "Memory (RAM) and some motherboard lighting need OpenRGB as administrator."
+        : "Memory (RAM) lighting needs the PawnIO driver (pawnio.eu) and OpenRGB as administrator." }) : null,
     o.path ? h("div", { class: "dev-actions", style: "padding-left:0" },
       h("button", { class: "btn btn-primary", type: "button", text: "Restart as administrator", onclick: restart(true) }),
       h("button", { class: "btn", type: "button", text: "Restart normally", onclick: restart(false) }),
@@ -723,17 +764,20 @@ function razerSection() {
   const ok = r.status === "connected";
   return h("section", { class: "set-section", id: "set-razer" },
     h("h3", { text: "Razer devices (Synapse, beta)" }),
-    h("p", { class: "hint", text: "Razer Synapse holds Razer keyboards, mice, headsets and mouse mats, so OpenRGB can't reach them. With this on, Glowstage lights them through Synapse's Chroma SDK. While it runs, Synapse's own lighting for these devices pauses. Switch it off, or quit Glowstage, and Synapse takes them back. It needs Razer Synapse running with its Chroma Connect module." }),
+    h("p", { class: "hint", text: "Lights your Razer devices through Synapse's Chroma SDK. Synapse's own lighting for them pauses while this is on." }),
     h("label", { class: "toggle-row" }, h("span", { text: "Light my Razer devices through Synapse" }),
       h("input", { type: "checkbox", checked: !!r.on, "aria-label": "Light my Razer devices through Synapse",
         onchange: e => save(e.target.checked, r.types || []) })),
     r.on ? h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (ok ? " is-on" : " is-warn") }),
       h("span", { class: "muted", text: ok ? `${r.text} · ${r.lights} of ${(r.types || []).length} answering` : (r.text || "Starting...") })) : null,
-    h("p", { class: "hint", style: "margin-top:10px", text: "Synapse can't say which devices are connected: tick the ones you have." }),
-    h("div", { class: "check-list", role: "group", "aria-label": "Razer devices you have" },
+    r.on ? h("p", { class: "hint", style: "margin-top:10px", text: "Tick the devices you have." }) : null,
+    r.on ? h("div", { class: "check-list", role: "group", "aria-label": "Razer devices you have" },
       (r.kinds || []).map(k => h("label", { class: "check-row" }, h("span", { text: k.name.replace(/^Razer /, "") }),
         h("input", { type: "checkbox", checked: (r.types || []).includes(k.id), "aria-label": k.name,
-          onchange: e => toggleType(k.id, e.target.checked) })))));
+          onchange: e => toggleType(k.id, e.target.checked) })))) : null,
+    moreInfo("razer",
+      "Razer Synapse holds Razer keyboards, mice, headsets and mouse mats, so OpenRGB can't reach them. Glowstage lights them through Synapse's Chroma SDK instead, which needs Razer Synapse running with its Chroma Connect module.",
+      "Switch it off, or quit Glowstage, and Synapse takes the devices back. Synapse can't say which devices are connected, so you tick the ones you have."));
 }
 
 /* SteelSeries keyboards, mice and headsets through SteelSeries GG (devices/steelseries.py). Off until
@@ -754,15 +798,14 @@ function steelseriesSection() {
     h("h3", { text: "SteelSeries devices (beta)" }),
     s.on ? h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (s.status === "connected" ? " is-on" : " is-warn") }), s.message || s.status) : null,
     h("p", { class: "hint", style: "margin-bottom:12px",
-      text: "When SteelSeries GG is running it holds your SteelSeries keyboard, mouse and headset, and OpenRGB can't reach them. Glowstage can talk to GG instead, through the lighting connection SteelSeries made for apps like this. It only talks to GG on this PC." }),
+      text: "Lights your SteelSeries devices through GG. Glowstage's colors replace GG's own on the devices you tick." }),
     h("label", { class: "toggle-row" }, h("span", { text: "Light my SteelSeries devices through GG" }),
       h("input", { type: "checkbox", checked: !!s.on, "aria-label": "Light my SteelSeries devices through GG",
         onchange: e => save(e.target.checked, s.types) })),
     s.on ? h("div", {}, ticks) : null,
-    h("p", { class: "hint", style: "font-size:12px;margin-top:8px",
-      text: "While this is on, Glowstage's colors and effects replace GG's own on the devices you tick. Switch it off and GG's lighting comes back. Mice and headsets with two zones can't be told apart, so with the headset ticked it gets them." }),
-    h("p", { class: "hint", style: "font-size:12px",
-      text: "SteelSeries support is new. If something doesn't work, please open an issue on the project page." }));
+    moreInfo("steelseries",
+      "When SteelSeries GG is running it holds your SteelSeries keyboard, mouse and headset, and OpenRGB can't reach them. Glowstage talks to GG instead, through the lighting connection SteelSeries made for apps like this. It only talks to GG on this PC.",
+      "Switch it off and GG's lighting comes back. Mice and headsets with two zones can't be told apart, so with the headset ticked it gets them. SteelSeries support is new: if something doesn't work, open an issue on the project page."));
 }
 
 /* "Get OpenRGB": only when it isn't on this PC yet, or while it's being fetched. */
@@ -772,7 +815,7 @@ function installBlock(o) {
   if (o.path && !busy && inst.state !== "failed") return null;
   return h("div", { class: "install" },
     h("p", { class: "hint", style: "margin-bottom:10px",
-      text: "OpenRGB runs the RGB inside your PC: motherboard, memory, fans, coolers, mouse and keyboard. Glowstage gets the official portable version from its makers (codeberg.org/OpenRGB, free and open source) and keeps it in its own folder." }),
+      text: "OpenRGB runs the RGB inside your PC. Glowstage gets the official portable version (codeberg.org/OpenRGB, free and open source) and keeps it in its own folder." }),
     busy ? h("div", { class: "progress" }, h("span", { style: `width:${Math.round((inst.progress || 0) * 100)}%` })) : null,
     inst.message && inst.state !== "idle" ? h("p", { class: "hint", style: "font-size:12px", text: inst.message }) : null,
     busy ? null : h("div", { class: "form-actions", style: "margin:0 0 10px" },
@@ -795,25 +838,53 @@ function genreSection() {
     h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (on ? " is-on" : "") }),
       on ? "Enhanced · knows 400 music styles" : "Built in · knows about 50 broad genres"),
     h("p", { class: "hint", style: "margin-bottom:10px", text: on
-      ? "The light show picks its style from 400 music styles, like deep house, tech house, tribal house, trap and reggaeton. It runs on this PC, offline."
-      : "The built-in AI often hears afro, melodic and tech house as jazz or folk, so those songs get a soft show without drops. The enhanced AI knows the 400 styles record shops file music under, like deep house, tech house, trap and reggaeton, and gets the style right far more often." }),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px",
-      text: `${g.name} by the ${g.maker}, free for non-commercial use (${g.license}).`
-        + (on ? "" : ` Glowstage gets it from its makers (essentia.upf.edu, ${g.mb} MB) and checks it before using it.`) }),
+      ? "The light show picks its style from 400 music styles, on this PC, offline."
+      : "The enhanced AI knows 400 music styles and gets house, trap and reggaeton right far more often." }),
     busy ? h("div", { class: "progress" }, h("span", { style: `width:${Math.round((g.progress || 0) * 100)}%` })) : null,
     g.message && g.state !== "idle" && !(on && g.state === "done") ? h("p", { class: "hint", style: "font-size:12px", text: g.message }) : null,
     h("div", { class: "form-actions", style: "margin:0" },
       !on && !busy ? h("button", { class: "btn btn-primary", type: "button",
         text: g.state === "failed" ? "Try again" : `Get the enhanced genre AI · ${g.mb} MB`,
         onclick: async () => { await call("genre_ai_install"); refresh(true); } }) : null,
-      on ? quiet("Remove", async () => { if (await callDone("genre_ai_remove")) toast("Back to the built-in genre AI"); refresh(true); }) : null,
-      quiet("License", () => call("open_link", g.licenseUrl)),
-      quiet("About the model", () => call("open_link", g.aboutUrl))));
+      on ? quiet("Remove", async () => { if (await callDone("genre_ai_remove")) toast("Back to the built-in genre AI"); refresh(true); }) : null),
+    moreInfo("genre",
+      "The built-in AI often hears afro, melodic and tech house as jazz or folk, so those songs get a soft show without drops. The enhanced one knows the 400 styles record shops file music under, like deep house, tech house, tribal house, trap and reggaeton.",
+      `${g.name} by the ${g.maker}, free for non-commercial use (${g.license}).`
+        + (on ? " It runs on this PC, offline." : ` Glowstage gets it from its makers (essentia.upf.edu, ${g.mb} MB) and checks it before using it.`),
+      h("div", { class: "form-actions", style: "margin:8px 0 0" },
+        quiet("License", () => call("open_link", g.licenseUrl)),
+        quiet("About the model", () => call("open_link", g.aboutUrl)))));
 }
 
 /* Schedule: a preset, on, off or the light show at set times on chosen days. */
 const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+/* Setup → Games: every game is one row of the same shape: its name and status, one short line of what the lights do, and its main control
+   on the right. How it works for that game (the game's data, what changes on the PC, safety) is folded under it; `extra` is for settings
+   that only matter while the game is on or connected. */
+function gameCard(find, name, lit, status, line, control, extra, ...info) {
+  return h("div", { class: "league-card game-card", "data-find": find },
+    h("div", { class: "game-row" },
+      h("div", { class: "game-main" },
+        h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (lit ? " is-on" : "") }), h("strong", { text: name }), h("span", { class: "muted", text: " · " + status })),
+        h("p", { class: "hint game-line", text: line })),
+      h("div", { class: "game-control" }, control)),
+    extra,
+    moreInfo(find, ...info));
+}
+
+/** The switch of a game that needs nothing on the PC (League, Elite, racing, War Thunder). */
+function gameSwitch(label, on, onchange) {
+  return h("input", { type: "checkbox", checked: !!on, "aria-label": label, onchange });
+}
+
+/** Connect or Disconnect, for the games that put a file on the PC (CS2, Dota 2, Rocket League). */
+function gameConnect(g, connect, disconnect) {
+  return g.connected
+    ? h("button", { class: "btn btn-quiet", type: "button", text: "Disconnect", onclick: disconnect })
+    : h("button", { class: "btn btn-primary", type: "button", text: "Connect", disabled: !g.found, onclick: connect });
+}
+
 function gamesSection() {
   const c = ((S.data.games || {}).cs2) || {};
   const status = !c.found ? "Not found on this PC"
@@ -823,16 +894,14 @@ function gamesSection() {
     : "Connected · starts when you open CS2";
   return h("section", { class: "set-section", id: "set-games" },
     h("h3", { text: "Games" }),
-    h("div", { class: "status-line", "data-find": "game-cs2" }, h("span", { class: "dev-dot" + (c.connected ? " is-on" : "") }), h("strong", { text: "Counter-Strike 2" }), h("span", { class: "muted", text: " · " + status })),
-    h("p", { class: "hint", style: "margin-bottom:10px", text: "While you play, your room plays along: your team's color, your health across the lights, white when you're flashed, the bomb blinking ever faster, a flash for every kill. When you leave the match your own look comes back." }),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: c.connected
-      ? "CS2 sends its state to Glowstage on this PC through Valve's own game state integration. If CS2 was already running when you connected, restart it once."
-      : "Uses Valve's own game state integration, the way RGB makers and stream overlays do: the game sends what happens, nothing reads or changes the game, so it's safe for VAC. Connecting puts one small file in CS2's cfg folder." }),
-    h("div", { class: "form-actions", style: "margin:0" },
-      !c.connected ? h("button", { class: "btn btn-primary", type: "button", text: "Connect", disabled: !c.found,
-        onclick: async () => { if (await call("games_connect") !== undefined) toast("Connected: start CS2 and play"); refresh(true); } }) : null,
-      c.connected ? h("button", { class: "btn btn-quiet", type: "button", text: "Disconnect",
-        onclick: async () => { if (await callDone("games_disconnect")) toast("CS2 is disconnected"); refresh(true); } }) : null),
+    gameCard("game-cs2", "Counter-Strike 2", c.connected, status, "Your team's color, health, flashes, the bomb and every kill.",
+      gameConnect(c,
+        async () => { if (await call("games_connect") !== undefined) toast("Connected: start CS2 and play"); refresh(true); },
+        async () => { if (await callDone("games_disconnect")) toast("CS2 is disconnected"); refresh(true); }),
+      null,
+      "Your team's color, your health across the lights, white when you're flashed, the bomb blinking ever faster, a flash for every kill. When you leave the match your own look comes back.",
+      "Uses Valve's own game state integration, the way RGB makers and stream overlays do: the game sends what happens to Glowstage on this PC, and nothing reads or changes the game, so it's safe for VAC.",
+      "Connecting puts one small file in CS2's cfg folder. If CS2 was already running when you connected, restart it once."),
     leagueCard(), dotaCard(), rocketLeagueCard(), racingCard(), eliteCard(), warThunderCard());
 }
 
@@ -842,18 +911,16 @@ function leagueCard() {
   const status = !l.on ? "Off"
     : l.inMatch ? `In a match now · ${l.team === "ORDER" ? "blue side" : l.team === "CHAOS" ? "red side" : "playing along"}`
     : "On · starts when a match begins";
-  return h("div", { class: "league-card", style: "margin-top:22px", "data-find": "game-lol" },
-    h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (l.on ? " is-on" : "") }), h("strong", { text: "League of Legends" }), h("span", { class: "muted", text: " · " + status })),
-    h("p", { class: "hint", style: "margin-bottom:10px", text: "While you play, your room plays along: your side's color, your health across the lights, grey while you wait to respawn, a flash for your kills, your team's dragons, the baron and the herald, and gold when you win." }),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: "Uses Riot's own Live Client Data API: while you play, the game tells Glowstage on this PC your health and what happens in the match. Nothing reads or changes the game." }),
-    h("label", { class: "toggle-row" }, h("span", { text: "Play along with League of Legends" }),
-      h("input", { type: "checkbox", checked: !!l.on, "aria-label": "Play along with League of Legends",
-        onchange: async e => {
-          const on = e.target.checked;
-          if (await call("games_lol", on) !== undefined) toast(on ? "On: start a match and play" : "League of Legends is off");
-          S.settingsSig = "";
-          refresh(true);
-        } })));
+  return gameCard("game-lol", "League of Legends", l.on, status, "Your side's color, health, kills, objectives and the win.",
+    gameSwitch("Play along with League of Legends", l.on, async e => {
+      const on = e.target.checked;
+      if (await call("games_lol", on) !== undefined) toast(on ? "On: start a match and play" : "League of Legends is off");
+      S.settingsSig = "";
+      refresh(true);
+    }),
+    null,
+    "Your side's color, your health across the lights, grey while you wait to respawn, a flash for your kills, your team's dragons, the baron and the herald, and gold when you win.",
+    "Nothing to install. It uses Riot's own Live Client Data API: while you play, the game tells Glowstage on this PC your health and what happens in the match. Nothing reads or changes the game.");
 }
 
 /* Setup → Games: Dota 2. Valve's game state integration, like CS2: one small file in Dota's cfg folder, plus a Steam launch option the person adds. */
@@ -864,16 +931,14 @@ function dotaCard() {
     : d.inMatch ? `Playing along · ${d.team === "radiant" ? "Radiant" : d.team === "dire" ? "Dire" : "in a match"}`
     : d.receiving ? "Connected · waiting for a match"
     : "Connected · starts when you open Dota 2";
-  return h("div", { class: "league-card", style: "margin-top:22px", "data-find": "game-dota" },
-    h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (d.connected ? " is-on" : "") }), h("strong", { text: "Dota 2" }), h("span", { class: "muted", text: " · " + status })),
-    h("p", { class: "hint", style: "margin-bottom:10px", text: "While you play, your room plays along: your side's color, the day and night of the map, your health across the lights, grey while you wait to respawn, a flash for your kills and for Roshan, and gold when you win." }),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: "Uses Valve's own game state integration, like for CS2: the game sends what happens, nothing reads or changes the game. Connecting puts one small file in Dota 2's cfg folder." }),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: "Dota 2 only sends once you add one launch option: in Steam, right-click Dota 2, choose Properties, and under Launch options type -gamestateintegration. Glowstage doesn't change Steam for you. Restart Dota 2 after that." }),
-    h("div", { class: "form-actions", style: "margin:0" },
-      !d.connected ? h("button", { class: "btn btn-primary", type: "button", text: "Connect", disabled: !d.found,
-        onclick: async () => { if (await call("games_dota_connect") !== undefined) toast("Connected: add the launch option, then start Dota 2"); refresh(true); } }) : null,
-      d.connected ? h("button", { class: "btn btn-quiet", type: "button", text: "Disconnect",
-        onclick: async () => { if (await callDone("games_dota_disconnect")) toast("Dota 2 is disconnected"); refresh(true); } }) : null));
+  return gameCard("game-dota", "Dota 2", d.connected, status, "Your side's color, day and night, health, kills, Roshan and the win.",
+    gameConnect(d,
+      async () => { if (await call("games_dota_connect") !== undefined) toast("Connected: add the launch option, then start Dota 2"); refresh(true); },
+      async () => { if (await callDone("games_dota_disconnect")) toast("Dota 2 is disconnected"); refresh(true); }),
+    d.connected && !d.receiving && !d.inMatch ? h("p", { class: "hint game-note", text: "Still to do: add the launch option -gamestateintegration in Steam, then restart Dota 2." }) : null,
+    "Your side's color, the day and night of the map, your health across the lights, grey while you wait to respawn, a flash for your kills and for Roshan, and gold when you win.",
+    "Uses Valve's own game state integration, like for CS2: the game sends what happens, nothing reads or changes the game. Connecting puts one small file in Dota 2's cfg folder.",
+    "Dota 2 only sends once you add one launch option: in Steam, right-click Dota 2, choose Properties, and under Launch options type -gamestateintegration. Glowstage doesn't change Steam for you. Restart Dota 2 after that.");
 }
 
 /* Setup → Games: Rocket League. Psyonix's Stats API, switched on in one line of the game's own ini file (rocket_league.py); the game then sends what happens to this PC. */
@@ -884,17 +949,14 @@ function rocketLeagueCard() {
     : r.inMatch ? `Playing along · ${r.team === "blue" ? "blue team" : r.team === "orange" ? "orange team" : "in a match"}`
     : r.receiving ? "Connected · waiting for the match"
     : "Connected · starts when a match begins";
-  return h("div", { class: "league-card", style: "margin-top:22px", "data-find": "game-rl" },
-    h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (r.connected ? " is-on" : "") }), h("strong", { text: "Rocket League" }), h("span", { class: "muted", text: " · " + status })),
-    h("p", { class: "hint", style: "margin-bottom:10px", text: "While you play, your room plays along: your team's color, your boost as a bar across the lights, a ripple while you're supersonic, a sweep when your team scores, a flash for your saves and demolitions, grey while your car is demolished, a slow pulse in overtime, and your color when you win." }),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: r.connected
-      ? "Restart Rocket League if it's open, so it reads its settings file again. The lights follow the car your camera follows: when you watch someone else, they play along with that player."
-      : "Uses Psyonix's own Stats API, the one stream overlays use: the game tells this PC what happens, nothing reads the game's memory. Connecting changes one line in one file of the game (PacketSendRate in TAGame/Config/DefaultStatsAPI.ini), and disconnecting puts it back." }),
-    h("div", { class: "form-actions", style: "margin:0" },
-      !r.connected ? h("button", { class: "btn btn-primary", type: "button", text: "Connect", disabled: !r.found,
-        onclick: async () => { if (await call("games_rl_connect") !== undefined) toast("Connected: restart Rocket League if it's open, then play"); refresh(true); } }) : null,
-      r.connected ? h("button", { class: "btn btn-quiet", type: "button", text: "Disconnect",
-        onclick: async () => { if (await callDone("games_rl_disconnect")) toast("Rocket League is disconnected: restart it if it's open"); refresh(true); } }) : null));
+  return gameCard("game-rl", "Rocket League", r.connected, status, "Your team's color, boost, goals, saves and the win.",
+    gameConnect(r,
+      async () => { if (await call("games_rl_connect") !== undefined) toast("Connected: restart Rocket League if it's open, then play"); refresh(true); },
+      async () => { if (await callDone("games_rl_disconnect")) toast("Rocket League is disconnected: restart it if it's open"); refresh(true); }),
+    null,
+    "Your team's color, your boost as a bar across the lights, a ripple while you're supersonic, a sweep when your team scores, a flash for your saves and demolitions, grey while your car is demolished, a slow pulse in overtime, and your color when you win. The lights follow the car your camera follows: when you watch someone else, they play along with that player.",
+    "Uses Psyonix's own Stats API, the one stream overlays use: the game tells this PC what happens, nothing reads the game's memory.",
+    "Connecting changes one line in one file of the game (PacketSendRate in TAGame/Config/DefaultStatsAPI.ini), and disconnecting puts it back. Restart Rocket League if it's open, so it reads its settings file again.");
 }
 
 /* Setup → Games: Elite Dangerous. Nothing to set up: the game writes Status.json and its journal into Saved Games on its own, and Glowstage only reads them while the game runs (elite.py). */
@@ -903,13 +965,11 @@ function eliteCard() {
   const status = !e.on ? "Off"
     : e.running ? `Playing along${e.where ? " · " + e.where : ""}`
     : "Starts when you open the game";
-  return h("div", { class: "league-card", style: "margin-top:22px", "data-find": "game-elite" },
-    h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (e.on && e.running ? " is-on" : "") }), h("strong", { text: "Elite Dangerous" }), h("span", { class: "muted", text: " · " + status })),
-    h("p", { class: "hint", style: "margin-bottom:10px", text: "While you fly, your room plays along: the dim orange of your cockpit, redder with your hardpoints out, deep blue in supercruise and warm white when you're docked. A blue swell as the drive charges and streaks of light across the room for a hyperspace jump. A red flash when your shields go down, a gold one for a kill, and slow pulses for overheating, low fuel and danger. Everything goes dark when your ship is destroyed." }),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: "Elite Dangerous needs nothing set up. Glowstage only reads the files the game writes itself, in Saved Games, and only while the game runs. It never changes the game or its files." }),
-    h("label", { class: "toggle-row" }, h("span", { text: "Play along with Elite Dangerous" }),
-      h("input", { type: "checkbox", checked: !!e.on, "aria-label": "Play along with Elite Dangerous",
-        onchange: async ev => { await call("games_elite", ev.target.checked); S.settingsSig = ""; refresh(true); } })));
+  return gameCard("game-elite", "Elite Dangerous", e.on && e.running, status, "Cockpit glow, drive charge, jumps, shield and danger warnings.",
+    gameSwitch("Play along with Elite Dangerous", e.on, async ev => { await call("games_elite", ev.target.checked); S.settingsSig = ""; refresh(true); }),
+    null,
+    "The dim orange of your cockpit, redder with your hardpoints out, deep blue in supercruise and warm white when you're docked. A blue swell as the drive charges and streaks of light across the room for a hyperspace jump. A red flash when your shields go down, a gold one for a kill, and slow pulses for overheating, low fuel and danger. Everything goes dark when your ship is destroyed.",
+    "Elite Dangerous needs nothing set up. Glowstage only reads the files the game writes itself, in Saved Games, and only while the game runs. It never changes the game or its files.");
 }
 
 /* Setup → Games: racing games (racing.py, simracing.py). Forza, the F1 and DiRT games, BeamNG.drive and Live for Speed send their telemetry as UDP to an address typed into the game's own settings; this listens on this PC only. iRacing, Assetto Corsa, Automobilista 2 and Project CARS publish theirs in shared memory, read-only. Gran Turismo 7 sends its own to this PC once Glowstage asks the console for it. All of it only while the switch is on. */
@@ -937,29 +997,30 @@ function racingCard() {
     style: "width:90px", "aria-label": "OutGauge port", onchange: () => apply(st.on, forza.value, f1.value, gauge.value, gt7.value) });
   const gt7 = h("input", { class: "text-input mono", type: "text", inputmode: "decimal", maxlength: 15, value: r.gt7Address || "", placeholder: "192.168.1.20",
     style: "width:130px", "aria-label": "Your PlayStation's address", onchange: () => apply(st.on, forza.value, f1.value, gauge.value, gt7.value) });
-  return h("div", { class: "league-card", style: "margin-top:22px", "data-find": "game-racing" },
-    h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (r.on && !r.problem ? " is-on" : "") }), h("strong", { text: "Racing games" }), h("span", { class: "muted", text: " · " + status })),
-    h("p", { class: "hint", style: "margin-bottom:10px", text: "While you race, your lights are the rev lights of a real wheel: the revs fill the stage from left to right in "
-      + ((S.data.settings || {}).colorblind_signals ? "blue, yellow and orange" : "green, yellow and red") + ", and pulse blue at the limiter. In the F1 games the start lights come on, a yellow flag or the safety car shows as an amber band, DRS as "
-      + ((S.data.settings || {}).colorblind_signals ? "an ice white" : "a green") + " edge, your fastest lap as a purple sweep and the chequered flag as a slow black and white checker." }),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: "Works with Forza, the F1 games, BeamNG.drive, Live for Speed, DiRT Rally, DiRT 4, GRID, iRacing, Assetto Corsa, Assetto Corsa Competizione, Automobilista 2, Project CARS 2 and 3, and Gran Turismo 7. Uses the telemetry these games share on purpose: the game tells this PC how the car is doing. Nothing reads or changes the game, and Glowstage only listens while this is on." }),
-    h("label", { class: "toggle-row" }, h("span", { text: "Play along with racing games" }),
-      h("input", { type: "checkbox", checked: !!r.on, "aria-label": "Play along with racing games",
-        onchange: e => apply(e.target.checked, forza.value, f1.value, gauge.value, gt7.value) })),
+  const cb = !!(S.data.settings || {}).colorblind_signals;
+  const step = (game, text) => h("p", { class: "hint", style: "font-size:12px", text: `${game}: ${text}` });
+  // (the ports and each game's steps are one fold that is always there, so a jump to the PlayStation's address can open it)
+  const setup = foldable("game-racing-setup", "Ports and setup for each game",
+    h("p", { class: "hint", style: "font-size:12px", text: "Works with Forza, the F1 games, BeamNG.drive, Live for Speed, DiRT Rally, DiRT 4, GRID, iRacing, Assetto Corsa, Assetto Corsa Competizione, Automobilista 2, Project CARS 2 and 3, and Gran Turismo 7." }),
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Forza port" }), forza),
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "F1 and DiRT port" }), f1),
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "OutGauge port" }), gauge),
     h("div", { class: "toggle-row", style: "cursor:default", "data-find": "game-gt7" }, h("span", { text: "Your PlayStation's address" }), gt7),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "Forza: in Settings, open HUD and Gameplay (Gameplay and HUD in Motorsport 7), scroll down to Data out and set it to On, the IP address to 127.0.0.1 and the port to the number above. Forza Motorsport 7, Motorsport and Horizon 4 and 5 work." }),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "F1 23 and F1 24: in Settings, open Telemetry settings and set UDP telemetry to On, the IP address to 127.0.0.1, the port to the number above (the game's own is 20777) and the UDP format to 2023 or 2024. F1 25 works too, with its format set to 2025." }),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "BeamNG.drive: in Options, open Other, scroll to OutGauge and turn on Enable OutGauge, set the IP address to 127.0.0.1 and the port to the OutGauge number above (the game's own is 4444). The lights flash at the limiter when the car's shift light does, and the top of the bar is learned from the highest revs you reach in each car." }),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "Live for Speed: open cfg.txt in the LFS folder and set OutGauge Mode to 1, OutGauge IP to 127.0.0.1 and OutGauge Port to the OutGauge number above. LFS only reads cfg.txt when it starts, so restart it. It works the same way as BeamNG.drive." }),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "DiRT Rally 2.0, DiRT Rally, DiRT 4 and GRID: close the game, then open hardware_settings_config.xml (in the hardwaresettings folder of the game under Documents, My Games) and in the udp line set enabled to true, extradata to 3, ip to 127.0.0.1 and port to the F1 and DiRT number above (20777 is the game's own). Edit the file yourself: Glowstage never changes game files." }),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "iRacing: nothing to set up. Start the sim and drive, and the lights follow the shift lights of your car (a yellow flag shows as the amber band and the chequered flag as the checker)." }),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "Assetto Corsa and Assetto Corsa Competizione: nothing to set up either. Start a session and drive: the revs follow your car's limit, and a yellow or chequered flag shows as in the other games." }),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "Automobilista 2, Project CARS 2 and 3: switch it on once in the game, under Options, System, Shared Memory, and pick Project CARS 2. Then drive: the lights follow your revs while you're on the track, not in the menus." }),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: "Gran Turismo 7: type your PlayStation's address above (on a PS5: Settings, Network, Connection Status) and keep the console on the same network as this PC. Glowstage asks it for the game's telemetry, and nothing is sent anywhere else. The first time, Windows Firewall may ask if Glowstage may use the network: say yes." }),
-    h("p", { class: "hint", style: "font-size:12px", text: "These games send only while you drive. If the status says a port is busy, another program is using it: pick another number here and in the game." }));
+    h("p", { class: "hint", style: "font-size:12px", text: "If the status says a port is busy, another program is using it: pick another number here and in the game." }),
+    step("Forza", "in Settings, open HUD and Gameplay (Gameplay and HUD in Motorsport 7), scroll down to Data out and set it to On, the IP address to 127.0.0.1 and the port to the number above. Forza Motorsport 7, Motorsport and Horizon 4 and 5 work."),
+    step("F1 23 and F1 24", "in Settings, open Telemetry settings and set UDP telemetry to On, the IP address to 127.0.0.1, the port to the number above (the game's own is 20777) and the UDP format to 2023 or 2024. F1 25 works too, with its format set to 2025."),
+    step("BeamNG.drive", "in Options, open Other, scroll to OutGauge and turn on Enable OutGauge, set the IP address to 127.0.0.1 and the port to the OutGauge number above (the game's own is 4444). The lights flash at the limiter when the car's shift light does, and the top of the bar is learned from the highest revs you reach in each car."),
+    step("Live for Speed", "open cfg.txt in the LFS folder and set OutGauge Mode to 1, OutGauge IP to 127.0.0.1 and OutGauge Port to the OutGauge number above. LFS only reads cfg.txt when it starts, so restart it."),
+    step("DiRT Rally 2.0, DiRT Rally, DiRT 4 and GRID", "close the game, then open hardware_settings_config.xml (in the hardwaresettings folder of the game under Documents, My Games) and in the udp line set enabled to true, extradata to 3, ip to 127.0.0.1 and port to the F1 and DiRT number above (20777 is the game's own). Edit the file yourself: Glowstage never changes game files."),
+    step("iRacing", "nothing to set up. Start the sim and drive."),
+    step("Assetto Corsa and Assetto Corsa Competizione", "nothing to set up either. Start a session and drive."),
+    step("Automobilista 2, Project CARS 2 and 3", "switch it on once in the game, under Options, System, Shared Memory, and pick Project CARS 2. The lights follow your revs while you're on the track, not in the menus."),
+    step("Gran Turismo 7", "type your PlayStation's address above (on a PS5: Settings, Network, Connection Status) and keep the console on the same network as this PC. Glowstage asks it for the game's telemetry, and nothing is sent anywhere else. The first time, Windows Firewall may ask if Glowstage may use the network: say yes."));
+  return gameCard("game-racing", "Racing games", r.on && !r.problem, status, "Your revs as the rev lights of a real wheel, plus race flags.",
+    gameSwitch("Play along with racing games", r.on, e => apply(e.target.checked, forza.value, f1.value, gauge.value, gt7.value)),
+    setup,
+    `The revs fill the stage from left to right in ${cb ? "blue, yellow and orange" : "green, yellow and red"}, and pulse blue at the limiter. In the F1 games the start lights come on, a yellow flag or the safety car shows as an amber band, DRS as ${cb ? "an ice white" : "a green"} edge, your fastest lap as a purple sweep and the chequered flag as a slow black and white checker.`,
+    "Uses the telemetry these games share on purpose: the game tells this PC how the car is doing, by UDP to an address typed into the game or from shared memory (read-only). Nothing reads or changes the game, and Glowstage only listens while this is on. These games send only while you drive.");
 }
 
 /* Setup → Games: War Thunder. Nothing to set up: while you play, the game serves its state on this PC (port 8111, the one its own browser map uses) and Glowstage asks it (warthunder.py). */
@@ -982,19 +1043,15 @@ function warThunderCard() {
     style: "width:170px", "aria-label": "Your War Thunder name", onchange: () => apply(st.on, port.value, name.value) });
   const port = h("input", { class: "text-input mono", type: "number", min: 1024, max: 65535, value: w.port || 8111,
     style: "width:90px", "aria-label": "War Thunder port", onchange: () => apply(st.on, port.value, name.value) });
-  return h("div", { class: "league-card", style: "margin-top:22px", "data-find": "game-wt" },
-    h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (w.on ? " is-on" : "") }), h("strong", { text: "War Thunder" }), h("span", { class: "muted", text: " · " + status })),
-    h("p", { class: "hint", style: "margin-bottom:10px", text: "While you play, your lights show your throttle in an aircraft or your engine's revs in a tank as a bar across the room, olive when it's low, warmer as it rises, with a red edge at the top and a white-hot top in afterburner. Low fuel blinks amber, your kills flash gold, and being shot down flashes red." }),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:10px", text: "Nothing to set up. While you play, the game shares its state on this PC, the same way its own browser map works. Glowstage only asks, and only while War Thunder is open. Nothing reads or changes the game." }),
-    h("label", { class: "toggle-row" }, h("span", { text: "Play along with War Thunder" }),
-      h("input", { type: "checkbox", checked: !!w.on, "aria-label": "Play along with War Thunder",
-        onchange: e => apply(e.target.checked, port.value, name.value) })),
-    h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Your name in the game" }), name),
-    h("p", { class: "hint", style: "font-size:12px;margin-bottom:6px", text: w.name
-      ? "Lines in the battle log that start with this name count as your kills, and lines that end with it as your losses. A squadron tag in front doesn't matter."
-      : "Optional. Without your name there's no gold flash for your kills and no red flash when you're shot down." }),
-    h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Port" }), port),
-    h("p", { class: "hint", style: "font-size:12px", text: "The game's own is 8111. Change it only if you changed it in the game." }));
+  return gameCard("game-wt", "War Thunder", w.on, status, "Your throttle or revs as a bar, plus flashes for fuel, kills and losses.",
+    gameSwitch("Play along with War Thunder", w.on, e => apply(e.target.checked, port.value, name.value)),
+    w.on ? h("div", { class: "game-extra" },                         // (the name and the port only matter while it is on)
+      h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Your name in the game (optional)" }), name),
+      h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Port" }), port)) : null,
+    "Your throttle in an aircraft or your engine's revs in a tank as a bar across the room, olive when it's low, warmer as it rises, with a red edge at the top and a white-hot top in afterburner. Low fuel blinks amber, your kills flash gold, and being shot down flashes red.",
+    "Nothing to set up. While you play, the game shares its state on this PC, the same way its own browser map works. Glowstage only asks, and only while War Thunder is open. Nothing reads or changes the game.",
+    "Lines in the battle log that start with your name count as your kills, and lines that end with it as your losses. A squadron tag in front doesn't matter. Without your name there's no gold flash for your kills and no red flash when you're shot down.",
+    "The port is the game's own 8111. Change it only if you changed it in the game.");
 }
 
 function automaticSection() {
@@ -1012,7 +1069,7 @@ function automaticSection() {
       options.map(([v, t]) => h("option", { value: v, text: t, selected: v === value }))));
   return h("section", { class: "set-section", id: "set-automatic" },
     h("h3", { text: "Automatic" }),
-    h("p", { class: "hint", text: "Your lights change by themselves and go back to how they were afterwards. Change anything yourself and Glowstage leaves them alone until it's over." }),
+    h("p", { class: "hint", text: "Your lights change by themselves and go back afterwards." }),
     S.data.autoPaused
       ? h("div", { class: "toggle-row" }, h("span", { text: `All of these are paused until ${pausedUntil(S.data.autoPaused)}` }),
           h("button", { class: "btn", type: "button", text: "Resume", onclick: resumeAutomatic }))
@@ -1026,7 +1083,7 @@ function automaticSection() {
     pick("auto_video", "When a video is full screen (a browser or video player)", looks, s.auto_video || ""),
     pick("auto_call", "When your camera or microphone is on (a call)",
       [["", "Nothing"], ...(S.data.presets || []).map(p => ["preset:" + p.name, p.name])], s.auto_call || ""),
-    h("p", { class: "hint", text: "Glowstage only looks whether they're in use, never at what they pick up. A game in full screen goes first, so voice chat while you play keeps your game's lighting." }),
+    h("p", { class: "hint", text: "Glowstage only checks whether they are in use, never what they pick up." }),
     h("h4", { class: "set-sub", text: "Music and apps" }),
     pick("auto_show", "When music plays", [["", "Nothing"], ["show", "Start the light show"]], s.auto_show ? "show" : ""),
     appLooks(),
@@ -1039,12 +1096,14 @@ function automaticSection() {
     ...airWatchRows(),
     ...busyRows(),
     h("h4", { class: "set-sub", text: "When you're away or idle" }),
-    pick("away_lights", "When you step away: the PC is locked, its screen goes off or it sleeps",
+    pick("away_lights", "When you step away (locked, screen off or asleep)",
       [["", "Nothing"], ["pc", "Switch the PC's lights off"], ["all", "Switch all lights off"]], s.away_lights || ""),
     ...idleDimRows(pick),
     ...batteryRows(),
-    obsLooks(pick));
+    obsLooks(pick),
+    automaticInfo());
 }
+
 
 /* "When you're idle: dim the lights": after 5, 10, 15 or 30 minutes without a key or mouse move the PC's lights (or all of
    them) glide down to a share of their own brightness, and back at the first key or mouse move. Off until switched on; the
@@ -1063,8 +1122,7 @@ function idleDimRows(pick) {
     } }, options.map(([v, t]) => h("option", { value: v, text: t, selected: v === value }))));
   out.push(
     row("idle_dim_lights", "Dim these lights", [["pc", "The PC's lights"], ["all", "All lights"]], s.idle_dim_lights || "pc"),
-    row("idle_dim_level", "Dim to", [10, 20, 30, 50].map(n => [String(n), `${n}% of their brightness`]), String(s.idle_dim_level || 20)),
-    h("p", { class: "hint", text: `After ${after} minutes without the keyboard or mouse the lights glide down, and they glide back the moment you touch a key or the mouse. Nothing is saved: a dim is never your new brightness. It waits for a call, a game or video in full screen, the light show and the timers, and leaves lights that move with the music, lights you leave alone and lights showing a signal as they are.` }));
+    row("idle_dim_level", "Dim to", [10, 20, 30, 50].map(n => [String(n), `${n}% of their brightness`]), String(s.idle_dim_level || 20)));
   return out;
 }
 
@@ -1090,15 +1148,13 @@ function batteryRows() {
     out.push(
       row("Dim the PC's lights to", "battery_level", [[ "0", "Off" ], ...[10, 30, 50].map(n => [String(n), `${n}%`])], String(s.battery_level === 0 ? 0 : s.battery_level || 30)),
       h("label", { class: "toggle-row" }, h("span", { text: "Moving looks hold still as their plain color" }),
-        h("input", { type: "checkbox", checked: s.battery_pause !== false, onchange: e => save("battery_pause", e.target.checked) })),
-      h("p", { class: "hint", text: "Only the PC's own lights (your keyboard and other PC lighting), never the lights in the room. Nothing is saved as dimmer: when the charger is back, everything is exactly as it was." }));
+        h("input", { type: "checkbox", checked: s.battery_pause !== false, onchange: e => save("battery_pause", e.target.checked) })));
   }
   const low = Number(s.battery_low) || 0;
   out.push(row("Warn when the battery is low", "battery_low", [["0", "Don't warn"], ...[10, 15, 20].map(n => [String(n), `Below ${n}%`])], String(low)));
   if (low) {
     const pcLights = S.data.devices.filter(d => !d.hidden && d.group === "pc").map(d => [d.id, d.name]);
-    out.push(row("Show it on this light", "battery_low_light", [["", "The first PC light"], ...pcLights], s.battery_low_light || ""),
-      h("p", { class: "hint", text: `One PC light turns a dim amber while the laptop runs on battery and is below ${low}%, and goes back to its own look when the charger is in.` }));
+    out.push(row("Show it on this light", "battery_low_light", [["", "The first PC light"], ...pcLights], s.battery_low_light || ""));
   }
   return out;
 }
@@ -1135,7 +1191,6 @@ function attentionRows() {
     out.push(pick("Glow on this light", "attention_glow_light", [["", "No light"], ...lights], at.glowLight || ""));
   }
   out.push(check("Not while a game runs full screen", "attention_full_screen", s.attention_full_screen !== false));
-  out.push(h("p", { class: "hint", text: `Two soft swells when a program flashes its taskbar button, once per program every 20 seconds. ${(at.programs || []).map(p => p.name).join(", ")} have their own colors. Lights that are off, lights you leave alone and the light show are passed by. Soften flashes makes it slower and softer.` }));
   if (at.failed) out.push(h("p", { class: "hint", text: "Windows wouldn't let Glowstage listen for flashing windows, so this does nothing for now. Turn it off and on to try again." }));
   return out;
 }
@@ -1158,7 +1213,6 @@ function netWatchRows() {
   out.push(h("label", { class: "toggle-row" }, h("span", { text: "Show it on this light" }),
     h("select", { class: "auto-look", onchange: e => save("net_watch_light", e.target.value) },
       [["", "No light"], ...lights].map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.net_watch_light || "") })))));
-  out.push(h("p", { class: "hint", text: "The light turns a dim orange-red after 20 seconds without internet, and goes back to its own look when it's back. Windows checks the connection itself: Glowstage sends nothing." }));
   return out;
 }
 
@@ -1181,9 +1235,8 @@ function rainWatchRows() {
     out.push(h("label", { class: "toggle-row" }, h("span", { text: "Show it on this light" }),
       h("select", { class: "auto-look", onchange: e => save("rain_watch_light", e.target.value) },
         [["", "No light"], ...lights].map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.rain_watch_light || "") })))));
-    out.push(h("p", { class: "hint", text: "The light turns a soft blue while rain is expected within 30 minutes, or it is raining now, and goes back to its own look when the forecast is dry. A light that is off stays off." }));
   }
-  out.push(h("p", { class: "hint", text: "Asks Open-Meteo every 10 minutes for the rain where you are (only your rough location is sent)." }));
+  out.push(h("p", { class: "hint", text: "Asks Open-Meteo every 10 minutes (rough location only)." }));
   return out;
 }
 
@@ -1209,9 +1262,8 @@ function airWatchRows() {
     out.push(h("label", { class: "toggle-row" }, h("span", { text: "From" }),
       h("select", { class: "auto-look", "aria-label": "Show poor air from", onchange: e => save("air_watch_from", e.target.value) },
         [["moderate", "Moderate"], ["poor", "Poor"], ["very_poor", "Very poor"]].map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.air_watch_from || "poor") })))));
-    out.push(h("p", { class: "hint", text: "The light takes a soft color while the air is at or above that level: amber for moderate, orange for poor, red for very poor and magenta for extremely poor. It goes back to its own look when the air is better. A light that is off stays off." }));
   }
-  out.push(h("p", { class: "hint", text: "Asks Open-Meteo every 30 minutes for the air quality where you are (only your rough location is sent)." }));
+  out.push(h("p", { class: "hint", text: "Asks Open-Meteo every 30 minutes (rough location only)." }));
   return out;
 }
 
@@ -1238,7 +1290,7 @@ function busyRows() {
     h("select", { class: "auto-look", "aria-label": "Show when I'm busy: the light", onchange: e => save("busy_light", e.target.value) },
       [["", "No light"], ...lights].map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.busy_light || "") }))))];
   if (!s.busy_light) {
-    out.push(h("p", { class: "hint", text: "Pick the light by your door or on your desk: it turns red while you say you're busy, so the house knows not to disturb you." }));
+    out.push(h("p", { class: "hint", text: "Pick a light: it turns red while you say you're busy." }));
     return out;
   }
   out.push(h("label", { class: "toggle-row" }, h("span", { text: "Show a soft green when I'm free" }),
@@ -1251,7 +1303,7 @@ function busyRows() {
       h("button", { class: "btn", type: "button", text: "Busy for 30 minutes", onclick: () => say("set_busy", 30) }),
       h("button", { class: "btn", type: "button", text: "Busy for an hour", onclick: () => say("set_busy", 60) }),
       h("button", { class: "btn", type: "button", text: "I'm free", onclick: () => say("set_free") }))));
-  out.push(h("p", { class: "hint", text: "The light is red while you're busy, even if it was off, and goes back to its own look when you're free. You can say it from the tray, from Ctrl+K (busy, busy 45, free), on the phone or with a link for a Stream Deck (Setup, Phone remote). A call means a program uses your camera or microphone: Glowstage only looks whether they're in use, and what you say yourself wins. Busy isn't remembered when Glowstage restarts." }));
+  out.push(h("p", { class: "hint", text: "Busy isn't remembered when Glowstage restarts." }));
   return out;
 }
 
@@ -1259,8 +1311,7 @@ function busyRows() {
    lights pulse in that kind's color (sound_alerts.py). Off until switched on; the rest of the rows show once it is. */
 const SOUND_COLORS = [["#ffb000", "Amber"], ["#ff8c00", "Orange"], ["#ff2a2a", "Red"], ["#25d366", "Green"], ["#00be8c", "Bluish green"], ["#ff8fc0", "Pink"],
   ["#2d9cff", "Blue"], ["#9b59ff", "Purple"], ["#ffffff", "White"]];   // (bluish green: what the phone's green becomes with "Color-blind friendly signals")
-const SOUND_NOTE = "The sound is analyzed on this PC as it comes in and thrown away: nothing is recorded, saved or sent. "
-  + "Windows shows its microphone icon in the taskbar while this is on.";
+const SOUND_NOTE = "The sound is analyzed on this PC and thrown away: nothing is recorded, saved or sent.";
 let alertMicsLoading = false;
 
 async function loadAlertMics() {
@@ -1327,9 +1378,7 @@ function soundAlertRows() {
     : sa.missing ? "The microphone isn't there. Sound alerts wait for it and listen again when it's back."
     : sa.listening ? `Listening with ${sa.device}.` : "Starting to listen…";
   out.push(h("p", { class: "hint", style: "font-size:12px", text: status + (sa.last ? ` Last alert: ${sa.last.label}, ${sa.last.at}.` : " Nothing heard yet.") }));
-  out.push(h("p", { class: "hint", text: SOUND_NOTE + " An alert is a soft pulse in that sound's color, once per sound and at most once every 20 seconds per kind. "
-    + "A smoke alarm pulses five times, the others two or three. Lights that are off, lights you leave alone and the light show are passed by." }));
-  out.push(h("p", { class: "hint", text: "This guesses what a sound is, so it can miss one or see one that isn't there. It doesn't replace a real smoke alarm." }));
+  out.push(h("p", { class: "hint", text: SOUND_NOTE + " It guesses what a sound is, so it doesn't replace a real smoke alarm." }));
   return out;
 }
 
@@ -1379,10 +1428,7 @@ function clapRows() {
       "aria-label": c.testing ? "Stop test of clapping" : "Test: listen for two claps for two minutes without switching the lights",
       onclick: () => save({ test: !c.testing }) })));
   out.push(h("p", { class: "hint", style: "font-size:12px", text: status }));
-  out.push(h("p", { class: "hint", text: "Two quick claps, about half a second apart, switch the lights off when any are on and on when all are off. "
-    + "Three claps, a voice or noise around them don't count, and it does nothing while your PC plays music or for 4 seconds after it switches. "
-    + "It's one change you can undo, like a click in the tray." }));
-  out.push(h("p", { class: "hint", text: SOUND_NOTE + " Clapping uses the microphone chosen for sound alerts, also when sound alerts are off." }));
+  out.push(h("p", { class: "hint", text: SOUND_NOTE }));
   return out;
 }
 
@@ -1441,27 +1487,41 @@ function obsLooks(pick) {
       h("input", { type: "checkbox", checked: !!o.on, "aria-label": "Connect to OBS Studio",
         onchange: e => apply(e.target.checked, port.value, st.when) })),
     o.on ? h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (lines ? " is-on" : "") }), h("span", { class: "muted", text: o.text || "" })) : null,
-    h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Port of OBS's WebSocket server" }), port),
-    h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Password (if OBS has one)" }),
+    o.on ? h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Port of OBS's WebSocket server" }), port) : null,
+    o.on ? h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Password (if OBS has one)" }),
       changing
         ? h("div", { class: "form-actions", style: "margin:0" }, secret,
             h("button", { class: "btn", type: "button", text: "Save", onclick: keep }),
             o.hasPassword ? h("button", { class: "btn btn-quiet", type: "button", text: "Cancel", onclick: () => { S.obsChange = false; S.settingsSig = ""; refresh(true); } }) : null)
         : h("div", { class: "form-actions", style: "margin:0" }, h("span", { class: "muted", text: "Saved" }),
             h("button", { class: "btn", type: "button", text: "Change", onclick: () => { S.obsChange = true; S.settingsSig = ""; refresh(true); } }),
-            h("button", { class: "btn btn-quiet", type: "button", text: "Remove", onclick: forget }))),
-    h("label", { class: "toggle-row" }, h("span", { text: "It counts when you" }),
+            h("button", { class: "btn btn-quiet", type: "button", text: "Remove", onclick: forget }))) : null,
+    o.on ? h("label", { class: "toggle-row" }, h("span", { text: "It counts when you" }),
       h("select", { class: "auto-look", "aria-label": "What counts as on air", onchange: e => apply(st.on, port.value, e.target.value) },
-        [["both", "Stream or record"], ["stream", "Stream"], ["record", "Record"]].map(([v, t]) => h("option", { value: v, text: t, selected: v === (o.when || "both") })))),
+        [["both", "Stream or record"], ["stream", "Stream"], ["record", "Record"]].map(([v, t]) => h("option", { value: v, text: t, selected: v === (o.when || "both") })))) : null,
     pick("auto_live", "Your lights while you're on air",
       [["", "Nothing"], ...(S.data.presets || []).map(p => ["preset:" + p.name, p.name])], s.auto_live || ""),
     mark(h("h4", { class: "set-sub", text: "A look for each OBS scene" }), "obs-scenes"),
     o.status === "connected"
       ? (inObs.length || gone.length ? h("div", {}, ...inObs.map(n => sceneRow(n, false)), ...gone.map(n => sceneRow(n, true)))
           : h("p", { class: "hint", text: "OBS has no scenes yet." }))
-      : h("p", { class: "hint", text: "Your OBS scenes show here once Glowstage is connected to OBS." }),
-    h("p", { class: "hint", text: "The look of the scene on screen in OBS applies while it is there, and your lights go back when you switch to a scene with Nothing or close OBS. A scene's look goes before the on air look while you stream; a scene with Nothing leaves the on air look alone. Change a light yourself and Glowstage leaves them be until the scene is over." }),
-    h("p", { class: "hint", text: "Make a preset that sets just one light, a red one say, and it works as an ON AIR sign: presets only change the lights they hold, the others stay as they are. In OBS, switch the WebSocket server on under Tools, WebSocket Server Settings. Glowstage only talks to OBS on this PC, and the password stays protected by Windows." }));
+      : h("p", { class: "hint", text: "Scenes show here once OBS is connected." }));
+}
+
+/* What the rows of Automatic do, one short paragraph each, under one How it works at the end of the section. */
+function automaticInfo() {
+  return moreInfo("automatic",
+    "Change a light yourself and Glowstage leaves it alone until the automatic look is over. A game in full screen goes before a call, so voice chat while you play keeps your game's lighting.",
+    "Idle dim: after the minutes you choose without a key or mouse move, the lights glide down, and back at the first touch. A dim is never saved as a brightness. It waits for a call, a game or video in full screen, the light show and the timers, and leaves lights that move with the music, lights you leave alone and lights showing a signal as they are.",
+    "On battery: a laptop dims the PC's lights (never the room's) and holds moving looks still, and the charger brings everything back exactly as it was. A low battery turns one PC light a dim amber. A PC without a battery doesn't show these rows.",
+    "Program attention: two soft swells when a program flashes its taskbar button, once per program every 20 seconds. Lights that are off, lights you leave alone and the light show are passed by, and Soften flashes makes the swells slower and softer.",
+    "Sounds as light: an alert is a soft pulse in that sound's color, at most once every 20 seconds per kind (a smoke alarm pulses five times, the others two or three). Windows shows its microphone icon in the taskbar while this is on. Lights that are off, lights you leave alone and the light show are passed by.",
+    "Apps: the app higher in the list goes first when two are open.",
+    "Clapping: two quick claps, about half a second apart, switch the lights off when any are on and on when all are off. Three claps, a voice or noise around them don't count, and it does nothing while your PC plays music or for 4 seconds after it switches. It's one change you can undo, like a click in the tray. It uses the microphone chosen for sound alerts, also when sound alerts are off.",
+    "Internet down: the light turns a dim orange-red after 20 seconds without internet and goes back when it's back. Windows checks the connection itself: Glowstage sends nothing.",
+    "Rain and air: the light turns a soft blue while rain is expected within 30 minutes (or it is raining now), and takes a soft color while the air is at or above the level you choose: amber for moderate, orange for poor, red for very poor, magenta for extremely poor. A light that is off stays off.",
+    "Busy: the light is red while you're busy, even if it was off, and goes back to its own look when you're free. You can say it from the tray, from Ctrl+K (busy, busy 45, free), on the phone or with a link for a Stream Deck (Setup, Phone remote). A call means a program uses your camera or microphone: Glowstage only looks whether they're in use, and what you say yourself wins.",
+    "OBS: the look of the scene on screen in OBS applies while it is there, and your lights go back when you switch to a scene with Nothing or close OBS. A scene's look goes before the on air look while you stream. Make a preset that sets just one light, a red one say, and it works as an ON AIR sign: presets only change the lights they hold. In OBS, switch the WebSocket server on under Tools, WebSocket Server Settings. Glowstage only talks to OBS on this PC, and the password stays protected by Windows.");
 }
 
 /* A look while an app is open: Focus while Photoshop is, the light show while a DJ app is. */
@@ -1502,14 +1562,47 @@ function appLooks() {
     h("button", { class: "icon-btn", type: "button", "aria-label": `Remove ${a.name}`, title: "Remove",
       onclick: () => { items.splice(i, 1); save(); } }, icon("x")));
   return h("div", { class: "app-looks", "data-find": "app-looks" },
-    h("p", { class: "hint", text: "Apps: a look while an app is open, back to your own when you close it. The first app in the list goes first." }),
+    h("p", { class: "hint", text: "A look while an app is open." }),
     items.length ? h("div", { class: "sched-list" }, items.map(row)) : null,
     h("div", { class: "form-actions" },
       h("button", { class: "btn", type: "button", text: items.length ? "Add another app" : "Add an app", onclick: add })));
 }
 
+/* The times in Schedule have no id (the server keeps only their fields, in the order of the day), so each gets a key here
+   that follows it through a redraw: the same fields, or the nearest one when you changed a field. It keeps the editor open
+   (foldable "sched-<key>"), a removed one takes its open state with it, and a time you just added (`added`) opens at once. */
+function scheduleKeys(items, added) {
+  const sigOf = s => { const { skip, ran, ...rest } = s; return Object.keys(rest).sort().map(k => k + "=" + JSON.stringify(rest[k])).join("|"); };
+  const shared = (a, b) => Object.keys({ ...a, ...b }).filter(k => k !== "skip" && k !== "ran" && JSON.stringify(a[k]) === JSON.stringify(b[k])).length;
+  const old = (S.schedKeys || []).slice();
+  const cur = items.map(s => ({ f: JSON.parse(JSON.stringify(s)), sig: sigOf(s), key: "" }));
+  for (const c of cur) {
+    const j = old.findIndex(o => o.sig === c.sig);
+    if (j >= 0) { c.key = old[j].key; old.splice(j, 1); }
+  }
+  for (let free = cur.filter(c => !c.key); free.length && old.length;) {
+    let best = null;
+    for (const c of free) for (const o of old) { const n = shared(c.f, o.f); if (!best || n > best.n) best = { c, o, n }; }
+    if (best.n < 2) break;
+    best.c.key = best.o.key;
+    old.splice(old.indexOf(best.o), 1);
+    free = free.filter(c => c !== best.c);
+  }
+  S.unfolded = S.unfolded || new Set();
+  for (const o of old) S.unfolded.delete("sched-" + o.key);
+  for (const c of cur) {
+    if (c.key) continue;
+    c.key = "t" + (S.schedSeq = (S.schedSeq || 0) + 1);
+    if (added) S.unfolded.add("sched-" + c.key);
+  }
+  S.schedKeys = cur.map(({ f, sig, key }) => ({ f, sig, key }));
+  return cur.map(c => c.key);
+}
+
 function scheduleSection() {
   const items = (S.data.schedules || []).map(s => ({ ...s, days: [...s.days] }));
+  const keys = scheduleKeys(items, !!S.schedAdded);
+  S.schedAdded = false;
   const save = async () => {
     const r = await callRaw("set_schedules", items);
     if (!r || r.ok === false) toast((r && r.error) || "Couldn't save the schedule", true);
@@ -1652,9 +1745,47 @@ function scheduleSection() {
         s.days = on ? s.days.filter(x => x !== k) : [...s.days, k].sort();
         save();
       } })));
-  // Two lines per entry: when and what (with its switch and Remove) on top, the days or the date below.
+  // The entry in plain words, for its one line: "07:00 · Weekdays · Wake up slowly (30 min), then Focus".
+  const whenText = s => {
+    if (!isSun(s)) return s.time;
+    const off = s.offset || 0, label = (offsetsFor(s).find(o => o[0] === off) || [0, ""])[1];
+    const at = sunToday(s);
+    return (off ? `${label} ${s.time}` : `At ${s.time}`) + (at ? ` (${at})` : " (not today)");
+  };
+  const daysText = s => {
+    if (hasDate(s)) {
+      const p = dateParts(s), day = `${MONTHS[p.month - 1].slice(0, 3)} ${p.day}`;
+      return p.year ? `${day}, ${p.year}` : `${day} · every year`;
+    }
+    const d = [...s.days].sort().join("");
+    return d === "0123456" ? "Every day" : d === "01234" ? "Weekdays" : d === "56" ? "Weekends" : s.days.map(k => DAY_NAMES[k].slice(0, 3)).join(", ");
+  };
+  const whatText = s => {
+    const known = actions.find(a => a[0] === s.action);
+    let t = known ? known[1] : String(s.action).replace(/^preset:/, "");
+    if (isPreset(s) && s.over) t += `, over ${s.over} min`;
+    if (isWake(s) && s.then) t += `, then ${s.then}`;
+    if (takesLights(s) && s.lights && s.lights !== "all") {
+      const l = groupGone(s) ? [s.lights, s.lights.slice(6)] : lightChoices(s).find(([v]) => sameLights(s, v));
+      if (l) t += ` (${l[1]})`;                  // (a removed group: its name, and the line's tag says it's gone)
+    }
+    return t;
+  };
+  // What shows next to the line when it matters: a warning, a skip, a pause (the longer words are in the editor).
+  const tagsOf = s => [
+    thenGone(s) ? ["preset removed", true] : null,
+    groupGone(s) ? ["group removed", true] : null,
+    hasDate(s) && !s.ran && dateStatus(s).startsWith("Didn't run") ? ["didn't run", true] : null,
+    s.ran ? ["ran", false] : null,
+    s.enabled === false ? ["paused", false] : null,
+    skipWhen(s) ? ["skips " + skipWhen(s).replace(/^\S+ /, ""), false] : null].filter(Boolean);
+  const sumOf = s => h("span", { class: "sched-sum" },
+    h("span", { class: "sched-sum-text", text: [whenText(s), daysText(s), whatText(s)].join(" · ") }),
+    tagsOf(s).map(([t, warn]) => h("span", { class: "sched-tag" + (warn ? " is-warn" : ""), text: t })));
+  // One line per entry, its switch and Remove beside it; the line opens the editor: when and what on top, the days or the date below.
   const row = (s, i) => h("div", { class: "sched-row" + (s.enabled === false ? " is-paused" : "") + (s.ran ? " is-done" : ""),
     role: "group", "aria-label": `Schedule entry ${i + 1}, ${s.time}` },
+    foldable("sched-" + keys[i], sumOf(s),
     h("div", { class: "sched-line" },
     h("select", { class: "sched-when", "aria-label": "When", onchange: e => {
       const v = e.target.value;
@@ -1691,11 +1822,7 @@ function scheduleSection() {
       ? h("select", { class: "sched-lights", "aria-label": "Which lights",
           onchange: e => { if (e.target.value === "all") delete s.lights; else s.lights = e.target.value; save(); } },
           lightChoices(s).map(([v, t]) => h("option", { value: v, text: t, selected: sameLights(s, v) })))
-      : null,
-    h("input", { type: "checkbox", class: "switch", checked: s.enabled !== false, "aria-label": "On",
-      title: s.enabled !== false ? "On" : "Paused", onchange: e => { s.enabled = e.target.checked; save(); } }),
-    h("button", { class: "icon-btn", type: "button", "aria-label": `Remove ${s.time}`, title: "Remove",
-      onclick: () => { items.splice(i, 1); save(); } }, icon("x"))),
+      : null),
     h("div", { class: "sched-line" },
     h("select", { class: "sched-kind", "aria-label": "Runs on", onchange: e => {
       if (e.target.value === "date") s.date = makeDate({ year: 0, month: now.getMonth() + 1, day: now.getDate() });
@@ -1717,30 +1844,52 @@ function scheduleSection() {
     fadeStatus(s) ? h("p", { class: "muted sched-status", text: fadeStatus(s) }) : null,
     glideStatus(s) ? h("p", { class: "muted sched-status", text: glideStatus(s) }) : null,
     thenGone(s) ? h("p", { class: "muted sched-status", text: `${s.then} is removed, so the wake-up just ends in warm white. Pick another preset, or Nothing.` }) : null,
-    groupGone(s) ? h("p", { class: "muted sched-status", text: "That group is removed, so this does nothing. Pick other lights, or remove it." }) : null);
+    groupGone(s) ? h("p", { class: "muted sched-status", text: "That group is removed, so this does nothing. Pick other lights, or remove it." }) : null),
+    h("div", { class: "sched-ctl" },       // (outside the line: a summary holds no controls)
+      h("input", { type: "checkbox", class: "switch", checked: s.enabled !== false, "aria-label": "On",
+        title: s.enabled !== false ? "On" : "Paused", onchange: e => { s.enabled = e.target.checked; save(); } }),
+      h("button", { class: "icon-btn", type: "button", "aria-label": `Remove ${s.time}`, title: "Remove",
+        onclick: () => { items.splice(i, 1); save(); } }, icon("x"))));
   return h("section", { class: "set-section", id: "set-schedule" },
     mark(h("h3", { text: "Schedule" }), "schedules"),
-    h("p", { class: "hint", text: "Your lights change by themselves at these times, as long as Glowstage runs (in the tray is enough). A time can follow weekdays, or a date: every year (a birthday, Christmas Eve) or just once. When a date and a weekday are due at the same time, the date goes last, so its look is the one that stays." }),
+    h("p", { class: "hint", text: "Your lights change by themselves at these times, as long as Glowstage runs." }),
+    moreInfo("schedule",
+      "Glowstage can run in the tray. A time can follow weekdays, or a date: every year (a birthday, Christmas Eve) or just once. When a date and a weekday are due at the same time, the date goes last, so its look is the one that stays."),
     items.length ? h("div", { class: "sched-list" }, items.map(row)) : null,
     h("div", { class: "form-actions" },
       h("button", { class: "btn", type: "button", text: items.length ? "Add another time" : "Add a time",
         onclick: () => {
           const late = (S.data.presets || []).find(p => /late night/i.test(p.name));
           items.push({ time: "23:00", days: [0, 1, 2, 3, 4, 5, 6], action: late ? "preset:" + late.name : "off", enabled: true });
+          S.schedAdded = true;        // (the new time opens its editor when Schedule is drawn again)
           save();
         } })),
-    nightPart(),
-    quietPart(),
-    okToWakePart(),
-    breakRemindersPart(),
-    awayPart(),
-    newYearPart());
+    h("div", { class: "sched-parts" },
+      nightPart(),
+      quietPart(),
+      okToWakePart(),
+      breakRemindersPart(),
+      awayPart(),
+      newYearPart()));
+}
+
+/* The row of a part of Schedule: its title (with a line of what it does), its state in a few words, and its switch.
+   The options come under it only while it is on (and move out of sight when it is off). */
+function partHead(title, what, state, sw) {
+  return h("div", { class: "part-head" },
+    h("div", { class: "part-name" }, title, h("p", { class: "hint part-what", text: what })),
+    h("span", { class: "part-state muted" + (state.startsWith("On") ? " is-on" : ""), text: state }),
+    sw);
+}
+function partSwitch(on, label, onchange) {
+  return h("input", { type: "checkbox", class: "switch", checked: !!on, "aria-label": label, title: label, onchange });
 }
 
 /* Setup → Schedule → New Year's Eve: the lights count down the last ten seconds and burst into Fireworks at midnight
    (newyear.py). "Try it now" runs the same thing, with 30 seconds of fireworks. */
 function newYearPart() {
   const ny = S.data.newYear || { on: false, phase: "", trial: false, text: "" };
+  const on = !!(S.data.settings || {}).newyear_countdown;
   const go = async (call, ...args) => {
     const r = await callRaw(call, ...args);
     if (!r || r.ok === false) toast((r && r.error) || "Couldn't do that", true);
@@ -1748,17 +1897,16 @@ function newYearPart() {
     refresh(true);
   };
   return h("div", { class: "night-part newyear-part" },
-    h("h4", { text: "New Year's Eve" }),
-    h("label", { class: "toggle-row", "data-find": "newyear" }, h("span", { text: "Count down to the new year" }),
-      h("input", { type: "checkbox", checked: !!(S.data.settings || {}).newyear_countdown,
-        onchange: e => go("set_setting", "newyear_countdown", e.target.checked) })),
-    h("p", { class: "hint", text: "From 23:59:50 on 31 December your lights count down the last ten seconds: a sweep of light that shrinks by a tenth every second, nothing that flashes. At midnight they burst into the Fireworks look for 10 minutes, and then they go back to how they were. Lights you leave alone stay as they are, and a light you change yourself is left alone too. It uses your PC's clock and only works while this PC is on and Glowstage runs: a PC that is asleep at midnight starts nothing late." }),
-    ny.text ? h("p", { class: "hint", text: ny.text }) : null,
-    h("div", { class: "form-actions" },
-      ny.phase
-        ? h("button", { class: "btn", type: "button", text: "Stop", onclick: () => go("stop_newyear") })
-        : h("button", { class: "btn", type: "button", text: "Try it now", title: "Ten seconds of countdown, then 30 seconds of fireworks",
-          onclick: () => go("try_newyear") })));
+    mark(partHead(h("h4", { text: "New Year's Eve" }), "A countdown and fireworks at midnight.", on ? "On · 31 December" : "Off",
+      partSwitch(on, "Count down to the new year", e => go("set_setting", "newyear_countdown", e.target.checked))), "newyear"),
+    on || ny.phase ? [
+      ny.text ? h("p", { class: "hint", text: ny.text }) : null,
+      h("div", { class: "form-actions" },
+        ny.phase
+          ? h("button", { class: "btn", type: "button", text: "Stop", onclick: () => go("stop_newyear") })
+          : h("button", { class: "btn", type: "button", text: "Try it now", title: "Ten seconds of countdown, then 30 seconds of fireworks",
+            onclick: () => go("try_newyear") }))] : null,
+    moreInfo("newyear", "From 23:59:50 on 31 December your lights count down the last ten seconds: a sweep of light that shrinks by a tenth every second, nothing that flashes. At midnight they burst into the Fireworks look for 10 minutes, and then they go back to how they were. Lights you leave alone stay as they are, and a light you change yourself is left alone too. It uses your PC's clock and only works while this PC is on and Glowstage runs: a PC that is asleep at midnight starts nothing late."));
 }
 
 /* Setup → Schedule → While you're away: the room looks lived in, with lights that come on and go off at a
@@ -1775,37 +1923,39 @@ function awayPart() {
   };
   const sunset = (S.data.sun || {}).sunset;
   return h("div", { class: "night-part away-part" },
-    mark(h("h4", { text: "While you're away" }), "presence"),
-    h("label", { class: "toggle-row" }, h("span", { text: "Make it look like someone's home" }),
-      h("input", { type: "checkbox", checked: !!p.on, onchange: e => { fields.on = e.target.checked; save(); } })),
-    h("div", { class: "night-row" + (p.on ? "" : " is-off") },
-      h("span", { text: "Lights" }),
-      h("select", { class: "night-max", "aria-label": "Which lights", onchange: e => { fields.lights = e.target.value; save(); } },
-        [["room", "The room's lights"], ["groups", "Some of my groups"]].map(([v, t]) =>
-          h("option", { value: v, text: t, selected: v === p.lights })))),
-    p.lights === "groups"
-      ? (groups.length
-        ? h("div", { class: "night-row", role: "group", "aria-label": "Groups that play along" }, groups.map(g =>
-          h("label", { class: "check-row" },
-            h("input", { type: "checkbox", checked: fields.groups.includes(g.name), onchange: e => {
-              fields.groups = e.target.checked ? [...fields.groups, g.name] : fields.groups.filter(n => n !== g.name); save(); } }),
-            h("span", { text: g.name }))))
-        : h("p", { class: "hint", text: "You have no groups yet: make one under Lights." }))
-      : null,
-    h("div", { class: "night-row" + (p.on ? "" : " is-off") },
-      h("span", { text: "Come on" }),
-      h("select", { class: "night-max", "aria-label": "When the lights come on", onchange: e => { fields.when = e.target.value; save(); } },
-        [["sunset", sunset ? `Around sunset · ${sunset} today` : "Around sunset"], ["time", "Around a time"]].map(([v, t]) =>
-          h("option", { value: v, text: t, selected: v === p.when }))),
-      p.when === "time"
-        ? h("input", { type: "time", class: "text-input night-time", value: fields.at, "aria-label": "Time the lights come on",
-          onchange: e => { if (e.target.value) { fields.at = e.target.value; save(); } } })
+    partHead(mark(h("h4", { text: "While you're away" }), "presence"), "Makes it look like someone's home.",
+      p.on ? `On · around ${p.when === "sunset" ? "sunset" : p.at} to ${p.off}` : "Off",
+      partSwitch(p.on, "Make it look like someone's home", e => { fields.on = e.target.checked; save(); })),
+    p.on ? [
+      h("div", { class: "night-row" },
+        h("span", { text: "Lights" }),
+        h("select", { class: "night-max", "aria-label": "Which lights", onchange: e => { fields.lights = e.target.value; save(); } },
+          [["room", "The room's lights"], ["groups", "Some of my groups"]].map(([v, t]) =>
+            h("option", { value: v, text: t, selected: v === p.lights })))),
+      p.lights === "groups"
+        ? (groups.length
+          ? h("div", { class: "night-row", role: "group", "aria-label": "Groups that play along" }, groups.map(g =>
+            h("label", { class: "check-row" },
+              h("input", { type: "checkbox", checked: fields.groups.includes(g.name), onchange: e => {
+                fields.groups = e.target.checked ? [...fields.groups, g.name] : fields.groups.filter(n => n !== g.name); save(); } }),
+              h("span", { text: g.name }))))
+          : h("p", { class: "hint", text: "You have no groups yet: make one under Lights." }))
         : null,
-      h("span", { text: "and go off around" }),
-      h("input", { type: "time", class: "text-input night-time", value: fields.off, "aria-label": "Time the lights go off",
-        onchange: e => { if (e.target.value) { fields.off = e.target.value; save(); } } })),
-    h("p", { class: "hint", text: "Each day the times move by up to 25 minutes, and now and then one light goes off while another comes on, in a plain warm white. Your PC's own lights stay as they are. While this is on, schedules and automatic looks leave your lights alone, and when you switch it off your lights go back to how they were." }),
-    h("p", { class: "hint", text: "This only works while this PC is on and Glowstage runs." }));
+      h("div", { class: "night-row" },
+        h("span", { text: "Come on" }),
+        h("select", { class: "night-max", "aria-label": "When the lights come on", onchange: e => { fields.when = e.target.value; save(); } },
+          [["sunset", sunset ? `Around sunset · ${sunset} today` : "Around sunset"], ["time", "Around a time"]].map(([v, t]) =>
+            h("option", { value: v, text: t, selected: v === p.when }))),
+        p.when === "time"
+          ? h("input", { type: "time", class: "text-input night-time", value: fields.at, "aria-label": "Time the lights come on",
+            onchange: e => { if (e.target.value) { fields.at = e.target.value; save(); } } })
+          : null,
+        h("span", { text: "and go off around" }),
+        h("input", { type: "time", class: "text-input night-time", value: fields.off, "aria-label": "Time the lights go off",
+          onchange: e => { if (e.target.value) { fields.off = e.target.value; save(); } } }))] : null,
+    moreInfo("away",
+      "Each day the times move by up to 25 minutes, and now and then one light goes off while another comes on, in a plain warm white. Your PC's own lights stay as they are. While this is on, schedules and automatic looks leave your lights alone, and when you switch it off your lights go back to how they were.",
+      "This only works while this PC is on and Glowstage runs."));
 }
 
 /* Setup → Schedule → Night limit: from the evening to the morning no light goes above a brightness (night.py). */
@@ -1821,15 +1971,15 @@ function nightPart() {
   const time = key => h("input", { type: "time", class: "text-input night-time", value: fields[key], "aria-label": key === "from" ? "From" : "Until",
     onchange: e => { if (e.target.value) { fields[key] = e.target.value; save(); } } });
   return h("div", { class: "night-part" },
-    mark(h("h4", { text: "Night limit" }), "night-limit"),
-    h("label", { class: "toggle-row" }, h("span", { text: "Keep my lights dim at night" }),
-      h("input", { type: "checkbox", checked: !!n.on, onchange: e => { fields.on = e.target.checked; save(); } })),
-    h("div", { class: "night-row" + (n.on ? "" : " is-off") },
+    partHead(mark(h("h4", { text: "Night limit" }), "night-limit"), "Keeps your lights dim at night.",
+      n.on ? `On · ${n.from}–${n.to} · up to ${n.max}%` : "Off",
+      partSwitch(n.on, "Keep my lights dim at night", e => { fields.on = e.target.checked; save(); })),
+    n.on ? h("div", { class: "night-row" },
       h("span", { text: "From" }), time("from"), h("span", { text: "until" }), time("to"),
       h("span", { text: "no light above" }),
       h("select", { class: "night-max", "aria-label": "Highest brightness at night", onchange: e => { fields.max = +e.target.value; save(); } },
-        (n.choices || []).map(v => h("option", { value: v, text: `${v}%`, selected: v === n.max })))),
-    h("p", { class: "hint", text: "Whatever switches a light on, a preset, a game, the light show or your phone, it stays at or below this. The brightness you set isn't changed, and a wake-up light still comes up to full." }));
+        (n.choices || []).map(v => h("option", { value: v, text: `${v}%`, selected: v === n.max })))) : null,
+    moreInfo("night", "Whatever switches a light on, a preset, a game, the light show or your phone, it stays at or below this. The brightness you set isn't changed, and a wake-up light still comes up to full."));
 }
 
 /* Setup → Schedule → Quiet hours: in a time window, pulses and flashes that start by themselves stay dark (quiet.py). */
@@ -1837,6 +1987,7 @@ function quietPart() {
   const q = S.data.quietHours || { on: false, from: "23:00", to: "07:00", baby: true, scripts: false, same_as_night: false, nightOn: false, nightHours: ["23:00", "07:00"] };
   const fields = { on: q.on, from: q.from, to: q.to, baby: q.baby, scripts: q.scripts, same: q.same_as_night };
   const same = !!(q.same_as_night && q.nightOn);       // (the night limit's hours count only while the night limit is on)
+  const hours = same && q.hours ? q.hours : [q.from, q.to];
   const save = async () => {
     const r = await callRaw("set_quiet_hours", fields.on, fields.from, fields.to, fields.baby, fields.scripts, fields.same);
     if (!r || r.ok === false) toast((r && r.error) || "Couldn't save the quiet hours", true);
@@ -1849,15 +2000,16 @@ function quietPart() {
   const check = (label, key, on) => h("label", { class: "toggle-row" }, h("span", { text: label }),
     h("input", { type: "checkbox", checked: !!on, onchange: e => { fields[key] = e.target.checked; save(); } }));
   return h("div", { class: "night-part quiet-part" },
-    mark(h("h4", { text: "Quiet hours" }), "quiet-hours"),
-    h("label", { class: "toggle-row" }, h("span", { text: "Keep my lights from flashing by themselves at night" }),
-      h("input", { type: "checkbox", checked: !!q.on, onchange: e => { fields.on = e.target.checked; save(); } })),
-    h("div", { class: "night-row" + (q.on ? "" : " is-off") },
-      h("span", { text: "From" }), time("from"), h("span", { text: "until" }), time("to")),
-    q.nightOn ? check(`Same hours as the night limit (${q.nightHours[0]} to ${q.nightHours[1]})`, "same", q.same_as_night) : null,
-    check("Still show the baby crying", "baby", q.baby),
-    check("Also hold back flashes from scripts and Home Assistant", "scripts", q.scripts),
-    h("p", { class: "hint", text: "In these hours the pulse for programs and your sound alerts stay dark, except the smoke or fire alarm, which always shows. Find me on your phone always works, and so does the Test button. What was held back isn't shown later. The light show is calmer in these hours too (no strobes, softer swells, lower intensity): switch that off with Calmer at night on the Light show page. The night limit above is separate: it only keeps lights dim." }));
+    partHead(mark(h("h4", { text: "Quiet hours" }), "quiet-hours"), "No flashes by themselves at night.",
+      q.on ? `On · ${hours[0]}–${hours[1]}` : "Off",
+      partSwitch(q.on, "Keep my lights from flashing by themselves at night", e => { fields.on = e.target.checked; save(); })),
+    q.on ? [
+      h("div", { class: "night-row" },
+        h("span", { text: "From" }), time("from"), h("span", { text: "until" }), time("to")),
+      q.nightOn ? check(`Same hours as the night limit (${q.nightHours[0]} to ${q.nightHours[1]})`, "same", q.same_as_night) : null,
+      check("Still show the baby crying", "baby", q.baby),
+      check("Also hold back flashes from scripts and Home Assistant", "scripts", q.scripts)] : null,
+    moreInfo("quiet", "In these hours the pulse for programs and your sound alerts stay dark, except the smoke or fire alarm, which always shows. Find me on your phone always works, and so does the Test button. What was held back isn't shown later. The light show is calmer in these hours too (no strobes, softer swells, lower intensity): switch that off with Calmer at night on the Light show page. The night limit is separate: it only keeps lights dim."));
 }
 
 /* Setup → Schedule → OK to wake: one lamp is amber from bedtime and turns green at the wake time (oktowake.py).
@@ -1888,53 +2040,55 @@ function okToWakePart() {
     onchange: e => { if (e.target.value) { fields[key] = e.target.value; save(); } } });
   const lights = (S.data.devices || []).filter(d => !d.hidden);
   return h("div", { class: "night-part ok-wake-part" },
-    mark(h("h4", { text: "OK to wake" }), "ok-to-wake"),
-    h("label", { class: "toggle-row" }, h("span", { text: "Show a child when it's OK to get up" }),
-      h("input", { type: "checkbox", checked: !!o.on, onchange: e => { fields.on = e.target.checked; save(); } })),
-    h("div", { class: "night-row" + (o.on ? "" : " is-off") },
-      h("span", { text: "Light" }),
-      h("select", { class: "night-max", "aria-label": "Light that shows it", onchange: e => { fields.light = e.target.value; save(); } },
-        [h("option", { value: "", text: "Choose a light", selected: !fields.light }),
-          ...lights.map(d => h("option", { value: d.id, text: d.name, selected: d.id === fields.light }))])),
-    h("div", { class: "night-row" + (o.on ? "" : " is-off") },
-      h("span", { text: "Stay in bed from" }), time("bed", "Bedtime, when the light turns amber"),
-      h("span", { text: "you can get up at" }), time("wake", `Wake time, when the light turns ${goWord}`)),
-    h("div", { class: "night-row" + (o.on ? "" : " is-off") },
-      h("span", { text: "Days" }),
-      h("select", { class: "night-max", "aria-label": "Days", onchange: e => {
-        const v = e.target.value;
-        S.okDaysOwn = v === "own";
-        if (v !== "own") fields.days = SETS.find(x => x[0] === v)[2];
-        if (v === "own") { S.settingsSig = ""; refresh(true); } else save();
-      } }, [...SETS.map(x => [x[0], x[1]]), ["own", "Choose days"]].map(([v, t]) =>
-        h("option", { value: v, text: t, selected: v === (own ? "own" : found[0]) }))),
-      own ? h("div", { class: "sched-days", role: "group", "aria-label": "Mornings it works on" }, DAY_LETTERS.map((l, k) =>
-        h("button", { type: "button", class: "day" + (fields.days.includes(k) ? " is-on" : ""), text: l, title: DAY_NAMES[k],
-          "aria-pressed": String(fields.days.includes(k)), "aria-label": DAY_NAMES[k],
-          onclick: () => {
-            const has = fields.days.includes(k);
-            if (has && fields.days.length === 1) return;          // at least one day
-            fields.days = has ? fields.days.filter(x => x !== k) : [...fields.days, k].sort();
-            save();
-          } }))) : null),
-    h("div", { class: "night-row" + (o.on ? "" : " is-off") },
-      h("span", { text: "Amber brightness" }),
-      h("select", { class: "night-max", "aria-label": "Amber brightness", onchange: e => { fields.dim = +e.target.value; save(); } },
-        dims.map(v => h("option", { value: String(v), text: `${v}%`, selected: v === o.dim }))),
-      h("span", { text: `${GoWord} stays for` }),
-      h("select", { class: "night-max", "aria-label": `How long the ${goWord} stays`, onchange: e => { fields.minutes = +e.target.value; save(); } },
-        (o.minutesChoices || [15, 30, 60]).map(v => h("option", { value: String(v), text: `${v} minutes`, selected: v === o.minutes })))),
-    h("p", { class: "hint", text: `From bedtime this light shows a dim amber: stay in bed. At the wake time it fades to a calm ${goWord} over a few seconds: you can get up. After the ${goWord} it goes back to how it was before bedtime, on or off. Nothing flashes. The days are the mornings it works on: for weekdays it is amber from Sunday evening to Thursday evening.` }),
-    h("p", { class: "hint", text: "While it shows, presets, schedules, All off and the light show leave this light alone, and a wake-up sunrise skips it; changing the light itself takes it back for the night. The night limit still applies, and a light you leave alone works too. Quiet hours don't matter: nothing here flashes. If Glowstage starts in the middle of the night it shows amber again. It uses your PC's clock and only works while this PC is on and Glowstage runs." }),
-    o.text ? h("p", { class: "hint", role: "status", text: o.text }) : null,
-    h("div", { class: "form-actions" },
-      o.trial
-        ? h("button", { class: "btn", type: "button", text: "Stop", onclick: () => go("stop_ok_to_wake") })
-        : h("button", { class: "btn", type: "button", text: "Try it", title: `Amber for 5 seconds, then ${goWord} for 5`, onclick: () => go("try_ok_to_wake") })));
+    partHead(mark(h("h4", { text: "OK to wake" }), "ok-to-wake"), "A lamp shows a child when it's OK to get up.",
+      o.on ? (o.light ? `On · ${o.bed}–${o.wake}` : "On · choose a light") : "Off",
+      partSwitch(o.on, "Show a child when it's OK to get up", e => { fields.on = e.target.checked; save(); })),
+    o.on || o.trial ? [
+      h("div", { class: "night-row" },
+        h("span", { text: "Light" }),
+        h("select", { class: "night-max", "aria-label": "Light that shows it", onchange: e => { fields.light = e.target.value; save(); } },
+          [h("option", { value: "", text: "Choose a light", selected: !fields.light }),
+            ...lights.map(d => h("option", { value: d.id, text: d.name, selected: d.id === fields.light }))])),
+      h("div", { class: "night-row" },
+        h("span", { text: "Stay in bed from" }), time("bed", "Bedtime, when the light turns amber"),
+        h("span", { text: "you can get up at" }), time("wake", `Wake time, when the light turns ${goWord}`)),
+      h("div", { class: "night-row" },
+        h("span", { text: "Days" }),
+        h("select", { class: "night-max", "aria-label": "Days", onchange: e => {
+          const v = e.target.value;
+          S.okDaysOwn = v === "own";
+          if (v !== "own") fields.days = SETS.find(x => x[0] === v)[2];
+          if (v === "own") { S.settingsSig = ""; refresh(true); } else save();
+        } }, [...SETS.map(x => [x[0], x[1]]), ["own", "Choose days"]].map(([v, t]) =>
+          h("option", { value: v, text: t, selected: v === (own ? "own" : found[0]) }))),
+        own ? h("div", { class: "sched-days", role: "group", "aria-label": "Mornings it works on" }, DAY_LETTERS.map((l, k) =>
+          h("button", { type: "button", class: "day" + (fields.days.includes(k) ? " is-on" : ""), text: l, title: DAY_NAMES[k],
+            "aria-pressed": String(fields.days.includes(k)), "aria-label": DAY_NAMES[k],
+            onclick: () => {
+              const has = fields.days.includes(k);
+              if (has && fields.days.length === 1) return;          // at least one day
+              fields.days = has ? fields.days.filter(x => x !== k) : [...fields.days, k].sort();
+              save();
+            } }))) : null),
+      h("div", { class: "night-row" },
+        h("span", { text: "Amber brightness" }),
+        h("select", { class: "night-max", "aria-label": "Amber brightness", onchange: e => { fields.dim = +e.target.value; save(); } },
+          dims.map(v => h("option", { value: String(v), text: `${v}%`, selected: v === o.dim }))),
+        h("span", { text: `${GoWord} stays for` }),
+        h("select", { class: "night-max", "aria-label": `How long the ${goWord} stays`, onchange: e => { fields.minutes = +e.target.value; save(); } },
+          (o.minutesChoices || [15, 30, 60]).map(v => h("option", { value: String(v), text: `${v} minutes`, selected: v === o.minutes })))),
+      o.text ? h("p", { class: "hint", role: "status", text: o.text }) : null,
+      h("div", { class: "form-actions" },
+        o.trial
+          ? h("button", { class: "btn", type: "button", text: "Stop", onclick: () => go("stop_ok_to_wake") })
+          : h("button", { class: "btn", type: "button", text: "Try it", title: `Amber for 5 seconds, then ${goWord} for 5`, onclick: () => go("try_ok_to_wake") }))] : null,
+    moreInfo("oktowake",
+      `From bedtime this light shows a dim amber: stay in bed. At the wake time it fades to a calm ${goWord} over a few seconds: you can get up. After the ${goWord} it goes back to how it was before bedtime, on or off. Nothing flashes. The days are the mornings it works on: for weekdays it is amber from Sunday evening to Thursday evening.`,
+      "While it shows, presets, schedules, All off and the light show leave this light alone, and a wake-up sunrise skips it; changing the light itself takes it back for the night. The night limit still applies, and a light you leave alone works too. Quiet hours don't matter: nothing here flashes. If Glowstage starts in the middle of the night it shows amber again. It uses your PC's clock and only works while this PC is on and Glowstage runs."));
 }
 
 /* Setup → Schedule → Break reminders: a soft pulse to look away, stand up or drink water after a stretch of use (reminders.py).
-   Each kind has its own switch and interval; "Try it" shows its pulse now. */
+   Each kind has its own switch and interval; "Try it" shows its pulse now. The kinds sit in a fold: there is no switch for all of them. */
 function breakRemindersPart() {
   const b = S.data.breakReminders || { on: false, kinds: [], lights: "", groups: [] };
   const fields = { lights: b.lights };
@@ -1950,24 +2104,28 @@ function breakRemindersPart() {
     if (!r || r.ok === false) toast((r && r.error) || "Couldn't show that", true);
   };
   const lights = (S.data.devices || []).filter(d => !d.hidden);
-  const kindRows = b.kinds.flatMap(k => [
-    h("label", { class: "toggle-row" }, h("span", { text: k.title }),
-      h("input", { type: "checkbox", checked: !!k.on, "aria-label": k.title, onchange: e => { fields[k.key].on = e.target.checked; save(); } })),
-    h("div", { class: "night-row" + (k.on ? "" : " is-off") },
-      h("span", { text: "Every" }),
-      h("select", { class: "night-max", "aria-label": `How often: ${k.title.toLowerCase()}`, onchange: e => { fields[k.key].every = +e.target.value; save(); } },
-        k.choices.map(v => h("option", { value: String(v), text: `${v} minutes`, selected: v === k.every }))),
-      h("button", { class: "btn", type: "button", text: "Try it", title: `Show the pulse of "${k.title}" now`, onclick: () => tryIt(k.key) })),
-    h("p", { class: "hint", text: k.hint })]);
+  const onCount = b.kinds.filter(k => k.on).length;
+  const kindRows = b.kinds.map(k =>
+    h("div", { class: "night-row break-kind" },
+      h("span", { class: "break-title", text: k.title }),
+      k.on ? [h("span", { text: "every" }),
+        h("select", { class: "night-max", "aria-label": `How often: ${k.title.toLowerCase()}`, onchange: e => { fields[k.key].every = +e.target.value; save(); } },
+          k.choices.map(v => h("option", { value: String(v), text: `${v} minutes`, selected: v === k.every }))),
+        h("button", { class: "btn", type: "button", text: "Try it", title: `Show the pulse of "${k.title}" now`, onclick: () => tryIt(k.key) })] : null,
+      h("input", { type: "checkbox", class: "switch", checked: !!k.on, "aria-label": k.title, title: k.title, onchange: e => { fields[k.key].on = e.target.checked; save(); } })));
   return h("div", { class: "night-part break-part" },
-    mark(h("h4", { text: "Break reminders" }), "break-reminders"),
-    ...kindRows,
-    h("div", { class: "night-row" + (b.on ? "" : " is-off") },
-      h("span", { text: "Pulse these lights" }),
-      h("select", { class: "night-max", "aria-label": "Lights that show the break reminders", onchange: e => { fields.lights = e.target.value; save(); } },
-        [["", "All lights"], ...(b.groups || []).map(g => ["group:" + g, "Group: " + g]), ...lights.map(d => ["light:" + d.id, d.name])]
-          .map(([v, t]) => h("option", { value: v, text: t, selected: v === b.lights })))),
-    h("p", { class: "hint", text: "Only minutes of use count: time while the PC is locked or asleep, or while you haven't touched the keyboard or mouse for 5 minutes, doesn't, and a break of 5 minutes or more starts every reminder from zero. A reminder that falls in quiet hours, a call, the light show, the focus timer or a full-screen game or video waits and shows once afterwards. Two at the same time come one after the other. Soften flashes makes the pulse slower and softer. Lights that are off, that you leave alone or that OK to wake holds are passed by. Nothing is saved but these settings." }));
+    partHead(mark(h("h4", { text: "Break reminders" }), "break-reminders"), "A soft pulse to look away, stand up or drink water.",
+      onCount ? `On · ${onCount} of ${b.kinds.length}` : "Off", null),
+    foldable("sched-breaks", "Choose reminders",
+      ...kindRows,
+      b.on ? h("div", { class: "night-row" },
+        h("span", { text: "Pulse these lights" }),
+        h("select", { class: "night-max", "aria-label": "Lights that show the break reminders", onchange: e => { fields.lights = e.target.value; save(); } },
+          [["", "All lights"], ...(b.groups || []).map(g => ["group:" + g, "Group: " + g]), ...lights.map(d => ["light:" + d.id, d.name])]
+            .map(([v, t]) => h("option", { value: v, text: t, selected: v === b.lights })))) : null),
+    moreInfo("breaks",
+      ...b.kinds.map(k => k.hint),
+      "Only minutes of use count: time while the PC is locked or asleep, or while you haven't touched the keyboard or mouse for 5 minutes, doesn't, and a break of 5 minutes or more starts every reminder from zero. A reminder that falls in quiet hours, a call, the light show, the focus timer or a full-screen game or video waits and shows once afterwards. Two at the same time come one after the other. Soften flashes makes the pulse slower and softer. Lights that are off, that you leave alone or that OK to wake holds are passed by. Nothing is saved but these settings."));
 }
 
 /* Setup → Phone remote: the lights from your phone, on the same Wi-Fi (remote.py). */
@@ -1990,20 +2148,22 @@ function phoneSection() {
   };
   return h("section", { class: "set-section", id: "set-phone" },
     h("h3", { text: "Phone remote" }),
-    h("p", { class: "hint", text: "Switch your lights, set the brightness, pick a preset, start the light show or the sleep timer, or light the room in the colors of a photo you take, from your phone on the same Wi-Fi. Only a phone with this code's link can: it carries a secret key." }),
+    h("p", { class: "hint", text: "Control your lights from your phone on the same Wi-Fi." }),
     h("label", { class: "toggle-row", "data-find": "phone" }, h("span", { text: "Control Glowstage from my phone" }),
       h("input", { type: "checkbox", checked: !!r.on, onchange: e => set(e.target.checked) })),
     !r.on ? null : !r.url ? h("p", { class: "hint", text: r.error || "Starting…" })
       : h("div", { class: "phone-box" }, qr,
         h("div", { class: "phone-text" },
-          h("p", { text: "Scan the code with your phone's camera and open the link. Add the page to your home screen to keep it at hand." }),
+          h("p", { text: "Scan the code with your phone's camera and open the link." }),
           h("code", { class: "phone-url", text: r.url }),
-          h("p", { class: "hint", text: "The first time, Windows may ask whether Glowstage may use the network: allow it for private networks." }),
           h("div", { class: "form-actions" },
             h("button", { class: "btn", type: "button", text: "Copy link", onclick: copy }),
             h("button", { class: "btn btn-quiet", type: "button", text: "New link", title: "The old link stops working",
               onclick: async () => { if (await callDone("remote_new_link")) toast("New link: a phone with the old one has to scan again"); S.settingsSig = ""; refresh(true); } })))),
-    linksPart(r));
+    linksPart(r),
+    moreInfo("phone",
+      "From the phone you can switch your lights, set the brightness, pick a preset, start the light show or the sleep timer, or light the room in the colors of a photo you take. Only a phone with this code's link can: it carries a secret key. Add the page to your phone's home screen to keep it at hand.",
+      "The first time, Windows may ask whether Glowstage may use the network: allow it for private networks."));
 }
 
 /* Setup → Home Assistant (MQTT): your lights as lights in Home Assistant, through its MQTT broker (mqtt.py). The password goes to Glowstage and never comes back: only "Saved" shows. */
@@ -2052,13 +2212,8 @@ function mqttSection() {
     testLine.textContent = res ? res.text : (r && r.error) || "Couldn't try that";
   };
   const changing = !q.hasPassword || S.mqttChange;
-  return h("section", { class: "set-section", id: "set-mqtt" },
-    h("h3", { text: "Home Assistant (MQTT)" }),
-    h("p", { class: "hint", text: "Show your lights in Home Assistant as lights of their own, with on and off, brightness, color and your looks as effects, so the RGB in your PC works in its automations, dashboards and voice assistants. It needs an MQTT broker, such as the Mosquitto add-on." }),
-    h("p", { class: "hint", text: "It also shares your presets, the light show, All on and All off, and an I'm busy switch you can set from Home Assistant. Home Assistant can see what Glowstage knows too: when the internet is down, rain is on the way, the PC runs on its battery and how full it is, the microphone is muted and the lights are dimmed for being idle. Each of these shows up only while its own setting is on, and goes away when you switch it off." }),
-    h("label", { class: "toggle-row", "data-find": "mqtt" }, h("span", { text: "Show my lights in Home Assistant" }),
-      h("input", { type: "checkbox", checked: !!q.on, "aria-label": "Show my lights in Home Assistant", onchange: e => apply(e.target.checked) })),
-    q.on ? h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (q.status === "connected" ? " is-on" : "") }), h("span", { class: "muted", text: q.text || "" })) : null,
+  // (the broker's fields: in view while it is on, folded while it is off, because switching it on needs an address)
+  const broker = [
     h("div", { class: "toggle-row", style: "cursor:default", "data-find": "mqtt-broker" }, h("span", { text: "Broker address" }), host),
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Port" }), port),
     h("label", { class: "toggle-row" }, h("span", { text: "Use TLS" }), tls),
@@ -2072,8 +2227,18 @@ function mqttSection() {
             h("button", { class: "btn", type: "button", text: "Change", onclick: () => { S.mqttChange = true; S.settingsSig = ""; refresh(true); } }),
             h("button", { class: "btn btn-quiet", type: "button", text: "Remove", onclick: forget }))),
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Base topic" }), base),
-    h("div", { class: "form-actions" }, h("button", { class: "btn", type: "button", text: "Test", onclick: test }), testLine),
-    h("p", { class: "hint", text: "Each light, and one for all lights, shows up in Home Assistant under a device called Glowstage on this PC. A command for one light there works like its row on the phone: it reaches the light even when you leave it alone. Commands for all lights skip the lights you leave alone. The same device also has your presets to pick from, a switch for the light show, and the buttons All on and All off, which skip those lights too. The password stays protected by Windows." }));
+    h("div", { class: "form-actions" }, h("button", { class: "btn", type: "button", text: "Test", onclick: test }), testLine)];
+  return h("section", { class: "set-section", id: "set-mqtt" },
+    h("h3", { text: "Home Assistant (MQTT)" }),
+    h("p", { class: "hint", text: "Show your lights in Home Assistant through its MQTT broker." }),
+    h("label", { class: "toggle-row", "data-find": "mqtt" }, h("span", { text: "Show my lights in Home Assistant" }),
+      h("input", { type: "checkbox", checked: !!q.on, "aria-label": "Show my lights in Home Assistant", onchange: e => apply(e.target.checked) })),
+    q.on ? h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (q.status === "connected" ? " is-on" : "") }), h("span", { class: "muted", text: q.text || "" })) : null,
+    q.on ? h("div", {}, ...broker) : foldable("mqtt-broker-fields", "Broker settings", ...broker),
+    moreInfo("mqtt",
+      "Each light, and one for all lights, shows up in Home Assistant under a device called Glowstage on this PC, with on and off, brightness, color and your looks as effects, so the RGB in your PC works in its automations, dashboards and voice assistants. It needs an MQTT broker, such as the Mosquitto add-on.",
+      "A command for one light there works like its row on the phone: it reaches the light even when you leave it alone. Commands for all lights skip the lights you leave alone. The same device also has your presets to pick from, a switch for the light show, the buttons All on and All off (which skip those lights too) and an I'm busy switch.",
+      "Home Assistant can see what Glowstage knows too: when the internet is down, rain is on the way, the PC runs on its battery and how full it is, the microphone is muted and the lights are dimmed for being idle. Each of these shows up only while its own setting is on. The password stays protected by Windows."));
 }
 
 /* "Use from other apps": plain links (remote.py's /do/...) for Stream Deck, AutoHotkey, Home Assistant. */
@@ -2115,12 +2280,12 @@ function linksPart(r) {
     catch { field.select(); toast("Couldn't copy it: it's selected, press Ctrl+C", true); }
   };
   part.append(
-    h("p", { class: "hint", text: "Stream Deck (Website or API request), AutoHotkey, Home Assistant and other apps can switch your lights with a link." }),
+    h("p", { class: "hint", text: "Stream Deck, AutoHotkey and other apps can switch your lights with a link." }),
     h("label", { class: "toggle-row", for: "phone-action" }, h("span", { text: "What the link does" }), pick),
     h("label", { class: "sr-only", for: "phone-link", text: "Link for this action" }),
     field,
     h("div", { class: "form-actions" }, h("button", { class: "btn", type: "button", text: "Copy link", onclick: copy })),
-    h("p", { class: "hint", text: "Anyone with a link can switch your lights on this network. New link above shuts out every old link." }));
+    h("p", { class: "hint", text: "Anyone with a link can switch your lights on this network. New link shuts out every old link." }));
   return part;
 }
 
@@ -2134,7 +2299,7 @@ const counted = b => `${plural(b.presets, "preset")}, ${plural(b.lights, "light"
 function backupSection() {
   return h("section", { class: "set-section", id: "set-backups" },
     h("h3", { text: "Backups" }),
-    h("p", { class: "hint", text: "Each day you use Glowstage, it keeps a copy of your presets, lights and settings: the last 14 days. Go back to one, or save them all to a file to take to another PC." }),
+    h("p", { class: "hint", text: "A copy of your presets, lights and settings is kept for each of the last 14 days you used Glowstage." }),
     h("div", { class: "form-actions" },
       h("button", { class: "btn", type: "button", text: "Go back to a copy…", onclick: openBackups }),
       h("button", { class: "btn", type: "button", text: "Save to a file…", onclick: async () => {
@@ -2212,7 +2377,7 @@ function lockKeysRows() {
     h("select", { onchange: e => save("lock_keys_color", e.target.value) },
       LOCK_COLORS.map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.lock_keys_color || "") })))));
   out.push(h("p", { class: "hint", text: boards.length
-    ? `Works on ${boards.map(b => `${b.name} (${b.locks.join(", ")})`).join("; ")}. Your other lights are left alone. A keyboard that runs its own lighting isn't drawn on.`
+    ? `Works on ${boards.map(b => `${b.name} (${b.locks.join(", ")})`).join("; ")}. A keyboard that runs its own lighting isn't drawn on.`
     : "None of your lights is a keyboard Glowstage knows the keys of yet. It works on the MCHOSE GX87, on Razer keyboards through Synapse and on OpenRGB keyboards that name their keys." }));
   return out;
 }
@@ -2300,7 +2465,7 @@ function volumeRows() {
     h("select", { onchange: e => save("volume_color", e.target.value) },
       VOLUME_COLORS.map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.volume_color || "") })))));
   out.push(h("p", { class: "hint", text: boards.length
-    ? `Works on ${boards.map(b => b.name).join(", ")}. Change the volume and 1 to 0 fill up like a bar for a moment, on top of any look; muted, they turn ${s.colorblind_signals ? "orange" : "red"}. Glowstage only reads the volume, it never changes it.`
+    ? `Works on ${boards.map(b => b.name).join(", ")}. The keys 1 to 0 fill up like a bar for a moment when the volume changes; muted, they turn ${s.colorblind_signals ? "orange" : "red"}. Glowstage only reads the volume.`
     : "None of your lights is a keyboard Glowstage knows the number keys of yet. It works on the MCHOSE GX87, on Razer keyboards through Synapse and on OpenRGB keyboards that name their keys." }));
   return out;
 }
@@ -2347,7 +2512,7 @@ function gameKeysRows() {
     h("select", { onchange: e => save("game_keys_color", e.target.value) },
       GAME_KEY_COLORS.map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.game_keys_color || "") })))));
   out.push(h("p", { class: "hint", text: boards.length
-    ? `Works on ${boards.map(b => b.name).join(", ")}. While a game is on, a full-screen game or one of the games connected under Games, the keys glow on top of your look, and a few seconds after the game is gone they are back to it. It needs no automatic look for games. Caps Lock, the volume, a timer, a muted microphone and your hotkey keys go before them on a key they share. Lights you leave alone and lights that are off are not touched.`
+    ? `Works on ${boards.map(b => b.name).join(", ")}. The keys glow on top of your look while a full-screen game or a game connected under Games is on, and go back a few seconds after. Caps Lock, the volume, a timer, a muted microphone and your hotkey keys go before them on a key they share.`
     : "None of your lights is a keyboard Glowstage knows the keys of yet. It works on the MCHOSE GX87, on Razer keyboards through Synapse and on OpenRGB keyboards that name their keys." }));
   return out;
 }
@@ -2364,7 +2529,7 @@ function hotkeyGlowRows() {
     } }))];
   if (!s.hotkey_keys_glow) return out;
   out.push(h("p", { class: "hint", text: boards.length
-    ? `Works on ${boards.map(b => b.name).join(", ")}. Hold ${mods} for half a second and the keys that have a Glowstage hotkey light up: presets in lavender, lights and brightness in warm white, timers in teal, the rest in soft blue. Let go and the keyboard is back at once. It only asks Windows whether those keys are held, about 15 times a second; nothing sits between your keyboard and your programs, and nothing is logged or kept.`
+    ? `Works on ${boards.map(b => b.name).join(", ")}. Hold ${mods} for half a second and the keys with a Glowstage hotkey light up; let go and the keyboard is back at once. It only asks Windows whether those keys are held: nothing sits between your keyboard and your programs, and nothing is logged or kept.`
     : "None of your lights is a keyboard Glowstage knows the keys of yet. It works on the MCHOSE GX87, on Razer keyboards through Synapse and on OpenRGB keyboards that name their keys." }));
   return out;
 }
@@ -2383,13 +2548,13 @@ function autoUpdateRows(s) {
           S.settingsSig = "";
           refresh(true);
         } })),
-    !can ? h("p", { class: "hint", text: "This copy of Glowstage can't update itself (it isn't the installed app, or its folder can't be written to), so this setting does nothing." })
+    !can ? h("p", { class: "hint", text: "This copy of Glowstage can't update itself (it isn't the installed app, or its folder can't be written to)." })
       : null,
     service.setup ? h("p", { class: "hint", "data-service": service.running ? "running" : "stopped",
       text: service.running
-        ? "Glowstage Service is running: it starts OpenRGB with administrator rights, installs updates without asking and starts Glowstage again if it stops unexpectedly."
-        : "Glowstage Service isn't running, so Glowstage can't install updates by itself and OpenRGB needs Windows' permission to start as administrator. Start the service in Windows' Services app, or run the setup again." }) : null,
-    can && s.auto_update ? h("p", { class: "hint", text: "New versions are downloaded and checked in the background. They go in when you quit Glowstage, or when this PC has had no keyboard or mouse use for 20 minutes and no light show, game or app look, call, focus timer, breathing exercise, countdown or sleep timer is running (and only with “Restore my lights when the app starts” on, so your lights come back as they were). Never while you are using the window." }) : null,
+        ? "Glowstage Service is running: it starts OpenRGB as administrator, installs updates and restarts Glowstage if it stops."
+        : "Glowstage Service isn't running: updates can't install by themselves and OpenRGB can't start as administrator without asking. Start it in Windows' Services app, or run the setup again." }) : null,
+    can && s.auto_update ? h("p", { class: "hint", text: "A new version goes in when you quit, or after 20 idle minutes with nothing running if “Restore my lights when the app starts” is on. Never while you use the window." }) : null,
   ];
 }
 
@@ -2399,7 +2564,7 @@ function commandLineRows(info) {
   const copy = async text => toast((await copyText(text)) ? "Copied" : "Couldn't reach the clipboard", false);
   return [
     mark(h("h4", { class: "set-sub", text: "Command line" }), "command-line"),
-    h("p", { class: "hint", text: "Run these from a Stream Deck button, AutoHotkey, Task Scheduler or a shortcut. Glowstage does it and no window opens. Options can be combined, like --group room --color \"#ffb46b\" --brightness 40." }),
+    h("p", { class: "hint", text: "Run these from a Stream Deck button, AutoHotkey, Task Scheduler or a shortcut; no window opens. Options can be combined, like --group room --brightness 40." }),
     h("div", { class: "cmd-list" }, info.rows.map(r => h("div", { class: "cmd-row" },
       h("code", { text: r.args }),
       h("span", { text: r.text }),
@@ -2430,10 +2595,10 @@ function appSection() {
           if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
           S.settingsSig = ""; refresh(true); } },
         UI_ZOOMS.map(v => h("option", { value: String(v), text: v === 100 ? "100% (default)" : v + "%", selected: v === (Number(s.ui_zoom) || 100) })))),
-    h("p", { class: "hint", text: "Makes the whole window bigger or smaller: text, buttons and spacing. Ctrl+= and Ctrl+- step through the sizes, Ctrl+0 goes back to 100%." }),
+    h("p", { class: "hint", text: "Ctrl+= and Ctrl+- step through the sizes, Ctrl+0 goes back to 100%." }),
     row("show_strobe", "Strobe flashes in the light show"),
     row("soft_flashes", "Soften flashes: no look flashes, every light brightens and dims softly"),
-    s.soft_flashes ? h("p", { class: "hint", text: "For people who are sensitive to flashing light. Lightning, kills in games and the beats of the light show swell softly instead, and the light show leaves out its strobes." }) : null,
+    s.soft_flashes ? h("p", { class: "hint", text: "For people who are sensitive to flashing light: flashes swell softly and the light show leaves out its strobes." }) : null,
     row("colorblind_signals", "Color-blind friendly signals"),
     h("p", { class: "hint", text: "Signals that tell red from green use orange and blue instead." }),
     h("h4", { class: "set-sub", text: "Starting and closing" }),
@@ -2441,19 +2606,13 @@ function appSection() {
     row("autostart", "Start with Windows"),
     row("start_minimized", "Start hidden in the tray"),
     row("restore_on_launch", "Restore my lights when the app starts"),
-    row("lights_on_at_startup", "Switch all lights on when Windows starts"),
-    row("pc_lights_off_at_shutdown", "Switch the PC's lights off when Windows shuts down"),
-    row("room_lights_off_at_shutdown", "Switch the room lights off when Windows shuts down"),
+    foldable("app-windows-lights", "Lights when Windows starts and shuts down",
+      row("lights_on_at_startup", "Switch all lights on when Windows starts"),
+      row("pc_lights_off_at_shutdown", "Switch the PC's lights off when Windows shuts down"),
+      row("room_lights_off_at_shutdown", "Switch the room lights off when Windows shuts down")),
     h("h4", { class: "set-sub", text: "Updates" }),
     row("check_updates", "Check once a day for a new version (asks GitHub; sends nothing about you)"),
     ...autoUpdateRows(s),
-    h("h4", { class: "set-sub", text: "Your keyboard" }),
-    ...lockKeysRows(),
-    ...micMuteRows(),
-    ...signalKeysRows(),
-    ...volumeRows(),
-    ...timerKeysRows(),
-    ...gameKeysRows(),
     h("h4", { class: "set-sub", text: "Hotkeys" }),
     row("hotkeys", "Hotkeys from any program: your lights, presets and timers from a key, also in a game"),
     h("p", { class: "hint", text: keySummary() }),
@@ -2461,15 +2620,17 @@ function appSection() {
       ? h("p", { class: "hint", text: `Another program already uses ${S.data.hotkeysTaken.map(t => `${t.key} (${t.label})`).join(", ")}: that doesn't work here. Choose another key under Change keys.` }) : null,
     h("div", { class: "form-actions", "data-find": "change-keys" },
       h("button", { class: "btn", type: "button", text: "Change keys", onclick: openHotkeys })),
-    ...(s.hotkeys ? hotkeyGlowRows() : []),
-    ...commandLineRows(about.commandLine),
+    foldable("app-keyboard-keys", "Keyboard keys",
+      ...lockKeysRows(),
+      ...micMuteRows(),
+      ...signalKeysRows(),
+      ...volumeRows(),
+      ...timerKeysRows(),
+      ...gameKeysRows(),
+      ...(s.hotkeys ? hotkeyGlowRows() : [])),
     h("h4", { class: "set-sub", text: "Help and about" }),
     h("div", { class: "form-actions", style: "margin-top:14px" },
       h("button", { class: "btn", type: "button", text: "Show the welcome tour", onclick: () => { closeSettings(); openWizard(); } }),
-      h("button", { class: "btn", type: "button", text: "Restart Glowstage",
-        onclick: async () => { toast("Restarting Glowstage…"); await call("restart_app"); } }),
-      h("button", { class: "btn", type: "button", text: "Check my setup", onclick: openCheck }),
-      h("button", { class: "btn", type: "button", text: "Report a problem", onclick: openReport }),
       h("button", { class: "btn", type: "button", text: "Keyboard shortcuts", onclick: openKeys })),
     h("p", { class: "hint", style: "margin-top:16px", text: `${about.name || "Glowstage"} ${about.version || ""} · free and open source (GPL-3.0)` }),
     h("div", { class: "form-actions" },
@@ -2477,7 +2638,14 @@ function appSection() {
         text: `♥ Support on ${d.name}`, onclick: () => call("open_link", d.url) })),
       about.repo ? h("button", { class: "btn", type: "button", text: "Project page", onclick: () => call("open_link", about.repo) }) : null,
       about.repo ? h("button", { class: "btn btn-quiet", type: "button", text: "Check for updates",
-        onclick: () => call("open_link", about.repo + "/releases") }) : null));
+        onclick: () => call("open_link", about.repo + "/releases") }) : null),
+    foldable("app-advanced", "Advanced",
+      h("div", { class: "form-actions" },
+        h("button", { class: "btn", type: "button", text: "Check my setup", onclick: openCheck }),
+        h("button", { class: "btn", type: "button", text: "Report a problem", onclick: openReport }),
+        h("button", { class: "btn", type: "button", text: "Restart Glowstage",
+          onclick: async () => { toast("Restarting Glowstage…"); await call("restart_app"); } })),
+      ...commandLineRows(about.commandLine)));
 }
 
 /* "Change keys": every hotkey action with its key (hotkeys.py keeps and checks them). Click a key, or

@@ -154,35 +154,31 @@ class JumpsLandSomewhere(unittest.TestCase):
         self.assertRegex(CSS, r"@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.is-found\s*\{\s*animation: none")
 
 
-class IndexOfSetup(unittest.TestCase):
-    def test_a_named_navigation_of_real_links(self):
-        build = SETUP[SETUP.index("function buildIndex"):]
-        self.assertIn('h("nav"', build)
-        self.assertIn('"aria-label": "Setup sections"', build)
-        self.assertIn('h("a", { href: "#" + sec.id', build)
+class TabsOfSetup(unittest.TestCase):
+    """Setup shows one topic at a time (setup.js, buildSetupTabs): the behaviour has its own tests in test_setup_tabs.py."""
 
-    def test_the_section_you_are_in_is_marked_while_you_scroll(self):
-        build = SETUP[SETUP.index("function markIndex"):]
-        self.assertIn('"aria-current", "location"', build)
-        self.assertIn("IntersectionObserver", build)
+    def test_a_named_tab_list_of_buttons(self):
+        build = SETUP[SETUP.index("function buildSetupTabs"):]
+        self.assertIn('role: "tablist"', build)
+        self.assertIn('"aria-label": "Setup topics"', build)
+        self.assertIn('role: "tab"', build)
 
-    def test_a_click_scrolls_gently_and_moves_the_focus_to_the_heading(self):
-        click = SETUP[SETUP.index("onclick: e => {", SETUP.index("function buildIndex")):]
-        click = click[:click.index("} }))")]
-        self.assertIn("smoothScroll()", click)
-        self.assertIn("head.focus(", click)
+    def test_the_old_scroll_watching_index_is_gone(self):
+        for name in ("IntersectionObserver", "markIndex", "indexWatch", "buildIndex"):
+            self.assertNotIn(name, SETUP)
+        self.assertNotIn(".set-index", CSS)
 
-    def test_only_sections_that_are_shown_are_in_it(self):
-        # (it is made from the sections drawn, so a Razer or Genre AI section that returns nothing has no link)
+    def test_only_sections_that_are_drawn_have_a_tab(self):
+        # (a tab is made from the sections drawn, so a Razer or Genre AI section that returns nothing doesn't get one)
         self.assertIn('el.tagName === "SECTION"', SETUP)
         self.assertIn("body.children", SETUP)
 
     def test_it_looks_like_the_rest_in_both_looks(self):
-        css = CSS[CSS.index(".set-index {"):CSS.index(".is-found")]
+        css = CSS[CSS.index(".set-tabbar {"):CSS.index(".is-found")]
         self.assertNotRegex(css, r"#[0-9a-fA-F]{3,8}\b")          # (only the colors of the look, which has a dark and a light one)
-        self.assertNotIn("outline: none", css)                      # (the page-wide focus ring below covers the links)
+        self.assertNotIn("outline: none", css)                      # (the page-wide focus ring covers the tabs)
         self.assertRegex(CSS, r"(?m)^:focus-visible\s*\{\s*outline:\s*2px solid")
-        self.assertIn('a[aria-current="location"]', css)
+        self.assertRegex(css, r"\.set-tabs\s*\{[^}]*overflow-x: auto")     # (a narrow window scrolls the bar, not the page)
 
 
 if __name__ == "__main__":

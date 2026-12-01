@@ -260,7 +260,7 @@ class EveryPlaceThatMeasuresPixels(unittest.TestCase):
             ("app.js", "getBoundingClientRect"): 3, ("app.js", "clientX"): 5, ("app.js", "clientY"): 3,
             ("app.js", "elementFromPoint"): 1, ("app.js", "devicePixelRatio"): 1, ("app.js", "clientWidth"): 2,
             ("app.js", "offsetWidth"): 1,
-            ("setup.js", "getBoundingClientRect"): 2, ("setup.js", "offsetHeight"): 2, ("setup.js", "clientHeight"): 1,
+            ("setup.js", "offsetHeight"): 1,
             ("stage.js", "getBoundingClientRect"): 2, ("stage.js", "clientX"): 1, ("stage.js", "clientY"): 1,
             ("stage.js", "devicePixelRatio"): 2,
         }, "a new place that measures pixels: say here what it does with the size, then add it to this list")
@@ -324,15 +324,7 @@ class EveryPlaceThatMeasuresPixels(unittest.TestCase):
         self.assertIn("const dx = (x - g.x0) / ST.bands.usable;", STAGE)
         self.assertIn("const W = ST.w, H = ST.h, padX = 26;", STAGE)
 
-    def test_setups_index_line_is_on_the_screens_scale(self):
-        watch = body_of(SETUP, "const watch = () =>", "watch();\n  if (!buildIndex.sized)")
-        self.assertIn("const zoom = uiZoom();", watch)
-        self.assertIn('getComputedStyle(nav).position === "sticky" ? nav.offsetHeight : 0) + 24) * zoom', watch)
-        self.assertIn("root.clientHeight * zoom - line - 1", watch)
-        self.assertIn("root.getBoundingClientRect().top + line", watch)      # (screen + screen)
-        self.assertIn("sec.getBoundingClientRect().top <= top", watch)
-
-    def test_setups_space_under_the_index_stays_in_page_pixels(self):
+    def test_setups_space_under_the_tabs_stays_in_page_pixels(self):
         self.assertIn('setProperty("--index-h", (nav.offsetHeight + 6) + "px")', SETUP)
         self.assertIn("page pixels in, page pixels out", SETUP)
 

@@ -705,8 +705,9 @@ function showNew(where) {
     return;
   }
   if (where.startsWith("setup:")) {
+    showSetupSection("set-" + where.slice(6));              // (its tab first: a section of another tab is hidden)
     go("setup");
-    setTimeout(() => { const s = $("#set-" + where.slice(6)); if (s) s.scrollIntoView({ block: "start", behavior: smoothScroll() }); }, 60);
+    setTimeout(() => { const s = showSetupSection("set-" + where.slice(6)); if (s) s.scrollIntoView({ block: "start", behavior: smoothScroll() }); }, 60);
     return;
   }
   if (where.startsWith("presets:")) {     // the Presets page, at the button that does the new thing
@@ -4589,7 +4590,7 @@ function bindStatic() {
   $("#show-sync-auto").addEventListener("click", async () => { await call("set_show_sync", null); refresh(true); });
   $("#show-ai-get").addEventListener("click", () => {
     go("setup");
-    const sec = $("#set-genre");
+    const sec = showSetupSection("set-genre");
     if (sec) { sec.scrollIntoView({ behavior: smoothScroll(), block: "center" }); sec.classList.add("is-flash"); setTimeout(() => sec.classList.remove("is-flash"), 1600); }
   });
   bindSetup();
@@ -4900,8 +4901,9 @@ async function switchMyGroup(name, on) {
 
 /** Setup, scrolled to one section (the sections that have no "set-" name). */
 function goToSection(id) {
+  showSetupSection(id);                                    // (its tab first: a section of another tab is hidden)
   go("setup");
-  setTimeout(() => { const s = document.getElementById(id); if (s) s.scrollIntoView({ block: "start", behavior: smoothScroll() }); }, 60);
+  setTimeout(() => { const s = showSetupSection(id); if (s) s.scrollIntoView({ block: "start", behavior: smoothScroll() }); }, 60);
 }
 
 /* ---- settings: a jump to the row, with a short highlight ---- */

@@ -44,11 +44,13 @@ GROUPS = [
     ("Starting and closing", ['row("close_to_tray"', 'row("autostart"', 'row("start_minimized"', 'row("restore_on_launch"',
                               'row("lights_on_at_startup"', 'row("pc_lights_off_at_shutdown"', 'row("room_lights_off_at_shutdown"']),
     ("Updates", ['row("check_updates"', "autoUpdateRows(s)"]),
-    ("Your keyboard", ["lockKeysRows()", "micMuteRows()", "signalKeysRows()", "volumeRows()", "timerKeysRows()", "gameKeysRows()"]),
-    ("Hotkeys", ['row("hotkeys"', "keySummary()", '"data-find": "change-keys"', "hotkeyGlowRows()", "commandLineRows(about.commandLine)"]),
-    ("Help and about", ['text: "Show the welcome tour"', 'text: "Restart Glowstage"', 'text: "Check my setup"',
-                        'text: "Report a problem"', 'text: "Keyboard shortcuts"', "free and open source", "btn-support",
-                        'text: "Project page"', 'text: "Check for updates"']),
+    # (the keyboard's key rows are one fold, "Keyboard keys", at the end of Hotkeys)
+    ("Hotkeys", ['row("hotkeys"', "keySummary()", '"data-find": "change-keys"', 'foldable("app-keyboard-keys"', "lockKeysRows()", "micMuteRows()",
+                 "signalKeysRows()", "volumeRows()", "timerKeysRows()", "gameKeysRows()", "hotkeyGlowRows()"]),
+    # (the command line and the checks that look into problems are one fold, "Advanced", at the end)
+    ("Help and about", ['text: "Show the welcome tour"', 'text: "Keyboard shortcuts"', "free and open source", "btn-support",
+                        'text: "Project page"', 'text: "Check for updates"', 'foldable("app-advanced"', 'text: "Check my setup"',
+                        'text: "Report a problem"', 'text: "Restart Glowstage"', "commandLineRows(about.commandLine)"]),
 ]
 
 
@@ -108,10 +110,10 @@ class AppLayout(unittest.TestCase):
             self.assertIn(needle, BODY, needle)
         self.assertIn('"aria-label": `Key for ${sig.label.toLowerCase()}`', WHOLE)
 
-    def test_the_command_line_keeps_its_own_heading_under_hotkeys(self):
+    def test_the_command_line_keeps_its_own_heading_inside_the_advanced_fold(self):
         cmd = between(SETUP, "function commandLineRows(info)", "function appSection()")
         self.assertIn('h("h4", { class: "set-sub", text: "Command line" }), "command-line")', cmd)
-        self.assertLess(BODY.index("commandLineRows("), BODY.index('text: "Help and about"'))
+        self.assertGreater(BODY.index("commandLineRows("), BODY.index('foldable("app-advanced"'))
 
     def test_ctrl_k_jumps_into_this_section_land_on_a_row(self):
         keys = re.findall(r'where: "Setup · App", go: "([^"]+)"', COMMANDS)

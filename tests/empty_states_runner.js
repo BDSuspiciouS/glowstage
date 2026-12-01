@@ -133,6 +133,7 @@ if (input.case === "words") {
     call: async () => {}, refresh: () => {}, toast: t => toasts.push(t), installBlock: () => null, icon: () => null, byId: () => null,
     groupsPart: () => null, placeTape: () => null, lockButton: () => null, driverOf: () => null, kindTitle: () => "", clamp: Math.min };
   vm.createContext(ctx);
+  vm.runInContext(FOLDS, ctx);
   vm.runInContext(cut(setup, "function openrgbSection() {", "}") + "\nthis.pc = openrgbSection;\n" + cut(setup, "function lightsSection() {", "}") + "\nthis.lights = lightsSection;", ctx);
   done({ pc: words(ctx.pc()), lights: words(ctx.lights()) });
 }

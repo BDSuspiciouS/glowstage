@@ -61,7 +61,9 @@ if (input.case === "refusedSwitch") {
     commandLineRows: () => [], autoUpdateRows: () => [], openHotkeys: noop, closeSettings: noop, openWizard: noop, openCheck: noop,
     openReport: noop, openKeys: noop, JSON, Object, UI_ZOOMS: [90, 100, 115, 130, 150] };
   vm.createContext(ctx);
+  vm.runInContext(FOLDS, ctx);
   const name = input.which;
+  if (name === "leagueCard") vm.runInContext(FOLDS + "\n" + cut(src, "function gameCard(", "}") + "\n" + cut(src, "function gameSwitch(", "}"), ctx);   // (a game's row and its fold)
   vm.runInContext(cut(src, "function " + name + "(", "}") + `\nthis.f = ${name};`, ctx);
   let tree, box;
   if (name === "appSection") {
@@ -156,6 +158,7 @@ if (input.case === "refusedSwitch") {
     callDone: async () => true, toast: noop, refresh: async () => {}, clamp: (v, a, b) => Math.min(b, Math.max(a, v)), byId: () => null,
     openPairDialog: noop, openBalanceDialog: noop, openDmxEditor: noop, touchBlock: () => null };
   vm.createContext(ctx);
+  vm.runInContext(FOLDS, ctx);
   vm.runInContext(cut(src, "function lightsSection() {", "}") + "\n" + cut(src, "function hubsSection() {", "}") + "\nthis.l = lightsSection; this.hb = hubsSection;", ctx);
   const names = tree => all(tree, n => n.tag === "button").map(b => [b.attrs.text || b.textContent, b.attrs["aria-label"] || ""]);
   done({ lights: names(ctx.l()), hubs: names(ctx.hb()) });

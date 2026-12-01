@@ -634,12 +634,12 @@ class SetupLine(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "Node is needed")
     def test_running(self):
         r = self.rows({"setup": True, "installed": True, "running": True})
-        self.assertEqual(r["service"], ["Glowstage Service is running: it starts OpenRGB with administrator rights, installs updates without asking and starts Glowstage again if it stops unexpectedly."])
+        self.assertEqual(r["service"], ["Glowstage Service is running: it starts OpenRGB as administrator, installs updates and restarts Glowstage if it stops."])
 
     @unittest.skipUnless(shutil.which("node"), "Node is needed")
     def test_not_running(self):
         r = self.rows({"setup": True, "installed": True, "running": False}, can=False)
-        self.assertEqual(r["service"], ["Glowstage Service isn't running, so Glowstage can't install updates by itself and OpenRGB needs Windows' permission to start as administrator. Start the service in Windows' Services app, or run the setup again."])
+        self.assertEqual(r["service"], ["Glowstage Service isn't running: updates can't install by themselves and OpenRGB can't start as administrator without asking. Start it in Windows' Services app, or run the setup again."])
 
     @unittest.skipUnless(shutil.which("node"), "Node is needed")
     def test_nothing_about_a_service_for_the_zip_or_the_source(self):

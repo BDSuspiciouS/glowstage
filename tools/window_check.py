@@ -235,7 +235,8 @@ VIEWS = {
     "home": "go('home')",
     "effects": "(async () => { document.querySelector('#all-color').click(); await new Promise(r => setTimeout(r, 300)); switchTab('effects'); })()",
     "color": "switchTab('color')",
-    "setup": "(async () => { closeSheet(); go('setup'); })()",
+    # Setup shows one tab at a time: every tab is walked
+    **{f"setup: {tab}": f"(async () => {{ closeSheet(); go('setup'); showSetupTab('{tab}'); }})()" for tab in layout_check.SETUP_TAB_IDS},
     # the dialogs: opened to be looked at, closed again without starting anything
     "focus timer": "(async () => { go('home'); openFocus(); })()",
     "breathe": "(async () => { closeModal(); openBreathe(); })()",
