@@ -20,6 +20,22 @@ GOES = ("sleep", "focus", "breathe", "countdown", "automatic", "search", "pulse"
         "setup:games", "setup:lights", "setup:app", "presets:picture", "presets:turns")
 
 NOTES: dict[str, list[dict]] = {
+    "0.9.13": [
+        {"title": "Album colors", "go": "effect:album_colors",
+         "text": "Your lights take the colors of the cover of whatever your PC plays, and the light show can too."},
+        {"title": "Rain and poor air", "go": "setup:automatic",
+         "text": "A light of your choice turns soft blue when rain is on the way, or amber to magenta while the air outside is poor."},
+        {"title": "Tell the house you're busy", "go": "setup:automatic",
+         "text": "A light by your door turns red while you're busy or on a call, and soft green when you're free."},
+        {"title": "Schedules that glide", "go": "setup:schedule",
+         "text": "Glide into a preset over up to an hour, fade the lights off at bedtime, or skip just the next time."},
+        {"title": "Dim when you're idle", "go": "setup:automatic",
+         "text": "Like a phone screen, your lights dim when you leave the PC alone for a while and come back at the first key."},
+        {"title": "Bigger text", "go": "setup:app",
+         "text": "Make the whole window bigger, up to 150%, or a little smaller, with Ctrl+= and Ctrl+- too."},
+        {"title": "Shelly lights and WLED segments", "go": "setup:lights",
+         "text": "Shelly color lights join in without a cloud, and each segment of a WLED can be a light of its own."},
+    ],
     "0.9.12": [
         {"title": "A countdown in light", "go": "countdown",
          "text": "Start a kitchen timer from Home, the tray or your phone: your lights pulse orange when the time is up."},

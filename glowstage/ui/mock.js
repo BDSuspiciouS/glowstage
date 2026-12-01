@@ -108,7 +108,7 @@
     get scheduleToday() { return this.schedules.map(s => s.leeway && /^\d\d:\d\d$/.test(s.time) ? "Today at " + s.time.slice(0, 3) + String(7 % (s.leeway + 1) + 5).padStart(2, "0") : ""); },      // (the real app picks the minute with a hash)
     hotkeysTaken: [],
     update: /[?&]update\b/.test(location.search)
-      ? { version: "0.9.13", url: "https://github.com/BDSuspiciouS/glowstage/releases/tag/v0.9.13" } : null,
+      ? { version: "0.9.14", url: "https://github.com/BDSuspiciouS/glowstage/releases/tag/v0.9.14" } : null,
     askSupport: /[?&]support\b/.test(location.search),
     offlineAge: OFFLINE ? 120 : 0,   // with ?offline the lights count as already gone for two minutes
     activePreset: "",
@@ -162,7 +162,7 @@
       "openrgb:QCK": { start: 0.91, end: 1, layer: "front", custom: false },
       "nanoleaf:1": { start: 0, end: 1, layer: "back", custom: false }, "hue:001788:3": { start: 0, end: 1, layer: "back", custom: false },
     },
-    about: { name: "Glowstage", version: "0.9.12", repo: "https://github.com/example/glowstage",
+    about: { name: "Glowstage", version: "0.9.13", repo: "https://github.com/example/glowstage",
       donate: [{ name: "GitHub Sponsors", url: "https://github.com/sponsors/example" }, { name: "Card or iDEAL", url: "https://buy.stripe.com/example" }, { name: "PayPal", url: "https://paypal.me/example" }],
       commandLine: { prefix: "\"C:\\Program Files\\Glowstage\\Glowstage.exe\"", rows: [
         { args: "--on", text: "Switch the lights on" }, { args: "--off", text: "Switch the lights off" },
@@ -247,15 +247,15 @@
     auto: (location.search.match(/[?&]auto=(cs2|lol|dota|rl|racing|elite|wt|call|live|game|video|music|app:[a-z0-9.]+)/) || [])[1] || null,
     // ?update=ready: downloaded and checked, waiting for a good moment; ?cantinstall: a folder it can't write to
     updating: { state: "idle", progress: 0, message: "", canInstall: !/[?&]cantinstall/.test(location.search),
-      ready: /[?&]update=ready/.test(location.search) ? "0.9.13" : "" },
-    whatsNew: /[?&]new/.test(location.search) ? { version: "0.9.12", items: [
-      { title: "A countdown in light", go: "countdown", text: "Start a kitchen timer from Home, the tray or your phone: your lights pulse orange when the time is up." },
-      { title: "Break reminders", go: "setup:schedule", text: "Your lights remind you softly to look away, stand up or drink some water, counting only time at the PC." },
-      { title: "When the internet is down", go: "setup:automatic", text: "A light of your choice turns a dim orange-red while the internet is gone, so you know it's not the game." },
-      { title: "Schedules on a date", go: "setup:schedule", text: "A look for a birthday or Christmas Eve every year, or just once for a party next Saturday." },
-      { title: "What's switched on", go: "automatic", text: "One list of everything that can change your lights by itself, with a way to each setting." },
-      { title: "Paste colors", go: "show:colors", text: "Paste hex codes, rgb() or a coolors.co link, and use those colors in the light show or a look." },
-      { title: "Color-blind friendly signals", go: "setup:app", text: "Signals that ask you to tell red from green can use orange and blue instead, and status dots differ in shape." }] } : null,
+      ready: /[?&]update=ready/.test(location.search) ? "0.9.14" : "" },
+    whatsNew: /[?&]new/.test(location.search) ? { version: "0.9.13", items: [
+      { title: "Album colors", go: "effect:album_colors", text: "Your lights take the colors of the cover of whatever your PC plays, and the light show can too." },
+      { title: "Rain and poor air", go: "setup:automatic", text: "A light of your choice turns soft blue when rain is on the way, or amber to magenta while the air outside is poor." },
+      { title: "Tell the house you're busy", go: "setup:automatic", text: "A light by your door turns red while you're busy or on a call, and soft green when you're free." },
+      { title: "Schedules that glide", go: "setup:schedule", text: "Glide into a preset over up to an hour, fade the lights off at bedtime, or skip just the next time." },
+      { title: "Dim when you're idle", go: "setup:automatic", text: "Like a phone screen, your lights dim when you leave the PC alone for a while and come back at the first key." },
+      { title: "Bigger text", go: "setup:app", text: "Make the whole window bigger, up to 150%, or a little smaller, with Ctrl+= and Ctrl+- too." },
+      { title: "Shelly lights and WLED segments", go: "setup:lights", text: "Shelly color lights join in without a cloud, and each segment of a WLED can be a light of its own." }] } : null,
     remote: /[?&]phone/.test(location.search) ? { on: true, url: "http://192.168.178.23:52341/?k=q7Jd0aXv3K_bS9mPwE2yTg", error: "",
       api: "http://192.168.178.23:52341/do", key: "q7Jd0aXv3K_bS9mPwE2yTg" } : { on: false, url: "", error: "", api: "", key: "" },
     sleep: /[?&]sleep/.test(location.search) ? { started: Date.now() / 1000 - 300, until: Date.now() / 1000 + 1500, lights: 7 } : null,
