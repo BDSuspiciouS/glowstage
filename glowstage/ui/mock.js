@@ -1155,6 +1155,26 @@
     },
     support_answer: () => ok(), check_online: () => ok(),
     set_schedules: items => { data.schedules = items; data.revision++; return ok(); },
+    // Ctrl+K "at 21:00 cozy": a once entry for that date, and Undo takes it away (manager.add_once_schedule: up to a week ahead)
+    schedule_once: (when, action, lights) => {
+      const m = /^(\d{4}-\d\d-\d\d)T(\d\d:\d\d)$/.exec(String(when));
+      const at = m && new Date(when), now = new Date(), minute = new Date(Math.floor(now.getTime() / 60000) * 60000);
+      if (!at || isNaN(at)) return Promise.resolve({ ok: false, error: "Say when as a date and a time, like 2026-12-01T21:00" });
+      if (at <= minute) return Promise.resolve({ ok: false, error: "That time has already passed" });
+      if (at - minute > 7 * 864e5) return Promise.resolve({ ok: false, error: "That's more than 7 days away. Use Setup, Schedule for a date further ahead" });
+      if (String(action).startsWith("preset:") && !data.presets.some(p => p.name === action.slice(7))) return Promise.resolve({ ok: false, error: "There's no preset called " + action.slice(7) });
+      const entry = { time: m[2], days: [0, 1, 2, 3, 4, 5, 6], action, enabled: true, date: m[1] };
+      if (lights && lights !== "all" && (action === "on" || action === "off")) entry.lights = lights;
+      data.schedules = [...data.schedules, entry].sort((a, b) => a.time.localeCompare(b.time));
+      data.revision++;
+      return Promise.resolve({ ok: true, result: { entry } });
+    },
+    unschedule_once: entry => {
+      const i = data.schedules.findIndex(s => s.date === entry.date && s.time === entry.time && s.action === entry.action && !s.ran);
+      if (i < 0) return Promise.resolve({ ok: false, error: "That schedule is already gone, so nothing was removed. Look at the list in Setup" });
+      data.schedules.splice(i, 1); data.revision++;
+      return Promise.resolve({ ok: true });
+    },
     // skip the next time of an entry (the entry goes along; the real app finds it again when the list changed)
     skip_next_schedule: (i, entry) => {
       const s = data.schedules[i];

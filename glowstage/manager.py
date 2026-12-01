@@ -1833,6 +1833,76 @@ class DeviceManager:
             self.config.save_soon()
             self._changed()
 
+    # ---- "later": one schedule entry for one date, made from Ctrl+K ("at 21:00 cozy", "in 20 min off") ----
+    #
+    # The window works out the date and time and sends them here as text, "2026-12-01T21:00". This adds
+    # the entry for that date (a "once" entry: it runs then and afterwards says "Ran on ...") through
+    # set_schedules, so everything about an entry is checked in the one place. The limit is a week
+    # ahead: Ctrl+K is for "later tonight" and "tomorrow morning"; a date further away is a schedule
+    # you want to see and name, which Setup -> Schedule is for. A time that has passed is refused.
+
+    ONCE_AHEAD_DAYS = 7
+
+    def add_once_schedule(self, when, action, lights="all", now: datetime.datetime | None = None) -> dict:
+        """Add an entry that runs once at `when` ("2026-12-01T21:00", to the minute) and answer it as saved (the
+        window gives it back to take it away again). `action` is any schedule action (a preset must exist);
+        `lights` only means something for "on" and "off". A wake-up is ready at `when`, so it starts earlier
+        and that start must still be to come."""
+        now = now or datetime.datetime.now()
+        if not isinstance(when, str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d", when.strip()):
+            raise ValueError("Say when as a date and a time, like 2026-12-01T21:00")
+        try:
+            at = datetime.datetime.strptime(when.strip(), "%Y-%m-%dT%H:%M")
+        except ValueError:
+            raise ValueError("That isn't a real date and time") from None
+        if not isinstance(action, str):
+            raise ValueError("Choose what should happen")
+        if action.startswith("preset:"):
+            if action[7:] not in self.preset_names():
+                raise ValueError(f"There's no preset called {action[7:][:40]}")
+        elif action not in SCHEDULE_ACTIONS:
+            raise ValueError("Choose what should happen")
+        if not isinstance(lights, str):
+            raise ValueError("Choose which lights: all, the PC's, the room's or one of your groups")
+        if action in ("on", "off"):
+            lights = self._schedule_lights_field(lights)
+            if lights.startswith("group:") and self.find_group(lights[6:]) is None:
+                raise ValueError(f"There's no group called {lights[6:]}")
+        elif lights.strip() not in ("", "all"):
+            raise ValueError("Only switching lights on or off can choose which lights")
+        else:
+            lights = "all"
+        this_minute = now.replace(second=0, microsecond=0)
+        start = at - datetime.timedelta(minutes=wake_minutes({"action": action}))
+        if start <= this_minute:
+            raise ValueError("That wake-up would have to start before now: choose a later time" if start != at
+                             else "That time has already passed")
+        if at - this_minute > datetime.timedelta(days=self.ONCE_AHEAD_DAYS):
+            raise ValueError(f"That's more than {self.ONCE_AHEAD_DAYS} days away. Use Setup, Schedule for a date further ahead")
+        entry = {"time": f"{at:%H:%M}", "days": list(range(7)), "action": action, "enabled": True, "date": f"{at:%Y-%m-%d}"}
+        if lights != "all":
+            entry["lights"] = lights
+        items = [dict(s) for s in self.config.data.get("schedules") or [] if isinstance(s, dict)]
+        if any(self._identity(s) == self._identity(entry) and not s.get("ran") for s in items):
+            raise ValueError("You already have that scheduled")
+        self.set_schedules(items + [entry], now=now)
+        saved = next(s for s in self.config.data["schedules"] if self._identity(s) == self._identity(entry) and not s.get("ran"))
+        return dict(saved)
+
+    def remove_once_schedule(self, entry) -> None:
+        """Take back what add_once_schedule made: remove that entry (as it answered it) when it is still there
+        and hasn't run. If the list changed since, or it has run, nothing is removed and the message says so."""
+        gone = "That schedule is already gone, so nothing was removed. Look at the list in Setup"
+        s = self._schedule_for(None, entry, gone)
+        if not schedule_dates.once_day(str(s.get("date") or "")):
+            raise ValueError(gone)
+        if s.get("ran"):
+            raise ValueError("That schedule has already run")
+        items = self.config.data["schedules"]
+        del items[next(i for i, x in enumerate(items) if x is s)]
+        self.config.save_soon()
+        self._changed()
+
     def _schedule_lights_field(self, value) -> str:
         """The "lights" of an on or off entry, checked: "all", "pc", "room" or "group:<name>". A group
         that isn't there (any more) is accepted: the entry then runs on nothing and the window shows

@@ -55,7 +55,8 @@ COUNTDOWN_MINUTES = 10
 
 MAX_LINE = 4096              # a longer line is skipped, whatever it holds
 MAX_HEAD = 16384             # the answer's headers
-DOUBLE_WAIT = 0.4            # seconds a single tap waits when a double tap has an action
+JOIN_WAIT = 3.0              # seconds Glowstage waits for all the streams together when it quits
+DOUBLE_WAIT = 0.4           # seconds a single tap waits when a double tap has an action
 READ_TIMEOUT = 2.0           # the stream is read in pieces this long, to look at the setting in between
 BACKOFF = (1.0, 60.0)        # wait after a stream ends: from, doubling to
 STABLE = 10.0                # a stream that lasted this long starts the waiting from the beginning again
@@ -116,6 +117,7 @@ class NanoTouch:
         self.double_wait = DOUBLE_WAIT
         self.backoff = BACKOFF
         self.read_timeout = READ_TIMEOUT
+        self.join_wait = JOIN_WAIT
         self._lock = threading.Lock()
         self._streams: dict[str, tuple[threading.Thread, threading.Event]] = {}
         self._pending: dict[str, threading.Timer] = {}       # a single tap waiting to see if it is a double tap
@@ -227,8 +229,9 @@ class NanoTouch:
             stop.set()
         for dev_id in list(self._pending):
             self._cancel_pending(dev_id)
+        end = time.monotonic() + self.join_wait       # (one wait for all the streams: a few that are stuck connecting don't add up)
         for thread, _ in entries:
-            thread.join(timeout=3.0)
+            thread.join(timeout=max(0.0, end - time.monotonic()))
 
     def _alive(self, dev_id: str, stop: threading.Event) -> bool:
         return not stop.is_set() and self._wanted(dev_id)
@@ -296,6 +299,8 @@ class NanoTouch:
                         skipping = False
                         continue
                     for gesture in parse_line(line):
+                        if not self._alive(dev_id, stop):
+                            return      # (a stream that was ended, say by the setting going off and on again, does not also act: its replacement hears the same touch)
                         self.gesture(dev_id, gesture)
 
     # ---- a touch ----------------------------------------------------------------------------

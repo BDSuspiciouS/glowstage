@@ -11,6 +11,11 @@ import time
 
 import numpy as np
 
+try:        # np.clip is this very ufunc behind two wrappers (~0.7 us more a call, and a look makes a dozen)
+    from numpy._core.umath import clip as _clip
+except ImportError:         # (numpy 1: the same ufunc, kept in another place)
+    from numpy.core.umath import clip as _clip
+
 from . import albumcolors, appcolor, breathe, follow, keys, paintkeys, show, signals, sun
 from .audio import FLASH_GAP, quiet
 from .colors import RGB, hex_to_rgb, hsv, kelvin_to_rgb, lerp, scale
@@ -83,7 +88,8 @@ VECTOR_FROM_HSV = 80
 VECTOR_FROM_NOISE = 24
 # ... and the music looks, each from where it has been measured to win (a look with a lot to set up goes later):
 VECTOR_FROM = {"music_spectrum": 40, "music_ripple": 60, "music_vu": 32, "music_party": 56, "music_romantic": 32,
-               "music_organ": 28, "music_bloom": 64, "music_meteor": 48, "music_fire": 28, "music_aurora": 36}
+               "music_organ": 28, "music_bloom": 64, "music_meteor": 48, "music_fire": 28, "music_aurora": 36,
+               "pc_load": 16, "wave": 28, "comet": 28, "twinkle": 28}
 
 
 @functools.lru_cache(maxsize=256)
@@ -114,7 +120,7 @@ def _hsv_arr(h: np.ndarray, s: float, v) -> np.ndarray:
     s = min(1.0, max(0.0, s))
     if s == 0.0:
         return np.array([hsv(float(x), s, float(y)) for x, y in zip(h, np.broadcast_to(v, np.shape(h)))], dtype=np.int32).reshape(-1, 3)
-    v = np.clip(v, 0.0, 1.0)
+    v = _clip(v, 0.0, 1.0)
     h6 = np.mod(h, 1.0) * 6.0
     i = h6.astype(np.int64)
     f = h6 - i
@@ -125,6 +131,12 @@ def _hsv_arr(h: np.ndarray, s: float, v) -> np.ndarray:
     k = i % 6
     out = np.stack([np.choose(k, (v, q, p, p, t, v)), np.choose(k, (t, v, v, q, p, p)), np.choose(k, (p, p, t, v, v, q))], axis=1)
     return (out * 255 + 0.5).astype(np.int32)
+
+
+def _blend2(a: RGB, b: RGB, m: np.ndarray) -> list[RGB]:
+    """lerp(a, b, m[i]) for every i, the very same numbers (the steps of lerp in the same order)."""
+    a = np.array(a, float)
+    return _tuples((a + (np.array(b, float) - a) * _clip(m, 0.0, 1.0)[:, None] + 0.5).astype(np.int64))
 
 
 def _hsv_np(h: np.ndarray, s: float, v) -> list[RGB]:
@@ -157,7 +169,7 @@ class Rainbow(Effect):
         own = own_colors(st)
         if own:
             shift = t * _own_pace(rate(st.speed) * 0.5, len(own))
-            return _rgb(_through(own, (np.array(_places(n, ctx), float) - shift) % 1.0, True))
+            return _rgb(_through(own, (_places_arr(n, ctx) - shift) % 1.0, True))
         shift = t * rate(st.speed) * 0.5
         if n >= VECTOR_FROM_HSV:
             return _hsv_np(_places_arr(n, ctx) - shift, 1.0, 1.0)
@@ -235,6 +247,9 @@ class Wave(Effect):
             swing = np.array([(math.sin(2 * math.pi * (u - shift)) + 1) / 2 for u in _places(n, ctx)])
             return _rgb(_through(own, swing, False))
         a, b = hex_to_rgb(st.color), hex_to_rgb(st.color2)
+        if n >= VECTOR_FROM["wave"]:        # (the sines from the C library one by one, as they were: numpy's can differ in the last bit)
+            swing = (np.array(list(map(math.sin, (2 * math.pi * (_places_arr(n, ctx) - shift)).tolist()))) + 1) / 2
+            return _blend2(a, b, swing)
         return [lerp(a, b, (math.sin(2 * math.pi * (u - shift)) + 1) / 2) for u in _places(n, ctx)]
 
 
@@ -287,7 +302,7 @@ def _oklch_of(rgb: tuple) -> tuple[float, float, float]:
 
 def blend(a: RGB, b: RGB, u) -> np.ndarray:
     """Colors from a (u = 0) to b (u = 1) as an (n, 3) array of 0..255 (see OKLab above)."""
-    u = np.clip(np.asarray(u, float), 0.0, 1.0)
+    u = _clip(np.asarray(u, float), 0.0, 1.0)
     (la, ca, ha), (lb, cb, hb) = _oklch(a), _oklch(b)
     if ca < GREY:           # white to red: only the red has a hue, so the white takes it on
         ha = hb
@@ -295,8 +310,12 @@ def blend(a: RGB, b: RGB, u) -> np.ndarray:
         hb = ha
     dh = (hb - ha + math.pi) % (2 * math.pi) - math.pi
     lum, chroma, hue = la + (lb - la) * u, ca + (cb - ca) * u, ha + dh * u
-    lab = np.stack([lum, chroma * np.cos(hue), chroma * np.sin(hue)], axis=1)
-    lin = np.clip(_matmul(_matmul(lab, _LAB_INV.T) ** 3, _LMS_INV.T), 0.0, 1.0)
+    return _from_lab(np.stack([lum, chroma * np.cos(hue), chroma * np.sin(hue)], axis=1))
+
+
+def _from_lab(lab: np.ndarray) -> np.ndarray:
+    """OKLab (n x 3) to sRGB, 0..255, whole numbers."""
+    lin = _clip(_matmul(_matmul(lab, _LAB_INV.T) ** 3, _LMS_INV.T), 0.0, 1.0)
     return np.rint(np.where(lin <= 0.0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - 0.055) * 255)
 
 
@@ -318,17 +337,38 @@ def own_colors(st: LightState) -> tuple[RGB, ...] | None:
 def _through(colors, u, cyclic: bool) -> np.ndarray:
     """The colors in order, blended as Gradient does, at places u (0..1) as an (n, 3) array: the
     first color at 0 and the last at 1, or with cyclic the last blending back into the first."""
-    u = np.clip(np.atleast_1d(np.asarray(u, float)), 0.0, 1.0)
+    u = _clip(np.atleast_1d(np.asarray(u, float)), 0.0, 1.0)
     count = len(colors)
     parts = count if cyclic else count - 1
     pos = u * parts
     at = np.minimum(np.floor(pos).astype(int), parts - 1)
-    frac = pos - at
-    out = np.empty((len(u), 3))
-    for k in range(parts):
-        hit = at == k
-        if hit.any():
-            out[hit] = blend(colors[k], colors[(k + 1) % count], frac[hit])
+    frac = _clip(pos - at, 0.0, 1.0)
+    # Every LED blends between the two colors of its own stretch, the very steps of blend() (a stretch's numbers are taken
+    # from a table by the number of the stretch), all in one go instead of a blend for each stretch with LEDs in it.
+    la, dl, ca, dc, ha, dh = _stretches(tuple(tuple(c) for c in colors), cyclic)
+    return _from_lab(_lab_of(la[at] + dl[at] * frac, ca[at] + dc[at] * frac, ha[at] + dh[at] * frac))
+
+
+def _lab_of(lum: np.ndarray, chroma: np.ndarray, hue: np.ndarray) -> np.ndarray:
+    return np.stack([lum, chroma * np.cos(hue), chroma * np.sin(hue)], axis=1)
+
+
+@functools.lru_cache(maxsize=64)
+def _stretches(colors: tuple, cyclic: bool) -> tuple[np.ndarray, ...]:
+    """For each stretch from one color to the next (the last back to the first with cyclic): the lightness, colorfulness
+    and hue of its start and how far each changes along it, as blend() works them out (read-only arrays)."""
+    count = len(colors)
+    rows = []
+    for k in range(count if cyclic else count - 1):
+        (la, ca, ha), (lb, cb, hb) = _oklch(colors[k]), _oklch(colors[(k + 1) % count])
+        if ca < GREY:
+            ha = hb
+        if cb < GREY:
+            hb = ha
+        rows.append((la, lb - la, ca, cb - ca, ha, (hb - ha + math.pi) % (2 * math.pi) - math.pi))
+    out = tuple(np.array(column) for column in zip(*rows))
+    for a in out:
+        a.setflags(write=False)
     return out
 
 
@@ -375,6 +415,9 @@ class Comet(Effect):
                 out.append(scale(color, 0.06 + 0.94 * max(0.0, 1 - behind / tail) ** 2))
             return out
         color, bg = hex_to_rgb(st.color), scale(hex_to_rgb(st.color2), 0.06)
+        if n >= VECTOR_FROM["comet"]:
+            lit = np.maximum(0.0, 1 - ((head - _places_arr(n, ctx)) % 1.0) / tail)
+            return _blend2(bg, color, np.array([q ** 2 for q in lit.tolist()]))     # (the square of a plain float, as it was)
         return [lerp(bg, color, max(0.0, 1 - ((head - u) % 1.0) / tail) ** 2) for u in _places(n, ctx)]
 
 
@@ -388,6 +431,7 @@ class Twinkle(Effect):
         if stars is None or len(stars) != n:
             rnd = random.Random(n)
             stars = mem["stars"] = [(rnd.uniform(0.5, 1.5), rnd.random()) for _ in range(n)]
+            mem["star_k"], mem["star_p"] = np.array([k for k, _ in stars]), np.array([p for _, p in stars])
         r = rate(st.speed)
         own = own_colors(st)
         if own:     # every star twinkles in one of your colors, a new pick each time, and glows faintly in it between
@@ -398,6 +442,10 @@ class Twinkle(Effect):
                 out.append(scale(pick, 0.1 + 0.9 * max(0.0, math.sin(2 * math.pi * x)) ** 6))
             return out
         color, bg = hex_to_rgb(st.color), scale(hex_to_rgb(st.color2), 0.12)
+        if n >= VECTOR_FROM["twinkle"]:
+            turn = 2 * math.pi * (t * np.minimum(r * mem["star_k"], self.MAX_RATE) + mem["star_p"])
+            lit = np.maximum(0.0, np.array(list(map(math.sin, turn.tolist()))))      # (the sines and the sixth powers of plain floats, as they were)
+            return _blend2(bg, color, np.array([q ** 6 for q in lit.tolist()]))
         return [lerp(bg, color, max(0.0, math.sin(2 * math.pi * (t * min(r * k, self.MAX_RATE) + p))) ** 6) for k, p in stars]
 
 
@@ -425,7 +473,7 @@ class Fire(Effect):
         heat = 0.35 + 0.65 * (0.6 * _noise_np(t * r + i * 3.7, 1) + 0.4 * _noise_np(t * r * 2.3 + i * 5.1, 2))
         pos = heat * (len(FIRE) - 1)
         k = np.minimum(pos.astype(np.int64), len(FIRE) - 2)
-        f = np.clip(pos - k, 0.0, 1.0)[:, None]
+        f = _clip(pos - k, 0.0, 1.0)[:, None]
         return _tuples((_FIRE_A[k] + _FIRE_D[k] * f + 0.5).astype(np.int32))
 
 
@@ -451,6 +499,9 @@ class Aurora(Effect):
 
 # ---- ambient looks: calm ones for a room in the evening ------------------------------------
 
+_CORNERS = np.array([[0], [1]], dtype=np.int64)       # (the two corners of a cell of the noise, as a column to add to a row of cells)
+
+
 def _hash_np(i: np.ndarray, seed: int) -> np.ndarray:
     """_hash01 for a whole array of integers at once (same numbers, int64 instead of Python ints)."""
     h = (i * 374761393 + seed * 668265263) & 0xFFFFFFFF
@@ -463,7 +514,7 @@ def _noise_np(x: np.ndarray, seed: int) -> np.ndarray:
     i = np.floor(x)
     f = x - i
     i = i.astype(np.int64)
-    ab = _hash_np(np.stack((i, i + 1)), seed)       # (both corners in one go: the same numbers, half the numpy calls)
+    ab = _hash_np(i + _CORNERS, seed)       # (both corners in one go: the same numbers, half the numpy calls)
     a, b = ab[0], ab[1]
     f = f * f * (3 - 2 * f)
     return a + (b - a) * f
@@ -475,7 +526,7 @@ def _noise_rows(xs: np.ndarray, seeds: tuple[int, ...]) -> np.ndarray:
     f = xs - i
     i = i.astype(np.int64)
     sd = (np.array(seeds, dtype=np.int64) * 668265263)[:, None]
-    ii = np.stack((i, i + 1))
+    ii = i + _CORNERS[:, :, None]
     h = (ii * 374761393 + sd) & 0xFFFFFFFF
     h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
     ab = (h ^ (h >> 16)) / 0xFFFFFFFF
@@ -484,14 +535,30 @@ def _noise_rows(xs: np.ndarray, seeds: tuple[int, ...]) -> np.ndarray:
     return a + (b - a) * f
 
 
+def _by_cell(mem: dict, name: str, cell: np.ndarray, seed: int, offsets: tuple[int, ...]) -> tuple[np.ndarray, ...]:
+    """_hash_np(cell, seed + k) for each k of offsets, worked out again only when a cell changes (a star or a firefly
+    gets a new cell every few seconds, not every frame). The arrays are shared: a look must not change them."""
+    key = cell.tobytes()
+    got = mem.get(name)
+    if got is None or got[0] != key or got[1] != seed:
+        got = mem[name] = (key, seed, tuple(_hash_np(cell, seed + k) for k in offsets))
+    return got[2]
+
+
+_RAMPS: dict = {}       # (the stops of each ramp as arrays, made once: the ramps are fixed lists of this file)
+
+
 def _ramp(v: np.ndarray, stops: list[tuple[float, tuple[int, int, int]]]) -> np.ndarray:
     """Colors along a ramp of (position, color) stops, for an array of positions: n x 3."""
-    xs = [p for p, _ in stops]
-    return np.stack([np.interp(v, xs, [c[k] for _, c in stops]) for k in range(3)], axis=1)
+    got = _RAMPS.get(id(stops))
+    if got is None or got[0] is not stops:
+        got = _RAMPS[id(stops)] = (stops, np.array([p for p, _ in stops], float),
+                                   [np.array([c[k] for _, c in stops], float) for k in range(3)])
+    return np.stack([np.interp(v, got[1], y) for y in got[2]], axis=1)
 
 
 def _smooth(lo: float, hi: float, x: np.ndarray) -> np.ndarray:
-    k = np.clip((x - lo) / (hi - lo), 0.0, 1.0)
+    k = _clip((x - lo) / (hi - lo), 0.0, 1.0)
     return k * k * (3 - 2 * k)
 
 
@@ -513,7 +580,7 @@ class Candle(Effect):
         x = t * (1.2 + 4.0 * k)
         three = _noise_rows(np.stack((x + off, x * 2.7 + off13, x * 6.1 + off07)), (11, 12, 13))
         flame = 0.5 * three[0] + 0.3 * three[1] + 0.2 * three[2]
-        level = np.clip(0.68 + (flame - 0.5) * (0.9 + 0.9 * k), 0.0, 1.0)
+        level = _clip(0.68 + (flame - 0.5) * (0.9 + 0.9 * k), 0.0, 1.0)
         period = 7.0 - 4.0 * k
         slot = math.floor(t / period)
         dip = np.zeros(n)
@@ -559,12 +626,12 @@ class Ocean(Effect):
     def render(self, t, n, st, mem, ctx):
         if n == 0:
             return []
-        u = np.array(_places(n, ctx))
+        u = _places_arr(n, ctx)
         r = rate(st.speed) * 0.6
         tau = 2 * math.pi
         w = 0.5 + 0.5 * (0.55 * np.sin(tau * (u * 1.6 - t * r * 0.5)) + 0.3 * np.sin(tau * (u * 2.9 + t * r * 0.35 + 0.3))
                          + 0.15 * np.sin(tau * (u * 5.3 - t * r * 0.8)))
-        v = np.clip(w * (0.7 + 0.5 * _noise_np(u * 1.2 - t * r * 0.2, 31)), 0.0, 1.0)
+        v = _clip(w * (0.7 + 0.5 * _noise_np(u * 1.2 - t * r * 0.2, 31)), 0.0, 1.0)
         foam = (_smooth(0.8, 1.0, v) * 0.85)[:, None]
         base = _ramp(v, OCEAN)
         return _rgb(base + (FOAM - base) * foam)
@@ -584,7 +651,7 @@ class Lava(Effect):
     def render(self, t, n, st, mem, ctx):
         if n == 0:
             return []
-        u = np.array(_places(n, ctx))
+        u = _places_arr(n, ctx)
         r = rate(st.speed) * 0.3
         field = 0.55 * _noise_np(u * 2.4 + t * r, 5) + 0.45 * _noise_np(u * 1.5 - t * r * 0.7 + 7, 6)
         blob = _smooth(0.38, 0.6, field)[:, None]     # (this noise sits mostly between 0.25 and 0.7)
@@ -654,17 +721,21 @@ class Storm(Effect):
     def render(self, t, n, st, mem, ctx):
         if n == 0:
             return []
-        u = np.array(_places(n, ctx))
+        return _rgb(self._array(t, n, st, mem, ctx))
+
+    def _array(self, t, n, st, mem, ctx) -> np.ndarray:
+        """The colors as numbers before they are rounded (Weather outside goes on with them)."""
+        u = _places_arr(n, ctx)
         clouds = 0.55 * _noise_np(u * 1.8 + t * 0.05, 41) + 0.45 * _noise_np(u * 4.1 - t * 0.08, 42)
         base = CLOUD * (0.3 + 0.7 * clouds)[:, None]
         strikes = self._strikes(mem, t, st.speed)
         if not strikes:
-            return _rgb(base)
+            return base
         starts = [s["at"] for s in strikes]
         s = strikes[max(0, bisect.bisect_right(starts, t) - 1)]
         d = t - s["at"]
         if d < 0 or d > 1.5:
-            return _rgb(base)
+            return base
         slow = (ctx.get("fps") or 100) <= show.SLOW_FPS
         if slow:    # one flash held long enough to be seen by a light that updates slowly
             level = s["power"][0] if d < self.HOLD else s["power"][0] * math.exp(-(d - self.HOLD) / 0.12)
@@ -674,11 +745,11 @@ class Storm(Effect):
                 if d >= off:
                     level = max(level, power * math.exp(-(d - off) / s["tau"]))
         if level < 0.004:
-            return _rgb(base)
+            return base
         # Where it struck gets all of it, the rest of the stage a little. Without Flow the light is one place.
         w = 0.15 + 0.85 * np.exp(-((u - s["place"]) / 0.22) ** 2) if ctx.get("flow") else np.full(n, 0.8 + 0.2 * (1 - s["place"]))
-        k = np.clip(level * w, 0.0, 1.0)[:, None]
-        return _rgb(base + (BOLT - base) * k)
+        k = _clip(level * w, 0.0, 1.0)[:, None]
+        return base + (BOLT - base) * k
 
 
 # ---- looks for the holidays --------------------------------------------------------------------
@@ -751,6 +822,10 @@ class Snow(Effect):
     def render(self, t, n, st, mem, ctx):
         if n == 0:
             return []
+        return _rgb(self._array(t, n, st, mem, ctx))
+
+    def _array(self, t, n, st, mem, ctx) -> np.ndarray:
+        """The colors as numbers before they are rounded (Weather outside goes on with them)."""
         f = self._flakes(mem)
         u = _places_mid(n, ctx)
         bulb = n == 1
@@ -761,13 +836,13 @@ class Snow(Effect):
         d = (u[:, None] - pos[None, :] + 0.5) % 1.0 - 0.5
         spot = np.exp(-0.5 * (d / sigma) ** 2)
         phase = (t / f["period"][few] + f["offset"][few]) % 1.0
-        glint = f["glints"][few] * np.sin(np.pi * np.clip(phase / 0.07, 0.0, 1.0)) ** 2     # ~0.5 to 1 s up and down
+        glint = f["glints"][few] * np.sin(np.pi * _clip(phase / 0.07, 0.0, 1.0)) ** 2     # ~0.5 to 1 s up and down
         amp = f["amp"][few] + (1 - f["amp"][few]) * glint
         lit = 1 - np.prod(1 - amp * spot, axis=1)                        # flakes on top of each other don't add past full
-        shine = np.clip((glint * spot).sum(axis=1), 0.0, 1.0) * 0.55
+        shine = _clip((glint * spot).sum(axis=1), 0.0, 1.0) * 0.55
         sky = (SNOW_ICY if bulb else SNOW_NIGHT) * (0.85 + 0.3 * _noise_np(u * 2.2 + t * 0.03, 51))[:, None]
         out = sky + (SNOW_FLAKE - sky) * lit[:, None]
-        return _rgb(out + (SNOW_GLINT - out) * shine[:, None])
+        return out + (SNOW_GLINT - out) * shine[:, None]
 
 
 BULBS = np.array(((240.0, 24.0, 16.0), (24.0, 190.0, 52.0), (255.0, 160.0, 24.0), (24.0, 70.0, 255.0)))   # red, green, gold, blue
@@ -851,7 +926,7 @@ class CandyCane(Effect):
         if n == 1:      # a bulb: a plain fade
             m = 0.5 + 0.5 * wave
         else:           # stripes: a flattened wave, so the colors hold and the edges are soft
-            m = _smooth(0.0, 1.0, 0.5 + 0.5 * np.clip(1.8 * wave, -1.0, 1.0))
+            m = _smooth(0.0, 1.0, 0.5 + 0.5 * _clip(1.8 * wave, -1.0, 1.0))
         return _rgb(a + (b - a) * m[:, None])
 
     def _own_stripes(self, t, n, st, ctx, colors: np.ndarray) -> list[RGB]:
@@ -1008,7 +1083,7 @@ class Fireworks(Effect):
             add = add + FW_ROCKET * (0.85 * (1.0 - _s1(0.0, 0.12, age)) * np.exp(-0.5 * (d / max(0.015, 1.2 * space)) ** 2))[:, None]
         ember = FW_EMBER * 0.55 + color * 0.45
         delay, life, turn, drift, width = _embers(b["k"], seed)
-        q = np.clip((age - delay) / life, 0.0, 1.0)
+        q = _clip((age - delay) / life, 0.0, 1.0)
         glow = np.sin(np.pi * q) ** 2 * (0.65 + 0.35 * np.sin(2 * math.pi * (age * 2.0 + turn)))
         if bulb:
             return add + ember * min(0.3, 0.06 * float(glow.sum()))
@@ -1059,7 +1134,7 @@ class Countdown(Effect):
             return _rgb((FW_NIGHT + (color - FW_NIGHT) * (0.12 + 0.88 * share if left > 0 else 0.0))[None, :])
         u = (np.arange(n) + 0.5) / n
         edge = max(0.02, 1.5 / n)
-        lit = np.clip((share - u) / edge + 0.5, 0.0, 1.0) * min(1.0, share / edge)     # (nothing left lit at zero)
+        lit = _clip((share - u) / edge + 0.5, 0.0, 1.0) * min(1.0, share / edge)     # (nothing left lit at zero)
         return _rgb(FW_NIGHT + (color - FW_NIGHT) * lit[:, None])
 
 
@@ -1113,15 +1188,16 @@ class Fireflies(Effect):
         phase = t * _pace(st.speed, 0.35) / f["period"][few] + f["offset"][few]
         cycle = np.floor(phase)
         x = (phase - cycle) / duty                      # 0..1 while it is lit, past 1 while it rests
-        env = np.sin(np.pi * np.clip(x, 0.0, 1.0)) ** 2
+        env = np.sin(np.pi * _clip(x, 0.0, 1.0)) ** 2
         cell = k * 7919 + cycle.astype(np.int64)        # (a new place and strength every cycle)
-        amp = 0.6 + 0.4 * _hash_np(cell, seed + 7)
+        h7, h9, h6 = _by_cell(mem, "hashes", cell, seed, (7, 9, 6))
+        amp = 0.6 + 0.4 * h7
         if bulb:    # it lights up in only about every other cycle of either of two fireflies
-            amp = amp * (_hash_np(cell, seed + 9) < 0.55)
+            amp = amp * (h9 < 0.55)
             lit = 1 - np.prod(1 - 0.8 * amp * env)
             return _rgb((DUSK_BULB + (FIREFLY - DUSK_BULB) * lit)[None, :])
         u = _places_mid(n, ctx)
-        pos = 0.05 + 0.9 * _hash_np(cell, seed + 6) + f["drift"][few] * (x - 0.5)
+        pos = 0.05 + 0.9 * h6 + f["drift"][few] * (x - 0.5)
         sigma = np.maximum(f["sigma"][few], 0.8 * _spacing(n, ctx))     # (never thinner than the LEDs)
         spot = np.exp(-0.5 * ((u[:, None] - pos[None, :]) / sigma) ** 2)
         lit = 1 - np.prod(1 - amp * env * spot, axis=1)
@@ -1163,37 +1239,41 @@ class Rain(Effect):
     def render(self, t, n, st, mem, ctx):
         if n == 0:
             return []
+        return _rgb(self._array(t, n, st, mem, ctx))
+
+    def _array(self, t, n, st, mem, ctx) -> np.ndarray:
+        """The colors as numbers before they are rounded (Weather outside goes on with them)."""
         f = self._drops(mem)
         seed = f["seed"]
         speed = _pace(st.speed, 0.25)
         if n == 1 and not ctx.get("flow"):     # a bulb: a cool blue that drifts, and brightens softly as a drop passes
             phase = (t * speed / f["period"][:4] + f["offset"][:4]) % 1.0
-            pulse = f["amp"][:4] * 0.55 * np.sin(np.pi * np.clip(phase / 0.3, 0.0, 1.0)) ** 2
-            level = np.clip(0.3 * float(_noise_np(np.array([t * 0.08]), seed + 3)[0]) + pulse.sum(), 0.0, 1.0)
-            return _rgb((RAIN_LOW + (RAIN_HIGH - RAIN_LOW) * level)[None, :])
+            pulse = f["amp"][:4] * 0.55 * np.sin(np.pi * _clip(phase / 0.3, 0.0, 1.0)) ** 2
+            level = _clip(0.3 * float(_noise_np(np.array([t * 0.08]), seed + 3)[0]) + pulse.sum(), 0.0, 1.0)
+            return (RAIN_LOW + (RAIN_HIGH - RAIN_LOW) * level)[None, :]
         u = _places_mid(n, ctx)
         space = _spacing(n, ctx)
         # On a short light a drop is a few whole LEDs wide, so fewer of them run at once (the count follows
         # the LED spacing, not the LED count, so with Flow two halves of a stage still show one rain).
-        f = {key: v[:int(np.clip(0.28 / (4.5 * space), 2, RAIN_DROPS))] if isinstance(v, np.ndarray) else v for key, v in f.items()}
-        pace = f["fall"] * speed
-        pos = (f["start"] - pace * t) % 1.0                              # (towards the start; wraps round)
-        sigma = np.maximum(f["sigma"], 2 * space)                         # (thin, but never thinner than the LEDs)
-        tail = np.maximum(f["tail"], 3 * space)
+        count = int(min(max(0.28 / (4.5 * space), 2), RAIN_DROPS))
+        pace = f["fall"][:count] * speed
+        pos = (f["start"][:count] - pace * t) % 1.0                      # (towards the start; wraps round)
+        sigma = np.maximum(f["sigma"][:count], 2 * space)                 # (thin, but never thinner than the LEDs)
+        tail = np.maximum(f["tail"][:count], 3 * space)
         d = u[:, None] - pos[None, :]
         head = np.exp(-0.5 * (d / sigma) ** 2)
         behind = np.exp(-np.maximum(d, 0.0) / tail) * (0.3 + 0.7 * head)     # (d > 0: behind the head, further from the start)
         shape = np.where(d < 0, head, behind)
         gate = _smooth(0.0, 0.05, pos) * (1 - _smooth(0.95, 1.0, pos))      # a drop fades out as it lands and in as it starts
-        lit = 1 - np.prod(1 - f["amp"] * gate * shape, axis=1)
+        lit = 1 - np.prod(1 - f["amp"][:count] * gate * shape, axis=1)
         # A splash starts when a drop has just run off the start (it comes in again at the far end).
         age = (1.0 - pos) / np.maximum(pace, 1e-6)
         spread = 0.015 + 0.03 * np.minimum(age, 1.5)
-        glow = f["splash"] * _smooth(0.0, 0.15, age) * np.exp(-age / 0.45) * (age < 2.5)
+        glow = f["splash"][:count] * _smooth(0.0, 0.15, age) * np.exp(-age / 0.45) * (age < 2.5)
         splash = 1 - np.prod(1 - glow * np.exp(-0.5 * (np.maximum(u[:, None] - 0.01, 0.0) / np.maximum(spread, space)) ** 2), axis=1)
         sky = RAIN_SKY * (0.8 + 0.4 * _noise_np(u * 2.0 + t * 0.04, 71))[:, None]
         out = sky + (RAIN_DROP - sky) * lit[:, None]
-        return _rgb(out + (RAIN_SPLASH - out) * (splash * 0.6)[:, None])
+        return out + (RAIN_SPLASH - out) * (splash * 0.6)[:, None]
 
 
 PLASMA_MAGENTA, PLASMA_CYAN = (255, 30, 170), (0, 215, 255)     # the plasma of the app's usual violet and cyan: these, with violet between
@@ -1230,7 +1310,7 @@ class Plasma(Effect):
         f1 = np.sin(tau * (u * 1.3 + t * r * 0.6 + p[0]))
         f2 = np.sin(tau * (u * 2.1 - t * r * 0.45 + p[1]))
         f3 = np.sin(tau * (u * 0.7 + 0.35 * math.sin(tau * (t * r * 0.3 + p[2])) + t * r * 0.2 + p[3]))
-        mix = _smooth(0.1, 0.9, 0.5 + 0.5 * np.clip(1.35 * (0.4 * f1 + 0.35 * f2 + 0.25 * f3), -1.0, 1.0))
+        mix = _smooth(0.1, 0.9, 0.5 + 0.5 * _clip(1.35 * (0.4 * f1 + 0.35 * f2 + 0.25 * f3), -1.0, 1.0))
         glow = 0.78 + 0.22 * (0.5 + 0.5 * np.sin(tau * (u * 1.7 - t * r * 0.35 + p[4])))
         shade = _through(own, mix, False) if own else blend(a, b, mix)     # (all your colors, first to last, where the fields go)
         return _rgb(shade * glow[:, None])
@@ -1262,7 +1342,7 @@ class Sunset(Effect):
             base = _ramp(x, SUNSET)
             return _rgb(base + (SUN_GLOW - base) * sun)
         u = _places_mid(n, ctx)
-        x = np.clip(0.07 + 0.86 * u + 0.06 * math.sin(tau * (t * p * 0.5 + ph[0]))
+        x = _clip(0.07 + 0.86 * u + 0.06 * math.sin(tau * (t * p * 0.5 + ph[0]))
                     + 0.05 * (_noise_np(u * 1.5 + t * p * 0.3, seed + 4) - 0.5), 0.0, 1.0)
         base = _ramp(x, SUNSET) * (0.85 + 0.15 * _noise_np(u * 2.5 - t * p * 0.2, seed + 5))[:, None]
         at = 0.16 + 0.06 * math.sin(tau * (t * p * 0.35 + ph[1]))       # where the sun sits, low at the orange end
@@ -1312,21 +1392,38 @@ class Typing(Effect):
                 mem["pts"] = np.stack([(np.arange(n) + 0.5) / n * self.SPAN, np.zeros(n)], axis=1)
             mem["n"], mem["geo"], mem["board"] = n, geo, bool(geo and len(geo) == n)
         pts = mem["pts"]
-        level = np.zeros(n)
-        for age, x, y in self._presses(t, n, mem, ctx.get("keys") or ()):
-            if mem["board"]:
-                d = np.hypot(pts[:, 0] - x * keys.WIDTH, pts[:, 1] - y * keys.HEIGHT)
-            else:
-                d = np.abs(pts[:, 0] - x * self.SPAN)
-            glow = np.exp(-(d / 0.6) ** 2) * math.exp(-age / tau)
-            ring = 0.6 * np.exp(-((d - 6.0 * age / tau) / 1.0) ** 2) * math.exp(-age / (1.2 * tau))
-            level += glow + ring
-        level = np.clip(level, 0.0, 1.0)[:, None]
-        out = bg + (color - bg) * level
-        return [(int(r), int(g), int(b)) for r, g, b in out]
+        presses = self._presses(t, n, mem, ctx.get("keys") or ())
+        if not presses:     # (nothing pressed: every LED the background)
+            return [tuple(int(v) for v in bg)] * n
+        ages = np.array([p[0] for p in presses])
+        xs, ys = np.array([p[1] for p in presses]), np.array([p[2] for p in presses])
+        # Every press at once, one row each: the numbers of one press after the other (each row is what a press did),
+        # added up in the same order, the first press first.
+        if mem["board"]:
+            d = np.hypot(pts[:, 0] - (xs * keys.WIDTH)[:, None], pts[:, 1] - (ys * keys.HEIGHT)[:, None])
+        else:
+            d = np.abs(pts[:, 0] - (xs * self.SPAN)[:, None])
+        fade = np.array([math.exp(-age / tau) for age in ages.tolist()])
+        fade_ring = np.array([math.exp(-age / (1.2 * tau)) for age in ages.tolist()])      # (the exponential of a plain float, as it was)
+        rows = np.exp(-(d / 0.6) ** 2) * fade[:, None] + 0.6 * np.exp(-(d - (6.0 * ages / tau)[:, None]) ** 2) * fade_ring[:, None]
+        level = rows[0].copy()
+        for row in rows[1:]:
+            level += row
+        level = _clip(level, 0.0, 1.0)[:, None]
+        return _tuples((bg + (color - bg) * level).astype(np.int64))
 
 
 HEAT_SCALE = [(0.0, (6, 12, 58)), (0.35, (0, 130, 150)), (0.68, (255, 205, 40)), (1.0, (255, 62, 10))]   # (deep blue, teal, yellow, orange-red)
+
+
+@functools.lru_cache(maxsize=64)
+def _cold_keys(own, n: int) -> tuple[RGB, ...]:
+    """What Key heat shows on a light of n LEDs when no key is warm: the first color of the ramp (or of the person's
+    own colors, dimmed), the very numbers the general path gives for a level of nothing."""
+    level = np.zeros(n)
+    if own:
+        return tuple(_rgb(_through(own, level, False) * (0.2 + 0.8 * level)[:, None]))
+    return tuple(_rgb(_ramp(level, HEAT_SCALE)))
 
 
 class KeyHeat(Effect):
@@ -1372,22 +1469,24 @@ class KeyHeat(Effect):
             if goal[key] < 0.002 and shown[key] < 0.002:
                 del goal[key], shown[key]
         spots = list(shown)
+        if not spots:       # (nobody has typed for a while: the same cold frame, worked out once)
+            return list(_cold_keys(own_colors(st), n))
         heat = np.array([shown[k] for k in spots])
         geo = (ctx.get("fixture") or {}).get("geometry")
         if n <= 2:      # a bulb: how warm the whole keyboard is
             level = np.full(n, min(1.0, float(heat.sum()) / 4.0))
-        elif not spots:
-            level = np.zeros(n)
         else:
             kx, ky = np.array([k[0] for k in spots]), np.array([k[1] for k in spots])
-            if geo and len(geo) == n:           # LED positions in key widths
-                pts = np.array(geo, float) * (keys.WIDTH, keys.HEIGHT)
+            if geo and len(geo) == n:           # LED positions in key widths (worked out once for a board)
+                if mem.get("geo") is not geo:
+                    mem["geo"], mem["pts"] = geo, np.array(geo, float) * (keys.WIDTH, keys.HEIGHT)
+                pts = mem["pts"]
                 d = np.hypot(pts[:, 0:1] - kx * keys.WIDTH, pts[:, 1:2] - ky * keys.HEIGHT)
                 reach = self.REACH
             else:                               # along the light, left to right
-                d = np.abs((np.arange(n)[:, None] + 0.5) / n * self.SPAN - kx * self.SPAN)
+                d = np.abs((_iota(n)[:, None] + 0.5) / n * self.SPAN - kx * self.SPAN)
                 reach = 1.1 * max(self.REACH, self.SPAN / n)
-            level = np.clip((np.exp(-(d / reach) ** 2) * heat).max(axis=1), 0.0, 1.0)
+            level = _clip((np.exp(-(d / reach) ** 2) * heat).max(axis=1), 0.0, 1.0)
         own = own_colors(st)
         if own:
             return _rgb(_through(own, level, False) * (0.2 + 0.8 * level)[:, None])      # (cold is your first color, dimmed)
@@ -1418,9 +1517,17 @@ class PcLoad(Effect):
         mem["level"], mem["t"] = level, t
         idle, busy = hex_to_rgb(st.color), hex_to_rgb(st.color2)
         fill, dim = lerp(idle, busy, level), scale(idle, 0.12)
-        if ctx.get("flow"):                 # the bar spans the stage; each LED is a slice of it
+        flow = ctx.get("flow")
+        if flow:                            # the bar spans the stage; each LED is a slice of it
             start, end, _ = ctx.get("span", (0.0, 1.0, "front"))
             width = (end - start) / n
+        if n >= VECTOR_FROM["pc_load"] and not (flow and width == 0):       # (a bar of no width goes the long way, as it always did)
+            i = _iota(n)
+            cover = (level - (start + i * width)) / width if flow else level * n - i
+            part = _clip(cover, 0.0, 1.0)[:, None]
+            dim_a = np.array(dim, float)
+            return _tuples((dim_a + (np.array(fill, float) - dim_a) * part + 0.5).astype(np.int64))
+        if flow:
             cover = [(level - (start + i * width)) / width for i in range(n)]
         else:
             cover = [level * n - i for i in range(n)]
@@ -1577,7 +1684,7 @@ class ScreenSound(Screen):
                 w = 0.2 + 0.8 * np.exp(-((u - (0.5 + 0.5 * pan)) / 0.3) ** 2)
             flash = np.maximum(flash, k * w)
         rgb = np.array(base, float)
-        out = rgb + (FLASH - rgb) * np.clip(flash, 0, 1)[:, None]
+        out = rgb + (FLASH - rgb) * _clip(flash, 0, 1)[:, None]
         return [(int(r), int(g), int(b)) for r, g, b in out]
 
 
@@ -1752,13 +1859,13 @@ class Romantic(MusicEffect):
         if n >= VECTOR_FROM["music_romantic"]:
             x = _along(n, max(n - 1, 1))
             wave = np.array([math.sin(u) for u in (2 * math.pi * (x * 1.2 - t * r)).tolist()])     # (math.sin, not numpy's: the last bit)
-            mix = np.clip(0.5 + 0.35 * wave + 0.5 * (bass - 0.35), 0.0, 1.0)
+            mix = _clip(0.5 + 0.35 * wave + 0.5 * (bass - 0.35), 0.0, 1.0)
             swell = np.zeros(n)
             for age in a["beats_ago"]:
                 d = np.abs(np.abs(x - 0.5) * 2 - age * 0.9)   # rings moving out from the center
                 swell = swell + np.where(d < 0.35, (1 - d / 0.35) * math.exp(-age * 1.4) * 0.35, 0.0)
             texture = 0.85 + 0.15 * _noise_np(x * 3 + t * r * 2, 6)
-            v = np.clip(np.minimum(1.0, 0.12 + 0.88 * env * texture + swell), 0.0, 1.0)
+            v = _clip(np.minimum(1.0, 0.12 + 0.88 * env * texture + swell), 0.0, 1.0)
             a1, a2 = np.array(c1, float), np.array(c2, float)
             mixed = (a1 + (a2 - a1) * mix[:, None] + 0.5).astype(np.int64)
             return _tuples((mixed * v[:, None] + 0.5).astype(np.int64))
@@ -1823,8 +1930,8 @@ class CenterBloom(MusicEffect):
         if n >= VECTOR_FROM["music_bloom"]:
             d = np.abs(_along(n, n - 1) - 0.5) * 2         # 0 in the middle, 1 at the ends
             a1, a2 = np.array(c1, float), np.array(c2, float)
-            lit = (a1 + (a2 - a1) * np.clip(d, 0.0, 1.0)[:, None] + 0.5).astype(np.int64)
-            glow = (a2 * np.clip(0.25 * (1 - (d - size) / max(peak - size, 1e-3)), 0.0, 1.0)[:, None] + 0.5).astype(np.int64)
+            lit = (a1 + (a2 - a1) * _clip(d, 0.0, 1.0)[:, None] + 0.5).astype(np.int64)
+            glow = (a2 * _clip(0.25 * (1 - (d - size) / max(peak - size, 1e-3)), 0.0, 1.0)[:, None] + 0.5).astype(np.int64)
             out = np.where((d <= size)[:, None], lit, np.where((d <= peak)[:, None], glow, scale(c1, 0.04)))
             return _tuples(out)
         out = []
@@ -1904,7 +2011,7 @@ class Meteor(MusicEffect):
                     continue
                 fade = math.exp(-age * 0.6)
                 v = np.array([q ** 2 for q in (1 - d[lit] / tail).tolist()]) * fade        # (the square of a plain float, as in the loop below)
-                c = (np.array(hsv(_hash01(index, 11), 0.9, 1), float) * np.clip(v, 0.0, 1.0)[:, None] + 0.5).astype(np.int64)
+                c = (np.array(hsv(_hash01(index, 11), 0.9, 1), float) * _clip(v, 0.0, 1.0)[:, None] + 0.5).astype(np.int64)
                 out[lit] = np.maximum(out[lit], c)
             return _tuples(out)
         out = [base] * n
@@ -1942,7 +2049,7 @@ class MusicFire(MusicEffect):
             flicker = 0.6 * _noise_np(phase + i * 3.7, 1) + 0.4 * _noise_np(phase * 2.3 + i * 5.1, 2)
             pos = np.minimum(1.0, 0.15 + (0.45 + 0.4 * env) * flicker + 0.25 * kick) * (len(FIRE) - 1)
             k = np.minimum(pos.astype(np.int64), len(FIRE) - 2)
-            flame = (_FIRE_A[k] + _FIRE_D[k] * np.clip(pos - k, 0.0, 1.0)[:, None] + 0.5).astype(np.int64)
+            flame = (_FIRE_A[k] + _FIRE_D[k] * _clip(pos - k, 0.0, 1.0)[:, None] + 0.5).astype(np.int64)
             return _tuples((flame * min(1.0, max(0.0, glow)) + 0.5).astype(np.int64))
         out = []
         for i in range(n):
@@ -2026,7 +2133,7 @@ _DEFUSE = np.array([170.0, 225.0, 255.0])   # ice white: shows on the blue of th
 
 
 def _mix(out: np.ndarray, color: np.ndarray, k) -> np.ndarray:
-    k = np.clip(np.asarray(k, dtype=float), 0.0, 1.0)
+    k = _clip(np.asarray(k, dtype=float), 0.0, 1.0)
     if k.ndim == 1:
         k = k[:, None]
     return out * (1 - k) + color * k
@@ -2062,7 +2169,7 @@ class CS2(Effect):
             if n == 1:
                 out = np.tile(team * (0.25 + 0.75 * hp), (1, 1))
             else:
-                lit = np.clip((hp - x) / 0.04 + 0.5, 0.0, 1.0)
+                lit = _clip((hp - x) / 0.04 + 0.5, 0.0, 1.0)
                 out = team[None, :] * (0.07 + 0.93 * lit[:, None])
             if hp < 0.3:                     # low: a red heartbeat
                 out = _mix(out, _RED, 0.85 * math.exp(-((t * 1.6) % 1.0) * 7))
@@ -2146,13 +2253,13 @@ class LeagueOfLegends(Effect):
             if n == 1:
                 out = _mix(back, team * 0.5, back_up)
             else:
-                out = _mix(back, team * 0.5, np.clip((back_up - x) / 0.04 + 0.5, 0.0, 1.0))
+                out = _mix(back, team * 0.5, _clip((back_up - x) / 0.04 + 0.5, 0.0, 1.0))
         else:
             hp = max(0.0, min(1.0, g.get("health") if g.get("health") is not None else 1.0))
             if n == 1:
                 out = np.tile(team * (0.25 + 0.75 * hp), (1, 1))
             else:
-                lit = np.clip((hp - x) / 0.04 + 0.5, 0.0, 1.0)
+                lit = _clip((hp - x) / 0.04 + 0.5, 0.0, 1.0)
                 out = team[None, :] * (0.07 + 0.93 * lit[:, None])
         for kind, color, power in (("my_kill", _KILL, 0.8), ("multikill", _MULTI, 1.0),
                                    ("dragon", np.array(_DRAGONS.get(str(g.get("dragon") or "").lower(), _DRAGONS["hextech"])), 0.9),
@@ -2232,18 +2339,18 @@ class Dota2(Effect):
             if n == 1:
                 out = _mix(back, team * 0.5, back_up)
             else:
-                out = _mix(back, team * 0.5, np.clip((back_up - x) / 0.04 + 0.5, 0.0, 1.0))
+                out = _mix(back, team * 0.5, _clip((back_up - x) / 0.04 + 0.5, 0.0, 1.0))
         else:
             hp = max(0.0, min(1.0, g.get("health") if g.get("health") is not None else 1.0))
             if n == 1:
                 out = np.tile(team * (0.25 + 0.75 * hp), (1, 1))
             else:
-                lit = np.clip((hp - x) / 0.04 + 0.5, 0.0, 1.0)
+                lit = _clip((hp - x) / 0.04 + 0.5, 0.0, 1.0)
                 out = team[None, :] * (0.07 + 0.93 * lit[:, None])
                 mana = max(0.0, min(1.0, g.get("mana") if g.get("mana") is not None else 1.0))
                 if start >= 0.7:              # the PC's own lights stand at the right: each shows mana as a blue bar
                     along = (x - start) / max(end - start, 1e-6)
-                    out = _mix(out, _MANA, 0.55 * np.clip((mana - along) / 0.06 + 0.5, 0.0, 1.0))
+                    out = _mix(out, _MANA, 0.55 * _clip((mana - along) / 0.06 + 0.5, 0.0, 1.0))
         a = ago.get("dip", 99)
         if a < self.DIP:                      # stunned or hexed: the colors drain for a moment and come back
             k = 0.7 if slow else 0.7 * math.sin(math.pi * a / self.DIP)
@@ -2311,7 +2418,7 @@ class RocketLeague(Effect):
                 if g.get("supersonic"):
                     out = _mix(out, _WHITE, 0.2 * (0.5 + 0.5 * math.sin(2 * math.pi * t * 1.5)))
             else:
-                lit = np.clip((boost - x) / 0.04 + 0.5, 0.0, 1.0)
+                lit = _clip((boost - x) / 0.04 + 0.5, 0.0, 1.0)
                 out = team[None, :] * (0.12 + 0.88 * lit[:, None])
                 if g.get("supersonic"):       # a ripple running along the bar, only where the bar is lit
                     out = _mix(out, _WHITE, 0.35 * (0.5 + 0.5 * np.sin(2 * np.pi * (x * 8 - t * 2.5))) * lit)
@@ -2365,8 +2472,8 @@ def _rev_colors(x: np.ndarray, blind: bool = False) -> np.ndarray:
     """The color of the rev lights at each place on the stage (0 left .. 1 right): green, then yellow, then red near the top
     (blue, yellow and orange with `blind`: "Color-blind friendly signals")."""
     first, second, third = _BLIND_REVS if blind else (_GREEN_LED, _YELLOW_LED, _RED_LED)
-    to_yellow = np.clip((x - 0.5) / 0.15, 0.0, 1.0)[:, None]
-    to_red = np.clip((x - 0.75) / 0.15, 0.0, 1.0)[:, None]
+    to_yellow = _clip((x - 0.5) / 0.15, 0.0, 1.0)[:, None]
+    to_red = _clip((x - 0.75) / 0.15, 0.0, 1.0)[:, None]
     low = first * (1 - to_yellow) + second * to_yellow
     return low * (1 - to_red) + third * to_red
 
@@ -2416,7 +2523,7 @@ class Racing(Effect):
         if ago.get("chequered", 99) < self.CHEQUERED:             # the flag: a slow checker, black and white
             if n == 1 or slow:
                 return _rgb(np.tile(_WHITE * (0.55 + 0.4 * math.sin(2 * math.pi * t * 0.3)), (n, 1)))
-            wave = np.clip(np.sin(2 * np.pi * (x * 4 - t * 0.25)) * 3, -1.0, 1.0)
+            wave = _clip(np.sin(2 * np.pi * (x * 4 - t * 0.25)) * 3, -1.0, 1.0)
             return _rgb(_WHITE[None, :] * (0.5 + 0.5 * wave)[:, None])
         f = max(0.0, min(1.0, g.get("rpm") or 0.0))
         if n == 1 or slow:                # one light, or one too slow for a bar: the revs as a calm color
@@ -2427,11 +2534,11 @@ class Racing(Effect):
             level = mem["f"]
             out = np.tile(_rev_colors(np.array([level]), blind)[0] * (0.35 + 0.55 * level), (n, 1))
         else:
-            lit = np.clip((f - x) / 0.03 + 0.5, 0.0, 1.0)
+            lit = _clip((f - x) / 0.03 + 0.5, 0.0, 1.0)
             out = _rev_colors(x, blind) * (0.05 + 0.95 * lit)[:, None]
         drs = _sig("drs", blind)
         if g.get("drs") and n > 1 and not slow:                   # DRS is open: a green edge on both ends (ice white with `blind`)
-            edge = np.clip((0.1 - np.minimum(x, 1 - x)) / 0.03 + 0.5, 0.0, 1.0)
+            edge = _clip((0.1 - np.minimum(x, 1 - x)) / 0.03 + 0.5, 0.0, 1.0)
             out = _mix(out, drs, edge)
         elif g.get("drs"):
             out = _mix(out, drs, 0.25)
@@ -2440,7 +2547,7 @@ class Racing(Effect):
             if n == 1 or slow:
                 out = _mix(out, _AMBER, 0.55)
             else:
-                band = np.clip((0.2 - np.abs(x - 0.5)) / 0.06 + 0.5, 0.0, 1.0)
+                band = _clip((0.2 - np.abs(x - 0.5)) / 0.06 + 0.5, 0.0, 1.0)
                 out = _mix(out, _AMBER, band * (0.45 + 0.5 * breathe))
         a = ago.get("limiter", 99)
         if not slow and a < RACING_LENGTH["limiter"]:             # at the limiter: the whole bar pulses blue
@@ -2559,7 +2666,7 @@ class EliteDangerous(Effect):
 
 
 def _rgb(arr: np.ndarray) -> list[RGB]:
-    return _tuples(np.clip(arr, 0, 255).astype(int))      # (a list for the whole array, not a turn of the loop for each color)
+    return _tuples(_clip(arr, 0, 255).astype(int))      # (a list for the whole array, not a turn of the loop for each color)
 
 
 _WT_OLIVE = np.array([95.0, 120.0, 30.0])      # War Thunder: the calm base, olive
@@ -2574,9 +2681,9 @@ def _wt_colors(x: np.ndarray, blind: bool = False) -> np.ndarray:
     (blue, pale blue, orange and orange-red with `blind`: "Color-blind friendly signals")."""
     x = np.asarray(x, dtype=float)
     low, mid, high = (_sig("wt_low", blind), _sig("wt_mid", blind), _sig("wt_high", blind))
-    to_khaki = np.clip(x / 0.45, 0.0, 1.0)[:, None]
-    to_orange = np.clip((x - 0.45) / 0.3, 0.0, 1.0)[:, None]
-    to_red = np.clip((x - 0.8) / 0.15, 0.0, 1.0)[:, None]
+    to_khaki = _clip(x / 0.45, 0.0, 1.0)[:, None]
+    to_orange = _clip((x - 0.45) / 0.3, 0.0, 1.0)[:, None]
+    to_red = _clip((x - 0.8) / 0.15, 0.0, 1.0)[:, None]
     out = low * (1 - to_khaki) + mid * to_khaki
     out = out * (1 - to_orange) + _WT_ORANGE * to_orange
     return out * (1 - to_red) + high * to_red
@@ -2626,10 +2733,10 @@ class WarThunder(Effect):
             if wep:
                 out = _mix(out, _WT_HOT, 0.6)
         else:
-            lit = np.clip((f - x) / 0.03 + 0.5, 0.0, 1.0)
+            lit = _clip((f - x) / 0.03 + 0.5, 0.0, 1.0)
             out = _wt_colors(x, blind) * (0.06 + 0.94 * lit)[:, None]
             if wep:                       # WEP: the top of the bar white-hot
-                out = _mix(out, _WT_HOT, np.clip((x - 0.7) / 0.2, 0.0, 1.0) * lit * 0.9)
+                out = _mix(out, _WT_HOT, _clip((x - 0.7) / 0.2, 0.0, 1.0) * lit * 0.9)
         if g.get("lowFuel"):              # under 15% fuel: amber, slowly breathing
             out = _mix(out, _WT_AMBER, 0.15 + 0.5 * (0.5 + 0.5 * math.sin(2 * math.pi * t * self.BLINK)))
         a, length = ago.get("my_kill", 99), WT_LENGTH["my_kill"]
@@ -2677,11 +2784,12 @@ class WeatherOutside(Effect):
         kind, day, temp = w.get("kind"), w.get("day", True), w.get("temp")
         if kind in ("rain", "snow", "storm"):
             look = EFFECTS["storm" if kind == "storm" else kind]
-            out = np.array(look.render(t, n, st, mem.setdefault(kind, {}), ctx), float)
+            # (the look's colors as whole numbers, without the list of colors on the way)
+            out = np.floor(_clip(look._array(t, n, st, mem.setdefault(kind, {}), ctx), 0.0, 255.0))
             if not day:     # (these are night-time looks already: a little dimmer, no more)
                 out = out * 0.8
             return _rgb(self._tint(out, temp))
-        u = np.array(_places(n, ctx))
+        u = _places_arr(n, ctx)
         drift = 0.55 * _noise_np(u * 1.4 + t * 0.02, 91) + 0.45 * _noise_np(u * 3.1 - t * 0.035, 92)
         if kind == "sunny":
             base = np.tile(self.SUNNY, (n, 1))
@@ -2828,7 +2936,7 @@ class Matrix(Effect):
             x = 0.55 * _noise_np(u * 2.2 + t * 0.05 * pace, seed + 58) + 0.45 * _noise_np(u * 4.5 - t * 0.04 * pace, seed + 59)
             base = _through(code, _noise_np(u * 1.5 + t * 0.02, seed + 60), False) if own else MATRIX_CODE[None, :]
             return _rgb(bg + base * (0.6 * _smooth(0.25, 0.85, x))[:, None])
-        count = int(np.clip(0.28 / (4.5 * space), 2, MATRIX_STREAMS))
+        count = int(_clip(0.28 / (4.5 * space), 2, MATRIX_STREAMS))
         k = f["k"][:count]
         run = f["run"][:count] * pace
         tail = np.maximum(f["tail"][:count], np.maximum(3 * space, 8.0 * run * _step(ctx)))     # (nor shorter)
@@ -2900,7 +3008,8 @@ class Starfield(Effect):
         cycle = np.floor(phase)
         p = np.minimum((phase - cycle) / STAR_LIFE, 1.0)
         cell = k * 7919 + cycle.astype(np.int64)
-        side = np.where(_hash_np(cell, seed + 74) < 0.5, -1.0, 1.0)
+        h74, h76 = _by_cell(mem, "hashes", cell, seed, (74, 76))
+        side = np.where(h74 < 0.5, -1.0, 1.0)
         env = _smooth(0.0, 0.2, p) * (0.08 + 0.92 * p ** 1.5) * (1.0 - _smooth(0.66, 1.0, p))
         if own:
             tint = np.array([own[int(c) % len(own)] for c in k + seed + cycle.astype(np.int64)], float) * 0.5 + 0.5 * STAR_NEAR
@@ -2911,7 +3020,7 @@ class Starfield(Effect):
             return _rgb(STAR_SKY * 1.6 + (w[:, None] * tint).sum(axis=0)[None, :])
         sky = STAR_SKY * (0.8 + 0.4 * _noise_np(u * 2.2 + t * 0.02, seed + 75))[:, None]
         glow = STAR_HAZE * (0.35 * np.exp(-0.5 * ((u - 0.5) / 0.18) ** 2))[:, None]
-        pos = 0.5 + (_hash_np(cell, seed + 76) - 0.5) * 0.03 + side * 0.9 * p ** 2.2         # (it speeds up as it comes; 0.5 is the middle)
+        pos = 0.5 + (h76 - 0.5) * 0.03 + side * 0.9 * p ** 2.2         # (it speeds up as it comes; 0.5 is the middle)
         moves = 0.9 * 2.2 * p ** 1.2 * pace / (f["period"][few] * STAR_LIFE)                              # (how far it goes in a second)
         sigma = np.maximum(0.007 + 0.012 * p, np.maximum(1.5 * space, 6.0 * moves * _step(ctx)))
         streak = np.maximum(0.02 + 0.07 * p, np.maximum(2 * space, 6.0 * moves * _step(ctx)))
@@ -2962,7 +3071,7 @@ class DiscoBall(Effect):
         u = _places_mid(n, ctx)
         space = _spacing(n, ctx)
         pace = _pace(st.speed, 0.4) * (0.5 if slow else 1.0)
-        count = int(np.clip(0.8 / (3 * space), 3, DISCO_SPOTS))
+        count = int(_clip(0.8 / (3 * space), 3, DISCO_SPOTS))
         if slow:
             count = max(3, count * 2 // 3)
         k = f["k"][:count]

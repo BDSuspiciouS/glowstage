@@ -11,6 +11,7 @@
      groups   [{ name }]  (your groups)   effects [{ id, name, group }]
      showOn   the light show is running
      focus    { work: [..], rest: [..], lastWork, lastRest }  (the minutes the focus timer offers)
+     now      the clock for "at 21:00 ...": a Date, or local text like "2026-12-01T21:07:40" (the computer's clock when missing)
 
    An action is a plain description the window carries out:
      { type: "color", target, hex | kelvin }      { type: "brightness", target, value }
@@ -21,6 +22,7 @@
      { type: "breathe", pattern: "calm" | "box" | "478" | null, minutes: 1 | 3 | 5 | 10 | null }   { type: "breatheStop" }
      { type: "pause", minutes: 60 | 180 | "tomorrow" }    { type: "resume" }
      { type: "busy", minutes: null | 1..480 }   { type: "free" }   (the busy light: "busy", "busy 45", "free")
+     { type: "later", when: "2026-12-01T21:00", schedule: "preset:Cozy", lights: "all", done }   (a once schedule entry: "at 21:00 cozy", "in 20 min off"; or { problem }, a refusal to show)
    target: { kind: "every" } (the lights that are on) | { kind: "group", name } | { kind: "light", id }
            | { kind: "scope", scope: "pc" | "room" } */
 const Commands = (() => {
@@ -370,6 +372,170 @@ const Commands = (() => {
     return null;
   }
 
+  /* ---------- later: "at 21:00 cozy", "in 20 min off", "tomorrow 7:00 wake 30" ---------- */
+
+  /* Each of these makes one schedule entry for one date ("once": Setup -> Schedule shows it, and it says "Ran on ..." after).
+     at <time> | tomorrow [at] <time> | in <how long>, then what to do: a preset's name, on, off, a group or "pc" or "room" with on
+     or off, "fade off 30" (the sleep timer: 15, 30, 45 or 60), "wake 30" (a wake-up that is ready at that time: 15, 30 or 45), "show".
+     The time is 24-hour ("21:00", "7:30") or 12-hour ("9pm", "9:30 pm"); a bare "8" is 08:00. "at" means today when that
+     time hasn't come yet, else tomorrow, and the row says which. "in" rounds to the minute and is at least the next minute.
+     It takes at most a week ahead (the same limit as the app: manager.add_once_schedule); further away is for Setup -> Schedule.
+     A wake-up has to start (its time minus its minutes) after now, or "at" moves it to tomorrow.
+     ctx.now (a Date, or text like "2026-12-01T21:07:40" in local time) is the clock; without it, the computer's. */
+  const LATER_DAYS = 7;
+  const WAKE_CHOICES = [15, 30, 45], FADE_CHOICES = [15, 30, 45, 60];
+  const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const pad2 = n => String(n).padStart(2, "0");
+  const clockText = d => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  const isoMinute = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${clockText(d)}`;
+  const laterProblem = text => [{ label: text, action: { type: "later", problem: text } }];
+
+  function laterNow(ctx) {
+    const d = ctx.now instanceof Date ? new Date(ctx.now.getTime()) : ctx.now ? new Date(ctx.now) : new Date();
+    return isNaN(d.getTime()) ? new Date() : d;
+  }
+
+  /** "today", "tomorrow" or "on Friday": the day of `at`, as seen from `now`. */
+  function dayWord(at, now) {
+    const days = Math.round((Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
+    return days === 0 ? "today" : days === 1 ? "tomorrow" : "on " + WEEKDAY_NAMES[at.getDay()];
+  }
+
+  const CLOCK_RE = /^(?:(noon|midnight)|(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?)(?=\s|$)\s*(.*)$/;
+
+  /** "21:00 cozy", "9pm movie", "9:30 pm off", "7 on", "noon show": { hour, minute, rest }, or { error }. */
+  function clockOf(text) {
+    const m = CLOCK_RE.exec(text);
+    if (!m) return { error: "Say a time like 21:00, 9:30pm or 7:00" };
+    if (m[1]) return { hour: m[1] === "noon" ? 12 : 0, minute: 0, rest: m[5] };
+    let hour = +m[2];
+    const minute = m[3] === undefined ? 0 : +m[3], shown = m[2] + (m[3] === undefined ? "" : ":" + m[3]) + (m[4] || "");
+    if (m[4]) {
+      if (hour < 1 || hour > 12) return { error: `${shown} isn't a time of day` };
+      hour = hour % 12 + (m[4] === "pm" ? 12 : 0);
+    } else if (hour > 23) return { error: `${shown} isn't a time of day` };
+    if (minute > 59) return { error: `${shown} isn't a time of day` };
+    return { hour, minute, rest: m[5] };
+  }
+
+  const IN_RE = /^(half an hour|an hour|a minute|(?:\d+(?:\.\d+)?\s*(?:hours?|hrs?|h|minutes?|mins?|m)(?![a-z])\s*(?:and\s+)?){1,2})\s*(.*)$/;
+
+  /** What to do later, from the words after the time: [{ schedule, lights, what, kind, wake? }] or { error }. */
+  function laterActions(rest, ctx) {
+    const t = words(rest);
+    if (!t.length) return { error: "Say what should happen, like: at 21:00 cozy, or at 23:30 off" };
+    const presets = (ctx.presets || []).map(p => ({ name: p, w: words(p) })).filter(p => p.w.length);
+    const asPreset = p => ({ schedule: "preset:" + p.name, lights: "all", what: p.name, kind: "preset" });
+    const exact = presets.filter(p => same(p.w, t));
+    if (exact.length) return exact.slice(0, MAX).map(asPreset);
+
+    // a wake-up ready at that time, or a fade off that starts then: only these words and one number
+    const justANumber = noise => {
+      const left = t.filter(w => !FILLER.has(w) && !noise.includes(w));
+      return left.length <= 1 && left.every(w => /^\d+$/.test(w)) ? left.map(Number) : null;
+    };
+    if (t.includes("wake")) {
+      const n = justANumber(["wake", "up", "slowly", "min", "mins", "minute", "minutes", "m", "ready", "a", "and"]);
+      if (n) {
+        const minutes = n.length ? n[0] : 30;
+        if (!WAKE_CHOICES.includes(minutes)) return { error: "A wake-up takes 15, 30 or 45 minutes" };
+        return [{ schedule: "wake:" + minutes, lights: "all", what: "Wake-up ready", kind: "wake", wake: minutes }];
+      }
+    }
+    if (t.includes("fade") || t.includes("sleep")) {
+      const n = justANumber(["fade", "sleep", "off", "out", "slowly", "over", "min", "mins", "minute", "minutes", "m", "timer", "and", "a"]);
+      if (n) {
+        const minutes = n.length ? n[0] : 30;
+        if (!FADE_CHOICES.includes(minutes)) return { error: "A fade off takes 15, 30, 45 or 60 minutes" };
+        return [{ schedule: "sleep:" + minutes, lights: "all", what: `Fade off over ${minutes} minutes`, kind: "fade" }];
+      }
+    }
+    const open = t.map(w => w === "lightshow" ? "show" : w).filter(w => !FILLER.has(w) && !["start", "begin", "play", "run", "music"].includes(w));
+    if (same(open, ["show"])) return [{ schedule: "show", lights: "all", what: "Start the light show", kind: "show" }];
+
+    // on or off, for all lights, the PC's, the room's or one of your groups
+    const onOff = open.filter(w => w === "on" || w === "off");
+    if (onOff.length === 1) {
+      const others = open.filter(w => w !== onOff[0]);
+      if (!others.length) return [{ schedule: onOff[0], lights: "all", what: `All lights ${onOff[0]}`, kind: "power" }];
+      let best = null;
+      for (const e of entities(ctx)) {
+        const tier = tierOf(others, e.w);
+        if (tier < 0 || (tier > 0 && others.join("").length < 3)) continue;
+        const rank = tier * 2 + (e.kind === "light" ? 1 : 0);
+        if (!best || rank < best.rank) best = { rank, e };
+      }
+      if (best && best.e.kind === "light")
+        return { error: `A schedule switches all lights, the PC's, the room's or one of your groups, not ${best.e.name} alone` };
+      if (best) {
+        const e = best.e;
+        return [{ schedule: onOff[0], lights: e.kind === "scope" ? e.ref.scope : "group:" + e.name, what: `${targetText(e, e.name, true)} ${onOff[0]}`, kind: "power" }];
+      }
+    }
+
+    // a preset: by its name, or the start of it, or words inside it
+    const lead = new Set(["preset", "look", "turn", "switch", "set", "put", "to", "the", "my", "please", "on", "a", "then"]);
+    const u = t.slice();
+    while (u.length > 1 && lead.has(u[0])) u.shift();
+    while (u.length > 1 && ["preset", "look", "mode"].includes(u[u.length - 1])) u.pop();
+    let best = 9, found = [];
+    for (const p of presets) {
+      let tier = 9;
+      if (same(p.w, u)) tier = 0;
+      else if (u.join("").length >= 2 && same(p.w.slice(0, u.length), u)) tier = 1;
+      else if (u.every(w => w.length >= 2 && p.w.some(x => x.startsWith(w)))) tier = 2;
+      if (tier === 9 || tier > best) continue;
+      if (tier < best) { best = tier; found = []; }
+      found.push(p);
+    }
+    if (found.length) return found.slice(0, MAX).map(asPreset);
+    const typed = String(rest).trim();
+    return { error: `There's no preset called “${typed.length > 30 ? typed.slice(0, 30) + "…" : typed}”` };
+  }
+
+  /** "at 21:00 cozy", "in 20 min off", "tomorrow at 7:00 wake 30": the rows that say what will be scheduled, or a plain refusal.
+      Null when the text isn't one (then it is read as any other command). */
+  function laterCommand(t, ctx, text) {
+    const s = String(text == null ? "" : text).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/['’]/g, "").trim().replace(/\s+/g, " ");
+    const head = /^(at|in|tomorrow)(?:\s+(.*))?$/.exec(s);
+    if (!head) return null;
+    const word = head[1], after = head[2] || "";
+    const now = laterNow(ctx), nowMin = Math.floor(now.getTime() / 60000) * 60000;
+    let parsed;       // { at, rest } for "in", { clock, rest, tomorrow } for a time of day
+    if (word === "in") {
+      if (!/^(\d|half\b|an?\s+(hour|minute|min)\b)/.test(after)) return null;
+      const m = IN_RE.exec(after);
+      const minutes = m ? duration(words(m[1].replace(/\band\b/g, " "))) : null;
+      if (minutes === null) return laterProblem("Say how long in minutes or hours, like in 20 min or in 1h");
+      if (minutes > LATER_DAYS * 1440) return laterProblem("That's more than a week away. Use Setup → Schedule for a date further ahead");
+      // (rounded to the minute, and never the minute we are in: a schedule has minute precision)
+      parsed = { at: new Date(Math.max(Math.round((now.getTime() + minutes * 60000) / 60000) * 60000, nowMin + 60000)), rest: m[2] };
+    } else {
+      if (word === "at" && !/^(\d|noon\b|midnight\b)/.test(after)) return null;       // ("at night" is not a time)
+      const c = clockOf(word === "tomorrow" ? after.replace(/^at\s+/, "") : after);
+      if (c.error) return laterProblem(c.error);
+      parsed = { clock: c, rest: c.rest, tomorrow: word === "tomorrow" };
+    }
+    const acts = laterActions(parsed.rest, ctx);
+    if (acts.error) return laterProblem(acts.error);
+    return acts.map(act => {
+      const lead = (act.wake || 0) * 60000;       // (a wake-up starts earlier, to be ready at its time)
+      let at = parsed.at;
+      if (!at) {
+        const day = extra => new Date(now.getFullYear(), now.getMonth(), now.getDate() + extra, parsed.clock.hour, parsed.clock.minute);
+        at = day(parsed.tomorrow ? 1 : 0);
+        if (!parsed.tomorrow && at.getTime() - lead <= nowMin) at = day(1);       // (it has passed today: tomorrow)
+      }
+      const problem = at.getTime() - lead <= nowMin ? "That wake-up would have to start before now: choose a later time"
+        : at.getTime() - nowMin > LATER_DAYS * 864e5 ? "That's more than a week away. Use Setup → Schedule for a date further ahead" : "";
+      if (problem) return { label: problem, action: { type: "later", problem } };
+      const when = `${clockText(at)} ${dayWord(at, now)}`;
+      const extra = act.kind === "wake" ? ` (starts at ${clockText(new Date(at.getTime() - lead))})` : "";
+      const done = act.kind === "wake" ? `Wake-up ready at ${when}` : act.kind === "fade" ? `Your lights start fading at ${when}` : `${act.what} at ${when}`;
+      return { label: `At ${when}: ${act.what}${extra}`, action: { type: "later", when: isoMinute(at), schedule: act.schedule, lights: act.lights, done } };
+    });
+  }
+
   /* ---------- the whole thing ---------- */
 
   function parse(text, ctx) {
@@ -380,7 +546,7 @@ const Commands = (() => {
     const isPreset = (ctx.presets || []).some(p => words(p).join(" ") === plain);
 
     let out = null;
-    for (const f of [countdownCommand, sleepCommand, focusCommand, breatheCommand, pauseCommand, showCommand, busyCommand]) {
+    for (const f of [laterCommand, countdownCommand, sleepCommand, focusCommand, breatheCommand, pauseCommand, showCommand, busyCommand]) {
       out = f(t, ctx, text);
       if (out) break;
     }
@@ -485,7 +651,7 @@ const Commands = (() => {
     { name: "Strobe flashes in the light show", where: "Setup · App", go: "show_strobe",
       words: "strobe flash flashing flicker epilepsy seizure music" },
     { name: "Schedules: a look, on, off or the light show at set times", where: "Setup · Schedule", go: "schedules",
-      words: "schedule schedules timer times clock sunrise sunset weekday days daily automatic bedtime in the morning" },
+      words: "schedule schedules timer times clock sunrise sunset weekday days daily automatic bedtime in the morning later once one-off tomorrow" },
     { name: "Night limit: keep my lights dim at night", where: "Setup · Schedule", go: "night-limit",
       words: "night limit dim dark bedroom brightness maximum cap evening sleep" },
     { name: "While you're away: make it look like someone's home", where: "Setup · Schedule", go: "presence",

@@ -361,9 +361,10 @@ class SoundAlerts:
         return {k for k, v in self.settings["kinds"].items() if v["on"]}
 
     def pick(self) -> str:
-        """The lights setting as saved, or "" (all) when it names something that isn't there any more."""
+        """The lights setting as saved, or "" (all) when it names something that isn't there any more (a light you
+        hid is not there either: the window doesn't offer it, so it must not pulse)."""
         try:
-            return clean_lights(self.settings["lights"], [g["name"] for g in self.m.my_groups()], self.m.devices)
+            return clean_lights(self.settings["lights"], [g["name"] for g in self.m.my_groups()], self.m.visible_ids())
         except ValueError:
             return ""
 
@@ -377,7 +378,7 @@ class SoundAlerts:
         if own == "all":
             return "", False
         try:
-            return clean_lights(own, [g["name"] for g in self.m.my_groups()], self.m.devices), False
+            return clean_lights(own, [g["name"] for g in self.m.my_groups()], self.m.visible_ids()), False
         except ValueError:
             return self.pick(), True
 

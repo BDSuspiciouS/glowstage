@@ -266,6 +266,17 @@ class Api:
         self._m.set_schedules(items)
 
     @_safe
+    def schedule_once(self, when, action, lights="all"):
+        """Ctrl+K "at 21:00 cozy": one entry that runs once at `when` ("2026-12-01T21:00", up to a week ahead)
+        and then shows "Ran on ...". Answers {"entry": ...}: what Undo hands to unschedule_once."""
+        return {"entry": self._m.add_once_schedule(when, action, lights)}
+
+    @_safe
+    def unschedule_once(self, entry):
+        """Undo for schedule_once: remove that entry, if it is still there and hasn't run."""
+        self._m.remove_once_schedule(entry)
+
+    @_safe
     def skip_next_schedule(self, index, entry):
         """The entry's next time doesn't run. `entry` is the entry as the window shows it: if the list
         changed since (another place saved it), the one that matches is used, or nothing happens."""

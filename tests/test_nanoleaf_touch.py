@@ -449,6 +449,29 @@ class Stopping(Rig):
         time.sleep(0.5)
         self.assertEqual(60, self.m.states["lamp"].brightness)
 
+    def test_a_stream_that_was_ended_does_not_also_act_on_a_touch(self):
+        self.nt.read_timeout = 1.5           # (the old stream is still waiting in its read when the new one connects)
+        self.enable(up="brighter")
+        self.nt.set_settings(NANO, {"on": False, "actions": {}})
+        self.nt.set_settings(NANO, {"on": True, "actions": {"up": "brighter"}})
+        self.assertTrue(wait_for(lambda: self.server.connected() >= 2), "the new stream never connected")
+        self.server.send(event(2))
+        self.assertTrue(wait_for(lambda: self.m.states["lamp"].brightness != 60))
+        time.sleep(0.3)
+        self.assertEqual(70, self.m.states["lamp"].brightness)       # (once, not once for each stream)
+
+    def test_quitting_does_not_wait_for_each_stuck_stream_in_turn(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        stuck = [threading.Thread(target=release.wait, daemon=True) for _ in range(4)]
+        for i, thread in enumerate(stuck):
+            thread.start()
+            self.nt._streams[f"nanoleaf:x{i}"] = (thread, threading.Event())
+        self.nt.join_wait = 0.4
+        began = time.monotonic()
+        self.nt.stop()
+        self.assertLess(time.monotonic() - began, 1.0)       # (4 streams of 0.4 s each would have taken 1.6 s)
+
     def test_one_stream_per_light_however_often_things_change(self):
         self.enable()
         for _ in range(10):

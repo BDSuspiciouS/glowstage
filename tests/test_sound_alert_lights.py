@@ -82,6 +82,18 @@ class Routing(unittest.TestCase):
         self.m.config["settings"]["sound_alerts"] = {
             "on": True, "mic": "default", "lights": lights, "kinds": {k: {"lights": v} for k, v in own.items()}}
 
+    def test_a_light_that_is_hidden_is_gone_for_a_kind_and_for_the_general_choice(self):
+        self.settings(lights="", dog="light:lamp")
+        self.assertEqual(self.alerts.kind_pick("dog"), ("light:lamp", False))
+        self.m.config.data["hidden"] = ["lamp"]          # (hidden: the window doesn't offer it, so it must not flash either)
+        self.assertEqual(self.alerts.kind_pick("dog"), ("", True))
+        self.assertEqual(self.alerts._own_lights("dog"), {"lights": "", "lightsGone": True})
+        self.alerts.alert("dog")
+        self.assertIsNone(self.calls[-1][1])
+        self.settings(lights="light:lamp")
+        self.assertEqual(self.alerts.pick(), "")
+        self.assertIsNone(self.alerts.lights())
+
     def test_without_lights_of_their_own_every_kind_uses_the_general_choice(self):
         self.settings(lights="group:Bedroom")
         for kind in KINDS:

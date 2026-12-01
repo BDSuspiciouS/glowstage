@@ -10,6 +10,7 @@ Nothing real is touched: a temp settings file, a fake light, and no OpenRGB, Raz
 network search, browser, Windows setting or listener.
 """
 
+import datetime
 import inspect
 import json
 import logging
@@ -99,6 +100,8 @@ def table(m):
                            {"time": "sunset", "offset": -30, "action": f"preset:{preset}"}]],
         "skip_next_schedule": [0, {"time": "23:00", "days": [0, 1], "action": "off", "enabled": True}],
         "unskip_schedule": [0, {"time": "23:00", "days": [0, 1], "action": "off", "enabled": True}],
+        "schedule_once": [(datetime.datetime.now() + datetime.timedelta(days=2)).strftime("%Y-%m-%dT%H:%M"), "off", "all"],      # (two days ahead: fair at any time of day)
+        "unschedule_once": [{"time": "23:00", "days": list(range(7)), "action": "off", "enabled": True, "date": "2030-01-01"}],
         "start_sleep_timer": [5],
         "set_busy": [30],
         "start_cycle": [two, 5, False],

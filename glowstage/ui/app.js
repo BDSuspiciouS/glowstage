@@ -4727,6 +4727,20 @@ async function runCommand(a, label) {
       refresh(true);
       return toast(`Countdown started: ${a.label ? a.label + ", " : ""}${Commands.minutesText(a.minutes)}`);
     }
+    case "later": {
+      if (a.problem) return toast(a.problem, true);        // (the row said why it can't be done)
+      const r = await callRaw("schedule_once", a.when, a.schedule, a.lights || "all");
+      if (!r || r.ok === false) return toast((r && r.error) || "Couldn't schedule that", true);
+      S.settingsSig = "";                                  // (Setup -> Schedule shows it as a once entry)
+      refresh(true);
+      const entry = r.result.entry;
+      return toast(a.done, false, { label: "Undo", run: async () => {
+        const u = await callRaw("unschedule_once", entry);
+        S.settingsSig = "";
+        refresh(true);
+        toast(u && u.ok !== false ? "Schedule removed" : (u && u.error) || "Couldn't remove it", !(u && u.ok !== false));
+      } });
+    }
     case "busy":
       return sayBusy(a.minutes);
     case "free":
