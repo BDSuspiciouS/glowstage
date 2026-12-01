@@ -12,6 +12,26 @@ function mark(el, key) {
   return el;
 }
 
+/* ---- folded away until you open it: a longer explanation, the details of a row; what you opened stays open when Setup is drawn again ---- */
+
+/** A <details> with `summary` as its line; `key` (one of its own on the page) keeps it open through a redraw. */
+function foldable(key, summary, ...body) {
+  S.unfolded = S.unfolded || new Set();
+  return h("details", { class: "fold", "data-fold": key, open: S.unfolded.has(key) ? "" : null,
+    ontoggle: e => { e.target.open ? S.unfolded.add(key) : S.unfolded.delete(key); } },
+    h("summary", {}, summary), h("div", { class: "fold-body" }, ...body));
+}
+
+/** The longer explanation of a section or a row, out of the way under "How it works" (a string is one paragraph). */
+function moreInfo(key, ...body) {
+  return foldable("info:" + key, "How it works", ...body.map(b => typeof b === "string" ? h("p", { class: "hint", text: b }) : b));
+}
+
+/** Opens what hides `el` on Setup, so a jump to it (Ctrl+K, a link) can land: every fold around it. */
+function unfoldTo(el) {
+  for (let d = el && el.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
+}
+
 function kindTitle(d) {
   if (d.kind === "openrgb") return "PC · OpenRGB";
   if (d.kind === "steelseries") return "PC · SteelSeries GG (beta)";

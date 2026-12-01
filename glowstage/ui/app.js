@@ -4917,6 +4917,7 @@ function foundFlash(el) {
 /** Scroll to it, put the keyboard focus on its control (or on it) and highlight it. */
 function landOn(el, control) {
   if (!el) return false;
+  if (el.closest("#settings-body") && typeof unfoldTo === "function") unfoldTo(el);    // (a setting folded away on Setup opens first)
   el.scrollIntoView({ block: "center", behavior: smoothScroll() });
   const focus = control || (el.matches("input, select, button, textarea, [tabindex]") ? el
     : el.querySelector("input:not([type=hidden]):not(:disabled), select:not(:disabled), button:not(:disabled), textarea:not(:disabled)"));

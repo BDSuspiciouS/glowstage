@@ -876,6 +876,16 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .zones summary { cursor: pointer; color: var(--muted); font-size: 12.5px; padding: 2px 0; width: fit-content; }
 .zones summary:hover { color: var(--text); }
 .zones[open] summary { margin-bottom: 8px; }
+/* folded away on Setup: "How it works" and the details of a row (setup.js foldable) */
+.fold > summary { cursor: pointer; color: var(--muted); font-size: 12.5px; padding: 3px 0; width: fit-content; list-style: none; display: inline-flex; align-items: center; gap: 7px; border-radius: 4px; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::before { content: ""; width: 5px; height: 5px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
+.fold[open] > summary::before { transform: rotate(45deg); }
+.fold > summary:hover { color: var(--text); }
+.fold > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.fold-body { margin-top: 6px; }
+.fold-body > .hint + .hint { margin-top: 6px; }
+@media (prefers-reduced-motion: reduce) { .fold > summary::before { transition: none; } }
 .zone-grid { display: grid; grid-template-columns: 1fr 90px; gap: 6px 10px; align-items: center; font-size: 13px; }
 .zone-grid .text-input { width: 90px; }
 .zone-found { display: block; color: var(--muted); font-size: 11.5px; }
