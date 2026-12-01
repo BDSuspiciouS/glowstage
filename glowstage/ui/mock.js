@@ -7,6 +7,7 @@
    ?rain=now it is raining, ?rain=dry the forecast is dry, ?rain=unknown the forecast can't be had.
    The busy light (one light that is red while you say you're busy): ?busy it is on with the Desk strip and you are busy until half an hour from now (the
    light is red), ?busy=call you are busy because you're on a call, ?busy=free you said you're free (soft green), ?busy=off the light is chosen and nothing is said.
+   Calmer light show at night: ?nightshow quiet hours are on and inside their hours: the Light show page says "Calmer now: quiet hours until 07:00"; without it quiet hours are off.
    Touch actions of a Nanoleaf (Setup → Lights): ?nanotouch the Shapes has them on (double tap, swipes); without it they are off.
    The countdown (a kitchen timer in light): ?countdown two that run (Tea and Pizza), ?countdownring one that rings and one that runs.
    The first start and the empty states:
@@ -19,7 +20,8 @@
    ?huescenes=none it has no scenes, ?huescenes=down it doesn't answer. Without it the bridge is not paired. */
 (() => {
   const OFFLINE = /[?&]offline\b/.test(location.search);   // ?offline: two lights stop answering
-  const NANOTOUCH = /[?&]nanotouch\b/.test(location.search);   // ?nanotouch: the Nanoleaf has its touch actions on (a double tap, swipes)
+  const NIGHTSHOW = /[?&]nightshow\b/.test(location.search);   // ?nightshow: quiet hours are on and it is inside them: the light show is calmer ("Calmer now: quiet hours until 07:00")
+  const NANOTOUCH =/[?&]nanotouch\b/.test(location.search);   // ?nanotouch: the Nanoleaf has its touch actions on (a double tap, swipes)
   const HUE = (location.search.match(/[?&]huescenes=(none|down)(?=&|$)/) || [])[1] || (/[?&]huescenes(&|$)/.test(location.search) ? "yes" : "");   // ?huescenes: a paired Hue bridge with scenes
   const mockDay = ahead => {      // the day `ahead` days from today as 2026-12-24 (a "once" schedule that is still to come, or that has run)
     const d = new Date(Date.now() + ahead * 864e5);
@@ -223,7 +225,8 @@
       kinds: [{ key: "look", title: "Look away", on: false, every: 20, choices: [20, 30, 45], color: "#3fc8b4", hint: "Every 20 minutes at the PC: look at something far away for 20 seconds." },
         { key: "stand", title: "Stand up and move", on: false, every: 60, choices: [30, 45, 60, 90], color: "#ffb347", hint: "Every 60 minutes at the PC: stand up and move around." },
         { key: "water", title: "Drink some water", on: false, every: 60, choices: [60, 90, 120], color: "#6cb8ff", hint: "Every 60 minutes at the PC: drink some water." }] },
-    quietHours: { on: false, from: "23:00", to: "07:00", baby: true, scripts: false, same_as_night: false, hours: ["23:00", "07:00"], active: false, nightOn: /[?&]night/.test(location.search), nightHours: ["23:00", "07:00"] },
+    quietHours: { on: NIGHTSHOW, from: "23:00", to: "07:00", baby: true, scripts: false, same_as_night: false, hours: ["23:00", "07:00"], active: NIGHTSHOW, nightOn: /[?&]night/.test(location.search), nightHours: ["23:00", "07:00"] },
+    showCalm: { on: true, quietOn: NIGHTSHOW, active: NIGHTSHOW, until: NIGHTSHOW ? "07:00" : "" },     // (the Light show page's "Calmer now" note)
     night: { on: /[?&]night/.test(location.search), from: "23:00", to: "07:00", max: 30, choices: [5, 10, 15, 20, 30, 40, 50, 60, 75],
       active: /[?&]night/.test(location.search), until: (() => { const d = new Date(); d.setDate(d.getDate() + (d.getHours() >= 7 ? 1 : 0)); d.setHours(7, 0, 0, 0); return d.getTime() / 1000; })() },
     // ?home: Someone's home mode is on (presence.py): the plan is what describe() says, made up here
@@ -915,6 +918,7 @@
         setTimeout(() => { data.updating.ready = data.update.version; data.revision++; }, 1500);
       if (k.startsWith("signal_keys")) data.signalKeys.on = !!data.settings.signal_keys;
       if (k.startsWith("lock_keys")) Object.assign(data.lockKeys, { on: !!data.settings.lock_keys, which: data.settings.lock_keys_which, color: data.settings.lock_keys_color });
+      if (k === "show_calmer_night") Object.assign(data.showCalm, { on: !!v, active: !!(v && data.quietHours.on && data.quietHours.active), until: v && data.quietHours.on && data.quietHours.active ? data.quietHours.hours[1] : "" });
       if (k === "timer_keys") data.timerKeys.on = !!v;
       if (k === "hotkey_keys_glow") data.hotkeyGlow.on = !!v;
       if (k.startsWith("game_keys")) Object.assign(data.gameKeys, { on: !!data.settings.game_keys, more: data.settings.game_keys_more, color: data.settings.game_keys_color });
@@ -937,7 +941,8 @@
     set_night_limit: (on, from, to, max) => { Object.assign(data.night, { on, from, to, max }); data.revision++; return ok(); },
     set_quiet_hours: (on, from, to, baby, scripts, same) => {
       const q = data.quietHours, hours = same && data.night.on ? [data.night.from, data.night.to] : [from, to];
-      Object.assign(q, { on, from, to, baby, scripts, same_as_night: same, hours, nightOn: data.night.on, nightHours: [data.night.from, data.night.to] });
+      Object.assign(q, { on, from, to, baby, scripts, same_as_night: same, hours, active: !!on, nightOn: data.night.on, nightHours: [data.night.from, data.night.to] });
+      Object.assign(data.showCalm, { quietOn: !!on, active: !!(on && data.showCalm.on && q.active), until: on && data.showCalm.on && q.active ? hours[1] : "" });
       data.revision++; return ok(); },
     set_ok_to_wake: (on, light, bed, wake, days, dim, minutes) => {
       if (on && !light) return Promise.resolve({ ok: false, error: "Choose the light first" });

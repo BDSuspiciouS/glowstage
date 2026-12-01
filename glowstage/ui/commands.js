@@ -512,6 +512,7 @@ const Commands = (() => {
       parsed = { at: new Date(Math.max(Math.round((now.getTime() + minutes * 60000) / 60000) * 60000, nowMin + 60000)), rest: m[2] };
     } else {
       if (word === "at" && !/^(\d|noon\b|midnight\b)/.test(after)) return null;       // ("at night" is not a time)
+      if (word === "tomorrow" && !/^(at\s+)?(\d|noon\b|midnight\b)/.test(after)) return null;   // ("tomorrow morning" may be a preset)
       const c = clockOf(word === "tomorrow" ? after.replace(/^at\s+/, "") : after);
       if (c.error) return laterProblem(c.error);
       parsed = { clock: c, rest: c.rest, tomorrow: word === "tomorrow" };
@@ -650,6 +651,8 @@ const Commands = (() => {
       words: "shutdown shut down turn off room lights power off" },
     { name: "Strobe flashes in the light show", where: "Setup · App", go: "show_strobe",
       words: "strobe flash flashing flicker epilepsy seizure music" },
+    { name: "Calmer light show at night", where: "Light show", go: "show:#show-calm",
+      words: "calmer calm quiet hours night light show strobe soften softer lower intensity sleep bedroom" },
     { name: "Schedules: a look, on, off or the light show at set times", where: "Setup · Schedule", go: "schedules",
       words: "schedule schedules timer times clock sunrise sunset weekday days daily automatic bedtime in the morning later once one-off tomorrow" },
     { name: "Night limit: keep my lights dim at night", where: "Setup · Schedule", go: "night-limit",

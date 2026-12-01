@@ -1261,6 +1261,66 @@ AMBIENT_STRIP = (("wave", 0.15), ("comet", 0.16), ("twinkle", 0.22), ("pc_load",
 FRESH = os.environ.get("GLOWSTAGE_TIMING_FRESH") == "1"
 
 
+def fresh_verdict(result: unittest.TestResult) -> dict:
+    """What the fresh process tells the suite: {"ran": tests run, "bad": {test method name: what went wrong}}. A failure
+    inside a subTest counts for its test, and trouble that belongs to no test (the class's setUpClass or tearDownClass)
+    is kept under its own description: the suite fails on every name it can't match to a test, so nothing the fresh
+    process complained about goes unnoticed."""
+    bad: dict[str, str] = {}
+    for found, text in result.failures + result.errors:
+        name = getattr(getattr(found, "test_case", found), "_testMethodName", None) or found.id()
+        bad[name] = bad[name] + "\n" + text if name in bad else text
+    return {"ran": result.testsRun, "bad": bad}
+
+
+class FreshVerdictTest(unittest.TestCase):
+    """What the fresh process reports back must not lose a failure, whatever kind it is."""
+
+    @staticmethod
+    def outcome(case):
+        result = unittest.TestResult()
+        unittest.defaultTestLoader.loadTestsFromTestCase(case).run(result)
+        return fresh_verdict(result)
+
+    def test_a_failure_inside_a_subtest_counts_for_its_test(self):
+        class Case(unittest.TestCase):
+            def test_slow_look(self):
+                with self.subTest("comet"):
+                    self.fail("too slow")
+
+            def test_fine(self):
+                pass
+        got = self.outcome(Case)
+        self.assertEqual(got["ran"], 2)
+        self.assertEqual(list(got["bad"]), ["test_slow_look"])
+        self.assertIn("too slow", got["bad"]["test_slow_look"])
+
+    def test_trouble_in_the_class_is_not_lost(self):
+        class Case(unittest.TestCase):
+            @classmethod
+            def tearDownClass(cls):
+                raise RuntimeError("the class could not be cleaned up")
+
+            def test_fine(self):
+                pass
+        got = self.outcome(Case)
+        self.assertEqual(got["ran"], 1)
+        self.assertEqual(len(got["bad"]), 1)
+        name, text = next(iter(got["bad"].items()))
+        self.assertNotEqual(name, "test_fine")       # (it belongs to no test: the suite fails on it)
+        self.assertIn("could not be cleaned up", text)
+
+    def test_two_failures_of_one_test_are_both_kept(self):
+        class Case(unittest.TestCase):
+            def test_slow_look(self):
+                for look in ("wave", "comet"):
+                    with self.subTest(look):
+                        self.fail(f"{look} too slow")
+        text = self.outcome(Case)["bad"]["test_slow_look"]
+        self.assertIn("wave too slow", text)
+        self.assertIn("comet too slow", text)
+
+
 class FrameTime(unittest.TestCase):
     """Upper bounds, about twice what the looks take now and well under what they took as loops.
 
@@ -1281,10 +1341,11 @@ class FrameTime(unittest.TestCase):
                 f"suite = unittest.defaultTestLoader.loadTestsFromName({__name__ + '.FrameTime'!r})\n"
                 "result = unittest.TestResult()\n"
                 "suite.run(result)\n"
-                "bad = {t.id().rsplit('.', 1)[1]: text for t, text in result.failures + result.errors}\n"
-                "print('FRESH RESULT ' + json.dumps({'ran': result.testsRun, 'bad': bad}))\n")
+                f"from {__name__} import fresh_verdict\n"
+                "print('FRESH RESULT ' + json.dumps(fresh_verdict(result)))\n")
         run = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, timeout=900,
-                             env={**os.environ, "GLOWSTAGE_TIMING_FRESH": "1"})
+                             encoding="utf-8", errors="replace",
+                             env={**os.environ, "GLOWSTAGE_TIMING_FRESH": "1", "PYTHONIOENCODING": "utf-8"})
         cls.fresh_output = (run.stdout + run.stderr)[-4000:]
         found = re.search(r"^FRESH RESULT (.*)$", run.stdout, re.MULTILINE)
         cls.fresh = json.loads(found.group(1)) if found else None
@@ -1292,8 +1353,12 @@ class FrameTime(unittest.TestCase):
     def setUp(self):
         if FRESH:
             return
-        if not self.fresh or not self.fresh.get("ran"):
-            self.fail(f"the timings didn't run in a fresh process:\n{self.fresh_output}")
+        tests = unittest.defaultTestLoader.getTestCaseNames(type(self))
+        if not self.fresh or self.fresh.get("ran") != len(tests):
+            self.fail(f"the timings didn't all run in a fresh process:\n{self.fresh_output}")
+        stray = {name: text for name, text in self.fresh["bad"].items() if name not in tests}
+        if stray:       # (trouble of no test's own, say in the class's setUpClass: not a pass)
+            self.fail("the fresh process had trouble besides the tests:\n" + "\n".join(stray.values()))
         trouble = self.fresh["bad"].get(self._testMethodName)
         if trouble:
             self.fail(f"in a fresh process:\n{trouble}")

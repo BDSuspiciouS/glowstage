@@ -173,7 +173,6 @@ class Parsing(unittest.TestCase):
             "at 21:00": [("Say what should happen, like: at 21:00 cozy, or at 23:30 off",)],
             "at 21:00 xyz": [("There's no preset called “xyz”",)],
             "at 21:00 blue": [("There's no preset called “blue”",)],
-            "tomorrow cozy": [("Say a time like 21:00, 9:30pm or 7:00",)],
             "in 5 days off": [("Say how long in minutes or hours, like in 20 min or in 1h",)],
             "in 20 off": [("Say how long in minutes or hours, like in 20 min or in 1h",)],
             "in 20000 min off": [("That's more than a week away. Use Setup → Schedule for a date further ahead",)],
@@ -187,8 +186,8 @@ class Parsing(unittest.TestCase):
 
     def test_other_text_is_not_taken_for_a_later_command(self):
         got = run(["at night", "in the dark", "at", "in", "in a bit", "pause tomorrow", "sleep 45", "red", "desk off",
-                   "at home red", "in my room blue"])
-        for text in ("at night", "in the dark", "at", "in", "in a bit", "at home red"):
+                   "at home red", "in my room blue", "tomorrow cozy", "tomorrow morning"])
+        for text in ("at night", "in the dark", "at", "in", "in a bit", "at home red", "tomorrow cozy", "tomorrow morning"):   # ("tomorrow" needs a time to be later: a preset may start with it)
             self.assertFalse(any(r["action"]["type"] == "later" for r in got[text]), text)
         self.assertEqual([r["label"] for r in got["pause tomorrow"]], ["Pause automatic looks until tomorrow"])
         self.assertEqual([r["label"] for r in got["sleep 45"]], ["Sleep timer: 45 minutes"])

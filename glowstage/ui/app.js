@@ -1826,6 +1826,7 @@ async function openHueScenes() {
   if (seq !== modalSeq) return;                                // (closed, or another window opened, while the bridge answered)
   if (!r || r.ok === false) {
     fill(body, h("p", { class: "hint", role: "alert", text: (r && r.error) || "That didn't work" }));
+    $("#modal-cancel").focus();                                // (Import stays off: the focus goes to the one button that works)
     return;
   }
   scenes = r.result.scenes;
@@ -1838,27 +1839,28 @@ async function openHueScenes() {
   const row = s => {
     const here = s.lights > 0;
     const label = s.room ? `${s.name}, ${s.room}` : s.name;
-    const box = h("input", { type: "checkbox", class: "switch", "aria-label": label, disabled: !here, onchange: sync });
+    const box = h("input", { type: "checkbox", class: "switch", "aria-label": label, "aria-describedby": `hue-where-${boxes.size}`, disabled: !here, onchange: sync });
     boxes.set(s.id, box);
     const where = [s.room, s.bridge, here ? nLights(s.lights) : "none of its lights are in Glowstage", s.off ? "switches them off" : ""].filter(Boolean).join(" · ");
     return h("label", { class: "check-row" }, h("span", { class: "check-text" },
-      h("span", { class: "check-name", text: s.name }),
+      h("span", { class: "check-name", text: s.name, title: s.name }),
       s.colors.length ? codeStrip(s.colors.map(color => ({ w: 1, off: false, mode: "color", color }))) : null,
-      h("span", { class: "muted", text: where }),
+      h("span", { class: "muted", id: `hue-where-${boxes.size - 1}`, text: where }),
       s.skipped.length ? h("span", { class: "muted", text: `Left out, not in Glowstage: ${s.skipped.slice(0, 3).join(", ")}${s.skipped.length > 3 ? ` and ${s.skipped.length - 3} more` : ""}` }) : null,
       s.renamed && here ? h("span", { class: "muted", text: `Saved as ${s.preset}: you have a preset with that name` }) : null), box);
   };
   const extra = (r.result.problems || []).map(p => h("p", { class: "hint", role: "status", text: p }));
   if (!scenes.length) {
     fill(body, h("p", { class: "hint", text: "Your Hue bridge has no scenes yet. Make some in the Hue app, then come back." }), extra);
+    $("#modal-cancel").focus();
     return;
   }
   fill(body,
     h("p", { class: "hint", text: "Each scene you tick becomes a preset that sets just the lights it has. Nothing you have is saved over." }),
     h("div", { class: "pick-group" }, h("span", { class: "field-label", text: "Scenes" }),
       h("span", { class: "pick-all" },
-        h("button", { class: "btn btn-quiet", type: "button", text: "All", "aria-label": "Tick every scene", onclick: () => setAll(true) }),
-        h("button", { class: "btn btn-quiet", type: "button", text: "None", "aria-label": "Tick no scene", onclick: () => setAll(false) }))),
+        h("button", { class: "btn btn-quiet", type: "button", text: "All", "aria-label": "All: tick every scene", onclick: () => setAll(true) }),
+        h("button", { class: "btn btn-quiet", type: "button", text: "None", "aria-label": "None: tick no scene", onclick: () => setAll(false) }))),
     h("div", { class: "cycle-list" }, h("div", { class: "check-list" }, scenes.map(row))),
     h("p", { class: "hint", id: "hue-count", role: "status", style: "margin-top:12px" }),
     extra);
@@ -3296,6 +3298,14 @@ function renderFollowPick(fx) {
   if (now) pick.value = now;
 }
 
+/** The cover's colors as dots. Redrawn only when the colors change (not on every refresh), so a screen reader isn't told again each time. */
+function albumDots(host, colors) {
+  const sig = colors.join("|");
+  if (host.dataset.sig === sig) return;
+  host.dataset.sig = sig;
+  fill(host, colors.map(c => h("span", { class: "fx-dot", role: "img", "aria-label": `A color of the cover: ${c}`, style: `background:${c}` })));
+}
+
 /* Album colors: what plays now (the song and artist Windows shows) and the cover's colors. */
 function renderAlbumPick(fx) {
   const box = $("#fx-album"), wanted = !!fx && fx.id === "album_colors";
@@ -3303,7 +3313,7 @@ function renderAlbumPick(fx) {
   if (!wanted) return;
   const a = (S.data && S.data.album) || {}, colors = (a.colors || []).filter(c => hexToRgb(c));
   setText($("#fx-album-now"), a.playing && a.text ? `Now: ${a.text}` : "Nothing playing right now");
-  fill($("#fx-album-dots"), colors.map(c => h("span", { class: "fx-dot", role: "img", "aria-label": `A color of the cover: ${c}`, style: `background:${c}` })));
+  albumDots($("#fx-album-dots"), colors);
 }
 
 /* The app you're in: the program in front and its color, and what other programs get. */
@@ -3719,6 +3729,11 @@ function renderShow() {
   $("#show-strobe").checked = S.data.settings.show_strobe !== false && !soft;
   $("#show-strobe").disabled = soft;
   $("#show-strobe").closest(".switch-row").querySelector(".muted").textContent = soft ? "Off: flashes are softened (Setup → App)" : "On the big moments";
+  const calm = S.data.showCalm || { on: true, quietOn: false, active: false, until: "" };      // (Calmer at night: it follows quiet hours, showcalm.py)
+  $("#show-calm").checked = S.data.settings.show_calmer_night !== false;
+  $("#show-calm-sub").textContent = calm.quietOn ? "In quiet hours" : "Set quiet hours in Setup → Schedule to use this";
+  $("#show-calm-note").hidden = !calm.active;
+  $("#show-calm-note").textContent = calm.active ? `Calmer now: quiet hours until ${calm.until}` : "";
   $("#show-auto").checked = !!S.data.settings.auto_show;
   renderShowColors();
   const g = S.data.genreAi;
@@ -3836,7 +3851,7 @@ function renderShowColors() {
   $("#show-colors-album-box").hidden = !album;
   if (album) {
     setText($("#show-album-now"), a.playing && a.text ? `Now: ${a.text}` : covers.length ? "Nothing playing right now, the last cover's colors stay" : "Nothing playing right now");
-    fill($("#show-album-dots"), covers.map(c => h("span", { class: "fx-dot", role: "img", "aria-label": `A color of the cover: ${c}`, style: `background:${c}` })));
+    albumDots($("#show-album-dots"), covers);
   }
   $("#show-colors-box").hidden = !mine;
   const row = $("#show-colors");
@@ -4420,6 +4435,7 @@ function bindStatic() {
     send(running.length ? running.map(d => d.id) : null, { speed: v }, "speed:show");
   }, 1);
   $("#show-strobe").addEventListener("change", async e => { await call("set_setting", "show_strobe", e.target.checked); refresh(true); });
+  $("#show-calm").addEventListener("change", async e => { await call("set_setting", "show_calmer_night", e.target.checked); refresh(true); });
   $("#show-colors-music").addEventListener("click", () => { if (showSource() !== "music") setShowColors([]); });
   $("#show-colors-mine").addEventListener("click", () => {
     if (showSource() === "mine") return;

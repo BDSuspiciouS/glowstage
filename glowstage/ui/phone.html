@@ -145,6 +145,13 @@
   #changes .btn { margin-top: 12px; }
   h2:focus { outline: none; }
   :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  /* High contrast (a phone's forced colors): a switch that is on must still look different from one that is off, and the toast keeps its edge */
+  @media (forced-colors: active) {
+    .switch::before { border: 2px solid ButtonText; }
+    .switch[aria-checked=true]::before { background: Highlight; border-color: ButtonText; }
+    .switch[aria-checked=true]::after { background: HighlightText; }
+    .toast { border: 2px solid CanvasText; }
+  }
   /* Motion: the page's own (a pressed button shrinking, a switch sliding) stops when the phone asks for less of it */
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }

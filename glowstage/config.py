@@ -112,6 +112,7 @@ DEFAULTS = {
     "settings": {"close_to_tray": True, "start_minimized": False, "restore_on_launch": True,
                  "lights_on_at_startup": True, "pc_lights_off_at_shutdown": True,
                  "room_lights_off_at_shutdown": True, "show_strobe": True,
+                 "show_calmer_night": True,   # the light show is softer and gentler in quiet hours (showcalm.py); does nothing while quiet hours are off
                  "show_colors": [],      # the light show in your own colors: 2-5 as #rrggbb, [] = the colors follow the music
                  "show_colors_source": "music",   # where the show's colors come from: "music", "mine" (show_colors) or "album" (the cover of what's playing: albumcolors.py). A config without it goes by show_colors, as before
                  "show_input": "",       # what the light show listens to: "" = what the PC plays, "default" = Windows' default microphone, or a microphone's id (audio.py)

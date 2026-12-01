@@ -1184,7 +1184,7 @@ function busyRows() {
   const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
   const out = [h("label", { class: "toggle-row", "data-find": "busy" },
     h("span", {}, "Show when I'm busy", b.text ? h("span", { class: "hint", text: ` · ${b.text}` }) : null),
-    h("select", { class: "auto-look", "aria-label": "The light that shows when I'm busy", onchange: e => save("busy_light", e.target.value) },
+    h("select", { class: "auto-look", "aria-label": "Show when I'm busy: the light", onchange: e => save("busy_light", e.target.value) },
       [["", "No light"], ...lights].map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.busy_light || "") }))))];
   if (!s.busy_light) {
     out.push(h("p", { class: "hint", text: "Pick the light by your door or on your desk: it turns red while you say you're busy, so the house knows not to disturb you." }));
@@ -1195,7 +1195,7 @@ function busyRows() {
   out.push(h("label", { class: "toggle-row" }, h("span", { text: "Show busy while I'm on a call" }),
     h("input", { type: "checkbox", checked: !!s.busy_call, onchange: e => save("busy_call", e.target.checked) })));
   out.push(h("div", { class: "toggle-row" }, h("span", { text: "Say it now" }),
-    h("div", { class: "form-actions", style: "margin:0" },
+    h("div", { class: "form-actions", style: "margin:0", role: "group", "aria-label": "Say it now" },
       h("button", { class: "btn", type: "button", text: "I'm busy", onclick: () => say("set_busy", null) }),
       h("button", { class: "btn", type: "button", text: "Busy for 30 minutes", onclick: () => say("set_busy", 30) }),
       h("button", { class: "btn", type: "button", text: "Busy for an hour", onclick: () => say("set_busy", 60) }),
@@ -1602,7 +1602,8 @@ function scheduleSection() {
         save();
       } })));
   // Two lines per entry: when and what (with its switch and Remove) on top, the days or the date below.
-  const row = (s, i) => h("div", { class: "sched-row" + (s.enabled === false ? " is-paused" : "") + (s.ran ? " is-done" : "") },
+  const row = (s, i) => h("div", { class: "sched-row" + (s.enabled === false ? " is-paused" : "") + (s.ran ? " is-done" : ""),
+    role: "group", "aria-label": `Schedule entry ${i + 1}, ${s.time}` },
     h("div", { class: "sched-line" },
     h("select", { class: "sched-when", "aria-label": "When", onchange: e => {
       const v = e.target.value;
@@ -1657,7 +1658,7 @@ function scheduleSection() {
     canSkip(s) ? (skipWhen(s)
       ? h("button", { class: "btn btn-sm sched-skip", type: "button", text: "Undo skip", "aria-label": `Undo skip of ${s.time}`,
           onclick: () => skipCall(i, s, "unskip_schedule") })
-      : h("button", { class: "btn btn-sm sched-skip", type: "button", text: "Skip the next one", "aria-label": `Skip the next ${s.time}`,
+      : h("button", { class: "btn btn-sm sched-skip", type: "button", text: "Skip the next one", "aria-label": `Skip the next one at ${s.time}`,
           onclick: () => skipNext(i, s) })) : null),
     leewayStatus(s, i) ? h("p", { class: "muted sched-status sched-leeway-status", text: leewayStatus(s, i) }) : null,
     skipWhen(s) ? h("p", { class: "muted sched-status", text: `Skips ${skipWhen(s)}` }) : null,
@@ -1805,7 +1806,7 @@ function quietPart() {
     q.nightOn ? check(`Same hours as the night limit (${q.nightHours[0]} to ${q.nightHours[1]})`, "same", q.same_as_night) : null,
     check("Still show the baby crying", "baby", q.baby),
     check("Also hold back flashes from scripts and Home Assistant", "scripts", q.scripts),
-    h("p", { class: "hint", text: "In these hours the pulse for programs and your sound alerts stay dark, except the smoke or fire alarm, which always shows. Find me on your phone always works, and so does the Test button. What was held back isn't shown later. The night limit above is separate: it only keeps lights dim." }));
+    h("p", { class: "hint", text: "In these hours the pulse for programs and your sound alerts stay dark, except the smoke or fire alarm, which always shows. Find me on your phone always works, and so does the Test button. What was held back isn't shown later. The light show is calmer in these hours too (no strobes, softer swells, lower intensity): switch that off with Calmer at night on the Light show page. The night limit above is separate: it only keeps lights dim." }));
 }
 
 /* Setup → Schedule → OK to wake: one lamp is amber from bedtime and turns green at the wake time (oktowake.py).
@@ -2771,14 +2772,25 @@ function openDmxEditor(hub) {
 
 /* ============================== the welcome tour ============================== */
 
-const WIZ_STEPS = ["Find lights", "PC lighting", "Place them", "Play music"];
+const WIZ_STEPS = ["Find lights", "PC lighting", "Place them", "Play music", "Good to know"];
 /** Where most people have fun first: [where (as showNew takes it), title, why]. */
 const WIZ_TRY = [
   ["setup:games", "Games that play along", "Counter-Strike, racing games and more light up your room."],
   ["pulse", "Pulse with the music", "Any look can swell gently on the beat."],
   ["effect:weather", "The weather outside", "Your lights show the sky where you live."],
-  ["setup:phone", "Your phone as a remote", "Scan a code and dim the room from the couch."],
 ];
+/** The last step, "Good to know": [where (as showNew takes it), title, why]. The phone remote lives here, not in the list above. */
+const WIZ_KNOW = [
+  ["setup:automatic", "Lights that tell you things", "Rain on the way, the internet down, the doorbell."],
+  ["setup:schedule", "Lights on a schedule", "A slow wake-up in the morning, a fade at bedtime."],
+  ["setup:phone", "Your phone as a remote", "Scan a code and dim the room from the couch."],
+  ["presets:picture", "A preset from a picture", "Take the colors of a photo or wallpaper."],
+  ["setup:mqtt", "Home Assistant", "Your lights, presets and signals in its dashboards and automations."],
+];
+/** The things worth knowing: without lights a preset has nothing to color, so that one is left out. */
+function wizardKnow(haveLights) {
+  return haveLights ? WIZ_KNOW : WIZ_KNOW.filter(([where]) => !where.startsWith("presets:"));
+}
 /** The things to try: without lights the ones that change lights are left out (they would only say there is nothing to change). */
 function wizardTry(haveLights) {
   return haveLights ? WIZ_TRY : WIZ_TRY.filter(([where]) => where.startsWith("setup:"));
@@ -2857,8 +2869,16 @@ function renderWizard(force = false) {
       devs.length ? h("div", { class: "form-actions" },
         h("button", { class: "btn", type: "button", text: "Arrange the stage now",
           onclick: async () => { await finishWizard(); go("show"); S.arrange = true; renderStage(); } })) : null);
+  } else if (step === 4) {
+    fill(body,
+      h("h2", { id: "wizard-title", text: "Good to know" }),
+      h("p", { class: "hint", text: "A few things Glowstage can do besides this. Press Finish when you're done, or open one and come back later." }),
+      h("ul", { class: "wizard-try", "aria-label": "Things worth knowing" }, wizardKnow(devs.length > 0).map(([where, title, why]) => h("li", {},
+        h("button", { class: "link-btn", type: "button", text: title,
+          onclick: async () => { await finishWizard(); showNew(where); } }),
+        h("span", { class: "hint", text: " " + why })))));
   } else {
-    fill(body, 
+    fill(body,
       h("h2", { id: "wizard-title", text: "Play something loud" }),
       h("p", { class: "hint", text: "Start any music on this PC: Spotify, YouTube, a game. The light show listens to what the PC plays (no microphone), hears the genre and follows the beat, build-ups and drops." }),
       devs.length ? h("button", { class: "btn btn-show", type: "button", text: "Start the light show",

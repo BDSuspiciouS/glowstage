@@ -13,6 +13,7 @@ from .audio import AudioAnalyzer, BeatFilter
 from .colors import scale_all
 from . import follow, pulse, signals
 from .effects import EFFECTS, GAME_EFFECTS, HEARING_EFFECTS, PLAIN, SCREEN_EFFECTS
+from .showcalm import ShowCalm
 from .soft import Softener
 from .genre import DiscogsDetector
 from .keys import KeyWatcher
@@ -64,6 +65,7 @@ class EffectEngine:
         self._live: dict[str, tuple[float, list]] = {}   # id -> (time, last frame), for the stage view
         self._looks: dict[str, tuple[str, list]] = {}    # id -> (look, the frame it drew): before the brightness and the overlays, kept for the lights that follow it (follow.py)
         self._failed: set[tuple[str, str]] = set()      # (light, look) that failed to draw once: logged once
+        self.showcalm = ShowCalm(manager)                # "Calmer at night" for the light show (showcalm.py)
         self._soft = Softener()                          # "Soften flashes" (soft.py)
         self._heard: collections.deque[tuple[float, dict]] = collections.deque(maxlen=40)  # for the sync delay
         self._stop = threading.Event()
@@ -164,7 +166,8 @@ class EffectEngine:
         t = now - self._epoch
         ctx = {"blind": signals.active(self.manager)}      # ("Color-blind friendly signals": the looks that mean something by color ask)
         soft = bool(self.manager.config["settings"].get("soft_flashes"))
-        if not soft:
+        calm = self.showcalm.update(now) if show else 0.0   # (the light show at night, in quiet hours: showcalm.py)
+        if not soft and not calm:
             self._soft.forget()
         spans = {}
         screen = any(st.effect in SCREEN_EFFECTS for _, st in targets)
@@ -206,8 +209,8 @@ class EffectEngine:
             ctx["audio"] = self._delayed(now, self.beats.apply(heard, now), sync)     # (the show, below, takes the raw beats: it has its own rule)
             if show:  # one show for the whole room; its intensity is the speed of the lights running it
                 settings = self.manager.config["settings"]
-                intensity = sum(st.speed for st in show) / len(show) / 100
-                strobe = settings.get("show_strobe", True) and not soft    # (softened flashes: no strobes either)
+                intensity = ShowCalm.intensity(sum(st.speed for st in show) / len(show) / 100, calm)
+                strobe = settings.get("show_strobe", True) and not soft and not calm    # (softened flashes, or a calm night: no strobes either)
                 if show_album:      # (the cover's colors, handed over once for each cover; before any cover none, so the music picks)
                     cover = tuple(self.album.show_colors())
                     if cover != self._album_fed:
@@ -256,7 +259,7 @@ class EffectEngine:
                     for i, lit in paint.items():
                         if i < len(colors):
                             colors[i] = lit
-                if soft:
+                if soft or (calm and st.effect == "music_show"):    # (a calm night softens the show's lights only)
                     colors = self._soft.apply(dev.id, colors, now)
             except Exception:
                 # (one look that fails on one light: that light skips this frame, the others are drawn.

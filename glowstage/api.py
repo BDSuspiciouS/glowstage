@@ -222,6 +222,7 @@ class Api:
                  "okToWake": self._m.oktowake.describe(),
                  "breakReminders": self._m.reminders.describe(),
                  "quietHours": self._m.quiet.describe(),
+                 "showCalm": self._m.engine.showcalm.describe(),     # (the Light show page's "Calmer now" note)
                  "presence": self._m.presence.describe(),
                  "lockKeys": self._m.locks.describe(),
                  "micMute": self._m.micmute.describe(),

@@ -72,8 +72,8 @@ class NoLights(unittest.TestCase):
 
     def test_the_tour_leaves_out_what_changes_lights(self):
         r = run({"case": "wizard"})
-        self.assertEqual(r["without"], ["setup:games", "setup:phone"])
-        self.assertEqual(len(r["withLights"]), 4)
+        self.assertEqual(r["without"], ["setup:games"])
+        self.assertEqual(len(r["withLights"]), 3)
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")

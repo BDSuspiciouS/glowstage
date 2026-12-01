@@ -434,7 +434,7 @@ body.cb .note-ringing { border-left-width: 9px; }
 .sched-status { margin: 0; font-size: 12.5px; }
 .sched-skip { margin-left: auto; flex: none; }      /* (the right end of the second line, under the switch) */
 .sched-row.is-done { opacity: .75; }
-.auto-look { flex: 0 0 220px; }
+.auto-look { flex: 0 1 220px; min-width: 0; }      /* (it gives way at big text sizes instead of pushing the row wider than the window) */
 .app-looks { border-top: 1px solid var(--line); padding-top: 12px; }
 .app-looks .sched-row { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 8px; }      /* (an app look is one line: name, look, remove; a schedule entry is two) */
 .app-look-name { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -997,6 +997,14 @@ input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; margin: 0; flex
   .switch:checked { background: Highlight; }
   .switch::after { background: ButtonText; }
   .slider-fill { background: Highlight; }
+  /* what carries meaning by color keeps it (Windows would turn these into the page color): a cover's colors, a scene's strip, a light's status dot, a picked day */
+  .fx-dot, .code-strip, .code-run { forced-color-adjust: none; }
+  .fx-dot { border: 1px solid CanvasText; }
+  .code-strip { border: 1px solid CanvasText; }
+  .dev-dot { border: 2px solid CanvasText; }
+  .dev-dot.is-on { background: Highlight; }
+  .dev-dot.is-warn { background: Mark; border: 0; }      /* (a triangle, not a circle: the shape says it too) */
+  .day.is-on { background: Highlight; color: HighlightText; border-color: Highlight; }
 }
 
 /* Setup → Schedule → Night limit */

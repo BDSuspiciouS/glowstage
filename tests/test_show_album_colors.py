@@ -385,11 +385,13 @@ class TheWindow(unittest.TestCase):
 
     def test_what_plays_now_is_a_status_with_the_colors_as_dots(self):
         self.assertIn('id="show-colors-album-box"', INDEX)
-        self.assertIn('role="status"><span id="show-album-now">', INDEX)
+        self.assertIn('<span id="show-album-now" role="status">', INDEX)       # (only the song is the live part: the dots are not read out again with it)
         self.assertIn('id="show-album-dots"', INDEX)
         fn = APP[APP.index("function renderShowColors()"):APP.index("async function setShowColors(")]
         self.assertIn("`Now: ${a.text}`", fn)
-        self.assertRegex(fn, r'class:\s*"fx-dot",\s*role:\s*"img",\s*"aria-label":\s*`A color of the cover: \$\{c\}`')
+        self.assertIn('albumDots($("#show-album-dots"), covers)', fn)
+        dots = APP[APP.index("function albumDots("):APP.index("function renderAlbumPick(")]
+        self.assertRegex(dots, r'class:\s*"fx-dot",\s*role:\s*"img",\s*"aria-label":\s*`A color of the cover: \$\{c\}`')
         self.assertIn('aria-checked", String(album)', fn)
         self.assertIn("rovingRadios($(\"#show-colors-music\").parentElement)", fn)        # (arrow keys move between all three)
 

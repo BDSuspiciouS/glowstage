@@ -214,6 +214,11 @@
             <span class="control-text"><span class="control-title">Strobe</span><span class="muted">On the big moments</span></span>
             <input type="checkbox" id="show-strobe" class="switch" role="switch">
           </label>
+          <label class="switch-row" data-find="show_calmer_night" title="While quiet hours are on and it is inside them, the show leaves out its strobes, swells instead of flashing and plays softer">
+            <span class="control-text"><span class="control-title">Calmer at night</span><span class="muted" id="show-calm-sub">In quiet hours</span></span>
+            <input type="checkbox" id="show-calm" class="switch" role="switch">
+          </label>
+          <p id="show-calm-note" class="control-hint" role="status" hidden></p>
           <label class="switch-row" title="Starts the show when music with a beat plays, and puts your lights back after 30 seconds of quiet">
             <span class="control-text"><span class="control-title">Start by itself</span><span class="muted">When music plays</span></span>
             <input type="checkbox" id="show-auto" class="switch" role="switch">
@@ -250,7 +255,7 @@
             </div>
           </div>
           <div id="show-colors-album-box" class="colors-box" hidden>
-            <p class="hint" role="status"><span id="show-album-now">Nothing playing right now</span> <span id="show-album-dots"></span></p>
+            <p class="hint"><span id="show-album-now" role="status">Nothing playing right now</span> <span id="show-album-dots"></span></p>
           </div>
           <div id="show-colors-box" class="colors-box" hidden>
             <div id="show-colors" class="chips"></div>
@@ -428,11 +433,11 @@
       <div id="fx-follow" hidden>
         <label class="field-row fx-screen">
           <span class="field-label">Same as</span>
-          <select id="fx-follow-pick" aria-label="The light to show the look of"></select>
+          <select id="fx-follow-pick" aria-label="Same as: the light to show the look of"></select>
         </label>
       </div>
       <div id="fx-album" hidden>
-        <p class="hint fx-note" role="status"><span id="fx-album-now">Nothing playing right now</span> <span id="fx-album-dots"></span></p>
+        <p class="hint fx-note"><span id="fx-album-now" role="status">Nothing playing right now</span> <span id="fx-album-dots"></span></p>
       </div>
       <div id="fx-paint" hidden>
         <div id="fx-paint-list" class="field-row fx-screen"></div>
