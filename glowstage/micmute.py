@@ -385,7 +385,10 @@ class MicMute:
 
     def poll(self, force: bool = False) -> None:
         """Ask Windows; show the change, if there is one."""
-        self.muted = self.mic.muted()
+        muted = self.mic.muted()
+        if muted != self.muted:
+            self.muted = muted
+            signals.announce(self.m)        # (Home Assistant hears it through the manager)
         lit = self.muted and (not self.call_only() or self.in_call(fresh=force))
         blind = signals.active(self.m)
         if blind != self._blind:            # the setting was switched: what shows the mute takes the other color

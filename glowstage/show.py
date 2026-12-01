@@ -1105,9 +1105,19 @@ def stage_spans(devices, overrides: dict | None = None) -> dict[str, tuple[float
     case) stand to the right of the monitor, and the Nanoleaf is on the wall behind. `overrides`
     (id -> [start, end] or [start, end, layer]) wins; start > end runs a strip the other way."""
     spans: dict[str, tuple[float, float, str]] = {}
-    strips = sorted((d for d in devices if d.kind == "wled"), key=lambda d: -d.pixel_count)
-    for i, d in enumerate(strips):
-        spans[d.id] = (*[(0.0, 0.68), (0.12, 0.6), (0.05, 0.65), (0.2, 0.5)][min(i, 3)], "front")
+    # A WLED whose segments are lights of their own is one strip: its segments share its place, each by where its LEDs are.
+    strips: dict[str, list] = {}
+    for d in devices:
+        if d.kind == "wled":
+            strips.setdefault(getattr(d, "controller_id", d.id), []).append(d)
+    for i, members in enumerate(sorted(strips.values(), key=lambda m: -sum(d.pixel_count for d in m))):
+        a, b = [(0.0, 0.68), (0.12, 0.6), (0.05, 0.65), (0.2, 0.5)][min(i, 3)]
+        for d in members:
+            if hasattr(d, "controller_id"):
+                total = max(1, d.controller_pixels)
+                spans[d.id] = (a + (b - a) * d.start / total, a + (b - a) * d.stop / total, "front")
+            else:
+                spans[d.id] = (a, b, "front")
     desk = {d.id: DESK[d.desk_item()] for d in devices if getattr(d, "desk_item", None) and d.desk_item() in DESK}
     for dev_id, (a, b) in desk.items():
         spans[dev_id] = (a, b, "front")

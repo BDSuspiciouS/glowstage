@@ -120,7 +120,7 @@ class NetWatch:
         self._read = connectivity or read_connectivity
         self._clock = clock or time.monotonic
         self._threaded = threaded
-        self.state = "off"                 # off | checking | up | down | unknown
+        self._state = "off"                # off | checking | up | down | unknown
         self.painted: str | None = None    # the light that shows it now (its id)
         self._seen = None                  # the state that light had when we took it
         self._since: float | None = None   # when the internet was first seen down (this time)
@@ -134,6 +134,20 @@ class NetWatch:
         self._stop = threading.Event()
 
     # ---- the settings ---------------------------------------------------------------------
+
+    @property
+    def state(self) -> str:
+        return self._state
+
+    @state.setter
+    def state(self, value: str) -> None:
+        before, self._state = self._state, value
+        if before != value:
+            signals.announce(self.m)        # (Home Assistant hears it through the manager: this module knows nothing of it)
+
+    def signal(self) -> str:
+        """What a listener may tell: "up", "down", or "" while it isn't known (off, still checking, or Windows can't say)."""
+        return self._state if self._state in ("up", "down") and self.wanted() else ""
 
     @property
     def settings(self) -> dict:

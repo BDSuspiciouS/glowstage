@@ -287,6 +287,17 @@ class WithTheOtherEntryKinds(Base):
         self.assertEqual(self.due(at(day, 0, 10 + k, 20)), [])     # (not run again after midnight)
         self.assertEqual(self.due(at(day, 0, 10, 20)), [])
 
+    def test_a_wake_up_of_the_evening_before_is_not_blocked_by_the_one_that_began_after_midnight(self):
+        # With a leeway the same entry starts after midnight on one day (a late minute: 00:10 + 25 - 30) and the evening before
+        # on the next (an early minute): two different wake-ups, two days of the same name. Both have to run.
+        s = self.entry("00:10", "wake:30", leeway=30)
+        self.put(s)
+        day = next(d for d in range(31, 120) if self.shift(s, d - 1) >= 20 and self.shift(s, d) < 20)
+        late, early = self.shift(s, day - 1), self.shift(s, day)
+        self.assertEqual(self.due(at(day - 1, 0, late - 20)), ["wake:30"])               # (day - 1's own wake-up, just after midnight)
+        self.assertEqual(self.due(at(day - 1, 23, 40 + early)), ["wake:30"])             # (day's, the evening before)
+        self.assertEqual(self.due(at(day - 1, 23, 40 + early, 40)), [])                  # (and still once)
+
     def test_an_entry_just_after_midnight_runs_on_its_own_night_later(self):
         s = self.entry("00:30", "off", leeway=60)             # (00:30 to 01:30)
         self.put(s)

@@ -600,7 +600,7 @@ function renderHomeNotes() {
     busyNow ? h("div", { class: "note card note-busy", role: "status" },
       h("span", { class: "note-icon" }, icon("bulb")),
       h("div", { class: "note-text" }, h("strong", { text: busyNow.text }),
-        h("span", { class: "muted", text: `${((S.data.devices || []).find(d => d.id === busyNow.light) || {}).name || "Your busy light"} is red${busyNow.source === "call" ? " while you're on a call" : ""}. Busy isn't remembered when Glowstage restarts.` })),
+        h("span", { class: "muted", text: `${busyNow.light ? `${((S.data.devices || []).find(d => d.id === busyNow.light) || {}).name || "Your busy light"} is red` : "Your busy key is lit"}${busyNow.source === "call" ? " while you're on a call" : ""}. Busy isn't remembered when Glowstage restarts.` })),
       h("div", { class: "note-actions" },
         h("button", { class: "btn", type: "button", text: "I'm free", onclick: sayFree }))) : null,
     auto ? h("div", { class: "note card", role: "status" },

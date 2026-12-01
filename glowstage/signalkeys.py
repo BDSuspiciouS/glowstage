@@ -248,10 +248,12 @@ class SignalKeys:
     def reapply(self) -> None:
         """Lights that show a plain color aren't redrawn by themselves: send them their color again
         (the effects are drawn every frame anyway). Not the ones Glowstage hasn't driven this session,
-        or that run the keyboard's own lighting: they aren't ours to draw on."""
+        or that run the keyboard's own lighting: they aren't ours to draw on. Every keyboard that has a key a signal can
+        use, not only those with a key chosen now: a key just taken away (the switch off, "No key", another key) is still
+        lit on a plain color until that color is sent again."""
         m = self.m
         with m.lock:
-            for dev in self.keyboards():
+            for dev in self.capable():
                 st = m.micmute.effective(dev.id, m.states.get(dev.id))      # (red, while this light shows the mute: micmute.py)
                 worker = m.workers.get(dev.id)
                 if worker and st and st.on and st.mode == "color" and dev.id in m._applied:

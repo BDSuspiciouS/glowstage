@@ -540,7 +540,7 @@
     if (data.presence.on) add("presence", "While you're away", `Lights come on around sunset and go off around ${data.presence.off}, so it looks like someone's home.`, "presence");
     if (data.newYear.on) add("newyear", "New year countdown", data.newYear.text || "On New Year's Eve your lights count down to midnight.", "newyear");
     if (data.remote && data.remote.on) add("remote", "Phone remote", "Your phone can control your lights on this network.", "phone");
-    if (data.mqtt.on) add("mqtt", "Home Assistant (MQTT)", `Your lights show up in Home Assistant through ${data.mqtt.host || "your broker"}.`, "mqtt");
+    if (data.mqtt.on) add("mqtt", "Home Assistant (MQTT)", `Your lights, presets and signals show up in Home Assistant through ${data.mqtt.host || "your broker"}.`, "mqtt");
     if (s.hotkeys) add("hotkeys", "Hotkeys", "Keys work from any program, also in a game.", "hotkeys");
     if (s.auto_update) add("auto_update", "Automatic updates", "New versions install by themselves when nobody is using the PC.", "auto-update");
     return out;
@@ -838,7 +838,7 @@
     native_options: () => ok({ effects: wledFx, palettes: [{ id: 0, name: "Default" }, { id: 6, name: "Party" }, { id: 11, name: "Rainbow" }] }),
     apply_preset: name => { data.activePreset = name; data.revision++; return ok(); }, save_preset: (name, ids) => ok(), delete_preset: () => ok(),
     pair_nanoleaf: () => Promise.resolve({ ok: false, error: "The panels aren't in pairing mode." }),
-    add_device: () => ok(), rename: () => ok(), set_hidden: () => ok(), forget: () => ok(), identify: () => ok(), resize_zone: () => ok(),
+    add_device: () => ok(), rename: () => ok(), set_hidden: () => ok(), forget: () => ok(), set_wled_segments: () => ok(), identify: () => ok(), resize_zone: () => ok(),
     set_balance: (id, warmth, max) => { const d = data.devices.find(x => x.id === id);
       if (d) { d.balance = { warmth: Math.round(Math.max(-50, Math.min(50, warmth))), max: Math.round(Math.max(20, Math.min(100, max))),
         order: d.balance && d.balance.order || "RGB" }; data.revision++; } return ok(); },

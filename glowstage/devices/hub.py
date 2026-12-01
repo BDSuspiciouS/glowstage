@@ -24,6 +24,9 @@ class Hub:
         self.devices: dict[str, Device] = {}
         self.online = False
         self.error: str | None = None
+        # The manager sets this: called with the lights that appeared after connect() (a segment added on
+        # the device), also when only some went away, so the window shows it.
+        self.on_lights = None
 
     @property
     def paired(self) -> bool:
@@ -34,6 +37,10 @@ class Hub:
         """Talk to the hub and (re)fill `devices`. Raise NotPairedError when it needs pairing,
         anything else when it can't be reached."""
         raise NotImplementedError
+
+    def poll(self) -> None:
+        """Called every 15 seconds while the hub is online: a hub whose lights can change on the device
+        (WLED segments) looks for that now and then. Most hubs do nothing."""
 
     def close(self) -> None:
         """Stop any background thread (e.g. a DMX sender)."""

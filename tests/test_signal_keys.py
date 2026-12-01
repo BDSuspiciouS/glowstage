@@ -619,6 +619,18 @@ class Settings(Rig):
         self.assertTrue(self.api.set_setting("signal_keys", False)["ok"])
         self.assertEqual(self.lit(), {})
 
+    def test_taking_the_key_away_sends_a_plain_keyboard_its_color_again(self):
+        # The lit key would stay on a plain color: nothing else sends the keyboard a frame once no key is chosen for it.
+        for setting, value in (("signal_keys", False), ("signal_keys_busy", ""), ("signal_keys_busy", "end")):
+            with self.subTest(setting=setting, value=value):
+                self.api.set_setting("signal_keys", True)
+                self.api.set_setting("signal_keys_busy", "insert")
+                self.go_busy()
+                self.sent.clear()
+                self.assertTrue(self.api.set_setting(setting, value)["ok"])
+                self.assertGreaterEqual(len(self.sent), 1)
+                self.b._reset()
+
     def test_the_color_blind_switch_recolors_through_the_api(self):
         self.go_busy()
         self.assertTrue(self.api.set_setting("colorblind_signals", True)["ok"])

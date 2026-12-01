@@ -997,6 +997,14 @@ class Api:
         self._m.forget(dev_id)
 
     @_safe
+    def set_wled_segments(self, dev_id, on):
+        """A WLED's segments as lights of their own (on), or the WLED as one light again (off). `dev_id` is the WLED's id."""
+        on = _flag(on)
+        if not isinstance(dev_id, str) or not (dev_id in self._m.devices or dev_id in self._m.hubs):
+            raise ValueError("That light isn't there any more")
+        self._m.set_wled_segments(dev_id, on)
+
+    @_safe
     def resize_zone(self, dev_id, index, size):
         if not isinstance(dev_id, str) or dev_id not in self._m.openrgb.devices:
             raise ValueError("That light's zones can't be resized")

@@ -107,6 +107,7 @@ class Busy:
         self._blind = False                 # the "Color-blind friendly signals" setting as the last look found it
         self._told = ""                     # the line "Why did my lights change?" was told for what is shown
         self._ended = ""                    # why a busy ended: "timer" or "call" (for the words of its end)
+        self._announced: tuple = (False, False)   # what a listener was last told: (busy, can be set)
         self._thread: threading.Thread | None = None
         self._guard = threading.Lock()
         self._lock = threading.RLock()
@@ -235,6 +236,10 @@ class Busy:
             return "busy", "call"
         return "", ""
 
+    def signal(self) -> bool:
+        """Are you busy now (said by you or because of a call)? What a listener may tell."""
+        return self.state()[0] == "busy"
+
     def _kind(self) -> str:
         """What the light shows: free only shows when that option is on."""
         kind = self.state()[0]
@@ -313,6 +318,10 @@ class Busy:
         keys = getattr(m, "signalkeys", None)
         if keys is not None:
             keys.refresh()          # (and the key that shows it: signalkeys.py)
+        now_told = (self.signal(), self.wanted())
+        if now_told != self._announced:
+            self._announced = now_told
+            signals.announce(m)     # (Home Assistant hears it through the manager: this module knows nothing of it)
 
     def _tell(self, was: str) -> None:
         """"Why did my lights change?" hears what is said ("Busy until 15:30") and when it ends, as a signal with no Undo

@@ -85,3 +85,15 @@ def rgb(name: str, source=None) -> RGB:
 def hex_color(name: str, source=None) -> str:
     """The same, as #rrggbb."""
     return rgb_to_hex(rgb(name, source))
+
+
+def announce(source) -> None:
+    """Say that a signal's state changed (busy, internet, rain, the microphone, the battery), so whatever
+    listens (Home Assistant, through the manager) can look at it now instead of waiting. The signal
+    modules know nothing about who listens. Never raises: `source` may be a manager without the hook."""
+    try:
+        fn = getattr(source, "signal_changed", None)
+        if fn is not None:
+            fn()
+    except Exception:
+        pass

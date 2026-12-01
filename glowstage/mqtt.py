@@ -20,6 +20,11 @@ What is published (<base> is "glowstage/<PC name>" unless you choose another):
   homeassistant/select/.../config     the Preset entity (retained; emptied when there are no presets)
   homeassistant/switch/.../config     the Light show entity (retained)
   homeassistant/button/.../config     the All off and All on buttons (retained)
+  homeassistant/binary_sensor/.../config, homeassistant/sensor/.../config
+                                      the signals below (retained; emptied when their setting goes off)
+  <base>/control/busy/state           "ON" while you are busy (said, or on a call), else "OFF" (retained)
+  <base>/control/busy/set             "ON" or "OFF" (busy.py: busy until you say you're free, or free)
+  <base>/signal/<key>/state           what a signal says (retained, sent only when it changes; "None": not known)
   <base>/control/preset/state         the preset the lights show now, or "None" (retained)
   <base>/control/preset/set           a preset's name, from Home Assistant's Preset entity
   <base>/control/show/state           "ON" while the light show runs, else "OFF" (retained)
@@ -38,11 +43,21 @@ button in the window) and the buttons All off and All on, which do what the tray
 "All lights on" do: the lights you leave alone stay as they are. A preset name that isn't one of yours,
 or anything else that isn't a command, does nothing.
 
+The same device also tells Home Assistant what Glowstage sees, for its automations. Each one exists only while
+its setting is on and is removed again when it goes off: "Glowstage busy" (a switch: on is busy until you say
+you're free, a busy because of a call shows too; with no light or key chosen for busy it can't be set: the
+log says why and the switch stays off), "Internet down" (netwatch.py), "Rain on the way" and "Rain expected
+at" (rainwatch.py), "Plugged in", "Battery" and "Battery low" (battery.py, only on a PC with a battery),
+"Microphone muted" (micmute.py) and "Idle dimmed" (idledim.py). The modules that know these know nothing of
+MQTT: they say "my state changed" through the manager (signals.announce), and this file reads them and
+publishes what is different. What a signal can't tell right now (still checking, no forecast) shows as unknown.
+
 The password is kept protected for this Windows user (obs.py's DPAPI helpers), never as text in
 config.json, never shown back and never in the log or the problem report."""
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import logging
@@ -75,8 +90,13 @@ LOOK_IDS = tuple(i for i, _ in LOOKS)
 COMMAND_MAX = 256                # bytes: a command on the control topics is a preset's name, ON, OFF or PRESS
 LIGHT_COMMAND_MAX = 1024         # bytes: a light's command is a short JSON object (state, brightness, color, effect)
 SEGMENT_MAX = 60                 # the longest topic level a light's id may make
-CONTROLS = ("preset", "show", "all_off", "all_on")      # the entities next to the lights, as topic levels
-CONTROL_DOMAIN = {"preset": "select", "show": "switch", "all_off": "button", "all_on": "button"}
+CONTROLS = ("preset", "show", "busy", "all_off", "all_on")      # the entities next to the lights, as topic levels
+CONTROL_DOMAIN = {"preset": "select", "show": "switch", "busy": "switch", "all_off": "button", "all_on": "button"}
+SIGNALS = ("net_down", "rain", "rain_at", "plugged", "battery_level", "battery_low", "mic_muted", "idle_dimmed")   # what Glowstage tells Home Assistant (read only)
+SIGNAL_DOMAIN = {"net_down": "binary_sensor", "rain": "binary_sensor", "rain_at": "sensor", "plugged": "binary_sensor",
+                 "battery_level": "sensor", "battery_low": "binary_sensor", "mic_muted": "binary_sensor",
+                 "idle_dimmed": "binary_sensor"}
+UNKNOWN = "None"                 # what a state topic says when Glowstage doesn't know (Home Assistant shows "unknown")
 
 CONNECT, CONNACK, PUBLISH, PUBACK, SUBSCRIBE, SUBACK, PINGREQ, PINGRESP, DISCONNECT = 1, 2, 3, 4, 8, 9, 12, 13, 14
 
@@ -702,6 +722,7 @@ class HomeAssistant:
         if not self._listening:
             self._listening = True
             self.manager.listeners.append(self._changed)
+            self.manager.signal_listeners.append(self._changed)     # (a signal changed: busy, internet, rain, the microphone, the battery)
         if self._pump is None:
             self._pump = threading.Thread(target=self._pump_run, name="mqtt-state", daemon=True)
             self._pump.start()
@@ -715,6 +736,10 @@ class HomeAssistant:
             self._listening = False
             try:
                 self.manager.listeners.remove(self._changed)
+            except ValueError:
+                pass
+            try:
+                self.manager.signal_listeners.remove(self._changed)
             except ValueError:
                 pass
         self._close(clear=False)       # (quitting: the last will says "offline"; the lights stay announced for next time)
@@ -840,6 +865,17 @@ class HomeAssistant:
                         return False
                     m.remember(f"Preset {text}")
                     m.apply_preset(text)
+                elif key == "busy":
+                    if text not in ("ON", "OFF"):               # (exactly what the switch sends: a busy light is not guessed at)
+                        log.debug("MQTT: busy can't do %r", text[:20])
+                        return False
+                    if (text == "ON") == m.busy.signal():
+                        return False        # (already so: a busy for 30 minutes isn't turned into one without an end)
+                    try:
+                        m.busy.busy() if text == "ON" else m.busy.free()
+                    except ValueError as e:
+                        log.info("MQTT: busy was not changed: %s", e)   # (no light or key chosen: the switch stays as it is)
+                        return False
                 elif key == "show":
                     word = text.strip().upper()
                     if word not in ("ON", "OFF"):
@@ -1019,9 +1055,81 @@ class HomeAssistant:
         out.append(("show", entity("show", "Light show", "light_show", state_topic=self._control_topics("show")[1],
                                    payload_on="ON", payload_off="OFF", state_on="ON", state_off="OFF", optimistic=False),
                     "ON" if m.show_running() else "OFF"))
+        out.append(("busy", entity("busy", "Glowstage busy", "busy", state_topic=self._control_topics("busy")[1],
+                                   payload_on="ON", payload_off="OFF", state_on="ON", state_off="OFF", optimistic=False,
+                                   icon="mdi:account-voice-off"),
+                    "ON" if m.busy.signal() else "OFF"))
         out.append(("all_off", entity("all_off", "All off", "all_off", payload_press="PRESS"), None))
         out.append(("all_on", entity("all_on", "All on", "all_on", payload_press="PRESS"), None))
         return [(self._control_topics(k)[0], cfg, state) for k, cfg, state in out]
+
+    def _signal_topics(self, key: str) -> tuple[str, str]:
+        """(discovery topic, state topic) of one of the read-only signal entities."""
+        return (f"{DISCOVERY}/{SIGNAL_DOMAIN[key]}/glowstage_{self._node()}_signal_{key}/config",
+                f"{self.base()}/signal/{safe_id(key)}/state")
+
+    def _signals(self) -> list[tuple[str, dict, str]]:
+        """(discovery topic, discovery payload, state text) of every signal whose setting is on now. A signal that
+        is on but can't tell right now is there with the state "None" (unknown); one whose setting is off isn't
+        here at all, which removes it from Home Assistant. Each one is read on its own: one that fails is left
+        out, the others still go."""
+        m, base, node = self.manager, self.base(), self._node()
+        device = {"identifiers": [f"glowstage_{node}"], "name": f"Glowstage on {self.pc()}",
+                  "manufacturer": "Glowstage", "sw_version": _version()}
+
+        def entity(key: str, name: str, state: str, **extra) -> tuple[str, dict, str]:
+            topics = self._signal_topics(key)
+            cfg = {"name": name, "unique_id": f"glowstage_{node}_signal_{key}", "object_id": f"glowstage_{key}",
+                   "device": device, "availability_topic": base + "/status", "payload_available": "online",
+                   "payload_not_available": "offline", "state_topic": topics[1], **extra}
+            if SIGNAL_DOMAIN[key] == "binary_sensor":
+                cfg.update(payload_on="ON", payload_off="OFF")
+            return topics[0], cfg, state
+
+        out = []
+        try:
+            net = m.netwatch
+            if net.enabled():
+                # "problem" and not "connectivity": connectivity is on when connected, but this is "Internet down" and
+                # on has to mean down (Home Assistant shows Problem / OK, and "turn on when it turns on" is the alarm).
+                out.append(entity("net_down", "Internet down", {"down": "ON", "up": "OFF"}.get(net.signal(), UNKNOWN),
+                                  device_class="problem"))
+        except Exception:
+            log.debug("MQTT: the internet signal couldn't be read", exc_info=True)
+        try:
+            rain = m.rainwatch
+            if rain.enabled():
+                state, when = rain.signal()
+                # No device class: "moisture" would say Wet while the rain has only been forecast.
+                out.append(entity("rain", "Rain on the way", {"soon": "ON", "now": "ON", "dry": "OFF"}.get(state, UNKNOWN),
+                                  icon="mdi:weather-pouring"))
+                at = (datetime.datetime.fromtimestamp(when, datetime.timezone.utc).replace(microsecond=0).isoformat()
+                      if when is not None else UNKNOWN)
+                out.append(entity("rain_at", "Rain expected at", at, device_class="timestamp"))
+        except Exception:
+            log.debug("MQTT: the rain signal couldn't be read", exc_info=True)
+        try:
+            power = m.battery.signal()
+            if power is not None:
+                # "plug" is on when plugged in: so this one is "Plugged in", not "On battery" (that would read the wrong way round).
+                out.append(entity("plugged", "Plugged in", "ON" if power["plugged"] else "OFF", device_class="plug"))
+                out.append(entity("battery_level", "Battery", str(power["percent"]) if power["percent"] is not None else UNKNOWN,
+                                  device_class="battery", unit_of_measurement="%", state_class="measurement"))
+                if m.battery.low_at():
+                    out.append(entity("battery_low", "Battery low", "ON" if power["low"] else "OFF", device_class="battery"))
+        except Exception:
+            log.debug("MQTT: the battery signal couldn't be read", exc_info=True)
+        try:
+            if m.micmute.wanted():
+                out.append(entity("mic_muted", "Microphone muted", "ON" if m.micmute.muted else "OFF", icon="mdi:microphone-off"))
+        except Exception:
+            log.debug("MQTT: the microphone signal couldn't be read", exc_info=True)
+        try:
+            if m.idledim.settings["after"]:
+                out.append(entity("idle_dimmed", "Idle dimmed", "ON" if m.idledim.active else "OFF", icon="mdi:brightness-4"))
+        except Exception:
+            log.debug("MQTT: the idle dim signal couldn't be read", exc_info=True)
+        return out
 
     def _flush(self) -> float | None:
         """Make what Home Assistant knows match what is true now: announce new lights, remove gone ones,
@@ -1038,7 +1146,8 @@ class HomeAssistant:
                 want[f"{DISCOVERY}/light/glowstage_{self._node()}_{seg}/config"] = json.dumps(self._config(dev, seg, name), sort_keys=True)
             self._segments = segments
             controls = self._controls()
-            for topic, cfg, _state in controls:
+            signals = self._signals()
+            for topic, cfg, _state in controls + signals:
                 want[topic] = json.dumps(cfg, sort_keys=True)
             prefix = f"{DISCOVERY}/light/glowstage_{self._node()}_"
             # (a light that's gone, also one that went while Glowstage wasn't running: the kept list knows it)
@@ -1054,6 +1163,11 @@ class HomeAssistant:
                     if topic == config_topic and CONTROL_DOMAIN[key] != "button":
                         client.publish(state_topic, b"", qos=1, retain=True)       # (the Preset entity with no presets left)
                         self._sent.pop(state_topic, None)
+                for key in SIGNALS:
+                    config_topic, state_topic = self._signal_topics(key)
+                    if topic == config_topic:
+                        client.publish(state_topic, b"", qos=1, retain=True)       # (a signal whose setting went off)
+                        self._sent.pop(state_topic, None)
             for topic, text in want.items():
                 if self._configs.get(topic) != text:
                     client.publish(topic, text, qos=1, retain=True)
@@ -1065,7 +1179,7 @@ class HomeAssistant:
             now, soonest = time.monotonic(), None
             states = [(f"{self.base()}/light/{seg}/state", json.dumps(payload, sort_keys=True))
                       for _dev, seg, _name, payload in lights]
-            states += [(cfg["state_topic"], state) for _t, cfg, state in controls if state is not None]
+            states += [(cfg["state_topic"], state) for _t, cfg, state in controls + signals if state is not None]
             for topic, text in states:
                 before = self._sent.get(topic)
                 if before and before[0] == text:

@@ -147,7 +147,7 @@ class RainWatch:
         self._clock = clock or time.monotonic  # pacing
         self._wall = wall or time.time         # what the forecast's times are compared with
         self._threaded = threaded
-        self.state = "off"                     # off | checking | dry | soon | now | unknown
+        self._state = "off"                    # off | checking | dry | soon | now | unknown
         self.painted: str | None = None        # the light that shows it now (its id)
         self.asked = 0                         # questions started (for the tests)
         self._seen = None                      # the state that light had when we took it
@@ -158,6 +158,7 @@ class RainWatch:
         self._next: float = 0.0                # the earliest time of the next question
         self._fails = 0                        # questions failed in a row
         self._around: str = ""                 # "17:45", when the state is "soon"
+        self._when: float | None = None        # ... and when the rain starts (seconds since 1970), for a listener
         self._yielded = False                  # the light was changed meanwhile: not taken back until the rain is over ...
         self._yielded_on = ""                  # ... that light (choosing another one gives the rain a light you haven't touched)
         self._said = False                     # "Rain on the way" is in the log
@@ -168,6 +169,24 @@ class RainWatch:
         self._stop = threading.Event()
 
     # ---- the settings ---------------------------------------------------------------------
+
+    @property
+    def state(self) -> str:
+        return self._state
+
+    @state.setter
+    def state(self, value: str) -> None:
+        before, self._state = self._state, value
+        if before != value:
+            signals.announce(self.m)        # (Home Assistant hears it through the manager: this module knows nothing of it)
+
+    def signal(self) -> tuple[str, float | None]:
+        """What a listener may tell: ("dry" | "soon" | "now" | "", when the rain starts as seconds since 1970 or None).
+        "" while it isn't known (off, still checking, or no usable forecast)."""
+        state = self._state if self.wanted() else ""
+        if state not in ("dry", "soon", "now"):
+            return "", None
+        return state, self._when if state == "soon" else None
 
     @property
     def settings(self) -> dict:
@@ -322,11 +341,16 @@ class RainWatch:
         self._around = clock_text(when, (data or {}).get("offset")) if state == "soon" and when is not None and data else ""
         if state in ("unknown", "checking", "off"):
             self._told = []
+        when = when if state == "soon" else None
+        if when != self._when:
+            self._when = when
+            signals.announce(self.m)
         self.state = state
         self._settle()
 
     def _reset(self) -> None:
         self._give_back()
+        self._when = None
         self.state, self._said, self._yielded, self._told, self._around = "off", False, False, [], ""
         self._data, self._for, self._next, self._fails = None, None, 0.0, 0     # (nothing is kept while it is off)
         self._key_refresh()

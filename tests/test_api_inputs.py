@@ -171,6 +171,7 @@ def table(m):
         "color_test_step": ["desk"],
         "show_white": ["desk", True],
         "forget": ["desk"],
+        "set_wled_segments": ["desk", True],
         "resize_zone": ["desk", 0, 10],
         "openrgb_restart": [True],
         "steelseries_set": [True, ["keyboard"]],

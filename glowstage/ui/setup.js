@@ -72,7 +72,7 @@ function settingsSignature() {
   const d = S.data;
   const g = d.games || {};
   const genre = d.genreAi ? { ...d.genreAi, active: undefined, progress: Math.round((d.genreAi.progress || 0) * 20) } : null;    // (the bar moves in steps of 5 %)
-  return JSON.stringify([d.devices.map(x => [x.id, x.name, x.online, x.error, x.paired, x.hidden, x.zones, x.label, x.balance]), d.locked,
+  return JSON.stringify([d.devices.map(x => [x.id, x.name, x.online, x.error, x.paired, x.hidden, x.zones, x.label, x.balance, x.segments]), d.locked,
     d.hubs, d.openrgb, d.razer, d.steelseries, genre, d.settings,
     Object.keys(SIG_KEYS).filter(k => k !== "obs" && k !== "mqtt").map(k => sigPick(g[k], SIG_KEYS[k])),
     sigPick(d.obs, SIG_KEYS.obs), sigPick(d.mqtt, SIG_KEYS.mqtt), (d.drivers || []).length, d.stage, d.schedules, d.scheduleToday,
@@ -279,10 +279,22 @@ function lightsSection() {
         text: zones.some(z => z.detected !== -1)
           ? "Filled in from what the controller detects. Only change a number if a fan lights up wrong."
           : `How many LEDs are on this channel, 0 if nothing is plugged in. Add up everything daisy-chained on it. Max ${zones[0].max}.` }))) : null;
+    // A WLED can run several strips as segments: "Use its segments as separate lights" (on the first of its rows).
+    const firstOfWled = d.controller && S.data.devices.find(x => x.controller === d.controller) === d;
+    const segToggle = firstOfWled ? h("label", { class: "toggle-row", "data-find": "wled_segments" },
+      h("span", { text: "Use its segments as separate lights" }),
+      h("input", { type: "checkbox", checked: !!d.segments, "aria-label": `Use the segments of ${d.name} as separate lights`,
+        onchange: async e => {
+          const r = await callRaw("set_wled_segments", d.controller, e.target.checked);
+          if (!r || r.ok === false) toast((r && r.error) || "Couldn't change that", true);
+          S.settingsSig = ""; refresh(true); } })) : null;
+    const segHint = firstOfWled ? h("p", { class: "hint", style: "font-size: 12px",
+      text: d.segments ? "Each segment of this WLED is a light of its own, with its own color, brightness and place. Switch this off to make it one light again."
+        : "Gives each segment you set up in WLED its own color, brightness, effect and place on the stage. Off: the whole WLED is one light." }) : null;
     return h("div", { class: "dev-row" },
       h("div", { class: "dev-line" }, h("span", { class: dotClass, role: "img", "aria-label": dotWord, title: dotWord }), name, placeTape(d)),
       h("div", { class: "dev-sub", text: sub }),
-      actions, zoneGrid);
+      actions, zoneGrid, segToggle, segHint);
   });
   return h("section", { class: "set-section", id: "set-lights" },
     h("h3", {}, "Lights", h("span", { class: "section-tools" },
@@ -568,7 +580,7 @@ function hubsSection() {
   });
   return h("section", { class: "set-section", id: "set-hubs" },
     h("h3", { text: "Bridges and hubs" }),
-    h("p", { class: "hint", text: "One bridge can run many lights: a Hue bridge, Home Assistant, a DMX universe." }),
+    h("p", { class: "hint", text: "One bridge can run many lights: a Hue bridge, Home Assistant, a DMX universe, a WLED with its segments as lights." }),
     rows);
 }
 
@@ -1950,6 +1962,7 @@ function mqttSection() {
   return h("section", { class: "set-section", id: "set-mqtt" },
     h("h3", { text: "Home Assistant (MQTT)" }),
     h("p", { class: "hint", text: "Show your lights in Home Assistant as lights of their own, with on and off, brightness, color and your looks as effects, so the RGB in your PC works in its automations, dashboards and voice assistants. It needs an MQTT broker, such as the Mosquitto add-on." }),
+    h("p", { class: "hint", text: "It also shares your presets, the light show, All on and All off, and an I'm busy switch you can set from Home Assistant. Home Assistant can see what Glowstage knows too: when the internet is down, rain is on the way, the PC runs on its battery and how full it is, the microphone is muted and the lights are dimmed for being idle. Each of these shows up only while its own setting is on, and goes away when you switch it off." }),
     h("label", { class: "toggle-row", "data-find": "mqtt" }, h("span", { text: "Show my lights in Home Assistant" }),
       h("input", { type: "checkbox", checked: !!q.on, "aria-label": "Show my lights in Home Assistant", onchange: e => apply(e.target.checked) })),
     q.on ? h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (q.status === "connected" ? " is-on" : "") }), h("span", { class: "muted", text: q.text || "" })) : null,
@@ -2302,6 +2315,7 @@ function appSection() {
   const about = S.data.about || {};
   return h("section", { class: "set-section", id: "set-app" },
     h("h3", { text: "App" }),
+    h("h4", { class: "set-sub", text: "Look and comfort" }),
     h("label", { class: "toggle-row", "data-find": "theme" }, h("span", { text: "Look of the window" }),
       h("select", { "aria-label": "Look of the window", onchange: async e => {
           const r = await callRaw("set_setting", "theme", e.target.value);
@@ -2316,6 +2330,12 @@ function appSection() {
           S.settingsSig = ""; refresh(true); } },
         UI_ZOOMS.map(v => h("option", { value: String(v), text: v === 100 ? "100% (default)" : v + "%", selected: v === (Number(s.ui_zoom) || 100) })))),
     h("p", { class: "hint", text: "Makes the whole window bigger or smaller: text, buttons and spacing. Ctrl+= and Ctrl+- step through the sizes, Ctrl+0 goes back to 100%." }),
+    row("show_strobe", "Strobe flashes in the light show"),
+    row("soft_flashes", "Soften flashes: no look flashes, every light brightens and dims softly"),
+    s.soft_flashes ? h("p", { class: "hint", text: "For people who are sensitive to flashing light. Lightning, kills in games and the beats of the light show swell softly instead, and the light show leaves out its strobes." }) : null,
+    row("colorblind_signals", "Color-blind friendly signals"),
+    h("p", { class: "hint", text: "Signals that tell red from green use orange and blue instead." }),
+    h("h4", { class: "set-sub", text: "Starting and closing" }),
     row("close_to_tray", "Keep running in the tray when I close the window"),
     row("autostart", "Start with Windows"),
     row("start_minimized", "Start hidden in the tray"),
@@ -2323,19 +2343,17 @@ function appSection() {
     row("lights_on_at_startup", "Switch all lights on when Windows starts"),
     row("pc_lights_off_at_shutdown", "Switch the PC's lights off when Windows shuts down"),
     row("room_lights_off_at_shutdown", "Switch the room lights off when Windows shuts down"),
-    row("show_strobe", "Strobe flashes in the light show"),
-    row("soft_flashes", "Soften flashes: no look flashes, every light brightens and dims softly"),
-    s.soft_flashes ? h("p", { class: "hint", text: "For people who are sensitive to flashing light. Lightning, kills in games and the beats of the light show swell softly instead, and the light show leaves out its strobes." }) : null,
-    row("colorblind_signals", "Color-blind friendly signals"),
-    h("p", { class: "hint", text: "Signals that tell red from green use orange and blue instead." }),
+    h("h4", { class: "set-sub", text: "Updates" }),
+    row("check_updates", "Check once a day for a new version (asks GitHub; sends nothing about you)"),
+    ...autoUpdateRows(s),
+    h("h4", { class: "set-sub", text: "Your keyboard" }),
     ...lockKeysRows(),
     ...micMuteRows(),
     ...signalKeysRows(),
     ...volumeRows(),
     ...timerKeysRows(),
     ...gameKeysRows(),
-    row("check_updates", "Check once a day for a new version (asks GitHub; sends nothing about you)"),
-    ...autoUpdateRows(s),
+    h("h4", { class: "set-sub", text: "Hotkeys" }),
     row("hotkeys", "Hotkeys from any program: your lights, presets and timers from a key, also in a game"),
     h("p", { class: "hint", text: keySummary() }),
     s.hotkeys && (S.data.hotkeysTaken || []).length
@@ -2344,6 +2362,7 @@ function appSection() {
       h("button", { class: "btn", type: "button", text: "Change keys", onclick: openHotkeys })),
     ...(s.hotkeys ? hotkeyGlowRows() : []),
     ...commandLineRows(about.commandLine),
+    h("h4", { class: "set-sub", text: "Help and about" }),
     h("div", { class: "form-actions", style: "margin-top:14px" },
       h("button", { class: "btn", type: "button", text: "Show the welcome tour", onclick: () => { closeSettings(); openWizard(); } }),
       h("button", { class: "btn", type: "button", text: "Restart Glowstage",

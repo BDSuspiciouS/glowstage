@@ -15,7 +15,7 @@ from typing import Callable, NamedTuple
 from . import apploopback, genre_install
 from .audio import DEFAULT_MIC, clean_source
 from .config import Config
-from .devices import asrock_gpu, dmx, qmk_keyboard
+from .devices import asrock_gpu, dmx, qmk_keyboard, wled
 from .automations import Automations, clean_app_looks
 from .away import Away
 from .battery import BatteryEase
@@ -232,6 +232,7 @@ class DeviceManager:
         self.states: dict[str, LightState] = {}
         self.workers: dict[str, DeviceWorker] = {}
         self.listeners: list[Callable[[], None]] = []
+        self.signal_listeners: list[Callable[[], None]] = []     # told when a signal's state changed (signal_changed)
         self.revision = 0
         self._applied: set[str] = set()      # devices we have pushed a state to this session
         self._touches: dict[str, int] = {}   # how often each light was changed (away.py)
@@ -372,6 +373,15 @@ class DeviceManager:
             hub.close()
         self.config.save_now()
 
+    def signal_changed(self) -> None:
+        """A signal (busy, internet, rain, the microphone, the battery) changed its state: tell the listeners
+        that only want to know that (Home Assistant). Light enough to call from a signal's own lock."""
+        for fn in list(self.signal_listeners):
+            try:
+                fn()
+            except Exception:
+                log.exception("signal listener failed")
+
     def _changed(self) -> None:
         self.revision += 1
         self.engine.poke()      # (a flash that ended, a light you left alone: the engine sleeps while no light shows a look)
@@ -449,6 +459,7 @@ class DeviceManager:
             return None
         if isinstance(made, Hub):
             self.hubs[dev_id] = made
+            made.on_lights = lambda lights, hub=made: self._hub_lights(hub, lights)
             self._connect_hub_async(made)
         else:
             self._register(made)
@@ -471,6 +482,7 @@ class DeviceManager:
             hub.online, hub.error = False, friendly_error(e)
         else:
             hub.online, hub.error = True, None
+            self._take_over(hub)
             for dev in list(hub.devices.values()):
                 if dev.id not in self.devices:
                     self._register(dev)
@@ -479,6 +491,18 @@ class DeviceManager:
             with self.lock:
                 self._connecting.discard(hub.id)
             self._changed()
+
+    def _hub_lights(self, hub: Hub, lights: list[Device]) -> None:
+        """Lights a hub gained after it connected (a WLED segment added in WLED's own app), or lost
+        (told with an empty list: they are offline now)."""
+        if self.hubs.get(hub.id) is hub:
+            for dev in lights:
+                with self.lock:
+                    new = dev.id not in self.devices
+                if new:
+                    self._register(dev)
+                self._connect_async(dev)
+        self._changed()
 
     def connecting(self) -> bool:
         """Is any light still being connected? (A command at a cold start waits for this to end.)"""
@@ -616,6 +640,11 @@ class DeviceManager:
             for hub in list(self.hubs.values()):
                 if not hub.online and hub.paired:
                     self._connect_hub_async(hub)
+                elif hub.online:
+                    try:
+                        hub.poll()      # (a hub whose lights can change on the device looks now and then: WLED segments)
+                    except Exception:
+                        log.exception("Looking at %s failed", hub.id)
             for dev in list(self.devices.values()):
                 # Retried while offline: network lights, and a keyboard that was re-plugged.
                 if (is_network(dev) or dev.kind == "qmk") and not dev.online and getattr(dev, "paired", True):
@@ -1902,8 +1931,8 @@ class DeviceManager:
             except Exception:           # (one damaged entry, from a hand-edited or old file: skip it, not every schedule)
                 log.warning("Schedule skipped, it can't be read: %r", s)
                 continue
-            if late is not None and 0 <= late < 120 and fired.get(key) != now.date():
-                fired[key] = now.date()
+            if late is not None and 0 <= late < 120 and fired.get(key) != day.date():
+                fired[key] = day.date()      # (the day it is for, not today: with a leeway the evening-before start of tomorrow and the start after midnight today are two wake-ups)
                 if s.get("skip") == day.date().isoformat():
                     s.pop("skip")          # (this was the moment you skipped: from now on it runs as usual)
                     self.config.save_soon()
@@ -2263,11 +2292,15 @@ class DeviceManager:
             if hub is not None:
                 hub.close()
                 gone = list(hub.devices)
+                if dev_id in self.devices:      # (a WLED that is turning into segments: the one light it still is)
+                    gone.append(dev_id)
             else:
                 dev = self.devices.get(dev_id)
                 if not dev or not is_network(dev):
                     return
                 gone = [dev_id]
+                for owner in self.hubs.values():     # (a light of a hub, a WLED segment: the hub forgets it too)
+                    owner.devices.pop(dev_id, None)
             for i in gone:
                 dev = self.devices.pop(i, None)
                 if dev is not None:
@@ -2281,6 +2314,205 @@ class DeviceManager:
             self.config["devices"].pop(dev_id, None)
         self.config.save_soon()
         self._changed()
+
+    # ---- a WLED with its segments as lights of their own (Setup, Lights: "Use its segments as separate lights") ------
+    #
+    # Off (the default) a WLED is one light with the id "wled:<mac>". On, it is a hub and each segment is a light
+    # with the id "wled:<mac>#seg<n>". What belongs to a light (its look, name, place, groups, presets...) is carried
+    # over when the option changes, so nothing is left behind that points at a light that isn't there:
+    #   on:  the one light's look, hidden and locked state, balance, place and preset entries go to every segment
+    #        (each gets the share of the place its LEDs have); its own name becomes the start of the segments' names.
+    #   off: the look, balance and preset entry of the first segment go to the one light; hidden, locked and
+    #        "sits out the show" follow the segments; its place is the stretch the segments covered.
+
+    def set_wled_segments(self, dev_id: str, on: bool) -> None:
+        """Switch "Use its segments as separate lights" on or off for one WLED controller (its id, "wled:<mac>")."""
+        with self.lock:
+            entry = self.config["devices"].get(dev_id)
+            if not isinstance(entry, dict) or entry.get("kind") != "wled":
+                raise ValueError("That isn't a WLED light")
+            hub = self.hubs.get(dev_id)
+            if bool(on) == (hub is not None):
+                return
+            if on:
+                entry["segments"] = True
+                hub = drivers()["wled"].create(dev_id, entry)       # (the one light stays until the hub has connected: _take_over)
+                hub.on_lights = lambda lights, hub=hub: self._hub_lights(hub, lights)
+                self.hubs[dev_id] = hub
+            else:
+                self.hubs.pop(dev_id)
+                entry.pop("segments", None)
+                self._merge_segments(dev_id, hub, entry)
+        self.config.save_soon()
+        if on:
+            self._connect_hub_async(hub)
+        else:
+            hub.close()
+            with self.lock:
+                single = self.devices.get(dev_id)
+            if single is None:
+                single = drivers()["wled"].create(dev_id, entry)
+                self._register(single)
+            self._connect_async(single)
+        self._changed()
+
+    def _take_over(self, hub: Hub) -> None:
+        """A WLED hub has connected: the one light it replaces (same id) hands what it has to the segments."""
+        if hub.kind != "wled":
+            return
+        with self.lock:
+            old = self.devices.get(hub.id)
+            news = sorted((d for d in hub.devices.values() if not d.gone), key=lambda d: d.seg_id)
+            if not isinstance(old, wled.WledDevice) or not news:
+                return
+            cfg = self.config.data
+            saved, shown = cfg["states"].pop(old.id, None), self.states.pop(old.id, None)
+            asked = old.id in self._applied
+            for n in news:
+                if saved is not None:
+                    cfg["states"][n.id] = copy.deepcopy(saved)
+                if shown is not None:
+                    self.states[n.id] = shown
+                if asked:
+                    self._applied.add(n.id)
+            self._applied.discard(old.id)
+            custom = cfg["names"].pop(old.id, None)      # (the name you gave the controller starts the names of its segments)
+            if custom:
+                hub.entry["name"] = custom
+                self.config["devices"][hub.id]["name"] = custom
+            same = {old.id: [n.id for n in news]}
+            for table in ("hidden", "locked", "show_excluded"):
+                if old.id in (cfg.get(table) or []):
+                    cfg[table] = [i for i in cfg[table] if i != old.id] + same[old.id]
+            for table in ("balance", "show_layout"):
+                if table in cfg and old.id in cfg[table]:
+                    value = cfg[table].pop(old.id)
+                    for n in news:
+                        part = self._slice_of_place(value, n) if table == "show_layout" else copy.deepcopy(value)
+                        if part is not None:
+                            cfg[table][n.id] = part
+            self._replace_in_groups(same)
+            for p in cfg.get("presets") or []:
+                held = p.get("states")
+                if isinstance(held, dict) and old.id in held:
+                    value = held.pop(old.id)
+                    for n in news:
+                        held[n.id] = copy.deepcopy(value)
+            self._retarget_light_refs({old.id: news[0].id})
+            worker = self.workers.pop(old.id, None)
+            if worker is not None:
+                worker.stop()
+            self.devices.pop(old.id, None)
+            self.drops.forget(old.id)
+            old.streaming = old.online = False
+            old._beat_stop.set()
+            old._sock.close()
+        hub.sync(hub.link.segs, notify=False)       # (the names now start with the controller's own name)
+        self.config.save_soon()
+
+    @staticmethod
+    def _slice_of_place(span, seg) -> list | None:
+        """The part of a place on the stage (start, end, layer) that a segment covers, by where its LEDs are."""
+        try:
+            a, b = float(span[0]), float(span[1])
+            layer = span[2] if len(span) > 2 else "front"
+        except (TypeError, ValueError, IndexError, KeyError):
+            return None
+        total = max(1, seg.controller_pixels)
+        return [round(a + (b - a) * seg.start / total, 3), round(a + (b - a) * seg.stop / total, 3), layer]
+
+    def _merge_segments(self, dev_id: str, hub: Hub, entry: dict) -> None:
+        """The option went off: the segment lights become the one light again (called with the lock held)."""
+        cfg = self.config.data
+        segs = sorted(hub.devices.values(), key=lambda d: d.seg_id)
+        live = [d.id for d in segs if not d.gone]
+        order = live + [d.id for d in segs if d.gone]
+        every = {*order, *(i for i in self.devices if wled.controller_of(i) == dev_id)}
+        first = next((i for i in order if i in cfg["states"]), None)
+        if first is not None:                                # (its look: the first segment's, else the controller's own when it connects)
+            cfg["states"][dev_id] = copy.deepcopy(cfg["states"][first])
+            if first in self.states:
+                self.states[dev_id] = self.states[first]
+        if any(i in self._applied for i in every):
+            self._applied.add(dev_id)
+        custom = entry.pop("name", None)
+        if custom:
+            cfg["names"][dev_id] = custom
+        for table, joined in (("hidden", all), ("locked", any), ("show_excluded", any)):
+            held = cfg.get(table) or []
+            mine = [i for i in live if i in held]
+            if live and joined(i in held for i in live) and mine:
+                cfg[table] = [i for i in held if i not in every and i != dev_id] + [dev_id]
+        bal = next((cfg["balance"][i] for i in order if i in cfg.get("balance", {})), None)
+        if bal is not None:
+            cfg["balance"][dev_id] = copy.deepcopy(bal)
+        spans = []
+        for i in live:
+            try:
+                a, b = (float(v) for v in cfg.get("show_layout", {})[i][:2])
+                spans.append((min(a, b), max(a, b), cfg["show_layout"][i][2] if len(cfg["show_layout"][i]) > 2 else "front"))
+            except (KeyError, TypeError, ValueError, IndexError):
+                continue
+        if spans:
+            cfg["show_layout"][dev_id] = [round(min(s[0] for s in spans), 3), round(max(s[1] for s in spans), 3), spans[0][2]]
+        for p in cfg.get("presets") or []:
+            held = p.get("states")
+            if isinstance(held, dict):
+                mine = next((i for i in order if i in held), None)
+                if mine is not None:
+                    held[dev_id] = held[mine]
+        in_groups = {i for g in cfg.get("groups") or [] if isinstance(g, dict) for i in g.get("ids") or []
+                     if wled.controller_of(i) == dev_id}
+        self._replace_in_groups({i: [dev_id] for i in {*every, *in_groups}})
+        self._retarget_light_refs({i: dev_id for i in every})
+        for i in every:                                      # (the segment lights are gone from here on)
+            dev = self.devices.pop(i, None)
+            if dev is not None:
+                dev.streaming = dev.online = False
+            worker = self.workers.pop(i, None)
+            if worker is not None:
+                worker.stop()
+            self.states.pop(i, None)
+            self._applied.discard(i)
+            self.drops.forget(i)
+        self._scrub_wled_ids(dev_id)
+
+    def _scrub_wled_ids(self, dev_id: str) -> None:
+        """Nothing in the settings may point at a segment light of this controller any more."""
+        cfg = self.config.data
+        mine = lambda i: wled.controller_of(i) == dev_id
+        for table in ("states", "names", "balance", "show_layout"):
+            for i in [i for i in cfg.get(table) or {} if mine(i)]:
+                del cfg[table][i]
+        for table in ("hidden", "locked", "show_excluded"):
+            if cfg.get(table):
+                cfg[table] = [i for i in cfg[table] if not mine(i)]
+        for g in cfg.get("groups") or []:
+            if isinstance(g, dict) and isinstance(g.get("ids"), list):
+                g["ids"] = [i for i in g["ids"] if not mine(i)]
+        for p in cfg.get("presets") or []:
+            if isinstance(p.get("states"), dict):
+                p["states"] = {i: v for i, v in p["states"].items() if not mine(i)}
+
+    def _replace_in_groups(self, replace: dict[str, list[str]]) -> None:
+        """In your groups, every light in `replace` is swapped for the lights it maps to, in the same place."""
+        for g in self.config.data.get("groups") or []:
+            if isinstance(g, dict) and isinstance(g.get("ids"), list):
+                g["ids"] = list(dict.fromkeys(n for i in g["ids"] for n in replace.get(i, [i])))
+
+    def _retarget_light_refs(self, replace: dict[str, str]) -> None:
+        """Settings that name one light ("light:<id>": the pulse for a program, the sound alerts, ...) follow it."""
+        names = {f"light:{old}": f"light:{new}" for old, new in replace.items()}
+
+        def walk(node):
+            items = node.items() if isinstance(node, dict) else enumerate(node) if isinstance(node, list) else ()
+            for k, v in list(items):
+                if isinstance(v, str) and v in names:
+                    node[k] = names[v]
+                elif isinstance(v, (dict, list)):
+                    walk(v)
+        walk(self.config.data.get("settings"))
+        walk(self.config.data.get("schedules"))
 
     def pair(self, dev_id: str) -> None:
         """Pair a light or hub after the user did what its brand asks (press the link button,

@@ -1,0 +1,139 @@
+"""Setup -> App is grouped under short sub-headings. The rows, their marks (Ctrl+K jumps to them by the key of their
+data-find) and their order inside each group are read from setup.js and commands.js."""
+
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).parent.parent
+UI = ROOT / "glowstage" / "ui"
+SETUP = (UI / "setup.js").read_text(encoding="utf-8")
+COMMANDS = (UI / "commands.js").read_text(encoding="utf-8")
+APPJS = (UI / "app.js").read_text(encoding="utf-8")
+CSS = (UI / "style.css").read_text(encoding="utf-8")
+
+
+def between(text, start, end):
+    a = text.index(start)
+    return text[a:text.index(end, a)]
+
+
+# the function alone: the order of the groups and of the calls that build the rows
+BODY = between(SETUP, "function appSection()", "/* \"Change keys\": every hotkey action")
+# the whole section: the function and the helpers that build its rows
+WHOLE = between(SETUP, "/* \"Show Caps Lock and Num Lock", "function appSection()")
+
+# every mark the section had before it was grouped: key -> how its row is written
+MARKS = {
+    "theme": r'"data-find": "theme"', "ui_zoom": r'"data-find": "ui_zoom"',
+    "lock-keys": r'"data-find": "lock-keys"', "mic-mute": r'"mic-mute"', "signal-keys": r'"data-find": "signal-keys"',
+    "volume-keys": r'"data-find": "volume-keys"', "timer-keys": r'"data-find": "timer-keys"',
+    "game-keys": r'"data-find": "game-keys"', "hotkey-glow": r'"data-find": "hotkey-glow"',
+    "auto-update": r'"data-find": "auto-update"', "change-keys": r'"data-find": "change-keys"',
+    "command-line": r'\), "command-line"\)',
+}
+# the plain toggles, made by row(key, label): their data-find is the key itself
+ROWS = ["close_to_tray", "autostart", "start_minimized", "restore_on_launch", "lights_on_at_startup",
+        "pc_lights_off_at_shutdown", "room_lights_off_at_shutdown", "show_strobe", "soft_flashes",
+        "colorblind_signals", "check_updates", "hotkeys"]
+
+# (heading, what is under it in appSection, in the order they must appear)
+GROUPS = [
+    ("Look and comfort", ['"data-find": "theme"', '"data-find": "ui_zoom"', 'row("show_strobe"', 'row("soft_flashes"',
+                          'row("colorblind_signals"']),
+    ("Starting and closing", ['row("close_to_tray"', 'row("autostart"', 'row("start_minimized"', 'row("restore_on_launch"',
+                              'row("lights_on_at_startup"', 'row("pc_lights_off_at_shutdown"', 'row("room_lights_off_at_shutdown"']),
+    ("Updates", ['row("check_updates"', "autoUpdateRows(s)"]),
+    ("Your keyboard", ["lockKeysRows()", "micMuteRows()", "signalKeysRows()", "volumeRows()", "timerKeysRows()", "gameKeysRows()"]),
+    ("Hotkeys", ['row("hotkeys"', "keySummary()", '"data-find": "change-keys"', "hotkeyGlowRows()", "commandLineRows(about.commandLine)"]),
+    ("Help and about", ['text: "Show the welcome tour"', 'text: "Restart Glowstage"', 'text: "Check my setup"',
+                        'text: "Report a problem"', 'text: "Keyboard shortcuts"', "free and open source", "btn-support",
+                        'text: "Project page"', 'text: "Check for updates"']),
+]
+
+
+class AppLayout(unittest.TestCase):
+    def test_the_section_keeps_its_id_and_its_title(self):
+        self.assertIn('id: "set-app"', BODY)
+        self.assertIn('h("h3", { text: "App" })', BODY)
+
+    def test_the_headings_are_there_in_order_and_are_real_headings(self):
+        at = -1
+        for title, _ in GROUPS:
+            ms = re.findall(r'h\("h4", \{ class: "set-sub", text: "%s" \}\)' % re.escape(title), BODY)
+            self.assertEqual(len(ms), 1, title)
+            m = re.search(r'h\("h4", \{ class: "set-sub", text: "%s" \}\)' % re.escape(title), BODY)
+            self.assertGreater(m.start(), at, f"{title} is out of order")
+            at = m.start()
+        # (all sub-headings of the page are h4 and get aria-level 3 in refresh)
+        self.assertIn('querySelectorAll("h4")) hd.setAttribute("aria-level", "3")', SETUP)
+        self.assertRegex(CSS, r"\.set-sub \{")
+
+    def test_the_first_heading_follows_the_section_title_directly(self):
+        self.assertLess(BODY.index('h("h3", { text: "App" })'), BODY.index('text: "Look and comfort"'))
+        between_them = BODY[BODY.index('h("h3", { text: "App" })'):BODY.index('text: "Look and comfort"')]
+        self.assertNotIn("toggle-row", between_them)
+
+    def test_each_row_sits_under_its_heading_in_order(self):
+        heads = [BODY.index(f'text: "{t}"') for t, _ in GROUPS] + [len(BODY)]
+        for i, (title, rows) in enumerate(GROUPS):
+            lo, hi = heads[i], heads[i + 1]
+            last = lo
+            for row in rows:
+                at = BODY.find(row, lo)
+                self.assertTrue(lo < at < hi, f"{row} is not under {title}")
+                self.assertGreater(at, last, f"{row} is out of order under {title}")
+                last = at
+
+    def test_every_row_of_the_section_is_in_a_group(self):
+        # (nothing sits between the title and the first heading, and every row() call is one of the known ones)
+        called = re.findall(r'\brow\("([a-z_]+)"', BODY)
+        self.assertEqual(sorted(called), sorted(ROWS))
+
+    def test_every_mark_is_still_there_exactly_once(self):
+        for key, pattern in MARKS.items():
+            self.assertEqual(len(re.findall(pattern, BODY + WHOLE)), 1, key)
+        self.assertIn('"data-find": key', BODY)      # (the toggles' own mark is their setting key)
+
+    def test_the_group_headings_are_not_marked(self):
+        for title, _ in GROUPS:
+            self.assertNotRegex(BODY, r'mark\(h\("h4", \{ class: "set-sub", text: "%s"' % re.escape(title))
+
+    def test_the_rows_keep_their_handlers_and_labels(self):
+        for needle in ['callRaw("set_setting", "theme"', 'callRaw("set_setting", "ui_zoom"',
+                       '"aria-label": "Look of the window"', '"aria-label": "Text and control size"',
+                       'call("set_setting", key, e.target.checked)', "onclick: openHotkeys", "onclick: openCheck",
+                       "onclick: openReport", "onclick: openKeys", 'call("restart_app")', "openWizard()",
+                       'call("open_link", d.url)', 'call("open_link", about.repo)']:
+            self.assertIn(needle, BODY, needle)
+        self.assertIn('"aria-label": `Key for ${sig.label.toLowerCase()}`', WHOLE)
+
+    def test_the_command_line_keeps_its_own_heading_under_hotkeys(self):
+        cmd = between(SETUP, "function commandLineRows(info)", "function appSection()")
+        self.assertIn('h("h4", { class: "set-sub", text: "Command line" }), "command-line")', cmd)
+        self.assertLess(BODY.index("commandLineRows("), BODY.index('text: "Help and about"'))
+
+    def test_ctrl_k_jumps_into_this_section_land_on_a_row(self):
+        keys = re.findall(r'where: "Setup · App", go: "([^"]+)"', COMMANDS)
+        self.assertGreaterEqual(len(keys), 26)
+        known = set(MARKS) | set(ROWS) | {"theme", "ui_zoom"}
+        for key in keys:
+            self.assertIn(key, known, f"Ctrl+K jumps to {key}")
+
+    def test_the_other_jumps_into_app_still_land_somewhere(self):
+        self.assertIn('["Setup: App", "set-app"]', APPJS)
+        self.assertRegex(APPJS, r"function findSetting\(")
+        whatsnew = (ROOT / "glowstage" / "whatsnew.py").read_text(encoding="utf-8")
+        # (those go to the section itself, by its id: no row key follows "setup:app")
+        self.assertNotRegex(whatsnew, r'"setup:app:')
+        self.assertIn('id: "set-app"', BODY)
+
+    def test_the_mock_flags_still_show_their_rows(self):
+        mock = (UI / "mock.js").read_text(encoding="utf-8")
+        for flag in ["signalkeys", "zoom=", "theme="]:
+            self.assertIn(flag, mock)
+        self.assertIn("signalKeysRows()", BODY)
+
+
+if __name__ == "__main__":
+    unittest.main()

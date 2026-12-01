@@ -492,7 +492,7 @@ def home_assistant(c: Ctx):
     mqtt = _dict(c.data.get("mqtt"))
     if mqtt.get("on"):
         host = mqtt.get("host") if isinstance(mqtt.get("host"), str) and mqtt.get("host") else "your broker"
-        return item("mqtt", "Home Assistant (MQTT)", f"Your lights show up in Home Assistant through {host}.", "mqtt")
+        return item("mqtt", "Home Assistant (MQTT)", f"Your lights, presets and signals show up in Home Assistant through {host}.", "mqtt")
 
 
 def hotkeys(c: Ctx):

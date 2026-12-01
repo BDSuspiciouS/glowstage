@@ -209,6 +209,18 @@ class BatteryEase:
                 return i
         return ""
 
+    @staticmethod
+    def _signal_of(p: Power | None) -> tuple:
+        return (bool(p and p.battery), bool(p and p.plugged), p.percent if p else None)
+
+    def signal(self) -> dict | None:
+        """What a listener may tell: None on a PC without a battery (or before Windows has said), else whether it runs
+        on the charger, how full it is (None when Windows does not say) and whether that is below the low-battery level."""
+        p = self.power
+        if p is None or not p.battery:
+            return None
+        return {"plugged": p.plugged, "percent": p.percent, "low": self._low_now()}
+
     def present(self) -> bool:
         """This PC has a battery (as far as Windows said)."""
         return bool(self.power and self.power.battery)
@@ -333,6 +345,8 @@ class BatteryEase:
                 return False
             before = self.power
             self.power = power
+            if self._signal_of(power) != self._signal_of(before):
+                signals.announce(self.m)            # (Home Assistant hears it through the manager)
             top, plain = self._wanted()
             changed = (top, plain) != (self.applied, self.plain)
             if changed:
