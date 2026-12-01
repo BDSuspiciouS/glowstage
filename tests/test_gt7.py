@@ -3,6 +3,7 @@ the heartbeat and its timing, and the address that may be typed. No real socket 
 
 import struct
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock

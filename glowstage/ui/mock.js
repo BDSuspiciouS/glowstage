@@ -527,14 +527,16 @@
       at: `${at.getFullYear()}-${p2(at.getMonth() + 1)}-${p2(at.getDate())}T${p2(at.getHours())}:${p2(at.getMinutes())}:00`,
       when: (at.toDateString() === now.toDateString() ? "Today " : "Tomorrow ") + `${p2(at.getHours())}:${p2(at.getMinutes())}`,
       what, source, kind, ref, canSkip: false, ...extra });
-    const sched = (i, minutes, what) => {      // (a schedule of the sample list, `minutes` from now; skipped as Setup says)
-      const s = data.schedules[i], at = new Date(+now + minutes * 6e4);
-      return row(at, what, `Schedule: ${s.time}${s.offset ? (s.offset > 0 ? "+" : "") + s.offset : ""}`, "schedule", "schedules",
+    const out = [], at = (h, m, day) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + day, h, m);
+    const next = (h, m) => at(h, m, 0) > now ? at(h, m, 0) : at(h, m, 1);     // (the next time the clock shows h:m)
+    const sched = (i, h, m, what) => {      // (a schedule of the sample list at the time it runs; skipped as Setup says)
+      const s = data.schedules[i];
+      return row(next(h, m), what, `Schedule: ${s.time}${s.offset ? (s.offset > 0 ? "+" : "") + s.offset : ""}`, "schedule", "schedules",
         s.skip ? { index: i, entry: { ...s }, skipped: true } : { index: i, entry: { ...s }, canSkip: !s.date });
     };
-    if (UPCOMING_FLAG.length) return [sched(6, 40, "Room lights on"), sched(0, 95, "Late night preset"), row(new Date(+now + 150 * 6e4), "Night limit starts: lights stay under 30%", "Night limit", "night_limit", "night-limit"),
-      sched(3, 14 * 60, "Wake-up light, ready at 07:00, then Focus")];
-    const out = [], at = (h, m, day) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + day, h, m);
+    if (UPCOMING_FLAG.length) return [sched(6, 22, 7, "Room lights on"), sched(0, 23, 0, "Late night preset"),
+      row(next(23, 0), "Night limit starts: lights stay under 30%", "Night limit", "night_limit", "night-limit"),
+      sched(3, 6, 30, "Wake-up light, ready at 07:00, then Focus")].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
     data.schedules.forEach((s, i) => {
       if (s.enabled === false || s.date) return;
       const sun = s.time === "sunrise" ? [7, 0] : s.time === "sunset" ? [17, 30] : s.time.split(":").map(Number);
