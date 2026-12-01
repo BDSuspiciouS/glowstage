@@ -42,7 +42,7 @@ class Short(Groups):
 
     def tray(self):
         tray = Tray.__new__(Tray)           # (never a real icon)
-        tray.app = SimpleNamespace(manager=self.m, config=self.m.config, show_window=self.app.show_window,
+        tray.app = SimpleNamespace(manager=self.m, config=self.m.config, show_window=self.app.show_window, show_window_soon=self.app.show_window,
                                    restart=self.app.restart, quit=self.app.quit)
         return tray
 

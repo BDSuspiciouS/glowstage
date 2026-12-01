@@ -15,6 +15,13 @@
 - A shorter tray menu: Open, what runs now (with its Stop), All lights on and off, Presets, the light show, Brightness, Undo and Quit; the rest is under *More*.
 - The phone remote has tabs at the bottom: Home (brightness, presets, colors), Lights and More. Whatever runs (a timer, a countdown, busy, the light show, the sleep timer) shows on every tab with its Stop, and a link can open a tab (`#lights`).
 
+**Fixed: Glowstage could freeze**
+- Opening the window from the tray (or by starting Glowstage again) could freeze the whole app, mostly after it had been in the tray for a while. The window is now brought to the front in a way that can't lock up, and opened without holding up the tray.
+- Glowstage Service stopped answering after an hour without a request from the app ("Glowstage Service can't be reached"): no updates through it, no OpenRGB from it, and no restart after a crash, until the PC restarted. It now keeps listening, and the app says hello again every minute, so a service that started again since watches it too.
+- If the window ever stops responding, Glowstage writes down where it was stuck (hang.log) and, after a minute and a half, starts again with its window, at most three times in half an hour. Quit from the tray also works when the window is stuck.
+- Lights and connections that gave up for good after one error now keep trying: finding lights on the network when Glowstage starts before the network is up, the Razer connection, WLED segments, OpenRGB that didn't start or went away (never with a second Windows prompt), a keyboard or graphics card that wasn't ready at the start, and the check that brings offline lights back.
+- At shutdown the lights go off first, and settings are saved even when a part of Glowstage won't stop. A schedule or the phone can't switch the PC's lights on again while Windows shuts down.
+
 **Glowstage Service and your PC's lights**
 - Before you sign in: when the PC starts, Glowstage Service puts the PC's lights back in the colors they had when it went down (with *Switch all lights on when Windows starts* on), before anybody has signed in. Glowstage takes over when you do.
 - At shutdown: the service switches the PC's lights off when Windows shuts down (with *Switch the PC's lights off when Windows shuts down* on), so they go off even when Windows ends Glowstage before it gets to it. Lights you leave alone stay as they are.

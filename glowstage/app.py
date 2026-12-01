@@ -62,6 +62,7 @@ class App:
         self._said_bye = False          # (Glowstage Service was told this is a deliberate quit)
         self._preset_names: tuple = ()
         self._watch_stop = threading.Event()
+        self._window_closed = threading.Event()  # (the window is gone: webview.start returned)
         self._lights_ready = threading.Event()   # the saved lights have had their chance to connect (commands wait for it)
         self.manager.listeners.append(self._on_change)
 
@@ -109,6 +110,7 @@ class App:
         threading.Thread(target=webfix.watch, args=(self.window, self._watch_stop, self._window_stuck), name="watchdog", daemon=True).start()
         webview.start(gui="edgechromium", icon=str(icon_file(APP_DIR)), private_mode=False,
                       storage_path=str(APP_DIR / "webview"))
+        self._window_closed.set()
         self._watch_stop.set()
         self._say_bye()         # (a close with "keep running in the tray" off ends up here, not in quit())
         try:
@@ -127,29 +129,68 @@ class App:
     def _say_hello(self) -> None:
         """Tell Glowstage Service (the installed app's helper) that this copy runs, so it starts it again after a
         crash. From its own thread: the service may be slow, and a copy without one never gets that far."""
-        def hello() -> None:
-            if FROZEN and servicelink.available() and servicelink.hello():
+        # Again every HELLO_EVERY seconds: a service that started again since (an update, its own recovery after a
+        # crash, a restart in Services) has forgotten this copy, and would not start it again after a crash.
+        if not FROZEN:
+            return
+        with App._hello_guard:
+            loop = getattr(self, "_hello_loop", None)
+            if loop is not None and loop[0].is_alive():
+                loop[1].set()           # (the loop that runs says hello now)
+                return
+            wake = threading.Event()
+            t = threading.Thread(target=self._say_hello_now_and_then, args=(wake,), name="service-hello", daemon=True)
+            self._hello_loop = (t, wake)
+            t.start()
+
+    HELLO_EVERY = 60.0
+    _hello_guard = threading.Lock()
+    _service_order = threading.Lock()   # (a hello and the bye never cross: a hello after the bye would make a quit a crash)
+
+    def _say_hello_now_and_then(self, wake: threading.Event) -> None:
+        told = False
+        while True:
+            with App._service_order:
+                if self._said_bye:
+                    return
+                ok = servicelink.available() and servicelink.hello()
+            if ok and not told:
                 log.info("Glowstage Service watches this copy")
-        threading.Thread(target=hello, name="service-hello", daemon=True).start()
+            told = told or bool(ok)
+            wake.wait(self.HELLO_EVERY)
+            wake.clear()
 
     def _say_bye(self) -> None:
         """Tell the service this copy quits on purpose (once), so it isn't started again. Waits a moment for the
         answer: the service must hear it before it sees this process end. The lights plan goes with it (the colors
         the lights are on now: made here, before they go off, and sent next to the bye), and the same moment is all
         the two get together."""
+        self._join(self._start_bye(), 2.5)
+
+    def _start_bye(self) -> list:
+        """The bye and the last lights plan on threads of their own (the plan is made here, from the lights as they
+        are now); the threads, to wait for as long as there is time."""
         if self._said_bye or not FROZEN:
-            return
-        self._said_bye = True
+            return []
+        got = App._service_order.acquire(timeout=1.0)     # (a hello on its way first; never long: Windows may be shutting down)
+        try:
+            self._said_bye = True
+        finally:
+            if got:
+                App._service_order.release()
         if not servicelink.available():
-            return
+            return []
         sync = getattr(self, "lightsync", None)          # (a stand-in app of the tests may have none)
         plan = sync.final() if sync else None
         t = threading.Thread(target=servicelink.bye, name="service-bye", daemon=True)
         t.start()
-        end = time.monotonic() + 2.5
-        for thread in (t, plan):
-            if thread is not None:
-                thread.join(max(0.0, end - time.monotonic()))
+        return [x for x in (t, plan) if x is not None]
+
+    @staticmethod
+    def _join(threads: list, seconds: float) -> None:
+        end = time.monotonic() + seconds
+        for thread in threads:
+            thread.join(max(0.0, end - time.monotonic()))
 
     def _settle(self) -> None:
         try:
@@ -181,11 +222,16 @@ class App:
     def _on_windows_shutdown(self) -> None:
         self._quitting = True  # let the window close instead of hiding to the tray
         self._windows_shutdown = True
-        self._say_bye()        # (Windows ends the process its own way: that is not a crash to start again)
-        # If this ever takes too long, write down where every thread is so it can be fixed.
-        trace = open(APP_DIR / "shutdown-trace.txt", "w", encoding="utf-8")
-        faulthandler.dump_traceback_later(6, exit=False, file=trace)
+        # The bye (Windows ends the process its own way: that is not a crash to start again) and the last lights plan
+        # go out first, made from the lights as they are; the lights don't wait for them, Windows gives a few seconds.
+        started, bye = time.monotonic(), self._start_bye()
+        trace = None
         try:
+            try:        # (if this ever takes too long, where every thread was is written down so it can be fixed)
+                trace = open(APP_DIR / "shutdown-trace.txt", "w", encoding="utf-8")
+                faulthandler.dump_traceback_later(6, exit=False, file=trace)
+            except OSError:
+                trace = None
             settings = self.config["settings"]
             pc = settings.get("pc_lights_off_at_shutdown", True)
             room = settings.get("room_lights_off_at_shutdown", True)
@@ -193,8 +239,10 @@ class App:
                 self.manager.lights_off_now(pc=pc, room=room)
             self.config.save_now()
         finally:
-            faulthandler.cancel_dump_traceback_later()
-            trace.close()
+            if trace is not None:
+                faulthandler.cancel_dump_traceback_later()
+                trace.close()
+            self._join(bye, max(0.0, 2.5 - (time.monotonic() - started)))
 
     def _on_shutdown_cancelled(self) -> None:
         """Windows didn't shut down after all (another program said no, or you did): the lights went off
@@ -233,12 +281,19 @@ class App:
             self.window.show()
             self.window.restore()
             winutil.set_frame_theme(self.config["settings"].get("theme"))   # (a window started in the tray was never set)
-            # Windows may refuse to activate a background app's window; a brief topmost
-            # flip still raises it above everything else.
-            self.window.on_top = True
-            self.window.on_top = False
+            # Windows may refuse to activate a background app's window; a brief topmost flip still raises it
+            # above everything else. Not with pywebview's `on_top`: that sets the window's TopMost from this
+            # thread through pythonnet, which keeps Python's lock while it waits for the window's thread; when
+            # that thread needs Python just then (a call from the page, an event), both wait for good and the
+            # whole app freezes (it did, after a window that had been in the tray a while was opened).
+            winutil.bring_to_front()
         except Exception:               # (not ready yet, or closing: the next ask tries again)
             log.warning("The window couldn't be shown just now", exc_info=True)
+
+    def show_window_soon(self) -> None:
+        """show_window from a thread of its own, for callers that must never wait for the window's thread: the
+        tray's menu (its thread runs the icon) and the "show yourself" of a second start."""
+        threading.Thread(target=self.show_window, name="show-window", daemon=True).start()
 
     def hide_window(self) -> None:
         if self.window:
@@ -248,7 +303,22 @@ class App:
         self._quitting = True
         self._say_bye()
         if self.window:
-            self.window.destroy()
+            # (from a thread of its own, with a last resort: closing goes through the window's thread, and a
+            # window that is stuck would otherwise keep Glowstage, and the tray's menu that asked, there for good)
+            threading.Thread(target=self.window.destroy, name="close-window", daemon=True).start()
+            threading.Thread(target=self._quit_last_resort, name="quit-last-resort", daemon=True).start()
+
+    QUIT_GIVE_UP = 20.0     # seconds the window may take to close after Quit before Glowstage ends without it
+
+    def _quit_last_resort(self) -> None:
+        if self._window_closed.wait(self.QUIT_GIVE_UP):
+            return
+        log.error("The window didn't close within %.0f s of Quit: ending Glowstage without it", self.QUIT_GIVE_UP)
+        stopper = threading.Thread(target=self.manager.stop, name="stop-lights", daemon=True)    # (puts the lights to rest, saves)
+        stopper.start()
+        stopper.join(8)
+        logging.shutdown()
+        os._exit(0)
 
     def restart(self, show: bool = False) -> None:
         """Start a fresh copy that waits for this one to close, then close this one."""
@@ -341,7 +411,7 @@ def main() -> None:
         log.warning("Command: %s", problem)
     holder: dict[str, App] = {}
     box = commandline.CommandBox()
-    if not winutil.claim_single_instance(lambda: holder["app"].show_window() if "app" in holder else None,
+    if not winutil.claim_single_instance(lambda: holder["app"].show_window_soon() if "app" in holder else None,
                                          show_when_running=not asked.asked):
         if asked.asked:
             if not asked.command.is_empty():

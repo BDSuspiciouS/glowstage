@@ -564,7 +564,7 @@ class RealManager(unittest.TestCase):
 
     def tray(self):
         tray = Tray.__new__(Tray)       # (without starting the icon)
-        tray.app = SimpleNamespace(manager=self.m, config=self.config, show_window=lambda: None)
+        tray.app = SimpleNamespace(manager=self.m, config=self.config, show_window=lambda: None, show_window_soon=lambda: None)
         return tray
 
     def with_more(self):

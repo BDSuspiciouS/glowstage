@@ -14,12 +14,22 @@ from .registry import Driver, Found, drivers
 log = logging.getLogger(__name__)
 
 SCAN_EVERY = 60.0
+MDNS_RETRY = 30.0      # (seconds between tries to start mDNS, and between looks at the PC's addresses)
+
+
+def _local_addresses() -> frozenset:
+    """The PC's own IPv4 addresses (empty when it can't tell)."""
+    try:
+        return frozenset(socket.gethostbyname_ex(socket.gethostname())[2])
+    except OSError:
+        return frozenset()
 
 
 class Discovery:
     def __init__(self, on_found):
         self.on_found = on_found  # (Found) -> None
         self._zc = None           # the zeroconf.Zeroconf, once the mDNS thread has made it
+        self._addresses: frozenset = frozenset()    # the PC's addresses when it was made (a change makes a new one)
         self._browsers: list = []
         self._by_service: dict[str, list[Driver]] = {}
         self._stop = threading.Event()
@@ -34,10 +44,28 @@ class Discovery:
                 self._by_service.setdefault(service, []).append(d)
         # zeroconf is slow to import and to start, and the tray icon and the lights don't wait for
         # it: it starts on its own thread.
-        threading.Thread(target=self._start_mdns, name="mdns", daemon=True).start()
+        threading.Thread(target=self._mdns_loop, name="mdns", daemon=True).start()
         threading.Thread(target=self._scan_loop, name="scan", daemon=True).start()
 
-    def _start_mdns(self) -> None:
+    def _mdns_loop(self) -> None:
+        """Start mDNS, and again every half minute while that fails (at logon there may be no address
+        yet: Zeroconf then says "No interfaces to listen on"). Once it runs, a change in the PC's
+        addresses (Wi-Fi came up, another network) makes a new Zeroconf, which listens on the new ones."""
+        while not self._stop.is_set():
+            if self._start_mdns():
+                self._stop.wait(MDNS_RETRY)
+                while not self._stop.is_set():
+                    now = _local_addresses()
+                    if now and now != self._addresses:      # (empty = couldn't tell: keep what runs)
+                        self._close_mdns()
+                        break           # (and the loop above makes it anew)
+                    self._stop.wait(MDNS_RETRY)
+            else:
+                self._stop.wait(MDNS_RETRY)
+
+    def _start_mdns(self) -> bool:
+        """One try; True when mDNS runs now."""
+        zc = None
         try:
             from zeroconf import ServiceBrowser, ServiceListener, Zeroconf
 
@@ -55,12 +83,30 @@ class Discovery:
 
             with self._zc_lock:
                 if self._stop.is_set():
-                    return
-                self._zc = Zeroconf()
+                    return False
+                addresses = _local_addresses()
+                zc = Zeroconf()
                 listener = Listener()
-                self._browsers = [ServiceBrowser(self._zc, t, listener) for t in self._by_service]
-        except OSError as e:
-            log.warning("mDNS discovery unavailable: %s", e)
+                self._browsers = [ServiceBrowser(zc, t, listener) for t in self._by_service]
+                self._zc, self._addresses = zc, addresses
+            return True
+        except Exception as e:      # (OSError, or RuntimeError when no adapter has an address yet)
+            log.warning("mDNS discovery unavailable, trying again later: %s", e)
+            if zc is not None:
+                try:
+                    zc.close()
+                except Exception:
+                    pass
+            return False
+
+    def _close_mdns(self) -> None:
+        with self._zc_lock:
+            zc, self._zc, self._browsers = self._zc, None, []
+        if zc:
+            try:
+                zc.close()
+            except Exception:
+                log.debug("mDNS: closing Zeroconf failed", exc_info=True)
 
     def stop(self) -> None:
         self._stop.set()

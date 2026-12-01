@@ -171,7 +171,14 @@ def make_shortcut() -> bool:
     args = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)]
     if FROZEN:
         args += ["-Exe", sys.executable]
-    r = subprocess.run(args, capture_output=True, text=True, creationflags=NO_WINDOW)
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=SHORTCUT_WAIT, creationflags=NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        log.warning("The Start menu entry wasn't made within %g seconds", SHORTCUT_WAIT)
+        return False
+    except OSError as e:
+        log.warning("Could not add the Start menu entry: %s", e)
+        return False
     if r.returncode != 0:
         log.warning("Could not add the Start menu entry: %s", (r.stderr or r.stdout).strip()[:300])
     return r.returncode == 0
@@ -251,8 +258,12 @@ def make_command_shortcut(label: str, args: list[str], folder: Path | None = Non
     icon = Path(icon) if icon else (Path(sys.executable) if FROZEN else icon_file(APP_DIR))
     env = {**os.environ, "GS_LNK": str(lnk), "GS_TARGET": target, "GS_ARGS": subprocess.list2cmdline(rest),
            "GS_DIR": str(INSTALL_DIR), "GS_ICON": f"{icon},0", "GS_DESC": f"{APP_NAME}: {label}"}
-    r = run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", _SHORTCUT_PS],
-            capture_output=True, text=True, env=env, creationflags=NO_WINDOW)
+    try:
+        r = run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", _SHORTCUT_PS],
+                capture_output=True, text=True, env=env, timeout=SHORTCUT_WAIT, creationflags=NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        log.warning("The shortcut %s wasn't made within %g seconds", lnk, SHORTCUT_WAIT)
+        raise OSError("Windows took too long to make the shortcut") from None
     if r.returncode != 0 or not lnk.exists():
         log.warning("Could not make the shortcut %s: %s", lnk, (r.stderr or r.stdout).strip()[:300])
         raise OSError("Windows couldn't make the shortcut")
@@ -279,10 +290,24 @@ MAX_COPY_FILES, MAX_COPY_BYTES = 2000, 500_000_000   # OpenRGB is a few dozen fi
 MAX_ELEVATED_COMMAND = 8000
 
 
+SCHTASKS_WAIT = 15.0        # seconds a schtasks call may take before it counts as failed
+SHORTCUT_WAIT = 30.0        # the same for the PowerShell that makes a shortcut
+
+
+def _schtasks(args: list[str], **kw):
+    """schtasks with a time limit: the finished process, or None when it didn't start or didn't finish in time (logged)."""
+    try:
+        return subprocess.run(["schtasks", *args], capture_output=True, timeout=SCHTASKS_WAIT, creationflags=NO_WINDOW, **kw)
+    except subprocess.TimeoutExpired:
+        log.warning("schtasks %s didn't finish in %g seconds", " ".join(args[:1]), SCHTASKS_WAIT)
+    except OSError as e:
+        log.warning("schtasks couldn't be started: %s", e)
+    return None
+
+
 def _task_xml(name: str) -> str | None:
-    r = subprocess.run(["schtasks", "/Query", "/TN", name, "/XML"], capture_output=True,
-                       text=True, creationflags=NO_WINDOW)
-    return r.stdout if r.returncode == 0 else None
+    r = _schtasks(["/Query", "/TN", name, "/XML"], text=True)
+    return r.stdout if r is not None and r.returncode == 0 else None
 
 
 def openrgb_task() -> str:
@@ -480,8 +505,8 @@ def run_openrgb_task(port: int | None = None) -> bool:
     reaches it without anything to install."""
     name = openrgb_task()
     if port is None:
-        r = subprocess.run(["schtasks", "/Run", "/TN", name], capture_output=True, creationflags=NO_WINDOW)
-        return r.returncode == 0
+        r = _schtasks(["/Run", "/TN", name])
+        return r is not None and r.returncode == 0
     folder, _, leaf = name.rpartition("\\")
     script = ("$ErrorActionPreference='Stop';$s=New-Object -ComObject Schedule.Service;$s.Connect();"
               f"[void]$s.GetFolder('\\{folder}').GetTask('{leaf}').Run('{int(port)}')")
@@ -494,8 +519,8 @@ def run_openrgb_task(port: int | None = None) -> bool:
 
 
 def end_openrgb_task() -> bool:
-    r = subprocess.run(["schtasks", "/End", "/TN", openrgb_task()], capture_output=True, creationflags=NO_WINDOW)
-    return r.returncode == 0
+    r = _schtasks(["/End", "/TN", openrgb_task()])
+    return r is not None and r.returncode == 0
 
 
 # ---- shutdown, lock, screen off, sleep -------------------------------------------------------
@@ -711,7 +736,7 @@ def _own_window() -> int:
     """The handle of this program's main window (titled like the app), 0 if there is none yet."""
     user32 = ctypes.WinDLL("user32")
     user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
-    user32.GetWindowTextW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
+    user32.InternalGetWindowText.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
     found: list[int] = []
 
     @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
@@ -720,13 +745,41 @@ def _own_window() -> int:
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         if pid.value == os.getpid():
             title = ctypes.create_unicode_buffer(256)
-            user32.GetWindowTextW(hwnd, title, 256)
+            # (InternalGetWindowText reads the title as it is; GetWindowText would send WM_GETTEXT and wait
+            # for the window's thread, which may be busy or stuck)
+            user32.InternalGetWindowText(hwnd, title, 256)
             if title.value == APP_NAME:
                 found.append(hwnd)
         return True
 
     user32.EnumWindows(each, 0)
     return found[0] if found else 0
+
+
+HWND_TOPMOST, HWND_NOTOPMOST = -1, -2
+SWP_NOSIZE, SWP_NOMOVE, SWP_SHOWWINDOW, SWP_ASYNCWINDOWPOS = 0x1, 0x2, 0x40, 0x4000
+
+
+def bring_to_front() -> bool:
+    """Raise the app's window above the others: a brief topmost flip (Windows may refuse to activate a background
+    program's window) and the foreground. Plain Win32 calls, asked asynchronously of the window's thread: they never
+    wait for it, and never while holding Python's lock (pywebview's `on_top` did both, and froze the whole app).
+    Never raises."""
+    try:
+        hwnd = _own_window()
+        if not hwnd:
+            return False
+        user32 = ctypes.WinDLL("user32")
+        user32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.UINT]
+        user32.SetForegroundWindow.argtypes = [wt.HWND]
+        flags = SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS
+        user32.SetWindowPos(hwnd, wt.HWND(HWND_TOPMOST), 0, 0, 0, 0, flags)
+        user32.SetWindowPos(hwnd, wt.HWND(HWND_NOTOPMOST), 0, 0, 0, 0, flags)
+        user32.SetForegroundWindow(hwnd)
+        return True
+    except Exception as e:
+        log.debug("Could not bring the window to the front: %s", e)
+        return False
 
 
 def set_frame_theme(theme: str) -> bool:

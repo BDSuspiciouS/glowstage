@@ -221,6 +221,7 @@ class Config:
         self.path = path
         self.lock = threading.RLock()
         self._timer: threading.Timer | None = None
+        self._save_failures = 0     # saves that failed in a row (the wait before the next try grows)
         self.watchers: list = []   # called (no arguments) at every change that is saved: parts that sleep until a setting may have changed (automations.py)
         self.recovered = ""     # the day of the copy brought back for a config.json that couldn't be read
         self.closed = False     # replaced by a copy or a file: saves nothing more until the restart
@@ -331,11 +332,15 @@ class Config:
                 return
             try:
                 self._write(self.text())
-            except OSError as e:
-                # (the file held for a moment, by a virus scanner or a backup program: try again shortly,
-                # rather than keep nothing until some later change asks for a save)
-                log.warning("Settings couldn't be saved (%s); trying again in a moment", e)
-                self._timer = threading.Timer(5.0, self.save_now)
+                self._save_failures = 0
+            except Exception as e:
+                # (the file held for a moment, by a virus scanner or a backup program, or the text couldn't be made:
+                # try again shortly, rather than keep nothing until some later change asks for a save; a little
+                # longer each time, so a save that keeps failing doesn't spin)
+                self._save_failures += 1
+                wait = min(5.0 * 2 ** (self._save_failures - 1), 60.0)
+                log.warning("Settings couldn't be saved (%s); trying again in %d seconds", e, wait)
+                self._timer = threading.Timer(wait, self.save_now)
                 self._timer.daemon = True
                 self._timer.start()
 

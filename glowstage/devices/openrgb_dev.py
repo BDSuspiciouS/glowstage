@@ -116,9 +116,13 @@ def pick_port(home: int, state=port_state) -> int:
 
 
 def openrgb_running() -> bool:
-    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq OpenRGB.exe", "/NH", "/FO", "CSV"],
-                         capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW).stdout
-    return "openrgb.exe" in out.lower()
+    try:
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq OpenRGB.exe", "/NH", "/FO", "CSV"],
+                             capture_output=True, text=True, timeout=10,
+                             creationflags=subprocess.CREATE_NO_WINDOW).stdout
+    except subprocess.TimeoutExpired:
+        return False        # (tasklist doesn't answer: "don't know" counts as not running, and the thread goes on)
+    return "openrgb.exe" in (out or "").lower()
 
 
 def pawnio_installed() -> bool:
@@ -359,6 +363,9 @@ class OpenRGBProvider:
         self.message = ""
         self.launched = False
         self.launched_elevated = False
+        self._tries = 0                     # launches since the last connection (the back-off below)
+        self._retry_at = 0.0                # when to start OpenRGB again if it still isn't connected (monotonic; 0 = never)
+        self._prompted = False              # the last start needed a Windows prompt (then it isn't tried again by itself)
         self.port_note = ""                 # why OpenRGB uses another port than its own, when it does
         self._found: tuple[float, tuple, Path | None, bool] = (-1e9, (), None, False)   # (when, what it depended on, exe, bundled)
         self._finding = threading.Lock()
@@ -440,6 +447,7 @@ class OpenRGBProvider:
         args = self._args(exe, port)
         if self._services_copy(exe) and servicelink.available():
             elevated = True         # (the service's OpenRGB only ever runs through the service, as SYSTEM)
+        self._prompted = False
         if elevated:
             self._launch_elevated(exe, args, port)
         else:
@@ -448,8 +456,25 @@ class OpenRGBProvider:
                 creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
             )
         self.launched, self.launched_elevated = True, elevated
+        if not getattr(self, "_prompted", False):
+            # (an OpenRGB that started and went before we connected is started again later, but only the ways
+            # that need no Windows prompt: the service, the scheduled task, a plain start. A prompt every few
+            # minutes for an OpenRGB that keeps stopping would be worse than the lights staying off.)
+            self._plan_retry(45)
         self.status, self.message = "launching", "Starting OpenRGB and detecting devices..."
         self._wake.set()
+
+    RETRY_AFTER = (30, 60, 120, 300)        # seconds between launches that don't end in a connection; then every 5 minutes
+
+    def _plan_retry(self, after: float = 0.0) -> None:
+        """OpenRGB didn't start, or started and went again before we connected: try once more later, a bit
+        slower each time. (Not for a UAC prompt that was cancelled: that one sets launched and no time.)"""
+        wait = self.RETRY_AFTER[min(self._tries, len(self.RETRY_AFTER) - 1)]
+        self._tries += 1
+        self._retry_at = time.monotonic() + after + wait
+
+    def _retry_due(self) -> bool:
+        return bool(self._retry_at) and time.monotonic() >= self._retry_at
 
     def _choose_port(self) -> None:
         """Right before OpenRGB starts: can it open its port? After a restart Windows may keep a
@@ -530,6 +555,7 @@ class OpenRGBProvider:
         """A Windows prompt is about to open, and this thread waits until it is answered: maybe for
         hours, when it opened while nobody looked (a prompt from a program in the background waits
         behind a blinking shield on the taskbar). Say so, or the PC's lights just seem gone."""
+        self._prompted = True       # (a start that needed a prompt is never tried again by itself: launch)
         self.status, self.message = "asking", ASKING
         self.on_change()
 
@@ -550,8 +576,11 @@ class OpenRGBProvider:
                 dev.online = False
         if servicelink.available():
             servicelink.openrgb_stop()      # (the service started it as SYSTEM: a normal taskkill can't end that one)
-        subprocess.run(["taskkill", "/IM", "OpenRGB.exe", "/F"], capture_output=True,
-                       creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            subprocess.run(["taskkill", "/IM", "OpenRGB.exe", "/F"], capture_output=True, timeout=10,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+        except subprocess.TimeoutExpired:
+            log.warning("OpenRGB: taskkill didn't answer in time")
         if openrgb_running() and winutil.openrgb_task_command() is not None:
             winutil.end_openrgb_task()  # started through our task: stopping it needs no prompt
             for _ in range(20):
@@ -615,12 +644,16 @@ class OpenRGBProvider:
                 if self.client is None:
                     if self._try_connect():
                         launch_deadline = 0.0
-                    elif self.settings.get("auto_launch", True) and not self.launched and self.exe_path():
+                    elif (self.settings.get("auto_launch", True) and (not self.launched or self._retry_due())
+                          and self.exe_path()):
+                        self._retry_at = 0.0
                         try:
                             self.launch(bool(self.settings.get("elevated")))
                         except Exception as e:
                             self.status, self.message = "error", str(e)
                             self.launched = True  # don't retry a cancelled UAC prompt in a loop
+                            if not isinstance(e, PermissionError):
+                                self._plan_retry()      # (the service couldn't start it yet, say: later, slower each time)
                         launch_deadline = time.monotonic() + 45
                     elif not launch_deadline or time.monotonic() > launch_deadline:
                         if self.status != "error":
@@ -655,6 +688,7 @@ class OpenRGBProvider:
         with self.lock:
             self.client = client
             self._sync_devices()
+        self._tries, self._retry_at = 0, 0.0
         self.status = "connected"
         self.message = f"Connected · {len(self.devices)} devices" if self.devices else "Connected · detecting devices..."
         self.on_change()

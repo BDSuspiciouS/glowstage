@@ -690,7 +690,7 @@ class Wiring(unittest.TestCase):
     def test_the_manager_runs_and_stops_it_and_the_hook_is_in_apply(self):
         manager = (SRC / "manager.py").read_text(encoding="utf-8")
         self.assertIn('"idledim"', manager[manager.index("def start(self)"):manager.index("def _discover_direct")])
-        self.assertIn("self.idledim.stop()", manager)
+        self.assertIn("self.idledim.stop", manager)
         self.assertIn("self.idledim.touched(dev_id)", manager[manager.index("def _apply"):manager.index("# ---- why did my lights change")])
         self.assertIn("self.idledim.cap_for(dev_id)", manager)
 

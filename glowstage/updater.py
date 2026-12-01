@@ -22,6 +22,7 @@ background as soon as a new version is known, and step 3 waits for a moment that
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import logging
 import os
@@ -56,14 +57,30 @@ def _version(text: str) -> tuple[int, ...]:
     return tuple(int(n) for n in re.findall(r"\d+", text)[:3]) or (0,)
 
 
+WRITABLE_CACHE = 60.0       # seconds the answer for a folder is kept (the page asks about every second)
+_writable_seen: dict[str, tuple[float, bool]] = {}
+_writable_lock = threading.Lock()
+_probe_count = itertools.count()
+
+
 def _writable(folder: Path) -> bool:
-    probe = folder / ".glowstage-write-test"
+    key = os.path.normcase(str(folder))
+    now = time.monotonic()
+    with _writable_lock:
+        seen = _writable_seen.get(key)
+        if seen and now - seen[0] < WRITABLE_CACHE:
+            return seen[1]
+    # (a name of its own per call: two probes at once must not delete each other's file)
+    probe = folder / f".glowstage-write-test-{os.getpid()}-{threading.get_ident()}-{next(_probe_count)}"
     try:
         probe.write_bytes(b"")
         probe.unlink()
-        return True
+        ok = True
     except OSError:
-        return False
+        ok = False
+    with _writable_lock:
+        _writable_seen[key] = (now, ok)
+    return ok
 
 
 def via_service() -> bool:

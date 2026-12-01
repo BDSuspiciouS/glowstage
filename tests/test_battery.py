@@ -1140,7 +1140,7 @@ class Wiring(unittest.TestCase):
     def test_the_manager_runs_and_stops_it_and_asks_it_for_the_ceiling(self):
         manager = (SRC / "manager.py").read_text(encoding="utf-8")
         self.assertIn('"battery"', manager[manager.index("def start(self)"):manager.index("def _discover_direct")])
-        self.assertIn("self.battery.stop()", manager)
+        self.assertIn("self.battery.stop", manager[manager.index("    def stop(self)"):])     # (in stop()'s list of parts, each stopped on its own)
         self.assertIn("self.battery.cap_for(dev_id)", manager)
         self.assertIn("self.battery.fit(dev)", manager)
         self.assertIn("self.battery.repaint(dev.id)", manager)

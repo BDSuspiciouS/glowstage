@@ -42,6 +42,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.request
 import zipfile
 from collections import deque
@@ -69,6 +70,7 @@ MAX_REQUEST = 64 * 1024         # bytes in one request line
 READ_TIMEOUT = 5.0              # seconds a client has to send its request (and to take the answer)
 MAX_CLIENTS = 8                 # connections handled at once; more are told to try again
 PIPE_BUFFER = 64 * 1024
+PIPE_RETRY = 30.0               # seconds between tries at making the pipe when its name is taken
 MAX_ZIP = 300_000_000           # an update zip is some tens of MB: more than this is not one
 MAX_PATH_TEXT = 1024
 THEN = {"minimized": ["--minimized"], "window": [], "closed": ["--stay-closed"]}
@@ -635,25 +637,43 @@ class PipeServer:
     """Accepts clients on the pipe and hands each to a thread of its own (a few at most)."""
 
     def __init__(self, name: str, answer: Callable[[bytes, Client], bytes], *, win=winsvc, sddl: str = PIPE_SDDL,
-                 read_timeout: float = READ_TIMEOUT, max_clients: int = MAX_CLIENTS, connect_wait: float = float("inf")):
+                 read_timeout: float = READ_TIMEOUT, max_clients: int = MAX_CLIENTS, connect_wait: float = float("inf"),
+                 retry_every: float = PIPE_RETRY, error_wait: float = 1.0):
         self.name, self.answer, self.win, self.sddl = name, answer, win, sddl
         self.read_timeout = read_timeout
+        self.retry_every, self.error_wait = retry_every, error_wait     # (seconds: between tries at the first instance; after a problem in the loop)
         self.connect_wait = connect_wait        # (how long one wait for a client lasts before it starts again: the tests shorten it)
         self._slots = threading.BoundedSemaphore(max_clients)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
     def start(self) -> bool:
-        """Make the pipe and start accepting. False (and the service goes on without it) when the name is already taken."""
+        """Make the pipe and start accepting. False when the name is taken for now (an older process may hold it a
+        moment after a fast stop and start): the service goes on and tries again in the background."""
         try:
             first = self._instance(True)
         except OSError as e:
             log.error("THE PIPE %s COULD NOT BE CREATED (%s). Another program may already be using that name; the "
-                      "service keeps running without it, so Glowstage can't ask it for anything.", self.name, e)
+                      "service keeps running and tries again every %g seconds, so Glowstage can't ask it for "
+                      "anything until that works.", self.name, e, self.retry_every)
+            self._thread = threading.Thread(target=self._retry_first, name="pipe-retry", daemon=True)
+            self._thread.start()
             return False
         self._thread = threading.Thread(target=self._serve, args=(first,), name="pipe", daemon=True)
         self._thread.start()
         return True
+
+    def _retry_first(self) -> None:
+        """Try the first instance again until it works (quietly after the first failure) or the service stops."""
+        while not self._stop.wait(self.retry_every):
+            try:
+                first = self._instance(True)
+            except Exception as e:
+                log.debug("The pipe %s still can't be created (%s)", self.name, e)
+                continue
+            log.info("The pipe %s is made now", self.name)
+            self._serve(first)
+            return
 
     def stop(self) -> None:
         self._stop.set()
@@ -666,41 +686,76 @@ class PipeServer:
 
     def _serve(self, end) -> None:
         while not self._stop.is_set():
+            connected = None
             try:
-                if not end.connect(self._stop, self.connect_wait):
+                try:
+                    came = end.connect(self._stop, self.connect_wait)
+                except OSError as e:
+                    log.warning("The pipe stopped waiting for a client (%s)", e)
+                    end.close()
+                    end = self._next()
+                    if end is None:
+                        return
+                    continue
+                if not came:
                     if self._stop.is_set():
                         end.close()
                         return
                     # No client came in that time. That is no reason to stop: before 0.9.14 a wait gave up
                     # after an hour and the pipe was gone until the service restarted ("can't be reached").
                     continue
-            except OSError as e:
-                log.warning("The pipe stopped waiting for a client (%s)", e)
-                end.close()
+                connected, end = end, None
+                end = self._next()      # (the next one waits before this one is handled: no gap for a client)
+                handed, connected = connected, None
+                self._dispatch(handed)
+                if end is None:
+                    return
+            except Exception:
+                # Whatever it was, the pipe goes on (a thread that ends here is a service nobody can reach).
+                log.exception("The pipe's loop ran into a problem; it goes on with a new instance")
+                self._close_quietly(connected)
+                self._close_quietly(end)
+                end = None
+                self._stop.wait(self.error_wait)
                 end = self._next()
                 if end is None:
                     return
-                continue
-            connected, end = end, self._next()      # (the next one waits before this one is handled: no gap for a client)
-            self._dispatch(connected)
-            if end is None:
-                return
-        end.close()
+        self._close_quietly(end)
+
+    @staticmethod
+    def _close_quietly(end) -> None:
+        if end is not None:
+            try:
+                end.close()
+            except Exception:
+                pass
 
     def _next(self):
         while not self._stop.is_set():
             try:
                 return self._instance(False)
-            except OSError as e:
+            except Exception as e:
                 log.warning("Couldn't make a new pipe instance (%s); trying again", e)
                 self._stop.wait(1.0)
         return None
 
     def _dispatch(self, end) -> None:
-        if not self._slots.acquire(blocking=False):
-            threading.Thread(target=self._turn_away, args=(end,), name="pipe-busy", daemon=True).start()
-            return
-        threading.Thread(target=self._handle, args=(end,), name="pipe-client", daemon=True).start()
+        """Hand a connected client to a thread of its own. When no thread can be started, the client is let go
+        (and its slot given back) instead of ending the pipe."""
+        slot = self._slots.acquire(blocking=False)
+        try:
+            if slot:
+                threading.Thread(target=self._handle, args=(end,), name="pipe-client", daemon=True).start()
+            else:
+                threading.Thread(target=self._turn_away, args=(end,), name="pipe-busy", daemon=True).start()
+        except Exception:
+            log.exception("A client of the pipe couldn't be handed to a thread")
+            if slot:
+                self._slots.release()
+            try:
+                self._finish(end)
+            except Exception:
+                pass
 
     def _turn_away(self, end) -> None:
         try:
@@ -926,14 +981,18 @@ class Host:
         w = self.win
         self.status = w.register_handler(SERVICE_NAME, self.on_control)
         self.status.set(winsvc.SERVICE_START_PENDING, wait_hint_ms=15000)
+        logging_ready = False
         try:
             self.service.prepare()
             self.logging_setup(self.service.service_dir)
+            logging_ready = True
             log.info("Glowstage Service %s starting (%s)", VERSION, self.service.install_dir)
             self.service.start()
         except Exception:
             try:
                 log.exception("Glowstage Service couldn't start")
+                if not logging_ready:     # (no service log yet: the reason goes to a file next to the service's folder)
+                    write_start_failure(self.service.service_dir, traceback.format_exc())
             finally:
                 self.exit_code = 1
                 self.status.set(winsvc.SERVICE_STOPPED, exit_code=1)
@@ -950,8 +1009,37 @@ class Host:
         self.status.set(winsvc.SERVICE_STOPPED)
 
 
+def write_start_failure(service_dir, text: str, now=time.time) -> None:
+    """The service couldn't prepare its folder or its log, so there is no service.log: write why next to the folder
+    (ProgramData\\Glowstage\\service-start.log). A link in that place is never followed (a user may have made
+    the folder, which is one reason the start can fail); the file is cut short when it grows."""
+    try:
+        folder = Path(service_dir).parent
+        target = folder / "service-start.log"
+        folder.mkdir(parents=True, exist_ok=True)
+        for p in (folder, target):
+            if os.path.lexists(p) and (p.is_symlink() or p.is_junction()):
+                return
+        mode = "a"
+        if target.exists() and target.stat().st_size > 100_000:
+            mode = "w"
+        with open(target, mode, encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now()))} Glowstage Service couldn't start\n{text}\n")
+    except Exception:
+        pass
+
+
+def _log_thread_exception(args) -> None:
+    """A thread ended on an exception nobody caught: the service has no console (sys.stderr is None), so the log gets it."""
+    if args.exc_type is SystemExit:
+        return
+    name = args.thread.name if args.thread else "?"
+    log.error("The thread %s ended on an exception", name, exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
+
+
 def main(win=winsvc) -> int:
     """`Glowstage.exe --service`: hand the process to Windows' service manager. Returns the exit code of the process."""
+    threading.excepthook = _log_thread_exception
     host = Host(Service(win=win), win)
     code = win.run_dispatcher(SERVICE_NAME, host.service_main)
     if code == winsvc.ERROR_FAILED_SERVICE_CONTROLLER_CONNECT:

@@ -398,37 +398,52 @@ class RazerChroma:
             light.close()
 
     def _run(self) -> None:
+        failures = 0
         while not self._stop.is_set():
-            self._wake.clear()
-            on = bool(self.settings.get("on"))
-            if not on:
-                self._end_session()
-                changed = self._sync()
-                self._set("off")
-                if changed:
-                    self.on_change()
-                self._wake.wait()                 # nothing to do until it's switched on
-                continue
-            changed = self._sync()
-            wait = self._heartbeat
-            with self._lock:
-                if self._stop.is_set():
+            try:
+                if not self._round():
                     break
-                try:
-                    if self._uri is None:
-                        self._register()
-                        self._set("connected", online=True)
-                    else:
-                        self.call("PUT", "/heartbeat")
-                        self._retry_refused()
-                except Exception as e:   # (ChromaError, or a reply or address that isn't what it should be)
-                    self._uri = None
-                    log.info("Razer: %s", e)
-                    self._set("waiting", "Razer Synapse isn't running")
-                    wait = self._retry
-                else:
-                    if changed:
-                        self._set("connected", online=True)
+                failures = 0
+            except Exception:
+                # (anything unexpected, in the session, the sync or the manager's callback: never the end of this
+                # thread, or Synapse drops the session and the Razer lights stay dead until a restart)
+                failures += 1
+                log.exception("Razer: a round failed")
+                self._wake.wait(min(60.0, self._retry * 2 ** (failures - 1)))
+
+    def _round(self) -> bool:
+        """One pass of the loop; False when it is time to end."""
+        self._wake.clear()
+        on = bool(self.settings.get("on"))
+        if not on:
+            self._end_session()
+            changed = self._sync()
+            self._set("off")
             if changed:
                 self.on_change()
-            self._wake.wait(wait)
+            self._wake.wait()                 # nothing to do until it's switched on
+            return True
+        changed = self._sync()
+        wait = self._heartbeat
+        with self._lock:
+            if self._stop.is_set():
+                return False
+            try:
+                if self._uri is None:
+                    self._register()
+                    self._set("connected", online=True)
+                else:
+                    self.call("PUT", "/heartbeat")
+                    self._retry_refused()
+            except Exception as e:   # (ChromaError, or a reply or address that isn't what it should be)
+                self._uri = None
+                log.info("Razer: %s", e)
+                self._set("waiting", "Razer Synapse isn't running")
+                wait = self._retry
+            else:
+                if changed:
+                    self._set("connected", online=True)
+        if changed:
+            self.on_change()
+        self._wake.wait(wait)
+        return True

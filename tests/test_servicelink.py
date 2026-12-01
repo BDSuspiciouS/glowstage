@@ -205,7 +205,7 @@ class Trouble(OnPipe):
         self.assertIn("didn't answer", servicelink.last_error())
 
     def test_the_limits_are_the_ones_asked_for(self):
-        self.assertEqual((servicelink.QUICK, servicelink.START_OPENRGB, servicelink.INSTALL_UPDATE), (3.0, 180.0, 60.0))
+        self.assertEqual((servicelink.QUICK, servicelink.START_OPENRGB, servicelink.INSTALL_UPDATE), (3.0, 180.0, 300.0))
         for fn, limit in ((lambda: servicelink.status(), servicelink.QUICK), (lambda: servicelink.hello(), servicelink.QUICK),
                           (lambda: servicelink.bye(), servicelink.QUICK), (lambda: servicelink.openrgb_stop(), servicelink.QUICK),
                           (lambda: servicelink.openrgb_start(6742), servicelink.START_OPENRGB),

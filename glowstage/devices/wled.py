@@ -12,6 +12,7 @@ lights" on (Setup, Lights) every segment is a light of its own: see WledHub furt
 
 from __future__ import annotations
 
+import logging
 import socket
 import threading
 import time
@@ -23,6 +24,8 @@ from . import registry
 from .base import Device
 from .hub import Hub
 from .net import http_json, parse_address, url_host
+
+log = logging.getLogger(__name__)
 
 DNRGB = 4
 REALTIME_TIMEOUT_S = 255   # 255 = stay in realtime mode until told otherwise
@@ -265,6 +268,7 @@ class WledLink:
         self.heartbeat = HEARTBEAT
         self.interval = 1 / WledDevice.max_fps      # (the least time between two frames on the wire)
         self.keepalive = KEEPALIVE
+        self.error_wait = 1.0           # (the pause after a frame that failed in some other way than a full buffer)
         self.total = 0                  # LEDs on the controller
         self.version = ""
         self.reported_name = ""
@@ -410,25 +414,43 @@ class WledLink:
         return bool(self.streamers)
 
     def _send_loop(self, stop: threading.Event) -> None:
-        while not stop.is_set():
+        try:
+            while not stop.is_set():
+                try:
+                    if not self._send_round(stop):
+                        return
+                except Exception:
+                    # (anything but a full send buffer: this thread is the only one that sends, and begin() starts
+                    # no second one while _sender is set, so it carries on instead of ending)
+                    log.exception("WLED %s: sending a frame failed", self.hub.host)
+                    stop.wait(self.error_wait)
+        finally:
             with self.cv:
-                if not self._dirty:
-                    self.cv.wait(self.keepalive)
-                if stop.is_set():
-                    return
-                for i in [i for i in self.streamers if not getattr(self.hub.devices.get(i), "online", False)]:
-                    self.streamers.discard(i)      # (a segment that went offline streams no more)
-                if not self.streamers:
-                    if self._stop is stop:
-                        self._sender = None
-                    stop.set()          # (and the check on the controller ends with it: nothing is streamed any more)
-                    return
-                frame, self._dirty = list(self.frame), False
-            try:
-                self._send(frame)
-            except OSError:
-                pass                                # (a send buffer that was full for a moment: the next frame follows)
-            stop.wait(self.interval)
+                if self._stop is stop:
+                    self._sender = None     # (whatever ended this thread: begin() may start a new one)
+                    stop.set()
+
+    def _send_round(self, stop: threading.Event) -> bool:
+        """One frame (or the wait for one); False when the sender is done."""
+        with self.cv:
+            if not self._dirty:
+                self.cv.wait(self.keepalive)
+            if stop.is_set():
+                return False
+            for i in [i for i in self.streamers if not getattr(self.hub.devices.get(i), "online", False)]:
+                self.streamers.discard(i)      # (a segment that went offline streams no more)
+            if not self.streamers:
+                if self._stop is stop:
+                    self._sender = None
+                stop.set()          # (and the check on the controller ends with it: nothing is streamed any more)
+                return False
+            frame, self._dirty = list(self.frame), False
+        try:
+            self._send(frame)
+        except OSError:
+            pass                                # (a send buffer that was full for a moment: the next frame follows)
+        stop.wait(self.interval)
+        return True
 
     def _send(self, colors: list[RGB]) -> None:
         for start in range(0, len(colors), LEDS_PER_PACKET):

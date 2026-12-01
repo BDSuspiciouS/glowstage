@@ -70,7 +70,8 @@ class EffectEngine:
         self._heard: collections.deque[tuple[float, dict]] = collections.deque(maxlen=40)  # for the sync delay
         self._stop = threading.Event()
         self._kick = threading.Event()     # a light may have started a look: stop sleeping (poke())
-        self._thread = threading.Thread(target=self._run, name="effects", daemon=True)
+        self._thread = threading.Thread(target=self._run, args=(self._stop,), name="effects", daemon=True)   # (its own stop event: restart() gives the next thread a new one)
+        self._frame_error = ("", float("-inf"))     # the last frame error that was logged, and when (logged again only when it differs, or now and then)
 
     def start(self) -> None:
         self._thread.start()
@@ -89,8 +90,11 @@ class EffectEngine:
         """Run again after stop(): a Windows shutdown that was called off."""
         if self._thread.is_alive() and not self._stop.is_set():
             return
+        self._kick.set()
+        if self._thread.is_alive() and self._thread is not threading.current_thread():
+            self._thread.join(2.0)      # (the old thread ends first: two threads would draw every frame twice)
         self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._run, name="effects", daemon=True)
+        self._thread = threading.Thread(target=self._run, args=(self._stop,), name="effects", daemon=True)
         self._thread.start()
 
     def live(self, samples: int = 24) -> dict[str, list[str]]:
@@ -122,18 +126,19 @@ class EffectEngine:
             self._heard.popleft()
         return self._heard[0][1]
 
-    def _run(self) -> None:
+    def _run(self, stop: threading.Event | None = None) -> None:
+        stop = self._stop if stop is None else stop
         # Paced with time.sleep, which is exact to ~0.1 ms; Event.wait rounds to Windows' 15.6 ms
         # timer ticks, which made frames come unevenly and movement stutter.
         next_at = time.monotonic()
-        while not self._stop.is_set():
+        while not stop.is_set():
             start = time.monotonic()
             self._kick.clear()      # (before the frame: a poke that comes during it still counts)
             drew = True
             try:
                 drew = self._frame(start) is not False
-            except Exception:
-                log.exception("effect frame failed")
+            except Exception as e:
+                self._log_frame_error(e)
             if not drew:
                 # No light shows a look (the usual state: plain colors): nothing to draw thirty times a
                 # second. Sleep until something may have changed, and start a fresh schedule then.
@@ -146,6 +151,15 @@ class EffectEngine:
                 next_at = now
             time.sleep(max(0.0, next_at - now))
         self.album.release()      # (stopped: a frame that was in progress may have started the media reader again)
+
+    def _log_frame_error(self, exc: Exception) -> None:
+        """A frame failed: said once per kind of error, and again every 5 minutes while it keeps happening (a frame is 30 a second)."""
+        text = f"{type(exc).__name__}: {exc}"
+        now = time.monotonic()
+        last, at = self._frame_error
+        if text != last or now - at > 300:
+            log.exception("effect frame failed")
+            self._frame_error = (text, now)
 
     def _frame(self, now: float) -> bool:
         """Draws one frame. False when no light shows a look (the engine may sleep, see _run)."""

@@ -109,7 +109,7 @@ class TrayNames(unittest.TestCase):
             m = DeviceManager(Config(Path(tmp.name) / "config.json"))
             m.config["presets"].append({"name": "Rock & Roll", "all": {"mode": "color", "color": "#ff0000"}})
             tray = Tray.__new__(Tray)
-            tray.app = SimpleNamespace(manager=m, config=m.config, show_window=lambda: None)
+            tray.app = SimpleNamespace(manager=m, config=m.config, show_window=lambda: None, show_window_soon=lambda: None)
             items = list(tray._items())
             presets = next(i for i in items if str(i.text) == "Presets")
             names = [str(i.text) for i in presets.submenu.items]

@@ -31,6 +31,7 @@ import contextlib
 import ctypes
 import ctypes.wintypes as wt
 import logging
+import queue
 import threading
 
 log = logging.getLogger(__name__)
@@ -212,6 +213,9 @@ class Hotkeys:
         self._synced = threading.Event()
         self._next_id = 1
         self._deadman: threading.Timer | None = None
+        self._presses: queue.Queue | None = None    # key presses waiting for the worker (the message loop never runs an action itself)
+        self._worker: threading.Thread | None = None
+        self._worker_lock = threading.Lock()
 
     # ---- what the keys are ----------------------------------------------------------------
 
@@ -391,6 +395,7 @@ class Hotkeys:
             elif not on and self._thread is not None:
                 ctypes.windll.user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
                 self._thread.join(2.0)
+                self._stop_worker()
                 self._thread, self.failed, self.taken, self._applied = None, [], {}, None
 
     def _run(self, ready: threading.Event) -> None:
@@ -409,7 +414,7 @@ class Hotkeys:
                 if msg.message == WM_HOTKEY:
                     spec = self._registered.get(msg.wParam)
                     if spec:
-                        self._pressed(spec[0])
+                        self._hand_over(spec[0])
                 elif msg.message == WM_SYNC:
                     try:
                         self._sync_now()
@@ -425,6 +430,32 @@ class Hotkeys:
 
     # (the first version named its keys by their last key: "L", "Up", "2")
     _OLD_NAMES = {"L": "lights", "S": "show", "Up": "brighter", "Down": "darker", "N": "sleep", "Z": "undo"}
+
+    def _hand_over(self, action: str) -> None:
+        """A key was pressed: queue it for the worker, so a slow or stuck action never holds up the message loop
+        (which has to go on receiving keys and registering them). One worker, so presses run in the order they came."""
+        with self._worker_lock:
+            if self._worker is None or not self._worker.is_alive():
+                self._presses = queue.Queue()
+                self._worker = threading.Thread(target=self._work, args=(self._presses,), name="hotkey-actions", daemon=True)
+                self._worker.start()
+            self._presses.put(action)
+
+    def _work(self, presses: queue.Queue) -> None:
+        while True:
+            action = presses.get()
+            if action is None:
+                return
+            try:
+                self._pressed(action)
+            except Exception:
+                log.exception("Hotkey %s failed", action)
+
+    def _stop_worker(self) -> None:
+        with self._worker_lock:
+            if self._worker is not None and self._presses is not None:
+                self._presses.put(None)         # (what is queued before this still runs; a stuck action isn't waited for)
+            self._worker = None
 
     def _pressed(self, action: str) -> None:
         cause = getattr(self.manager, "cause", None)

@@ -275,7 +275,7 @@ class Tray:
     def _items(self):
         """A short menu: what runs now (each with its Stop) on top, the everyday things, then "More" for the rest."""
         m = self.app.manager
-        yield self._item(f"Open {APP_NAME}", lambda: self.app.show_window(), default=True)
+        yield self._item(f"Open {APP_NAME}", lambda: self.app.show_window_soon(), default=True)
         if m.countdown.ringing:
             yield self._item("Done", lambda: m.countdown.done())
         if m.show_running():
@@ -402,7 +402,7 @@ class Tray:
         yield self._item("I'm free", lambda: self._say_free(), enabled=has)
         if not busy.wanted():
             yield Menu.SEPARATOR
-            yield self._item("Choose a light in Setup, Automatic", lambda: self.app.show_window())
+            yield self._item("Choose a light in Setup, Automatic", lambda: self.app.show_window_soon())
 
     def _busy_action(self, minutes):
         def start():

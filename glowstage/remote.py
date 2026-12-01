@@ -166,6 +166,9 @@ def page_policy(html: bytes) -> str:
             "base-uri 'none'; form-action 'none'")
 
 
+LAN_IP_CACHE = 30.0      # seconds a Remote keeps the answer of lan_ip()
+
+
 def lan_ip() -> str:
     """This PC's address on the home network ("" when there's none)."""
     try:
@@ -189,6 +192,7 @@ class Remote:
         self._server: ThreadingHTTPServer | None = None
         self.error = ""
         self._qr: tuple[str, str] = ("", "")       # (url, svg)
+        self._ip: tuple[float, str] | None = None  # (when lan_ip() was last asked, and what it said)
 
     @property
     def settings(self) -> dict:
@@ -213,6 +217,7 @@ class Remote:
         self.config.save_soon()
         self.stop()
         self.error = ""
+        self._ip = None             # (switched on again: look at the network afresh)
         if on:
             self._listen()
         self.on_change()
@@ -223,9 +228,18 @@ class Remote:
         self.config.save_soon()
         self.on_change()
 
+    def _lan_ip(self) -> str:
+        """lan_ip(), asked at most every 30 s (with no route it can take seconds, and this is asked about every second)."""
+        now = time.monotonic()
+        if self._ip is None or now - self._ip[0] >= LAN_IP_CACHE:
+            self._ip = (now, lan_ip())
+        return self._ip[1]
+
     def url(self) -> str:
-        ip = lan_ip() if self.host == "0.0.0.0" else self.host
-        if not (self._server and ip):
+        if not self._server:        # (the phone remote is off: nothing to look up)
+            return ""
+        ip = self._lan_ip() if self.host == "0.0.0.0" else self.host
+        if not ip:
             return ""
         return f"http://{ip}:{self._server.server_address[1]}/?k={self.settings['token']}"
 

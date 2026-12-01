@@ -441,7 +441,7 @@ class CommandBox:
                 if not old:
                     continue                # (held for a moment, by a virus scanner say: the next round reads it)
                 log.warning("Dropped a command file that couldn't be read: %s", path.name)
-            except ValueError:
+            except (ValueError, RecursionError, MemoryError):     # (a huge or deeply nested file is not a command)
                 log.warning("Dropped a command file that couldn't be read: %s", path.name)
                 old = True
             try:
@@ -452,7 +452,11 @@ class CommandBox:
                 if data is not None:
                     log.info("Dropped an old command: %s", data)
                 continue
-            command = Command.from_dict(data)
+            try:
+                command = Command.from_dict(data)
+            except Exception:
+                log.exception("Dropped a command file that couldn't be understood: %s", path.name)
+                continue
             if not command.is_empty():
                 out.append(command)
         return out
@@ -465,17 +469,23 @@ class CommandBox:
             signalled = True            # (what was already there when we started)
             left = False
             while not self._stop.is_set():
-                if signalled:
-                    for command in self.take():
-                        try:
-                            handler(command)
-                        except Exception:
-                            log.exception("Could not run the command %s", command)
-                    left = any(self.folder.glob("*.json"))
-                # The event says a command came in (at once). A file that couldn't be taken off the folder is
-                # tried again soon; with nothing left the folder is only looked at now and then, in case
-                # a sender ended between putting the file down and setting the event.
-                signalled = winutil.wait_event(handle, RETRY_MS if left else IDLE_MS) or any(self.folder.glob("*.json"))
+                try:
+                    if signalled:
+                        for command in self.take():
+                            try:
+                                handler(command)
+                            except Exception:
+                                log.exception("Could not run the command %s", command)
+                        left = any(self.folder.glob("*.json"))
+                    # The event says a command came in (at once). A file that couldn't be taken off the folder is
+                    # tried again soon; with nothing left the folder is only looked at now and then, in case
+                    # a sender ended between putting the file down and setting the event.
+                    signalled = winutil.wait_event(handle, RETRY_MS if left else IDLE_MS) or any(self.folder.glob("*.json"))
+                except Exception:
+                    # (whatever it was, this thread goes on: one that ends here is a Glowstage that never hears a command again)
+                    log.exception("The command loop ran into a problem; it goes on")
+                    left, signalled = False, True
+                    self._stop.wait(RETRY_MS / 1000)
 
         self._thread = threading.Thread(target=loop, name="commands", daemon=True)
         self._thread.start()

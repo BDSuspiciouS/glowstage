@@ -123,9 +123,10 @@ class DeviceWorker:
     FADE = 0.35        # seconds a change glides over (the device's own `glide` wins: "How lights change")
     QUICK = 0.25       # a change this soon after the last one is part of a drag: no glide
 
-    def __init__(self, device: Device, on_error, on_applied=None):
+    def __init__(self, device: Device, on_error, on_applied=None, hold=None):
         self.device = device
         self.on_error = on_error
+        self.hold = hold                    # () -> True while nothing may be sent (Windows is shutting down and the lights were switched off)
         self.on_applied = on_applied        # called when a state is on the light (the effects engine wakes: a look may have started)
         self._pending: LightState | None = None
         self._instant = False
@@ -146,7 +147,7 @@ class DeviceWorker:
 
     def submit(self, state: LightState, instant: bool = False) -> None:
         with self._cv:
-            if self._stopped:
+            if self._stopped or (self.hold is not None and self.hold()):
                 return                      # (the light is gone, or Windows is shutting down: nothing is sent to it any more)
             now = time.monotonic()
             self._instant = instant or now - self._last_submit < self.QUICK
@@ -318,66 +319,84 @@ class DeviceManager:
         threading.Thread(target=self._scheduler, name="schedule", daemon=True).start()
         threading.Thread(target=self._discover_direct, name="direct-discovery", daemon=True).start()
 
+    DIRECT_RETRIES = (30.0, 120.0, 600.0)     # seconds after the start: a keyboard or card that wasn't ready at first is looked for again
+
     def _discover_direct(self) -> None:
         """Lights OpenRGB can't drive that the app talks to itself: ASRock graphics cards over
-        the card's I2C, and QMK keyboards with SignalRGB's protocol over USB."""
-        for dev in asrock_gpu.discover():
-            dev.controller.on_status = self._changed
-            self._register(dev)
-            self._came_online(dev)
-        for dev in qmk_keyboard.discover():
-            self._register(dev)
-            self._came_online(dev)
-        self._changed()
+        the card's I2C, and QMK keyboards with SignalRGB's protocol over USB. Looked for at the start,
+        and again a few times in the first minutes (a device that wasn't ready then)."""
+        self._discover_direct_once(retry=False)
+        passed = 0.0
+        for at in self.DIRECT_RETRIES:
+            if self._stop.wait(at - passed):
+                return
+            passed = at
+            try:
+                self._discover_direct_once(retry=True)
+            except Exception:
+                log.exception("Looking again for graphics cards and keyboards failed")
+
+    def _discover_direct_once(self, retry: bool) -> None:
+        found = False
+        for kind, discover in (("asrock_gpu", asrock_gpu.discover), ("qmk", qmk_keyboard.discover)):
+            if retry and any(d.kind == kind for d in list(self.devices.values())):
+                continue                # (found before: not opened a second time)
+            for dev in discover():
+                if kind == "asrock_gpu":
+                    dev.controller.on_status = self._changed
+                self._register(dev)
+                self._came_online(dev)
+                found = True
+        if found or not retry:
+            self._changed()
+
+    def _save_bounded(self, seconds: float = 5.0) -> None:
+        """Save the settings, but never wait longer than this for a slow disk (closing must not hang)."""
+        done = threading.Event()
+
+        def save() -> None:
+            try:
+                self.config.save_now()
+            except Exception:
+                log.exception("Closing: saving the settings failed")
+            finally:
+                done.set()
+        threading.Thread(target=save, name="final-save", daemon=True).start()
+        if not done.wait(seconds):
+            log.warning("Closing: the settings are still being saved after %.0f seconds", seconds)
 
     def stop(self) -> None:
         self._stop.set()
+        self._save_bounded()        # (first: whatever a part below does or fails at, what you set is on the disk)
         if self.lights_off_for_shutdown:
             # Windows is shutting down and the lights were switched off for it. Every part below gives its light "its own state
             # again" as it stops (the muted microphone, busy, no internet, rain, a pulse): sent now, that would light the PC's
             # lights again while the PC closes. What's being applied now still finishes; nothing new is sent.
             for worker in list(self.workers.values()):
-                getattr(worker, "stop", lambda: None)()
-        self.locks.stop()
-        self.micmute.stop()
-        self.busy.stop()
-        self.nanotouch.stop()
-        self.netwatch.stop()
-        self.rainwatch.stop()
-        self.airwatch.stop()
-        self.volume.stop()
-        self.timerkeys.stop()
-        self.hotkeyglow.stop()
-        self.gamekeys.stop()
-        self.attention.stop()
-        self.soundalerts.stop()
-        self.automations.stop()
-        self.sleep.stop()
-        self.wake.stop()
-        self.glide.stop()
-        self.cycle.stop()
-        self.focus.stop()
-        self.countdown.stop()
-        self.breathe.stop()
-        self.newyear.stop()
-        self.wallpaper.stop()
-        self.night.stop()
-        self.idledim.stop()
-        self.battery.stop()
-        self.oktowake.stop()
-        self.presence.stop()
-        self.reminders.stop()
-        self.games.stop()
-        self.obs.stop()
-        self.mqtt.stop()
-        self.engine.stop()
-        self.discovery.stop()
-        self.openrgb.stop()
-        self.razer.stop()       # (ends the session: Synapse gets its own effects back)
-        self.steelseries.stop()     # (gives the devices back to GG)
+                try:
+                    getattr(worker, "stop", lambda: None)()
+                except Exception:
+                    log.exception("Closing: a light's worker didn't stop")
+        parts = [self.locks.stop, self.micmute.stop, self.busy.stop, self.nanotouch.stop, self.netwatch.stop, self.rainwatch.stop,
+                 self.airwatch.stop, self.volume.stop, self.timerkeys.stop, self.hotkeyglow.stop, self.gamekeys.stop,
+                 self.attention.stop, self.soundalerts.stop, self.automations.stop, self.sleep.stop, self.wake.stop,
+                 self.glide.stop, self.cycle.stop, self.focus.stop, self.countdown.stop, self.breathe.stop, self.newyear.stop,
+                 self.wallpaper.stop, self.night.stop, self.idledim.stop, self.battery.stop, self.oktowake.stop,
+                 self.presence.stop, self.reminders.stop, self.games.stop, self.obs.stop, self.mqtt.stop, self.engine.stop,
+                 self.discovery.stop, self.openrgb.stop,
+                 self.razer.stop,           # (ends the session: Synapse gets its own effects back)
+                 self.steelseries.stop]     # (gives the devices back to GG)
+        for stop in parts:      # (each in its own try: one that fails mustn't keep the ones after it, the hand-back to Razer and SteelSeries, from running)
+            try:
+                stop()
+            except Exception:
+                log.exception("Closing: %s didn't stop", getattr(stop, "__self__", stop).__class__.__name__)
         for hub in list(self.hubs.values()):
-            hub.close()
-        self.config.save_now()
+            try:
+                hub.close()
+            except Exception:
+                log.exception("Closing: a hub didn't close")
+        self._save_bounded()        # (again: a part that stopped may have changed a setting)
 
     def signal_changed(self) -> None:
         """A signal (busy, internet, rain, the microphone, the battery) changed its state: tell the listeners
@@ -424,7 +443,7 @@ class DeviceManager:
             self.states.setdefault(dev.id, LightState.from_dict(saved))
             worker = self.workers.get(dev.id)
             if worker is None:
-                self.workers[dev.id] = DeviceWorker(dev, self.report_error, self.engine.poke)
+                self.workers[dev.id] = DeviceWorker(dev, self.report_error, self.engine.poke, hold=self._shutting_down)
             else:       # (a light that comes back as a new object, a SteelSeries or Razer one: its worker drives the new one)
                 worker.device = dev
             dev.name = self.config["names"].get(dev.id) or dev.name
@@ -434,6 +453,9 @@ class DeviceManager:
             dev.glide = dev.moment = self.glide_seconds()
             dev.use_white = self.use_white()
             dev.overlay = self.overlay
+
+    def _shutting_down(self) -> bool:
+        return self.lights_off_for_shutdown
 
     def overlay(self, dev: Device, level: int) -> dict[int, RGB] | None:
         """The pixels to light on top of a look: the game keys while you play (gamekeys.py), over them the locks
@@ -647,20 +669,31 @@ class DeviceManager:
             self._connect_async(target)
 
     def _monitor(self) -> None:
+        last_error, last_logged = "", float("-inf")
         while not self._stop.wait(15):
-            self.drops.look()       # (a long gap since the last look: the PC slept, so what dropped meanwhile isn't counted)
-            for hub in list(self.hubs.values()):
-                if not hub.online and hub.paired:
-                    self._connect_hub_async(hub)
-                elif hub.online:
-                    try:
-                        hub.poll()      # (a hub whose lights can change on the device looks now and then: WLED segments)
-                    except Exception:
-                        log.exception("Looking at %s failed", hub.id)
-            for dev in list(self.devices.values()):
-                # Retried while offline: network lights, and a keyboard that was re-plugged.
-                if (is_network(dev) or dev.kind == "qmk") and not dev.online and getattr(dev, "paired", True):
-                    self._connect_async(dev)
+            try:
+                self._monitor_once()
+            except Exception as e:      # (one failed look mustn't end the thread: offline lights and hubs are retried from here)
+                text = f"{type(e).__name__}: {e}"
+                now = time.monotonic()
+                if text != last_error or now - last_logged > 600:      # (the same error every 15 seconds: logged now and then)
+                    log.exception("Looking for lights that dropped failed")
+                    last_error, last_logged = text, now
+
+    def _monitor_once(self) -> None:
+        self.drops.look()       # (a long gap since the last look: the PC slept, so what dropped meanwhile isn't counted)
+        for hub in list(self.hubs.values()):
+            if not hub.online and hub.paired:
+                self._connect_hub_async(hub)
+            elif hub.online:
+                try:
+                    hub.poll()      # (a hub whose lights can change on the device looks now and then: WLED segments)
+                except Exception:
+                    log.exception("Looking at %s failed", hub.id)
+        for dev in list(self.devices.values()):
+            # Retried while offline: network lights, and a keyboard that was re-plugged.
+            if (is_network(dev) or dev.kind == "qmk") and not dev.online and getattr(dev, "paired", True):
+                self._connect_async(dev)
 
     def report_error(self, dev: Device, exc: Exception) -> None:
         if getattr(exc, "winerror", None) == 10055:  # WSAENOBUFS: send queue briefly full, drop the frame
