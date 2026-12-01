@@ -8,7 +8,7 @@ const LABEL_FONT = "600 12px 'Segoe UI Variable Text', 'Segoe UI', sans-serif";
 const OFF_RGB = [29, 28, 34];
 
 const ST = {
-  canvas: null, ctx: null, w: 0, h: 0, dpr: 1,
+  canvas: null, ctx: null, w: 0, h: 0, dpr: 1, zoom: 1,      // (w and h are in the stage's own pixels, before "Text and control size"; dpr and zoom are what one of them is on the screen)
   fixtures: [],        // drawn this frame: {d, layer, type, x0, x1, y, y0, y1, a, b, rev}
   bands: null,         // {backTop, backBottom, frontTop, seatY}
   live: {},            // id -> ["#rrggbb", ...] from the engine
@@ -121,7 +121,7 @@ function layoutStage() {
 function drawStage(ts) {
   requestAnimationFrame(drawStage);
   if (!S.data || !ST.ctx) return;
-  if (ST.fit && (window.devicePixelRatio || 1) !== ST.dpr) ST.fit();      // (zoom, or the window moved to a screen with another scale: the canvas must follow or it blurs)
+  if (ST.fit && ((window.devicePixelRatio || 1) !== ST.dpr || uiZoom() !== ST.zoom)) ST.fit();      // (a new "Text and control size", or the window moved to a screen with another scale: the canvas must follow or it blurs)
   if (!ST.w) return;
   const busy = Object.keys(ST.live).length || ST.drag;
   if (ts - ST.lastDraw < (busy && !STILL.matches ? 33 : 250)) return;
@@ -129,7 +129,7 @@ function drawStage(ts) {
 
   layoutStage();
   const ctx = ST.ctx, W = ST.w, H = ST.h, B = ST.bands;
-  ctx.setTransform(ST.dpr, 0, 0, ST.dpr, 0, 0);
+  ctx.setTransform(ST.dpr * ST.zoom, 0, 0, ST.dpr * ST.zoom, 0, 0);      // (everything below is drawn in the stage's own pixels: text and lights grow with the window)
   ctx.clearRect(0, 0, W, H);
 
   const arranging = S.arrange;
@@ -467,9 +467,10 @@ function bindStage() {
   ST.canvas.tabIndex = -1;       // (renderInspector makes it a Tab stop while Arrange is on)
   const floor = $("#plot-floor");
   const fit = () => {
-    const r = floor.getBoundingClientRect();
+    const r = floor.getBoundingClientRect();         // (on the screen's scale: with "Text and control size" at 150% it is 1.5 times the stage's own pixels)
     ST.dpr = window.devicePixelRatio || 1;
-    ST.w = r.width; ST.h = r.height;
+    ST.zoom = uiZoom();
+    ST.w = r.width / ST.zoom; ST.h = r.height / ST.zoom;
     ST.canvas.width = Math.round(r.width * ST.dpr);
     ST.canvas.height = Math.round(r.height * ST.dpr);
     ST.lastDraw = 0;
@@ -479,7 +480,8 @@ function bindStage() {
   new ResizeObserver(fit).observe(floor);
   fit();
 
-  const pos = e => { const r = ST.canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  // (the pointer and the canvas are on the screen's scale, the stage's lights on its own: divided by "Text and control size", so a light sits under the pointer at any size)
+  const pos = e => { const r = ST.canvas.getBoundingClientRect(), z = ST.zoom || 1; return [(e.clientX - r.left) / z, (e.clientY - r.top) / z]; };
   ST.canvas.addEventListener("pointerdown", e => {
     if (!S.data) return;
     const [x, y] = pos(e);

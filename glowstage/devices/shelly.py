@@ -14,6 +14,11 @@ run against a real Shelly yet, hence "beta".
 - GET /shelly answers without a login on every generation: the model ("type" on Gen1, "app" on
   Gen2+), the "mac", "gen" and whether a login is needed ("auth" on Gen1, "auth_en" on Gen2+).
 - White-only Shellys (dimmers, relays, the Duo, Vintage) are not color lights and are left out.
+- The RGBW lights (the Bulb RGBW, the RGBW2, a Gen2 "rgbw" output) have a white LED next to red, green
+  and blue, one with a fixed color, so there is no color temperature to set. A plain color that is a white
+  gets the neutral part of it from that LED (the "white" channel = how bright the white part is) and only
+  the tint from red, green and blue: a warm white is a warm tint plus white. Any other color, and an "rgb"
+  output with no white channel, is sent as before with white at 0, and so is every streamed frame.
 
 Login: a Shelly with "restricted login" on wants a password. Glowstage keeps no passwords for it:
 the light is found, shows what to switch off in the Shelly app, and asks again only every couple of
@@ -98,23 +103,37 @@ def look(rgb: RGB, brightness: float) -> tuple[RGB, int] | None:
     return norm, max(1, min(100, round(brightness * top / 255)))
 
 
-def gen1_params(rgb: RGB, level: int, transition: float = 0.0, bulb: bool = True) -> dict:
-    """The query of a Gen1 command that shows a color (on). `transition` in seconds."""
+def look_white(rgb: RGB, brightness: float) -> tuple[RGB, int, int] | None:
+    """(the tint at full strength, the brightness level 1-100, the white part 0-255) for a white color on
+    a light with a white LED: the least of red, green and blue is the white part, and what is left over
+    is the tint (nothing for a pure white). None when it is dark. Like look(), the strength of the color
+    goes into the level, so the biggest of tint plus white is 255."""
+    top = max(int(c) for c in rgb)
+    if top <= 0 or brightness <= 0:
+        return None
+    w = min(int(c) for c in rgb)
+    tint = tuple(min(255, round((int(c) - w) * 255 / top)) for c in rgb)
+    return tint, max(1, min(100, round(brightness * top / 255))), min(255, round(w * 255 / top))
+
+
+def gen1_params(rgb: RGB, level: int, transition: float = 0.0, bulb: bool = True, white: int = 0) -> dict:
+    """The query of a Gen1 command that shows a color (on). `transition` in seconds. `white`: the white LED, 0-255."""
     p: dict = {"turn": "on"}
     if bulb:
         p["mode"] = "color"
-    p.update(red=rgb[0], green=rgb[1], blue=rgb[2], white=0, gain=level)
+    p.update(red=rgb[0], green=rgb[1], blue=rgb[2], white=int(white), gain=level)
     ms = max(0, min(MAX_TRANSITION_MS, round(transition * 1000)))
     if ms:
         p["transition"] = ms
     return p
 
 
-def gen2_params(comp: int, rgb: RGB, level: int, transition: float = 0.0, white: bool = True) -> dict:
-    """The parameters of RGBW.Set / RGB.Set that show a color (on). `transition` in seconds."""
+def gen2_params(comp: int, rgb: RGB, level: int, transition: float = 0.0, white: bool = True, part: int = 0) -> dict:
+    """The parameters of RGBW.Set / RGB.Set that show a color (on). `transition` in seconds. `white`: the
+    component has a white channel; `part`: what that channel gets (0-255, 0 for a color)."""
     p: dict = {"id": comp, "on": True, "rgb": [int(c) for c in rgb], "brightness": level}
     if white:
-        p["white"] = 0
+        p["white"] = int(part)
     if transition > 0:
         p["transition_duration"] = round(transition, 2)
     return p
@@ -240,6 +259,10 @@ class ShellyDevice(Device):
             status = self._request("GET", f"/{endpoint}/0")
             self._status = status if isinstance(status, dict) else {}
         self.reported_name = str(info.get("name") or "") or f"Shelly {self.model}".strip()
+        # A white LED to use: every Gen1 color light has one (the RGBW2's, the Bulb RGBW's), a Gen2 one only on an
+        # "rgbw" output. The range is only for deciding what a white is (there is no temperature to set).
+        has_white = self._comp[0] == "rgbw" if self.gen >= 2 else True
+        self.white_range = (2000, 9000) if has_white else None
         self.pixel_count = 1
         self._stream_fails = 0
         self.online = True
@@ -274,7 +297,8 @@ class ShellyDevice(Device):
                 if transition > 0:
                     params["transition_duration"] = round(transition, 2)
             else:
-                params = gen2_params(cid, value[0], value[1], transition, white=(kind == "rgbw"))
+                params = gen2_params(cid, value[0], value[1], transition, white=(kind == "rgbw"),
+                                     part=value[2] if len(value) > 2 else 0)
             self._rpc(method, params, timeout)
             return
         if value is None:
@@ -283,10 +307,14 @@ class ShellyDevice(Device):
             if ms:
                 params["transition"] = ms
         else:
-            params = gen1_params(value[0], value[1], transition, bulb=self._endpoint == LIGHT_ENDPOINT)
+            params = gen1_params(value[0], value[1], transition, bulb=self._endpoint == LIGHT_ENDPOINT,
+                                 white=value[2] if len(value) > 2 else 0)
         self._request("GET", f"/{self._endpoint or LIGHT_ENDPOINT}/0?{urlencode(params)}", None, timeout)
 
     def show_color(self, rgb: RGB, state: LightState) -> None:
+        if self.white_for(rgb):      # a white, on a light with a white LED: the neutral part from that LED
+            self._send_look(look_white(rgb, state.brightness), self.moment)
+            return
         self._send_look(look(rgb, state.brightness), self.moment)
 
     def power_off(self, timeout: float = 3.0) -> None:

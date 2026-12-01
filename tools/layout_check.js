@@ -13,7 +13,10 @@
   const cs = el => { let s = styles.get(el); if (!s) { s = getComputedStyle(el); styles.set(el, s); } return s; };
   const shown = el => (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true }) : true);
   const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
-  const rectOf = el => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+  // Boxes in page pixels, the unit of the styles: with "Text and control size" above 100% the body is zoomed and
+  // getBoundingClientRect answers in screen pixels (a 44 px select at 150% is 66 px on screen, still a 44 px select).
+  const ZOOM = parseFloat(getComputedStyle(document.body).zoom) || 1;
+  const rectOf = el => { const r = el.getBoundingClientRect(); return { x: r.left / ZOOM, y: r.top / ZOOM, r: r.right / ZOOM, b: r.bottom / ZOOM, w: r.width / ZOOM, h: r.height / ZOOM }; };
   const cls = el => (typeof el.className === "string" ? el.className : "").split(/\s+/).filter(Boolean);
 
   const insideSkip = el => { for (let n = el; n; n = n.parentElement) if (n.hasAttribute && n.hasAttribute("data-layout-ok")) return true; return false; };
@@ -157,8 +160,18 @@
       // 5. the boxes of the controls somebody can click, to find two lying on each other
       const t2 = (el.getAttribute("type") || "").toLowerCase();
       const interactive = tag === "BUTTON" || tag === "SELECT" || tag === "TEXTAREA" || (tag === "INPUT" && (FIELD_TYPES.has(t2) || BUTTON_INPUTS.has(t2)));
-      if (interactive && s.pointerEvents !== "none" && r.w > 1 && r.h > 1 && out.controls.length < 700) {
-        out.controls.push({ path: path(el, root), heading: heading(el), x: r.x, y: r.y, r: r.r, b: r.b, free: movesFree(el, null) || s.position === "sticky", id: out.controls.length });
+      // (only the part that shows: a card scrolled up out of its list still has a box under the panel's header, but
+      // the list cuts it off, so it lies over nothing; each clipping parent up the tree trims the box)
+      let v = { x: r.x, y: r.y, r: r.r, b: r.b };
+      for (let c = el.parentElement; c && c !== document.body; c = c.parentElement) {
+        const o = cs(c);
+        if ((o.overflowX && o.overflowX !== "visible") || (o.overflowY && o.overflowY !== "visible")) {
+          const k = rectOf(c);
+          v = { x: Math.max(v.x, k.x), y: Math.max(v.y, k.y), r: Math.min(v.r, k.r), b: Math.min(v.b, k.b) };
+        }
+      }
+      if (interactive && s.pointerEvents !== "none" && v.r - v.x > 1 && v.b - v.y > 1 && out.controls.length < 700) {
+        out.controls.push({ path: path(el, root), heading: heading(el), x: v.x, y: v.y, r: v.r, b: v.b, free: movesFree(el, null) || s.position === "sticky", id: out.controls.length });
       }
     }
   }

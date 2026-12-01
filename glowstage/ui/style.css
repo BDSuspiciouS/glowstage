@@ -160,6 +160,14 @@ body.cb { --ok: #56b4e9; --danger: #ff8a4d; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; }
+/* "Text and control size" (Setup > App): the whole window drawn bigger or smaller. index.html puts data-zoom on <html> before the first
+   paint. The zoom is on the body (not on <html>) so the window itself keeps its size: the body is as tall and wide as the window and
+   lays its content out in fewer or more page pixels. The small-window layouts follow data-fit (index.html), not @media, because a
+   media query sees the screen's pixels and has never heard of the size; 1vw and 1vh are --vw and --vh for the same reason. */
+html[data-zoom="90"] body { zoom: .9; }
+html[data-zoom="115"] body { zoom: 1.15; }
+html[data-zoom="130"] body { zoom: 1.3; }
+html[data-zoom="150"] body { zoom: 1.5; }
 body {
   margin: 0;
   background: var(--bg);
@@ -291,9 +299,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .group-tools .slider { flex: none; width: 200px; height: 26px; }
 .group-tools .tile-power { --c: #888; }
 .group-tools .btn { flex: none; white-space: nowrap; }
-@media (max-width: 1180px) {
-  .group-tools .slider { width: 150px; }
-}
+:where(html[data-fit~="w1180"]) .group-tools .slider { width: 150px; }
 .tiles, .group-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 12px; }
 /* a card for one of your own groups: a tile with the group controls (power, brightness, color & effects) */
 .group-card { gap: 10px; cursor: default; }
@@ -476,7 +482,7 @@ body.cb .note-ringing { border-left-width: 9px; }
 }
 .last-change:hover { color: var(--text); text-decoration: underline; }
 .last-change:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 3px; }
-.automatic-list { display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow-y: auto; }
+.automatic-list { display: flex; flex-direction: column; gap: 6px; max-height: calc(60 * var(--vh, 1vh)); overflow-y: auto; }
 .automatic-row {
   display: flex; justify-content: space-between; align-items: center; gap: 14px; box-sizing: border-box;
   padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--card-2);
@@ -553,7 +559,7 @@ body.cb .note-ringing { border-left-width: 9px; }
 .day.is-on { background: var(--text); border-color: var(--text); color: var(--bg); }
 .day:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 /* a list of lights to tick (which join the light show) */
-.check-list { display: flex; flex-direction: column; max-height: 52vh; overflow: auto; margin-top: 8px; }
+.check-list { display: flex; flex-direction: column; max-height: calc(52 * var(--vh, 1vh)); overflow: auto; margin-top: 8px; }
 .check-row {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 10px 2px; border-bottom: 1px solid var(--line); cursor: pointer;
@@ -570,7 +576,7 @@ body.cb .note-ringing { border-left-width: 9px; }
 .cycle-shuffle { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .focus-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 14px; align-items: center; margin: 14px 0 4px; }
 .focus-grid .field-label { margin: 0; width: auto; }
-.cycle-list { max-height: 44vh; overflow: auto; margin-top: 8px; padding-right: 4px; }
+.cycle-list { max-height: calc(44 * var(--vh, 1vh)); overflow: auto; margin-top: 8px; padding-right: 4px; }
 .cycle-list .check-list { max-height: none; overflow: visible; }
 .check-text { display: flex; flex-direction: column; min-width: 0; }
 .check-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -866,7 +872,8 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .set-index a:hover { background: var(--hover); color: var(--text); }
 .set-index a[aria-current="location"] { background: var(--hover); border-color: var(--text); color: var(--text); }
 .set-section, .set-section h3, [data-find] { scroll-margin-top: calc(var(--index-h, 0px) + 8px); }
-@media (max-width: 720px) { .set-index { position: static; } .set-section { scroll-margin-top: 8px; } }
+:where(html[data-fit~="w720"]) .set-index { position: static; }
+:where(html[data-fit~="w720"]) .set-section { scroll-margin-top: 8px; }
 
 /* what Ctrl+K jumped to: a short outline that fades (a plain outline for a moment when motion is off) */
 .is-found { border-radius: 8px; outline: 2px solid var(--text); outline-offset: 4px; animation: found-fade 1.9s var(--ease) forwards; }
@@ -882,7 +889,7 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 /* ---------- welcome tour ---------- */
 .wizard { position: fixed; inset: 0; z-index: 25; display: grid; place-items: center; background: var(--scrim-strong); backdrop-filter: blur(4px); }
 .wizard-card {
-  width: min(640px, 94vw); max-height: 92vh; display: flex; flex-direction: column;
+  width: min(640px, calc(94 * var(--vw, 1vw))); max-height: calc(92 * var(--vh, 1vh)); display: flex; flex-direction: column;
   border-radius: 20px; background: var(--card); border: 1px solid var(--line-2); box-shadow: var(--shadow-wizard); overflow: hidden;
 }
 .wizard-steps { list-style: none; margin: 0; padding: 16px 22px 0; display: flex; gap: 6px; }
@@ -907,10 +914,10 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .btn.btn-show { width: 100%; height: 44px; }
 
 /* quick search */
-.qs { position: fixed; inset: 0; z-index: 35; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 0; background: var(--scrim); backdrop-filter: blur(3px); }
+.qs { position: fixed; inset: 0; z-index: 35; display: flex; justify-content: center; align-items: flex-start; padding: calc(12 * var(--vh, 1vh)) 16px 0; background: var(--scrim); backdrop-filter: blur(3px); }
 .qs[hidden] { display: none; }
 .qs-box {
-  width: min(560px, calc(100vw - 32px)); overflow: hidden; border-radius: var(--r-lg);
+  width: min(560px, calc(100 * var(--vw, 1vw) - 32px)); overflow: hidden; border-radius: var(--r-lg);
   background: var(--card); border: 1px solid var(--line-2); box-shadow: var(--shadow-pop);
   animation: qs-in .15s var(--ease);
 }
@@ -932,10 +939,10 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 /* ---------- modal & toasts ---------- */
 .modal { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: var(--scrim); backdrop-filter: blur(3px); }
 .modal-card {
-  width: min(460px, 92vw); max-height: 90vh; overflow: auto; padding: 22px 22px 18px; border-radius: 18px;
+  width: min(460px, calc(92 * var(--vw, 1vw))); max-height: calc(90 * var(--vh, 1vh)); overflow: auto; padding: 22px 22px 18px; border-radius: 18px;
   background: var(--card); border: 1px solid var(--line-2); box-shadow: var(--shadow-pop);
 }
-.modal-card.is-wide { width: min(660px, 94vw); }
+.modal-card.is-wide { width: min(660px, calc(94 * var(--vw, 1vw))); }
 .modal-card h2 { margin: 0 0 10px; font-family: var(--f-display); font-size: 20px; font-weight: 600; }
 .picture-colors .pic-top { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; }
 .pic-thumb { width: 120px; height: 90px; object-fit: cover; border-radius: 10px; flex: none; background: var(--card-2); }
@@ -954,39 +961,29 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 
 /* ---------- smaller windows ---------- */
-@media (max-width: 1180px) {
-  :root { --side-w: 64px; --sheet-w: 352px; }
-  .brand-name, .side-version { display: none; }
-  /* only the icons show: the names stay for screen readers, and come up beside a hovered icon */
-  .nav-item span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .nav-item:is(:hover, :focus-visible)::after {
-    content: attr(data-tip) / ""; position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%);
-    padding: 5px 10px; border-radius: 8px; background: var(--card-2); border: 1px solid var(--line-2);
-    color: var(--text); font-size: 12.5px; font-weight: 500; white-space: nowrap; pointer-events: none; z-index: 30;
-  }
-  .nav-item { justify-content: center; padding: 0; }
-  .live-dot, .nav-badge { position: absolute; top: 7px; right: 9px; width: 7px; height: 7px; margin: 0; }
-  .brand { justify-content: center; padding: 2px 0; }
-  .page { padding: 22px 24px 32px; }
-}
-@media (max-width: 1100px) {
-  .show-controls { grid-template-columns: 1fr 1fr; }
-  .control-note { display: none; }
-}
-@media (max-height: 760px) {
-  .page { padding-top: 18px; }
-  .page-head { margin-bottom: 14px; }
-  .page-head h1 { font-size: 24px; }
-  .readout-value { font-size: 16px; }
-}
+html[data-fit~="w1180"] { --side-w: 64px; --sheet-w: 352px; }
+:where(html[data-fit~="w1180"]) .brand-name,
+:where(html[data-fit~="w1180"]) .side-version { display: none; }
+/* only the icons show: the names stay for screen readers, and come up beside a hovered icon */
+:where(html[data-fit~="w1180"]) .nav-item span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:where(html[data-fit~="w1180"]) .nav-item:is(:hover, :focus-visible)::after { content: attr(data-tip) / ""; position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); padding: 5px 10px; border-radius: 8px; background: var(--card-2); border: 1px solid var(--line-2); color: var(--text); font-size: 12.5px; font-weight: 500; white-space: nowrap; pointer-events: none; z-index: 30; }
+:where(html[data-fit~="w1180"]) .nav-item { justify-content: center; padding: 0; }
+:where(html[data-fit~="w1180"]) .live-dot,
+:where(html[data-fit~="w1180"]) .nav-badge { position: absolute; top: 7px; right: 9px; width: 7px; height: 7px; margin: 0; }
+:where(html[data-fit~="w1180"]) .brand { justify-content: center; padding: 2px 0; }
+:where(html[data-fit~="w1180"]) .page { padding: 22px 24px 32px; }
+:where(html[data-fit~="w1100"]) .show-controls { grid-template-columns: 1fr 1fr; }
+:where(html[data-fit~="w1100"]) .control-note { display: none; }
+:where(html[data-fit~="h760"]) .page { padding-top: 18px; }
+:where(html[data-fit~="h760"]) .page-head { margin-bottom: 14px; }
+:where(html[data-fit~="h760"]) .page-head h1 { font-size: 24px; }
+:where(html[data-fit~="h760"]) .readout-value { font-size: 16px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 /* very narrow windows (or big text): the page wraps instead of cutting off, and the color panel floats over it */
-@media (max-width: 860px) {
-  .sheet { position: fixed; top: 0; right: 0; bottom: 0; z-index: 20; width: min(var(--sheet-w), 100%); box-shadow: var(--shadow-sheet); }
-  .readout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
+:where(html[data-fit~="w860"]) .sheet { position: fixed; top: 0; right: 0; bottom: 0; z-index: 20; width: min(var(--sheet-w), 100%); box-shadow: var(--shadow-sheet); }
+:where(html[data-fit~="w860"]) .readout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 /* checkboxes that aren't switches: big enough to hit */
 input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; margin: 0; flex: none; accent-color: var(--text); }
 /* Windows' high-contrast colors: the custom controls keep an edge and a visible state */
@@ -1046,7 +1043,7 @@ input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; margin: 0; flex
 .paint-board { position: relative; width: 100%; border-radius: 12px; background: var(--card-2); touch-action: none; user-select: none; -webkit-user-select: none; }
 .paint-key {
   position: absolute; display: grid; place-items: center; padding: 0; border: 2px solid transparent; border-radius: 9px;
-  background-clip: padding-box; box-shadow: inset 0 0 0 1px var(--ring); font-size: clamp(8px, 1.5vw, 11px); font-weight: 600; line-height: 1;
+  background-clip: padding-box; box-shadow: inset 0 0 0 1px var(--ring); font-size: clamp(8px, calc(1.5 * var(--vw, 1vw)), 11px); font-weight: 600; line-height: 1;
   overflow: hidden; cursor: pointer;
 }
 .paint-key-text { pointer-events: none; max-width: 100%; overflow: hidden; text-overflow: clip; white-space: nowrap; }

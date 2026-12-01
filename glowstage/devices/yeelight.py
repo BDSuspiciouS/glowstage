@@ -4,6 +4,9 @@ The light must have LAN Control turned on in the Yeelight app. Static colors go 
 normal control connection (TCP 55443, one JSON command per line). That connection is limited
 to about 60 commands a minute, so app effects use "music mode": the PC opens a TCP server, the
 light connects back to it and then accepts unlimited set_rgb lines on that connection.
+
+A plain color that is a white goes as set_ct_abx (a color temperature) on a light whose "support" list
+says it has it, so its white LEDs make the white. Frames in music mode stay set_rgb.
 """
 
 from __future__ import annotations
@@ -96,6 +99,10 @@ class YeelightDevice(Device):
         self.model = model
         self.support = support
         self._color = ("set_rgb" in support.split()) if support else True   # refined in connect()
+        # Its white LEDs, when the light says it takes set_ct_abx: color lights and strips go 1700-6500 K, the
+        # white-only ceiling and bedside lights 2700-6500 K. With no support list (added by address): unknown, RGB.
+        if "set_ct_abx" in support.split():
+            self.white_range = (1700, 6500) if "set_rgb" in support.split() else (2700, 6500)
         self._ids = itertools.count(1)
         self._music: socket.socket | None = None
         self._brightness = 100
@@ -104,7 +111,7 @@ class YeelightDevice(Device):
         self.quota_wait = QUOTA_WAIT
         self._on: bool | None = None          # whether the light is known to be on (then set_power is skipped)
         self._sent_at = 0.0                   # when the last plain color went out
-        self._pending: tuple | None = None    # (rgb, brightness, how) of the newest color that waits for its turn
+        self._pending: tuple | None = None    # (rgb, brightness, how, kelvin or None) of the newest color that waits for its turn
         self._timer: threading.Timer | None = None
 
     # ---- control connection ------------------------------------------------------------
@@ -170,7 +177,7 @@ class YeelightDevice(Device):
         ("client quota exceeded"). What arrives in between is kept, and the newest goes out when the
         interval is over."""
         with self.lock:
-            self._pending = (rgb, state.brightness, self._how())
+            self._pending = (rgb, state.brightness, self._how(), self.white_for(rgb))
             if self._timer is not None:
                 return   # the newest color already waits for its turn
             wait = self._sent_at + self.min_interval - time.monotonic()
@@ -203,11 +210,14 @@ class YeelightDevice(Device):
         item, self._pending = self._pending, None
         if item is None:
             return
-        rgb, brightness, how = item
+        rgb, brightness, how, kelvin = item
         cmds: list[tuple[str, list]] = []
         if self._on is not True:
             cmds.append(("set_power", ["on", *how]))
-        if self._color:
+        if kelvin:      # a white: the light's white LEDs, at the brightness the color had
+            cmds.append(("set_ct_abx", [int(kelvin), *how]))
+            brightness = brightness * max(rgb) / 255
+        elif self._color:
             cmds.append(("set_rgb", [_rgb_int(rgb), *how]))
         cmds.append(("set_bright", [_bright(brightness), *how]))
         self._sent_at = time.monotonic()

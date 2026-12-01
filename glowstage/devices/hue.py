@@ -17,7 +17,9 @@ per second shared between all lights on the bridge).
 
 A black color (or brightness 0) switches the light off; any other color keeps it on with bri >= 1.
 While streaming, black only dims to the lowest brightness (no off/on clicking between beats).
-White-ambiance and white-only lights get brightness only (no color temperature is set).
+A white (warm, neutral or cool) on a light that has a color temperature range (every color and every
+white-ambiance light does: "capabilities.control.ct", in mirek) is sent as "ct" instead of an RGB mix, so
+the bulb's own white LEDs make it. Streamed frames stay xy colors. Lights that only dim get brightness only.
 """
 
 from __future__ import annotations
@@ -29,7 +31,7 @@ import socket
 import threading
 import time
 
-from ..colors import RGB
+from ..colors import RGB, kelvin_to_rgb
 from ..state import LightState
 from . import registry
 from .base import Device
@@ -137,6 +139,16 @@ def _gamut_of(info: dict) -> Gamut:
     return GAMUTS.get(str(control.get("colorgamuttype", "")).upper(), DEFAULT_GAMUT)
 
 
+def _mirek_of(info: dict) -> tuple[int, int] | None:
+    """The (coolest, warmest) "ct" a light takes in mirek, from capabilities.control.ct; None when it has none."""
+    ct = ((info.get("capabilities") or {}).get("control") or {}).get("ct")
+    try:
+        lo, hi = int(ct["min"]), int(ct["max"])
+    except (TypeError, KeyError, ValueError):
+        return None
+    return (lo, hi) if 0 < lo < hi else None
+
+
 # ---- replies from the bridge ----------------------------------------------------------------
 
 def _check(data):
@@ -168,6 +180,7 @@ class HueLight(Device):
         self.has_color = False
         self.has_bri = True
         self.gamut: Gamut = DEFAULT_GAMUT
+        self.mirek: tuple[int, int] | None = None   # the light's own range of "ct", None: it has no white LEDs to tune
         self._current: dict = {}
         self.pixel_count = 1
         if info:
@@ -181,6 +194,8 @@ class HueLight(Device):
         self.has_color = "xy" in state
         self.has_bri = "bri" in state
         self.gamut = _gamut_of(info)
+        self.mirek = _mirek_of(info)
+        self.white_range = (round(1_000_000 / self.mirek[1]), round(1_000_000 / self.mirek[0])) if self.mirek and "ct" in state else None
         self._current = state
 
     def _path(self, tail: str = "") -> str:
@@ -207,6 +222,8 @@ class HueLight(Device):
             out["brightness"] = max(1, round(int(st["bri"]) / 2.54))
         if st.get("colormode") == "xy" and st.get("xy"):
             out["color"] = "#{:02x}{:02x}{:02x}".format(*xy_to_rgb(*st["xy"]))
+        elif st.get("colormode") == "ct" and st.get("ct"):
+            out["color"] = "#{:02x}{:02x}{:02x}".format(*kelvin_to_rgb(1_000_000 / max(1, int(st["ct"]))))
         return out
 
     def _body(self, rgb: RGB, factor: float, streaming: bool = False, transition: int = TRANSITION) -> dict:
@@ -223,10 +240,22 @@ class HueLight(Device):
             body["xy"] = list(rgb_to_xy(rgb, self.gamut))
         return body
 
+    def _white_body(self, kelvin: int, rgb: RGB, factor: float, transition: int = TRANSITION) -> dict:
+        """A white as a color temperature ("ct" in mirek, kept inside the light's own range) with the
+        brightness the color had. Never off: only a color that is not black gets here."""
+        lo, hi = self.mirek or (153, 500)
+        body: dict = {"on": True, "transitiontime": transition,
+                      "ct": max(lo, min(hi, round(1_000_000 / kelvin)))}
+        if self.has_bri:
+            body["bri"] = max(1, min(254, round(254 * factor * max(rgb) / 255)))
+        return body
+
     def show_color(self, rgb: RGB, state: LightState) -> None:
         self.hub.drop(self.id)
-        self.hub.request("PUT", self._path("state"), self._body(rgb, state.brightness / 100,
-                                                                transition=round(self.moment * 10)))
+        factor, transition = state.brightness / 100, round(self.moment * 10)
+        kelvin = self.white_for(rgb, slack=self.has_color) if factor > 0 else None
+        body = self._white_body(kelvin, rgb, factor, transition) if kelvin else self._body(rgb, factor, transition=transition)
+        self.hub.request("PUT", self._path("state"), body)
 
     def power_off(self, timeout: float = 3.0) -> None:
         self.hub.drop(self.id)

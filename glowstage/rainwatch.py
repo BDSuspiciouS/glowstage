@@ -383,7 +383,9 @@ class RainWatch:
             if self._covered(dev_id):
                 return True                         # (the mute or no internet has the light: it keeps it, and gives back what's right itself)
             if dev_id not in getattr(m, "_white", {}):      # (its Balance window is open: the color comes when it closes)
-                worker.submit(st if color is None else self._blue(st, color), instant=True)
+                low = getattr(m, "battery", None)       # (the light also shows the low battery: it goes to the amber, not to its own look)
+                back = (low.held(dev_id, st) if low is not None else None) or st
+                worker.submit(back if color is None else self._blue(st, color), instant=True)
         return True
 
     def _blue(self, st, color: RGB):
@@ -406,6 +408,9 @@ class RainWatch:
             blue = self.held(dev_id, st)
             if blue is not None:
                 return blue
+        low = getattr(self.m, "battery", None)             # (the next in line: battery.py, which asks attention next)
+        if low is not None:
+            return low.effective(dev_id, st)
         attention = getattr(self.m, "attention", None)
         return attention.effective(dev_id, st) if attention is not None else st
 

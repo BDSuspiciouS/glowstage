@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import colorsys
 import math
+from functools import lru_cache
 
 RGB = tuple[int, int, int]
 
@@ -73,3 +74,69 @@ def kelvin_to_rgb(kelvin: float) -> RGB:
         g = 288.1221695283 * ((t - 60) ** -0.0755148492)
         b = 255.0
     return (int(clamp(r, 0, 255)), int(clamp(g, 0, 255)), int(clamp(b, 0, 255)))
+
+
+# ---- real white: is this color a white a tunable-white light can make with its white LEDs? ----------------
+#
+# Lights with white LEDs (Hue, LIFX, WiZ, Govee, Yeelight, Nanoleaf) make a white much brighter and cleaner
+# than they mix one from red, green and blue. So when the color to show IS a white (warm, neutral or cool),
+# those lights get it as a color temperature. What counts as a white is decided in CIE 1960 uv, the plane
+# where the colors of heated metal (candle, bulb, daylight) lie on one curve, the "black-body locus": a color
+# is white when it is within WHITE_DUV of that curve. HSV saturation can't do this: a warm white of 2700 K
+# has an HSV saturation of 0.66 and looks plainly white, while a pale green (240, 255, 240) has 0.06 and
+# looks tinted. WHITE_DUV = 0.008 is a little more than the 0.006 that lighting standards allow a "white"
+# bulb to be off the curve, and about the same as a saturation of 0.10 to 0.12 on a neutral white: the
+# tints of a cream, a rose or an ice white still count (a white bulb shows them as the nearest white), a
+# visibly green, pink, yellow or amber color doesn't and stays RGB.
+WHITE_DUV = 0.008
+WHITE_MIN_K = 2000        # warmer than a candle isn't a white: an orange or an amber (1800 K is (255, 126, 0)) stays a color
+WHITE_MAX_K = 10000       # cooler than a clear blue sky isn't either
+
+
+def _linear(c: int) -> float:
+    c = c / 255
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def _locus_uv(t: float) -> tuple[float, float]:
+    """(u, v) of a black body of t kelvin on CIE 1960 (Krystek's fit, good from 1000 to 15000 K)."""
+    u = (0.860117757 + 1.54118254e-4 * t + 1.28641212e-7 * t * t) / (1 + 8.42420235e-4 * t + 7.08145163e-7 * t * t)
+    v = (0.317398726 + 4.22806245e-5 * t + 4.20481691e-8 * t * t) / (1 - 2.89741816e-5 * t + 1.61456053e-7 * t * t)
+    return u, v
+
+
+@lru_cache(maxsize=1024)
+def _white_point(rgb: RGB) -> tuple[int, float] | None:
+    r, g, b = (_linear(c) for c in rgb)
+    x = 0.4124 * r + 0.3576 * g + 0.1805 * b
+    y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    z = 0.0193 * r + 0.1192 * g + 0.9505 * b
+    d = x + 15 * y + 3 * z
+    if d <= 0:
+        return None
+    u, v = 4 * x / d, 6 * y / d
+
+    def off(t: float) -> float:
+        lu, lv = _locus_uv(t)
+        return (lu - u) ** 2 + (lv - v) ** 2
+
+    t = min(range(1000, 15001, 50), key=off)         # (a coarse look along the curve, then a fine one)
+    t = min(range(t - 50, t + 51, 5), key=off)
+    duv = off(t) ** 0.5
+    if duv > WHITE_DUV or not WHITE_MIN_K <= t <= WHITE_MAX_K:
+        return None
+    return int(round(t, -1)), round(1.0 - duv / WHITE_DUV, 3)
+
+
+def white_point(rgb) -> tuple[int, float] | None:
+    """(the color temperature in kelvin that this color is, how white it is from 0 to 1) when it is a
+    white that a light's white LEDs can make, else None (a color, or black). 1 is exactly on the curve
+    of the colors of heat; just above 0 is a white with the faintest tint that still counts. The
+    brightness doesn't matter: (255, 166, 87) and (128, 83, 44) are the same 2600 K."""
+    try:
+        r, g, b = (max(0, min(255, int(c))) for c in rgb)
+    except (TypeError, ValueError):
+        return None
+    if max(r, g, b) <= 0:
+        return None
+    return _white_point((r, g, b))

@@ -16,6 +16,31 @@
       document.documentElement.setAttribute("data-theme", t === "light" || t === "system" ? t : "dark");
     })();
   </script>
+  <!-- The size of text and controls (Setup > App > Text and control size), set before the first paint in the same way:
+       data-zoom on <html> (style.css turns it into "zoom" on the body). A window with a size has fewer page pixels in
+       the same screen, so the window's width and height in page pixels are kept on <html> too: data-fit says which of
+       the small-window layouts apply (what the @media rules used to say, but they look at the screen's pixels and
+       can't know about the size), and --vw and --vh are what 1vw and 1vh are in page pixels. ?zoom= is for the
+       preview in a browser. -->
+  <script>
+    function fitWindow() {
+      var root = document.documentElement, z = (Number(root.getAttribute("data-zoom")) || 100) / 100;
+      var w = window.innerWidth / z, h = window.innerHeight / z, fit = [];
+      [1180, 1100, 860, 720].forEach(function (n) { if (w <= n) fit.push("w" + n); });
+      if (h <= 760) fit.push("h760");
+      root.setAttribute("data-fit", fit.join(" "));
+      root.style.setProperty("--vw", (w / 100) + "px");
+      root.style.setProperty("--vh", (h / 100) + "px");
+    }
+    (function () {
+      var z = null;
+      try { z = new URLSearchParams(location.search).get("zoom"); } catch (e) {}
+      if (!z) { try { z = localStorage.getItem("glowstage.zoom"); } catch (e) {} }
+      z = [90, 100, 115, 130, 150].indexOf(Number(z)) >= 0 ? Number(z) : 100;
+      document.documentElement.setAttribute("data-zoom", String(z));
+      fitWindow();
+    })();
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -281,7 +306,7 @@
 
     <section id="tab-color" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-color">
       <div class="wheel-wrap" role="slider" tabindex="0" aria-roledescription="color wheel" aria-label="Color: hue and saturation" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0" title="Arrow keys: left and right change the hue, up and down the saturation (Shift for small steps)">
-        <canvas id="wheel" width="560" height="560" aria-hidden="true"></canvas>
+        <canvas id="wheel" width="600" height="600" aria-hidden="true"></canvas>
         <div id="wheel-handle" class="wheel-handle" aria-hidden="true"></div>
       </div>
       <div id="swatches" class="swatches"></div>

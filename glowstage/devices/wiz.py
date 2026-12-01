@@ -127,15 +127,21 @@ def level(rgb: RGB, brightness: float) -> int:
     return max(MIN_DIMMING, min(100, round(brightness * max(rgb) / 255)))
 
 
-def pilot_params(rgb: RGB, brightness: float, caps: str = COLOR) -> dict:
+def pilot_params(rgb: RGB, brightness: float, caps: str = COLOR, kelvin: int | None = None,
+                 near_white: bool = True) -> dict:
     """The setPilot parameters that show this color. WiZ mixes RGB with its white LEDs, so a white
-    made of red, green and blue looks bluish: a color that is (nearly) a white goes as a temperature."""
+    made of red, green and blue looks bluish: a white goes as a temperature. `kelvin` is the white the
+    caller already found (Device.white_for); without one, a color that is (nearly) a white still goes as
+    a temperature unless `near_white` is False (the setting "Use the white LEDs" is off). A light that
+    only does white (TUNABLE) always gets a temperature."""
     rgb = (int(rgb[0]), int(rgb[1]), int(rgb[2]))
     dimming = level(rgb, brightness)
     if caps == DIM:
         return {"dimming": dimming}
+    if kelvin and max(rgb) > 0:
+        return {"temp": max(TEMP_MIN, min(TEMP_MAX, int(kelvin))), "dimming": dimming}
     temp, distance = nearest_white(rgb)
-    if caps == TUNABLE or (max(rgb) > 0 and distance <= WHITE_DISTANCE):
+    if caps == TUNABLE or (near_white and max(rgb) > 0 and distance <= WHITE_DISTANCE):
         return {"temp": temp, "dimming": dimming}
     r, g, b = _normal(rgb)   # the dimming carries the strength; the color is sent full
     return {"r": r, "g": g, "b": b, "dimming": dimming}
@@ -250,6 +256,7 @@ class WizDevice(Device):
         self.module = module
         self.firmware = ""
         self.caps = capabilities(module)
+        self.white_range = (TEMP_MIN, TEMP_MAX) if self.caps != DIM else None
         self.timeout = 1.0                    # seconds per attempt for requests that expect an answer
         self.stall_after = STALL_AFTER
         self.probe_wait = PROBE_WAIT
@@ -284,6 +291,7 @@ class WizDevice(Device):
                 self.module, self.firmware = _ask_info(self._sock, self._addr, self.timeout, 1)
         self._pilot = _result(pilot)
         self.caps = capabilities(self.module, self._pilot)
+        self.white_range = (TEMP_MIN, TEMP_MAX) if self.caps != DIM else None   # (its white LEDs: every light but a dimmable one)
         self.reported_name = "WiZ light"
         self.pixel_count = 1
         self._last, self._waiting, self._probed = None, None, None
@@ -310,7 +318,10 @@ class WizDevice(Device):
 
     def show_color(self, rgb: RGB, state: LightState) -> None:
         self._last = None
-        self._call("setPilot", {"state": True, **pilot_params(rgb, state.brightness, self.caps)})
+        # A white is decided once, for every brand, by Device.white_for (with the setting). What is no white
+        # is sent as RGB; with the setting off the old "nearly white" shortcut is off too.
+        params = pilot_params(rgb, state.brightness, self.caps, kelvin=self.white_for(rgb), near_white=False)
+        self._call("setPilot", {"state": True, **params})
 
     def power_off(self, timeout: float = 3.0) -> None:
         self._last = None
@@ -359,7 +370,7 @@ class WizDevice(Device):
                     raise TimeoutError(f"WiZ at {self.host} stopped answering")
             n = len(colors)
             avg = (sum(c[0] for c in colors) // n, sum(c[1] for c in colors) // n, sum(c[2] for c in colors) // n)
-            params = pilot_params(avg, 100, self.caps)   # (the frame already carries the brightness)
+            params = pilot_params(avg, 100, self.caps, near_white=self.use_white)   # (the frame already carries the brightness; as before, a near white goes as a temperature unless the setting is off)
             if params == self._last:
                 return
             self._sock.sendto(build("setPilot", {"state": True, **params}), self._addr)

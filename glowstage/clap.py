@@ -344,8 +344,8 @@ class ClapSwitch:
     def heard(self) -> str:
         """Two claps were heard: remember when (the time only, nothing of the sound) and, unless this is a test, switch the lights."""
         self.last = self._wall()
-        log.info("Two claps heard%s", " (test)" if self.testing() and not self.enabled() else "")
-        if not self.enabled():
+        log.info("Two claps heard%s", " (test)" if self.testing() else "")
+        if self.testing() or not self.enabled():      # (Setup offers "Test" only while the switch is on: a test never switches anything)
             return ""
         self.acted = self.switch()
         return self.acted
@@ -391,7 +391,7 @@ class ClapSwitch:
         s = self.settings
         heard = None
         if self.last is not None:
-            heard = {"at": time.strftime("%H:%M", time.localtime(self.last)), "recent": self._wall() - self.last < RECENT}
+            heard = {"at": time.strftime("%H:%M", time.localtime(self.last)), "when": self.last, "recent": self._wall() - self.last < RECENT}
         mic = self._mic()
         return {"on": s["on"], "lights": self.pick(), "groups": self.groups(), "hasRoom": self.has_room(),
                 "testing": self.testing(), "heard": heard, "listening": mic["listening"], "missing": mic["missing"],

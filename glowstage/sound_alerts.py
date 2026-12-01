@@ -587,7 +587,7 @@ class SoundAlerts:
         last = None
         if self.last is not None:
             last = {"kind": self.last[0], "label": BY_KEY[self.last[0]].label,
-                    "at": time.strftime("%H:%M", time.localtime(self.last[1]))}
+                    "at": time.strftime("%H:%M", time.localtime(self.last[1])), "when": self.last[1]}
         return {"on": s["on"], "mic": s["mic"], "lights": self.pick(), "listening": self.listening,
                 "missing": self.missing, "device": self.device, "error": self.error, "last": last,
                 "groups": [g["name"] for g in self.m.my_groups()],

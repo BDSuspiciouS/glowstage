@@ -14,7 +14,7 @@ from pathlib import Path
 
 import webview
 
-from . import attention, automations, backups, commandline, diagnostics, genre_install, idledim, online, overview, paintkeys, palette, palette_text, screen, setup_check, show, wallpaper, weather, webfix, whatsnew, winutil
+from . import attention, automations, backups, battery, commandline, diagnostics, genre_install, idledim, online, overview, paintkeys, palette, palette_text, screen, setup_check, show, wallpaper, weather, webfix, whatsnew, winutil
 from .devices import openrgb_install as installer
 from .manager import DeviceManager, friendly_error
 from .paths import APP_NAME, DONATE, REPO, VERSION
@@ -220,6 +220,7 @@ class Api:
                  "micMute": self._m.micmute.describe(),
                  "netWatch": self._m.netwatch.describe(),
                  "rainWatch": self._m.rainwatch.describe(),
+                 "battery": self._m.battery.describe(),
                  "volumeKeys": self._m.volume.describe(),
                  "timerKeys": self._m.timerkeys.describe(),
                  "hotkeyGlow": self._m.hotkeyglow.describe(),
@@ -1045,6 +1046,10 @@ class Api:
             raise ValueError("Choose what happens from the list")
         if key in idledim.KEYS:   # the time, which lights and how low (idledim.py)
             value = idledim.check(key, value)
+        if key in battery.KEYS:   # on battery: the switch, how low, moving looks, the low-battery warning and its light (battery.py)
+            value = battery.check(key, value)
+            if key == "battery_low_light" and value and value not in self._m.devices:
+                raise ValueError("Choose a light from the list")
         if key == "theme":   # "dark", "light" or "system": the window follows by itself, the title bar is set here
             if value not in winutil.THEMES:
                 raise ValueError("Choose a look from the list")
@@ -1052,8 +1057,14 @@ class Api:
             self._app.config.save_soon()
             winutil.set_frame_theme(value)
             return
+        if key == "ui_zoom":   # 90, 100, 115, 130 or 150 percent: the window follows by itself
+            value = winutil.parse_zoom(value)
+            if value is None:
+                raise ValueError("Choose a size from the list")
         if key == "glide":
             return self._app.manager.set_glide(str(value))
+        if key == "white_leds":     # (value was checked above to be on or off)
+            return self._app.manager.set_white_leds(bool(value))
         if key == "app_color_other":   # "icon" or "color"
             if value not in ("icon", "color"):
                 raise ValueError("Choose from the list")
@@ -1095,6 +1106,8 @@ class Api:
         self._app.config.save_soon()
         if key in idledim.KEYS:
             self._m.idledim.changed()
+        if key in battery.KEYS:
+            self._m.battery.changed()
         if key.startswith("lock_keys"):
             self._m.locks.changed()
         if key.startswith("mic_mute"):

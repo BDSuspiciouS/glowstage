@@ -57,7 +57,7 @@ if (input.case === "refusedSwitch") {
     refresh: async () => { refreshed++; }, toast: (t, bad) => toasts.push([t, !!bad]), installBlock: () => null, keySummary: () => "",
     lockKeysRows: () => [], micMuteRows: () => [], volumeRows: () => [], timerKeysRows: () => [], gameKeysRows: () => [], hotkeyGlowRows: () => [],
     commandLineRows: () => [], autoUpdateRows: () => [], openHotkeys: noop, closeSettings: noop, openWizard: noop, openCheck: noop,
-    openReport: noop, openKeys: noop, JSON, Object };
+    openReport: noop, openKeys: noop, JSON, Object, UI_ZOOMS: [90, 100, 115, 130, 150] };
   vm.createContext(ctx);
   const name = input.which;
   vm.runInContext(cut(src, "function " + name + "(", "}") + `\nthis.f = ${name};`, ctx);

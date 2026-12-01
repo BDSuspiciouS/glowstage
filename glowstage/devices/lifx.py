@@ -7,6 +7,10 @@ static colors and power are sent with an acknowledgement request and one retry.
 
 Not supported: tiles and candles (matrix devices, Set64). They answer like a plain bulb here, so
 they show one color across the whole device.
+
+White: a plain color that is a white goes out as a SetColor with no saturation and a kelvin, so the bulb's
+own white LEDs make it. The kelvin range comes from the product (LIFX's product list, white_range_of());
+a light whose product is not known, one with a fixed white, and strips (multizone) keep getting RGB.
 """
 
 from __future__ import annotations
@@ -81,6 +85,37 @@ def parse_message(data: bytes) -> Header | None:
         return None
     mac = target[:6].hex() if any(target[:6]) else ""
     return Header(size, bool(protocol & TAGGED), source, mac, flags, seq, msg_type, data[HEADER_SIZE:size])
+
+
+# What each product's white LEDs can do (from LIFX's product list). Color bulbs of the first generations
+# go from 2500 K, the newer ones from 1500 K; white bulbs have their own range, and a bulb with a single
+# white (2700 K only) can't be tuned, so a white there stays what it is.
+_FIXED_RANGE = {10: (2700, 6500), 11: (2700, 6500), 15: (2700, 6500), 18: (2700, 6500), 19: (2700, 6500),
+                50: (1500, 4000), 60: (1500, 4000), 113: (1500, 4000), 114: (1500, 4000),
+                67: (2200, 6500), 81: (2200, 6500), 96: (2200, 6500), 191: (2700, 6500), 192: (2700, 6500),
+                125: (1500, 9000), 126: (1500, 9000), 131: (1500, 9000), 132: (1500, 9000)}
+_SINGLE_WHITE = {12, 13, 51, 54, 61, 66, 82, 85, 86, 87, 88, 100, 101, 102, 127, 128, 133, 134, 39}
+_COLOR_2500 = {1, 2, 3, 14, 33, 36, 37, 40, 49, 52, 53, 59, *range(20, 31), *range(43, 47), *range(62, 66),
+               *range(90, 95), *range(97, 100), *range(109, 113)}
+
+
+def white_range_of(product: int) -> tuple[int, int] | None:
+    """The (coolest, warmest) kelvin of a LIFX product's white LEDs, None when it has none to tune or
+    the product isn't known (then it keeps getting RGB colors)."""
+    if product in _FIXED_RANGE:
+        return _FIXED_RANGE[product]
+    if product in _SINGLE_WHITE or product <= 0:
+        return None
+    if product in _COLOR_2500:
+        return (2500, 9000)
+    if product >= 113:                 # (the newer color bulbs, 2021 on: 1500 to 9000 K)
+        return (1500, 9000)
+    return None
+
+
+def white_hsbk(kelvin: int, brightness: float) -> HSBK:
+    """A white: no hue, no saturation, `kelvin`, and a brightness (0..1)."""
+    return (0, 0, max(0, min(65535, int(round(brightness * 65535)))), max(1500, min(9000, int(kelvin))))
 
 
 def rgb_to_hsbk(rgb: RGB, brightness: float = 1.0, kelvin: int = KELVIN) -> HSBK:
@@ -265,13 +300,19 @@ class LifxDevice(Device):
         self.multizone = bool(info and info[0] > 0)
         self.pixel_count = info[0] if self.multizone else 1
         self.reported_name = parse_state_label(label.payload) or "LIFX"
+        self.white_range = None if self.multizone else white_range_of(self.product)   # (strips: a white from their RGB zones as before)
         self.online = True
         self.error = None
 
     def show_color(self, rgb: RGB, state: LightState) -> None:
         ms = round(self.moment * 1000)
         self._send_acked(LIGHT_SET_POWER, set_power_payload(True))
-        self._send_acked(SET_COLOR, set_color_payload(rgb_to_hsbk(rgb, state.brightness / 100), ms))
+        kelvin = self.white_for(rgb)
+        if kelvin:      # a white: the bulb's white LEDs, at the brightness the color had
+            hsbk = white_hsbk(kelvin, state.brightness / 100 * max(rgb) / 255)
+        else:
+            hsbk = rgb_to_hsbk(rgb, state.brightness / 100)
+        self._send_acked(SET_COLOR, set_color_payload(hsbk, ms))
 
     def power_off(self, timeout: float = 3.0) -> None:
         self._send_acked(LIGHT_SET_POWER, set_power_payload(False, round(self.moment * 1000)), min(timeout / 2, self.timeout))

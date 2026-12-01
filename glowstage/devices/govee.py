@@ -9,6 +9,10 @@ shared). The light needs "LAN Control" switched on in the Govee Home app.
 App effects are streamed as one colorwc per frame with the frame's average color: the LAN API
 has no per-segment control. (The per-segment "razer"/DreamView mode that some models have is
 undocumented, so it isn't used.)
+
+A plain color that is a white goes as colorwc with colorTemInKelvin (and black as the color), so the light
+makes the white itself instead of mixing it from red, green and blue. The LAN API doesn't say what range
+a model has; 2000 to 9000 K is what Govee lists for its lights, and a model with less ignores the rest.
 """
 
 from __future__ import annotations
@@ -168,6 +172,7 @@ class GoveeDevice(Device):
     group = "room"
     hardware_brightness = False   # frames arrive already scaled by the brightness
     max_fps = 10
+    white_range = (2000, 9000)    # (the LAN API doesn't tell the range of a model: what Govee lists for its lights)
 
     def __init__(self, dev_id: str, name: str, host: str, port: int = CONTROL_PORT, sku: str = "",
                  listener: Listener | None = None):
@@ -253,6 +258,11 @@ class GoveeDevice(Device):
     def show_color(self, rgb: RGB, state: LightState) -> None:
         self._last_frame = None
         self._send("turn", {"value": 1})
+        kelvin = self.white_for(rgb)
+        if kelvin:      # a white: the light's own, at the brightness the color had
+            self._send("brightness", {"value": max(1, min(100, round(state.brightness * max(rgb) / 255)))})
+            self._send("colorwc", {"color": {"r": 0, "g": 0, "b": 0}, "colorTemInKelvin": int(kelvin)})
+            return
         self._send("brightness", {"value": max(1, min(100, int(state.brightness)))})
         self._color(rgb)
 

@@ -28,7 +28,7 @@ BODY = between(SETUP, "function automaticSection()", "/* \"When you're idle: dim
 MARKS = {
     "auto_game": r'pick\("auto_game"', "auto_video": r'pick\("auto_video"', "auto_call": r'pick\("auto_call"',
     "auto_live": r'pick\("auto_live"', "auto_show": r'pick\("auto_show"', "away_lights": r'pick\("away_lights"',
-    "idle_dim": r'pick\("idle_dim"',
+    "idle_dim": r'pick\("idle_dim"', "battery": r'\), "battery"\)',
     "attention": r'\), "attention"\)', "sound-alerts": r'\), "sound-alerts"\)', "clap": r'\), "clap"\)',
     "net-watch": r'"data-find": "net-watch"', "rain-watch": r'"data-find": "rain-watch"',
     "app-looks": r'"data-find": "app-looks"',

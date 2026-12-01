@@ -260,6 +260,8 @@
     micMute: { key: /[?&]micmute/.test(location.search) ? "scroll" : "", light: "", call: false, color: "", muted: false, shown: false,   // (?nokeys: no keyboard it knows the keys of)
       keys: [{ id: "scroll", label: "Scroll Lock" }, { id: "pause", label: "Pause" }, { id: "esc", label: "Esc" }, { id: "caps", label: "Caps Lock" }, { id: "num", label: "Num Lock" }],
       keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard", keys: ["Scroll Lock", "Pause", "Esc", "Caps Lock"] }] },
+    battery: { present: /[?&]battery\b/.test(location.search), onBattery: /[?&]battery\b/.test(location.search), percent: /[?&]battery=low/.test(location.search) ? 12 : 64,
+      text: "", active: false, shown: false },    // (?battery: a laptop on battery; ?battery=low: and the battery is low; filled in by batteryMock below)
     netWatch: { on: /[?&]netwatch/.test(location.search), light: /[?&]netwatch/.test(location.search) ? "wled:1" : "", shown: false, state: "", text: "" },    // (filled in by netWatchMock below)
     rainWatch: { on: /[?&]rain\b/.test(location.search), light: /[?&]rain\b/.test(location.search) ? "wled:1" : "", shown: false, state: "", text: "" },    // (filled in by rainWatchMock below)
     timerKeys: { on: /[?&]timerkeys\b/.test(location.search), shown: false,
@@ -292,10 +294,12 @@
         inGame: /[?&]wt\b/.test(location.search), inVehicle: /[?&]wt\b/.test(location.search), kind: "air" },
       racing: { on: /[?&]racing\b/.test(location.search), forzaPort: 5300, f1Port: 20777, outgaugePort: 4444, gt7Address: "", receiving: /[?&]racing\b/.test(location.search),
         inRace: /[?&]racing\b/.test(location.search), game: (location.search.match(/[?&]racing=(Forza|F1 24|BeamNG.drive|Live for Speed|DiRT \/ GRID|iRacing|Assetto Corsa|Automobilista 2|Gran Turismo 7)/) || [])[1] || "Forza", seen: "", problem: "" } },
-    settings: { recent_colors: ["#ff8800", "#2d9cff", "#ffb46b", "#9b59ff", "#00e0a0"], close_to_tray: true, start_minimized: false, restore_on_launch: true, autostart: false, show_strobe: true, glide: "smooth", theme: (location.search.match(/[?&]theme=(light|system|dark)/) || [])[1] || "dark", show_colors: /[?&]mycolors/.test(location.search) ? ["#ff3ca0", "#00d9ff", "#ffd000"] : [], show_colors_source: /[?&]albumshow/.test(location.search) ? "album" : /[?&]mycolors/.test(location.search) ? "mine" : "music", soft_flashes: /[?&]soft/.test(location.search), colorblind_signals: /[?&]colorblind/.test(location.search), newyear_countdown: /[?&]newyear/.test(location.search), auto_show: /[?&]auto=music/.test(location.search), show_input: appAsked ? `app:${appAsked}` : micAsked === "usb" ? "mic-usb" : micAsked, auto_game: "preset:Gaming", auto_video: "", auto_call: /[?&]auto=call/.test(location.search) ? "preset:Gaming" : "", auto_live: /[?&](auto=live|obs)/.test(location.search) ? "preset:Focus" : "",
+    settings: { recent_colors: ["#ff8800", "#2d9cff", "#ffb46b", "#9b59ff", "#00e0a0"], close_to_tray: true, start_minimized: false, restore_on_launch: true, autostart: false, show_strobe: true, glide: "smooth", white_leds: true, theme: (location.search.match(/[?&]theme=(light|system|dark)/) || [])[1] || "dark", ui_zoom: Number((location.search.match(/[?&]zoom=(90|100|115|130|150)\b/) || [])[1]) || 100, show_colors: /[?&]mycolors/.test(location.search) ? ["#ff3ca0", "#00d9ff", "#ffd000"] : [], show_colors_source: /[?&]albumshow/.test(location.search) ? "album" : /[?&]mycolors/.test(location.search) ? "mine" : "music", soft_flashes: /[?&]soft/.test(location.search), colorblind_signals: /[?&]colorblind/.test(location.search), newyear_countdown: /[?&]newyear/.test(location.search), auto_show: /[?&]auto=music/.test(location.search), show_input: appAsked ? `app:${appAsked}` : micAsked === "usb" ? "mic-usb" : micAsked, auto_game: "preset:Gaming", auto_video: "", auto_call: /[?&]auto=call/.test(location.search) ? "preset:Gaming" : "", auto_live: /[?&](auto=live|obs)/.test(location.search) ? "preset:Focus" : "",
       obs_scenes: /[?&]obs/.test(location.search) ? { "Starting soon": "preset:Chill", "Gameplay": "preset:Gaming", "Old scene": "preset:Cozy" } : {},
       lock_keys: /[?&]lockkeys/.test(location.search), lock_keys_which: ["caps", "num", "scroll"], lock_keys_color: "",
       mic_mute_key: /[?&]micmute/.test(location.search) ? "scroll" : "", mic_mute_light: "", mic_mute_call: false, mic_mute_color: "",
+      battery_ease: /[?&]battery\b/.test(location.search), battery_level: 30, battery_pause: true,
+      battery_low: /[?&]battery=low/.test(location.search) ? 15 : 0, battery_low_light: "",
       net_watch: /[?&]netwatch/.test(location.search), net_watch_light: /[?&]netwatch/.test(location.search) ? "wled:1" : "",
       rain_watch: /[?&]rain\b/.test(location.search), rain_watch_light: /[?&]rain\b/.test(location.search) ? "wled:1" : "",
       volume_keys: /[?&]volume\b/.test(location.search), volume_color: "", timer_keys: /[?&]timerkeys\b/.test(location.search), hotkey_keys_glow: /[?&]hotkeyglow\b/.test(location.search),
@@ -305,6 +309,13 @@
       idle_dim: /[?&]idledim\b/.test(location.search) ? 10 : 0, idle_dim_lights: "pc", idle_dim_level: 20,   // (?idledim: on, after 10 minutes)
       setup_done: !/[?&]tour\b/.test(location.search) },
   };
+  // On battery: what battery.py tells the window, from the flag in the address (a desktop PC has no battery: ?battery adds one).
+  function batteryMock() {
+    const b = data.battery, s = data.settings;
+    Object.assign(b, { text: b.present ? `${b.onBattery ? "On battery" : "Plugged in"}: ${b.percent}%` : "",
+      active: b.present && b.onBattery && !!s.battery_ease, shown: b.present && b.onBattery && Number(s.battery_low) > 0 && b.percent < Number(s.battery_low) });
+  }
+  batteryMock();
   // The internet watch: what netwatch.py tells the window, from the switch, the light and the flag in the address.
   function netWatchMock() {
     const flag = (location.search.match(/[?&]netwatch=(down|unknown)/) || [])[1] || "";
@@ -467,6 +478,13 @@
     if (s.away_lights) add("away_lights", "When you step away", `When the PC locks, its screen goes off or it sleeps, ${s.away_lights === "pc" ? "the PC's lights" : "all your lights"} go off.`, "away_lights");
     if (s.idle_dim) add("idle_dim", "Dim when you're idle", `After ${s.idle_dim} minutes without the keyboard or mouse, ${s.idle_dim_lights === "all" ? "all your lights" : "the PC's lights"} dim to ${s.idle_dim_level}% of their brightness, and come back when you touch a key or the mouse.`, "idle_dim");
     if (s.attention) add("attention", "Pulse when a program wants you", "A soft pulse on all lights when a program flashes its taskbar button.", "attention");
+    if (data.battery.present && (s.battery_ease || s.battery_low)) {
+      const parts = [];
+      if (s.battery_ease) parts.push(`While the laptop runs on battery, the PC's lights ${s.battery_level === 0 ? "go off" : `dim to ${s.battery_level}%`}${s.battery_pause !== false ? " and moving looks hold still" : ""}; the charger brings everything back`);
+      if (s.battery_low) parts.push(`A PC light turns a dim amber when the battery is below ${s.battery_low}%`);
+      const text = parts.join("; ");
+      add("battery", "Go easy on battery", text[0].toUpperCase() + text.slice(1) + ".", "battery");
+    }
     if (s.net_watch) add("net_watch", "Internet is down", `${light(s.net_watch_light)} turns a dim warning color while the PC has no internet.`, "net-watch");
     if (s.rain_watch) add("rain_watch", "Rain on the way", `${light(s.rain_watch_light)} turns a soft blue while rain is expected in the next 30 minutes.`, "rain-watch");
     const mine = (data.schedules || []).filter(x => x.enabled !== false);
@@ -818,7 +836,7 @@
     set_weather_place: p => { data.settings.weather_place = { name: p.name, lat: p.lat, lon: p.lon };
       Object.assign(data.weather, { place: p.name, chosen: true }); data.revision++; return ok(data.weather); },
     set_setting: (k, v) => {
-      data.settings[k] = k === "idle_dim" || k === "idle_dim_level" ? Number(v) : v;   // (the lists give texts; the real call saves numbers)
+      data.settings[k] = k === "idle_dim" || k === "idle_dim_level" || k === "battery_level" || k === "battery_low" ? Number(v) : v;   // (the lists give texts; the real call saves numbers)
       if (k === "auto_update" && v && data.update && !data.updating.ready)   // the quiet download
         setTimeout(() => { data.updating.ready = data.update.version; data.revision++; }, 1500);
       if (k.startsWith("lock_keys")) Object.assign(data.lockKeys, { on: !!data.settings.lock_keys, which: data.settings.lock_keys_which, color: data.settings.lock_keys_color });
@@ -828,6 +846,7 @@
       if (k === "newyear_countdown") Object.assign(data.newYear, { on: !!v, text: v ? "Starts at 23:59:50 on 31 December 2026." : "" });
       if (k.startsWith("volume_")) Object.assign(data.volumeKeys, { on: !!data.settings.volume_keys, color: data.settings.volume_color });
       if (k.startsWith("mic_mute")) Object.assign(data.micMute, { key: data.settings.mic_mute_key, light: data.settings.mic_mute_light, call: !!data.settings.mic_mute_call, color: data.settings.mic_mute_color });
+      if (k.startsWith("battery")) batteryMock();
       if (k.startsWith("net_watch")) netWatchMock();
       if (k.startsWith("rain_watch")) rainWatchMock();
       if (k.startsWith("attention")) Object.assign(data.attention, { on: !!data.settings.attention, lights: data.settings.attention_lights, color: data.settings.attention_color,

@@ -475,6 +475,7 @@ WM_POWERBROADCAST = 0x0218
 WM_WTSSESSION_CHANGE = 0x02B1
 WTS_SESSION_LOCK, WTS_SESSION_UNLOCK = 0x7, 0x8
 PBT_APMSUSPEND, PBT_APMRESUMESUSPEND, PBT_APMRESUMEAUTOMATIC = 0x4, 0x7, 0x12
+PBT_APMPOWERSTATUSCHANGE = 0xA      # the charger went in or out, or the battery level changed a step (sent to every top-level window)
 PBT_POWERSETTINGCHANGE = 0x8013
 WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
 
@@ -503,11 +504,12 @@ def shutting_down() -> bool:
     return bool(ctypes.windll.user32.GetSystemMetrics(SM_SHUTTINGDOWN))
 
 
-def watch_windows(on_shutdown, on_away=None, on_cancelled=None) -> None:
+def watch_windows(on_shutdown, on_away=None, on_cancelled=None, on_power=None) -> None:
     """Call on_shutdown() when Windows asks to shut down, restart or sign out; it runs on the
     watcher thread and should finish within a couple of seconds. And on_away(reason, on) when
     the PC is locked or unlocked ("locked"), its screen goes off or on ("screen off"), or it goes
-    to sleep or wakes up ("asleep"); before sleep it has about two seconds."""
+    to sleep or wakes up ("asleep"); before sleep it has about two seconds. And on_power() when the
+    power status changed (the charger went in or out): it must only wake whoever looks (battery.py)."""
     # Our own copies of the DLLs, so these prototypes never clash with another module's.
     user32, kernel32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
     # Be asked before most other programs, so OpenRGB is still running when we switch lights off.
@@ -555,6 +557,12 @@ def watch_windows(on_shutdown, on_away=None, on_cancelled=None) -> None:
             if wparam in (WTS_SESSION_LOCK, WTS_SESSION_UNLOCK):
                 away("locked", wparam == WTS_SESSION_LOCK)
             return 0
+        if msg == WM_POWERBROADCAST and on_power and wparam == PBT_APMPOWERSTATUSCHANGE:
+            try:
+                on_power()
+            except Exception:
+                log.exception("power status handler failed")
+            return 1
         if msg == WM_POWERBROADCAST and on_away:
             if wparam == PBT_APMSUSPEND:
                 away("asleep", True)
@@ -613,6 +621,33 @@ WINDOW_BG = {"dark": "#16171b", "light": "#f4f3ef"}     # what shows before the 
 def clean_theme(value) -> str:
     """"dark", "light" or "system"; anything else is the dark look the window always had."""
     return value if value in THEMES else "dark"
+
+
+# ---- the size of text and controls (Setup → App → Text and control size) -----------------------
+
+UI_ZOOMS = (90, 100, 115, 130, 150)      # in percent; 100 is how the window always looked
+
+
+def parse_zoom(value) -> int | None:
+    """One of UI_ZOOMS from what the window sent (150, 150.0, "150" or "150%"), or None for anything else."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        value = value.strip().rstrip("%").strip()
+        if not value.isascii() or not value.isdigit() or len(value) > 4:
+            return None
+        value = int(value)
+    if isinstance(value, float):
+        if value != value or value in (float("inf"), float("-inf")) or value != int(value):
+            return None
+        value = int(value)
+    return value if isinstance(value, int) and value in UI_ZOOMS else None
+
+
+def clean_zoom(value) -> int:
+    """The size of the window's text and controls: one of UI_ZOOMS, 100 for anything else."""
+    zoom = parse_zoom(value)
+    return 100 if zoom is None else zoom
 
 
 def apps_use_light_theme() -> bool:

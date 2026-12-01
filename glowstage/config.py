@@ -143,7 +143,9 @@ DEFAULTS = {
                  "sound_alerts": {"on": False, "mic": "default", "lights": "", "kinds": {}},   # the doorbell, a knock, a smoke alarm, a phone, a baby, a dog, a beep as a pulse of light, heard by a microphone (sound_alerts.py): the switch, the microphone ("default" or its id), which lights ("" = all, "group:<name>", "light:<id>") and per kind {"on", "color"} (a kind that isn't there has its own defaults)
                  "clap": {"on": False, "lights": "room"},   # two claps switch the lights off when any are on, on when all are off, heard by the microphone of sound alerts (clap.py): the switch and which lights ("room", "all" or "group:<name>")
                  "glide": "smooth",      # how lights change: "instant", "smooth" or "slow" (devices/base.py GLIDES)
+                 "white_leds": True,     # a white goes to the white LEDs of lights that have them (Hue, LIFX, WiZ, Govee, Yeelight, Nanoleaf, Shelly RGBW) instead of an RGB mix; off = always RGB (devices/base.py white_for)
                  "theme": "dark",        # the look of the window: "dark", "light" or "system" (like Windows); see winutil.THEMES
+                 "ui_zoom": 100,         # the size of text and controls in the window, in percent: 90, 100, 115, 130 or 150 (winutil.UI_ZOOMS)
                  "setup_done": False,    # the welcome tour ran (or was skipped)
                  "active_preset": "",    # the preset the lights show now ("" once changed by hand)
                  "hotkeys": False,       # Ctrl+Alt+Shift+L/S/1-9 from any program (see hotkeys.py)
@@ -170,6 +172,11 @@ DEFAULTS = {
                  "idle_dim": 0,          # no key or mouse move for this many minutes (5, 10, 15 or 30; 0 = off): the lights dim (idledim.py)
                  "idle_dim_lights": "pc",   # ... which: "pc" (the PC's lights) or "all"
                  "idle_dim_level": 20,   # ... to this percent of their own brightness (10, 20, 30 or 50)
+                 "battery_ease": False,  # a laptop on battery: the PC's lights dim and moving looks hold still (battery.py)
+                 "battery_level": 30,    # ... the PC's lights dim to this percent (0 = off, 10, 30 or 50)
+                 "battery_pause": True,  # ... and moving looks show as their plain color
+                 "battery_low": 0,       # the battery is low below this percent (10, 15 or 20; 0 = no warning): one PC light turns a dim amber
+                 "battery_low_light": "",   # ... which light (its id); "" = the first PC light
                  "weather_place": {},    # the town "Weather outside" asks Open-Meteo about: {"name", "lat", "lon"}, {} = the middle of your country (weather.py)
                  "app_color_other": "icon",   # "The app you're in": what a program that isn't in the table gets: "icon" (its icon's color) or "color" (the one below) (appcolor.py)
                  "app_color_pick": "#3a6bff",   # ... the one color you pick

@@ -17,6 +17,7 @@ from .config import Config
 from .devices import asrock_gpu, dmx, qmk_keyboard
 from .automations import Automations, clean_app_looks
 from .away import Away
+from .battery import BatteryEase
 from .idledim import IdleDim
 from .drops import DropLog
 from .lockkeys import LockKeys
@@ -164,7 +165,7 @@ class DeviceWorker:
                 if not self.device.online:   # (an offline one gets its state again when it reconnects)
                     self._shown = None
                     continue
-                target = solid(state, self.device.cap)
+                target = solid(state, self.device.cap, self.device.plain_only)
                 self.device.moment = 0.0 if instant else self.device.glide   # (lights that glide by themselves)
                 if not instant and getattr(self.device, "fades", False) and self.device.glide > 0 \
                         and self._shown is not None and target is not None and target != self._shown:
@@ -201,11 +202,13 @@ class DeviceWorker:
         return True
 
 
-def solid(state: LightState, cap: int | None = None) -> RGB | None:
+def solid(state: LightState, cap: int | None = None, plain: bool = False) -> RGB | None:
     """What a light in this state shows on every LED (off is black), or None for an effect.
     `cap`: the night limit's ceiling (night.py), which Device.apply keeps to as well."""
-    if not state.on:
+    if not state.on or cap == 0:
         return (0, 0, 0)
+    if plain:
+        state = state.plain()                    # (moving looks paused on battery: battery.py)
     if state.mode != "color" or state.pulse:     # (a pulsing color is streamed, not solid)
         return None
     brightness = state.brightness if cap is None else min(state.brightness, cap)
@@ -274,6 +277,7 @@ class DeviceManager:
         self.wallpaper = WallpaperFollow(self)
         self.night = NightLimit(self)
         self.idledim = IdleDim(self)        # the lights dim while nobody touches the keyboard or mouse (idledim.py)
+        self.battery = BatteryEase(self)    # the PC's lights go easy while the laptop runs on battery (battery.py)
         self.oktowake = OkToWake(self)      # one lamp amber at bedtime, green at wake time (oktowake.py)
         self.quiet = QuietHours(self)       # what flashes the lights by itself stays dark at night (quiet.py)
         self.presence = Presence(self)
@@ -289,7 +293,7 @@ class DeviceManager:
         self.steelseries.start()
         self.discovery.start()
         self.engine.start()
-        for name in ("games", "obs", "mqtt", "automations", "night", "oktowake", "presence", "reminders", "idledim", "attention", "soundalerts", "newyear", "netwatch", "rainwatch"):
+        for name in ("games", "obs", "mqtt", "automations", "night", "oktowake", "presence", "reminders", "idledim", "battery", "attention", "soundalerts", "newyear", "netwatch", "rainwatch"):
             try:                    # (one part failing to start mustn't keep the rest from starting)
                 getattr(self, name).start()
             except Exception:
@@ -334,6 +338,7 @@ class DeviceManager:
         self.wallpaper.stop()
         self.night.stop()
         self.idledim.stop()
+        self.battery.stop()
         self.oktowake.stop()
         self.presence.stop()
         self.reminders.stop()
@@ -387,7 +392,9 @@ class DeviceManager:
             dev.name = self.config["names"].get(dev.id) or dev.name
             self._balance_device(dev)
             self.night.fit(dev)
+            self.battery.fit(dev)           # (a light that comes while the laptop runs on battery: its ceiling is in cap_for, its pause here)
             dev.glide = dev.moment = self.glide_seconds()
+            dev.use_white = self.use_white()
             dev.overlay = self.overlay
 
     def overlay(self, dev: Device, level: int) -> dict[int, RGB] | None:
@@ -490,6 +497,7 @@ class DeviceManager:
                 self.micmute.repaint(dev.id)     # (the light that shows the muted microphone is red again, not its own look)
                 self.netwatch.repaint(dev.id)    # (and the light that shows the internet is down is dim again)
                 self.rainwatch.repaint(dev.id)   # (and the light that shows rain is on the way is blue again)
+                self.battery.repaint(dev.id)     # (and the light that shows the battery is low is amber again)
                 self.attention.repaint(dev.id)   # (and the light that glows for a program glows again)
             elif not has_saved:
                 current = dev.read_state()
@@ -607,8 +615,10 @@ class DeviceManager:
         out = []
         for dev_id, dev in list(self.devices.items()):
             st = self.states.get(dev_id)
-            if dev_id in self._identifying or dev_id == self.micmute.painted or dev_id == self.netwatch.painted or dev_id == self.rainwatch.painted or dev_id in self.attention.painted:
-                continue   # (flashing, red for the muted microphone, dim for no internet, or pulsing for a program that wants you: the effect must not draw over it)
+            if dev_id in self._identifying or dev_id == self.micmute.painted or dev_id == self.netwatch.painted or dev_id == self.rainwatch.painted or dev_id == self.battery.painted or dev_id in self.attention.painted:
+                continue   # (flashing, red for the muted microphone, dim for no internet, amber for a low battery, or pulsing for a program that wants you: the effect must not draw over it)
+            if getattr(dev, "cap", None) == 0 or getattr(dev, "plain_only", False):
+                continue   # (switched off, or moving looks paused, on battery: battery.py)
             if st and dev.streaming and dev.online and st.on and (st.mode == "effect" or st.pulses_plain) and dev.pixel_count:
                 out.append((dev, st))
         return out
@@ -641,8 +651,9 @@ class DeviceManager:
         return self.oktowake.held_ids()
 
     def cap_for(self, dev_id: str) -> int | None:
-        """The ceiling for one light now: the lowest of the night limit's (night.py) and the dim for being idle's (idledim.py)."""
-        caps = [c for c in (self.night.cap_for(dev_id), self.idledim.cap_for(dev_id)) if c is not None]
+        """The ceiling for one light now: the lowest of the night limit's (night.py), the dim for being idle's (idledim.py) and
+        the one for running on battery (battery.py)."""
+        caps = [c for c in (self.night.cap_for(dev_id), self.idledim.cap_for(dev_id), self.battery.cap_for(dev_id)) if c is not None]
         return min(caps) if caps else None
 
     def left_alone_ids(self) -> set[str]:
@@ -672,6 +683,7 @@ class DeviceManager:
             # The night limit is a ceiling for the lights Glowstage drives: a light you leave alone
             # is yours (a reading lamp at full is what you set), so it gets no ceiling.
             dev.cap = self.cap_for(dev_id)
+            dev.plain_only = self.battery.plain_for(dev_id)
             st = self.states.get(dev_id)
             again = self.workers.get(dev_id) if st is not None and st.on and dev.online else None
             if again is not None:
@@ -812,6 +824,8 @@ class DeviceManager:
         entry (its time moves on), and the list keeps only the last PULSE_KEEP of these, so they can't push
         the real changes out."""
         kind = kind if kind in ("pulse", "signal") else "pulse"
+        if kind == "signal":
+            self.battery.nudge()        # (a light that shows a signal keeps its brightness on battery: battery.py looks again; takes no lock)
         now = time.time()
         with self.lock:
             names = [self.devices[i].name for i in dict.fromkeys(ids or ()) if i in self.devices]
@@ -1925,6 +1939,27 @@ class DeviceManager:
         with self.lock:
             for dev in self.devices.values():
                 dev.glide = dev.moment = seconds
+        self._changed()
+
+    def use_white(self) -> bool:
+        """"Use the white LEDs of lights that have them" (Setup → Lights): on unless switched off."""
+        return self.config["settings"].get("white_leds", True) is not False
+
+    def set_white_leds(self, on: bool) -> None:
+        """Whites go to the white LEDs of lights that have them (on), or are always mixed from red, green
+        and blue as before (off). The lights that show a plain color are sent it again, so the change is seen."""
+        self.config["settings"]["white_leds"] = bool(on)
+        self.config.save_soon()
+        again = []
+        with self.lock:
+            for dev in self.devices.values():
+                dev.use_white = bool(on)
+                shown = self.micmute.effective(dev.id, self.states.get(dev.id)) if dev.white_range else None
+                worker = self.workers.get(dev.id)
+                if worker is not None and shown is not None and shown.mode != "effect":
+                    again.append((worker, shown))
+        for worker, shown in again:      # (a plain color is sent again so you see the change at once; an effect needs nothing)
+            worker.submit(shown, instant=True)
         self._changed()
 
     def balance(self, dev_id: str) -> dict:

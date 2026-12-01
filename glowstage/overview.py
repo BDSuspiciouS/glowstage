@@ -219,6 +219,21 @@ def idle_dim(c: Ctx):
                     f"dim to {s['level']}% of their brightness, and come back when you touch a key or the mouse.", "idle_dim")
 
 
+def on_battery(c: Ctx):
+    b = c.m.battery
+    if not b.present() or not (b.enabled() or b.low_at()):
+        return None
+    parts = []
+    if b.enabled():
+        level = "go off" if b.level() == 0 else f"dim to {b.level()}%"
+        parts.append(f"While the laptop runs on battery, the PC's lights {level}" + (" and moving looks hold still" if b.pausing() else "")
+                     + "; the charger brings everything back")
+    if b.low_at():
+        parts.append(f"{_light(c.m, b.light_id()) if b.light_id() else 'A PC light'} turns a dim amber when the battery is below {b.low_at()}%")
+    text = "; ".join(parts)
+    return item("battery", "Go easy on battery", text[0].upper() + text[1:] + ".", "battery")
+
+
 def attention(c: Ctx):
     if c.s.get("attention"):
         text = f"A soft pulse on {_lights(c.m, c.s.get('attention_lights'))} when a program flashes its taskbar button"
@@ -473,7 +488,7 @@ ITEMS = (countdown, focus, sleep_timer, waking, breathe, cycle, wallpaper, light
          games, full_screen_look("auto_game", "A game in full screen", "a game is full screen"),
          full_screen_look("auto_video", "A video in full screen", "a video is full screen"),
          full_screen_look("auto_call", "A call", "your camera or microphone is on"),
-         on_air, obs_scenes, app_looks, music, stepping_away, idle_dim, attention, sounds, clapping, mic_mute, internet_down, rain_on_the_way, lock_keys,
+         on_air, obs_scenes, app_looks, music, stepping_away, idle_dim, on_battery, attention, sounds, clapping, mic_mute, internet_down, rain_on_the_way, lock_keys,
          volume_keys, timer_keys, game_keys, hotkey_glow,
          schedules, wake_up, night_limit, quiet_hours, ok_to_wake, break_reminders, presence, new_year,
          phone, home_assistant, hotkeys, updates)

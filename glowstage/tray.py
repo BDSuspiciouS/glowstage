@@ -139,6 +139,9 @@ def tray_lines(m, ids=None) -> list[str]:
         out.append(quiet.tip())
     if m.night.applied is not None:
         out.append(f"Night limit: at most {m.night.applied}%")
+    easing = getattr(m, "battery", None)
+    if easing is not None and easing.applied is not None:
+        out.append("On battery: PC lights off" if easing.applied == 0 else f"On battery: PC lights at most {easing.applied}%")
     gone = [i for i in (m.visible_ids() if ids is None else ids) if i in m.devices and not m.devices[i].online]
     if getattr(getattr(m, "openrgb", None), "status", "") == "asking":
         out.append("PC lights wait for your Yes on a Windows prompt")

@@ -7,15 +7,16 @@ const vm = require("vm");
 
 const src = fs.readFileSync(path.join(__dirname, "..", "glowstage", "ui", "stage.js"), "utf8").replace(/\r\n/g, "\n");
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const Z = input.zoom || 1;      // "Text and control size": the screen shows everything this much bigger than the stage draws it
 
 const handlers = {};
 const el = () => ({ addEventListener(t, f) { (handlers[t] = handlers[t] || []).push(f); }, classList: { add() {}, remove() {}, toggle() {} }, style: {} });
 const canvas = Object.assign(el(), { getContext: () => ({}), getBoundingClientRect: () => ({ left: 0, top: 0 }), setPointerCapture() {}, setAttribute() {}, tabIndex: 0 });
-const floor = Object.assign(el(), { getBoundingClientRect: () => ({ width: 800, height: 400 }) });
+const floor = Object.assign(el(), { getBoundingClientRect: () => ({ width: 800 * Z, height: 400 * Z }) });
 const els = { "#plot-canvas": canvas, "#plot-floor": floor, "#arrange": el(), "#stage-reset": el(), "#plot-setup": el(), "#plot-pc": el() };
 
 const calls = [], said = [];
-let sizeNow = { width: 800, height: 400 };
+let sizeNow = { width: 800 * Z, height: 400 * Z };
 floor.getBoundingClientRect = () => sizeNow;
 const dev = (id, extra = {}) => ({ id, name: id, kind: "wled", pixels: 60, online: true, hidden: false, state: {}, ...extra });
 const devices = input.devices || [dev("strip"), dev("bulb", { pixels: 1 }), dev("wall", { kind: "nanoleaf" })];
@@ -34,7 +35,7 @@ const ctx = {
     return { ok: true };
   },
   refresh: async () => {}, renderStage() {}, toast() {}, selectStrip() {}, openModal() {}, openSettings() {}, showNew() {}, noLights() {},
-  call: async () => ({ ok: true }), pollLive() {},
+  call: async () => ({ ok: true }), pollLive() {}, uiZoom: () => Z,
 };
 vm.createContext(ctx);
 vm.runInContext(src + "\nthis.ST = ST; this.bindStage = bindStage; this.renderInspector = () => {}; this.stageSay = t => said.push(t);", ctx);
@@ -54,6 +55,7 @@ ST.fixtures = (input.fixtures || []).map(f => f.layer === "back"
 
 const fire = (type, props = {}) => {
   const e = { pointerId: 1, isPrimary: true, pointerType: "mouse", button: 0, clientX: 0, clientY: 0, preventDefault() {}, ...props };
+  e.clientX *= Z; e.clientY *= Z;      // (the pointer is where the user sees the light: Z times the stage's own pixels)
   for (const f of handlers[type] || []) f(e);
   return e;
 };
@@ -108,7 +110,7 @@ const pend = () => JSON.parse(JSON.stringify(ST.pending));
     out.before = pend();
     ST.bands.usable = 374; ST.w = 400;     // (the layout is drawn again for the new size)
     for (const f of ST.fixtures) { f.x0 = 26 + f.a * 374; f.x1 = 26 + f.b * 374; }
-    sizeNow = { width: 400, height: 400 };
+    sizeNow = { width: 400 * Z, height: 400 * Z };
     ST.fit();
     fire("pointermove", { clientX: 390, clientY: 150 });      // (the first move after a resize only sets the new starting point)
     out.same = pend();

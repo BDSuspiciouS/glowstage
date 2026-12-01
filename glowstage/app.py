@@ -75,7 +75,7 @@ class App:
                                             after_update=bool(self.update_result)):
             return
         winutil.set_app_id()
-        winutil.watch_windows(self._on_windows_shutdown, self.manager.away.set, self._on_shutdown_cancelled)
+        winutil.watch_windows(self._on_windows_shutdown, self.manager.away.set, self._on_shutdown_cancelled, self.manager.battery.power_changed)
         self.manager.start()
         threading.Thread(target=self._settle, name="settle", daemon=True).start()
         self.tray.start()

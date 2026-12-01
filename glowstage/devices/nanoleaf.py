@@ -2,6 +2,9 @@
 
 Pairing: hold the controller's power button for 5-7 seconds until the lights flash, then
 call pair() within 30 seconds. App effects are streamed with External Control v2 (UDP).
+
+A plain color that is a white goes as a color temperature ("ct" with its own min and max, which the panels
+report), so they make the white themselves instead of an RGB mix. Streamed frames stay RGB.
 """
 
 from __future__ import annotations
@@ -80,6 +83,12 @@ class NanoleafDevice(Device):
         self.reported_name = data.get("name") or "Nanoleaf"
         self.model = data.get("model", "")
         self.firmware = data.get("firmwareVersion", "")
+        ct = (data.get("state") or {}).get("ct") or {}
+        try:       # what the panels say their white goes from and to (kelvin); no "ct" in the answer: no white to tune
+            lo, hi = int(ct["min"]), int(ct["max"])
+            self.white_range = (lo, hi) if 0 < lo < hi else None
+        except (TypeError, KeyError, ValueError):
+            self.white_range = None
         positions = data.get("panelLayout", {}).get("layout", {}).get("positionData", [])
         panels = [p for p in positions if p.get("shapeType") not in NO_LED_SHAPES and p.get("panelId")]
         panels.sort(key=lambda p: (p.get("x", 0), p.get("y", 0)))  # left-to-right for waves
@@ -111,6 +120,14 @@ class NanoleafDevice(Device):
 
     def show_color(self, rgb: RGB, state: LightState) -> None:
         h, s, v = rgb_to_hsv(rgb)
+        kelvin = self.white_for(rgb)
+        if kelvin:      # a white: the panels' own, at the brightness the color had
+            self._state({
+                "on": {"value": True},
+                "brightness": {"value": round(state.brightness * max(v, 0.01)), "duration": round(self.moment)},
+                "ct": {"value": int(kelvin)},
+            })
+            return
         self._state({
             "on": {"value": True},
             "brightness": {"value": round(state.brightness * max(v, 0.01)), "duration": round(self.moment)},

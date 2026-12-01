@@ -445,6 +445,8 @@ const Commands = (() => {
       words: "hotkey shortcut keys global keyboard game ctrl alt" },
     { name: "Look of the window", where: "Setup · App", go: "theme",
       words: "theme dark light mode night day appearance colors like windows system" },
+    { name: "Text and control size", where: "Setup · App", go: "ui_zoom",
+      words: "text size font bigger larger smaller zoom scale magnify big small readable accessibility vision controls buttons percent ctrl plus minus" },
     { name: "Keep running in the tray when I close the window", where: "Setup · App", go: "close_to_tray",
       words: "tray close minimize background exit quit notification area system tray" },
     { name: "Start with Windows", where: "Setup · App", go: "autostart",
@@ -516,6 +518,8 @@ const Commands = (() => {
       words: "away lock locked screen off sleep idle pc lights off leave" },
     { name: "When you're idle: dim the lights", where: "Setup · Automatic", go: "idle_dim",
       words: "idle dim dimmer inactive afk away keyboard mouse input screensaver screen saver brightness lower fade minutes" },
+    { name: "On battery: go easy on the PC's lights", where: "Setup · Automatic", go: "battery",
+      words: "battery laptop notebook unplugged charger power saving save dim dimmer pc lights keyboard low battery warning amber moving looks pause" },
     { name: "A look while an app is open", where: "Setup · Automatic", go: "app-looks",
       words: "app apps program programs photoshop focus per app exe window open look" },
     // Setup -> Games

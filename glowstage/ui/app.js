@@ -258,9 +258,73 @@ function applyColorBlind(on) {
   document.body.classList.toggle("cb", !!on);
 }
 
+/* ---- "Text and control size" (Setup > App): 90%, 100%, 115%, 130% or 150% of the whole window ----
+   The page already has its size from the first paint (the little script in index.html puts data-zoom on <html>,
+   like the look of the window above, and style.css turns it into CSS "zoom" on the body). This follows a change,
+   and keeps the size in this window's storage so the next start paints it at once.
+
+   What the browser says about sizes once "zoom" is on (WebView2 is Chromium, whose standard "zoom" this is):
+   getBoundingClientRect() and the pointer's clientX / clientY are on the screen's scale (as the user sees it),
+   but offsetWidth, clientWidth, clientHeight and the pixels the page draws with are on the page's own scale
+   (before zoom). So a ratio of two screen numbers needs nothing (a slider, the color wheel), a screen
+   position that becomes a page position is divided by uiZoom() (the stage), and a page size that is
+   compared with a screen position is multiplied by it (Setup's section index). */
+const UI_ZOOMS = [90, 100, 115, 130, 150];
+
+/** How much bigger the window is drawn now: 1 for 100%, 1.5 for 150%. */
+function uiZoom() {
+  const z = Number(document.documentElement.getAttribute("data-zoom"));
+  return UI_ZOOMS.includes(z) ? z / 100 : 1;
+}
+
+function applyZoom(setting) {
+  const z = UI_ZOOMS.includes(Number(setting)) ? Number(setting) : 100;
+  const root = document.documentElement;
+  if (root.getAttribute("data-zoom") !== String(z)) {
+    root.setAttribute("data-zoom", String(z));
+    fitWindow();                                             // (the window is as wide as fewer page pixels now: index.html)
+  }
+  try { localStorage.setItem("glowstage.zoom", String(z)); }   // (read back before the first paint next time: index.html)
+  catch (e) { /* no storage: the next start shows 100% for a moment, then this size */ }
+}
+
+/** Ctrl+= and Ctrl+- (also Ctrl+ the plus and minus of the number pad) step through the sizes, Ctrl+0 is 100% again. */
+async function stepZoom(dir) {
+  if (!S.data) return;
+  const was = Number((S.data.settings || {}).ui_zoom) || 100;
+  const at = Math.max(0, UI_ZOOMS.indexOf(was));
+  const to = dir === 0 ? 100 : UI_ZOOMS[clamp(at + dir, 0, UI_ZOOMS.length - 1)];
+  if (to === was) { toast(dir > 0 ? "Already at the biggest size: 150%" : dir < 0 ? "Already at the smallest size: 90%" : "Text and control size: 100%"); return; }
+  S.data.settings.ui_zoom = to;
+  applyZoom(to);
+  const r = await callRaw("set_setting", "ui_zoom", to);
+  if (!r || r.ok === false) {
+    S.data.settings.ui_zoom = was;
+    applyZoom(was);
+    toast((r && r.error) || "Couldn't save that", true);
+    return;
+  }
+  toast(`Text and control size: ${to}%`);
+  S.settingsSig = "";
+  refresh(true);
+}
+
+function bindZoomKeys() {
+  document.addEventListener("keydown", e => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented) return;      // (Ctrl+K is the search box; nothing else in the window takes Ctrl with these keys)
+    const dir = e.key === "=" || e.key === "+" ? 1 : e.key === "-" || e.key === "_" ? -1 : e.key === "0" ? 0 : null;
+    if (dir === null) return;
+    if (e.target.closest && e.target.closest(".hk-key.is-capturing")) return;     // (Setup > Change keys is listening for a combination: these keys are for it)
+    e.preventDefault();                                   // (the browser's own page zoom stays out of it: this one keeps the layout in step)
+    if (e.repeat) return;
+    stepZoom(dir);
+  }, true);
+}
+
 function render() {
   if (!S.data) return;
   applyTheme(S.data.settings && S.data.settings.theme);
+  applyZoom(S.data.settings && S.data.settings.ui_zoom);
   applyColorBlind(S.data.settings && S.data.settings.colorblind_signals);
   const p = primary();
   document.documentElement.style.setProperty("--tint", p && hexToRgb(p.state.color) ? p.state.color : "#8a6bff");
@@ -1080,6 +1144,7 @@ function rangeText(el) { el.setAttribute("aria-valuetext", `${el.value} percent`
 
 /** A horizontal pill slider: drag, click or arrow keys. */
 function bindSlider(el, key, onValue, min = 0) {
+  // (a share of the slider's own width: both numbers are on the screen's scale, so "Text and control size" changes nothing here)
   const at = e => { const r = el.getBoundingClientRect(); return Math.round(clamp((e.clientX - r.left) / r.width, 0, 1) * 100); };
   const set = v => { v = clamp(Math.round(v), min, 100); setSlider(el, v); onValue(v); };
   el.addEventListener("pointerdown", e => {
@@ -2058,7 +2123,7 @@ function drawWheel() {
 function bindWheel() {
   const wrap = $(".wheel-wrap");
   const pick = e => {
-    const r = wrap.getBoundingClientRect();
+    const r = wrap.getBoundingClientRect();         // (the pointer and this box are both on the screen's scale: the share of the radius is the same at any "Text and control size")
     const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
     const sat = Math.min(1, Math.hypot(dx, dy) / (r.width / 2));
     handColor = rgbToHex(hsvToRgb(Math.atan2(dy, dx) / (2 * Math.PI), sat, 1));
@@ -3242,7 +3307,7 @@ async function openPaintKeys(id) {
     el.tabIndex = 0;
     el.focus();
   };
-  const keyAt = (x, y) => {
+  const keyAt = (x, y) => {                          // (the pointer's own position, as elementFromPoint wants it, whatever the "Text and control size")
     const el = document.elementFromPoint(x, y), key = el && el.closest && el.closest(".paint-key");
     return key && board.contains(key) ? Number(key.dataset.pixel) : null;
   };
@@ -3731,7 +3796,7 @@ function animatePreviews(ts) {
   requestAnimationFrame(animatePreviews);
   if (!S.sheetOpen || S.tab !== "effects" || !S.data || ts - fxFrame < (STILL.matches ? 500 : 33)) return;
   fxFrame = ts;
-  const st = currentFxState(), t = STILL.matches ? 2.5 : ts / 1000, dpr = window.devicePixelRatio || 1;
+  const st = currentFxState(), t = STILL.matches ? 2.5 : ts / 1000, dpr = (window.devicePixelRatio || 1) * uiZoom();   // (a card is drawn bigger at 130%: the canvas needs that many more dots to stay sharp)
   for (const card of document.querySelectorAll("#fx-grid .fx-card")) {
     const cv = card.firstChild, w = Math.round(cv.clientWidth * dpr), hgt = Math.round(14 * dpr);
     if (!w) continue;
@@ -4740,6 +4805,7 @@ const WINDOW_KEYS = [
   ["Z", "Undo (again: one step further back)"],
   ["Shift+Z", "Redo"],
   ["H", "The history of your last changes"],
+  ["Ctrl+=  Ctrl+−  Ctrl+0", "Text and control size: bigger, smaller, back to 100%"],
   ["Esc", "Close a window or the color panel"],
   ["?", "This list"],
 ];
@@ -4823,6 +4889,8 @@ function openKeys() {
 
 function bindKeys() {
   document.addEventListener("keydown", windowKey);
+  bindZoomKeys();
+  window.addEventListener("resize", fitWindow);
 }
 /* ===== end of keys in the window ===== */
 

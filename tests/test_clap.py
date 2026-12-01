@@ -520,6 +520,17 @@ class Toggle(Rig):
         self.clap.configure({"test": False})
         self.assertFalse(self.clap.describe()["testing"])
 
+    def test_a_test_with_the_switch_on_switches_nothing_either(self):
+        # (Setup shows "Test" only while clapping is on: "the lights won't switch during the test" must hold then)
+        self.clap.configure({"on": True, "lights": "all"})
+        self.clap.configure({"test": True})
+        self.assertEqual(self.clap.heard(), "")
+        self.assertEqual(self.on(), set(self.lights))
+        self.assertIsNotNone(self.clap.describe()["heard"])
+        self.clap.configure({"test": False})
+        self.assertEqual(self.clap.heard(), "off")                            # (and once the test is over it switches again)
+        self.assertEqual(self.on(), set())
+
     def test_heard_stays_on_the_screen_briefly(self):
         t = [1000.0]
         self.clap._wall = lambda: t[0]
@@ -817,6 +828,18 @@ class Words(Rig):
         self.assertTrue(got["clap"])
         self.assertTrue(got["last"].startswith("Two claps, "))
         self.assertFalse(got["on"])
+
+    def test_claps_just_after_midnight_are_newer_than_a_doorbell_before_it(self):
+        from glowstage.remote import Remote
+        server = Remote.__new__(Remote)
+        server.manager = self.m
+        self.clap.configure({"on": True})
+        before = datetime.datetime(2026, 11, 30, 23, 58).timestamp()
+        self.m.soundalerts.last = ("doorbell", before)                 # (23:58)
+        self.clap.last = before + 7 * 60                                # (00:05, the next day)
+        self.assertTrue(server._sound()["last"].startswith("Two claps, 00:05"))
+        self.clap.last = before - 60                                    # (claps at 23:57: the doorbell is the newer one)
+        self.assertTrue(server._sound()["last"].startswith("Doorbell"))
 
 
 class Source(unittest.TestCase):

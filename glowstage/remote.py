@@ -501,7 +501,7 @@ class Remote:
             # (two claps heard are the last thing heard too, when they are newer than the last alert: "Two claps, 21:09")
             c = clapping.describe()
             out["clap"] = bool(c["on"])
-            if c["heard"] and (not last or c["heard"]["at"] >= last["at"]):
+            if c["heard"] and (not last or c["heard"].get("when", 0) >= last.get("when", 0)):     # (by the moment, not "HH:MM": 00:05 is after 23:58)
                 out["last"] = f"Two claps, {c['heard']['at']}"
             if c["on"] and not d["on"] and not problem:
                 out["problem"] = "The microphone isn't there" if c["missing"] else str(c["error"] or "")[:120]

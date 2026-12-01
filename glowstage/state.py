@@ -60,6 +60,15 @@ class LightState:
         return self
 
     @property
+    def moves(self) -> bool:
+        """A look that moves by itself: an effect, a light's own effect, or a color that pulses with the music."""
+        return self.on and (self.mode in ("effect", "native") or self.pulse > 0)
+
+    def plain(self) -> "LightState":
+        """The same light as one steady color (its own color), for when moving looks pause (battery.py). Not moving: itself."""
+        return self.patched({"mode": "color", "pulse": 0}) if self.moves else self
+
+    @property
     def pulses_plain(self) -> bool:
         """A plain color that pulses with the music: it is streamed like an effect (engine.py)."""
         return self.on and self.mode == "color" and self.pulse > 0

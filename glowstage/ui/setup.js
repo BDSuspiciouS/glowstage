@@ -58,6 +58,7 @@ const SIG_PARTS = {
   micMute: ["keys", "keyboards"],
   netWatch: ["on", "light", "text"],
   rainWatch: ["on", "light", "text"],
+  battery: ["present"],
   volumeKeys: ["keyboards"],
   timerKeys: ["keyboards"],
   hotkeyGlow: ["mods", "keyboards"],
@@ -170,7 +171,7 @@ function buildIndex(body) {
   });
   const nav = h("nav", { class: "set-index", id: "set-index", "aria-label": "Setup sections" }, h("ul", {}, links));
   body.prepend(nav);
-  const room = () => document.documentElement.style.setProperty("--index-h", (nav.offsetHeight + 6) + "px");
+  const room = () => document.documentElement.style.setProperty("--index-h", (nav.offsetHeight + 6) + "px");      // (page pixels in, page pixels out: nothing to scale)
   room();
   if (!sections.some(sec => sec.id === indexNow)) indexNow = sections[0].id;
   markIndex(indexNow);
@@ -180,8 +181,11 @@ function buildIndex(body) {
   const watch = () => {
     if (indexWatch) indexWatch.disconnect();
     const root = document.querySelector(".main");
-    const line = (getComputedStyle(nav).position === "sticky" ? nav.offsetHeight : 0) + 24;
-    const below = Math.max(0, root.clientHeight - line - 1);
+    // (offsetHeight and clientHeight are in the page's own pixels, the observer's margins and getBoundingClientRect() on the screen's:
+    //  times "Text and control size" gives the line's place on the screen)
+    const zoom = uiZoom();
+    const line = ((getComputedStyle(nav).position === "sticky" ? nav.offsetHeight : 0) + 24) * zoom;
+    const below = Math.max(0, root.clientHeight * zoom - line - 1);
     room();
     indexWatch = new IntersectionObserver(entries => {
       let here = entries.filter(en => en.isIntersecting).map(en => en.target)[0];
@@ -292,7 +296,11 @@ function lightsSection() {
           S.settingsSig = ""; refresh(true); } },
         [["instant", "Change at once"], ["smooth", "Glide (a third of a second)"], ["slow", "Fade slowly (two seconds)"]]
           .map(([v, t]) => h("option", { value: v, text: t, selected: v === (S.data.settings.glide || "smooth") })))),
-    h("p", { class: "hint", text: "Dragging a slider or the color wheel always follows your hand at once, and effects move by themselves. Some lights (Govee, WiZ, Elgato, Magic Home, Twinkly) change at once whatever you pick." }));
+    h("p", { class: "hint", text: "Dragging a slider or the color wheel always follows your hand at once, and effects move by themselves. Some lights (Govee, WiZ, Elgato, Magic Home, Twinkly) change at once whatever you pick." }),
+    h("label", { class: "toggle-row", "data-find": "white_leds" }, h("span", { text: "Use the white LEDs of lights that have them" }),
+      h("input", { type: "checkbox", checked: S.data.settings.white_leds !== false,
+        onchange: async e => { await call("set_setting", "white_leds", e.target.checked); S.settingsSig = ""; refresh(true); } })),
+    h("p", { class: "hint", text: "Warm white, Reading, Follow the sun and other whites are made by the white LEDs of Hue, LIFX, WiZ, Govee, Yeelight, Nanoleaf and Shelly RGBW lights: brighter and cleaner than a white mixed from red, green and blue. Any other color is sent as before. Switch this off if you prefer the mixed white." }));
 }
 
 /* ---- your own groups: "Desk", "Bed", "Living room"... Home, the phone, the tray and links use them ---- */
@@ -965,6 +973,7 @@ function automaticSection() {
     pick("away_lights", "When you step away: the PC is locked, its screen goes off or it sleeps",
       [["", "Nothing"], ["pc", "Switch the PC's lights off"], ["all", "Switch all lights off"]], s.away_lights || ""),
     ...idleDimRows(pick),
+    ...batteryRows(),
     obsLooks(pick));
 }
 
@@ -987,6 +996,41 @@ function idleDimRows(pick) {
     row("idle_dim_lights", "Dim these lights", [["pc", "The PC's lights"], ["all", "All lights"]], s.idle_dim_lights || "pc"),
     row("idle_dim_level", "Dim to", [10, 20, 30, 50].map(n => [String(n), `${n}% of their brightness`]), String(s.idle_dim_level || 20)),
     h("p", { class: "hint", text: `After ${after} minutes without the keyboard or mouse the lights glide down, and they glide back the moment you touch a key or the mouse. Nothing is saved: a dim is never your new brightness. It waits for a call, a game or video in full screen, the light show and the timers, and leaves lights that move with the music, lights you leave alone and lights showing a signal as they are.` }));
+  return out;
+}
+
+/* "On battery: go easy on the PC's lights": a laptop on battery dims the PC's lights (never the room's) and holds moving looks still,
+   and the charger brings everything back as it was; and one PC light can turn a dim amber when the battery is low. Off until
+   switched on. A PC without a battery doesn't show these rows at all (battery.py). */
+function batteryRows() {
+  const s = S.data.settings, b = S.data.battery || {};
+  if (!b.present) return [];
+  const save = async (key, value) => {
+    const r = await callRaw("set_setting", key, value);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const row = (label, key, options, value) => h("label", { class: "toggle-row" }, h("span", { text: label }),
+    h("select", { class: "auto-look", onchange: e => save(key, e.target.value) },
+      options.map(([v, t]) => h("option", { value: v, text: t, selected: v === value }))));
+  const out = [mark(h("label", { class: "toggle-row" },
+    h("span", {}, "On battery: go easy on the PC's lights", b.text ? h("span", { class: "hint", text: ` · ${b.text}` }) : null),
+    h("input", { type: "checkbox", checked: !!s.battery_ease, onchange: e => save("battery_ease", e.target.checked) })), "battery")];
+  if (s.battery_ease) {
+    out.push(
+      row("Dim the PC's lights to", "battery_level", [[ "0", "Off" ], ...[10, 30, 50].map(n => [String(n), `${n}%`])], String(s.battery_level === 0 ? 0 : s.battery_level || 30)),
+      h("label", { class: "toggle-row" }, h("span", { text: "Moving looks hold still as their plain color" }),
+        h("input", { type: "checkbox", checked: s.battery_pause !== false, onchange: e => save("battery_pause", e.target.checked) })),
+      h("p", { class: "hint", text: "Only the PC's own lights (your keyboard and other PC lighting), never the lights in the room. Nothing is saved as dimmer: when the charger is back, everything is exactly as it was." }));
+  }
+  const low = Number(s.battery_low) || 0;
+  out.push(row("Warn when the battery is low", "battery_low", [["0", "Don't warn"], ...[10, 15, 20].map(n => [String(n), `Below ${n}%`])], String(low)));
+  if (low) {
+    const pcLights = S.data.devices.filter(d => !d.hidden && d.group === "pc").map(d => [d.id, d.name]);
+    out.push(row("Show it on this light", "battery_low_light", [["", "The first PC light"], ...pcLights], s.battery_low_light || ""),
+      h("p", { class: "hint", text: `One PC light turns a dim amber while the laptop runs on battery and is below ${low}%, and goes back to its own look when the charger is in.` }));
+  }
   return out;
 }
 
@@ -2181,6 +2225,13 @@ function appSection() {
           S.settingsSig = ""; refresh(true); } },
         [["dark", "Dark"], ["light", "Light"], ["system", "Like Windows"]]
           .map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.theme || "dark") })))),
+    h("label", { class: "toggle-row", "data-find": "ui_zoom" }, h("span", { text: "Text and control size" }),
+      h("select", { "aria-label": "Text and control size", onchange: async e => {
+          const r = await callRaw("set_setting", "ui_zoom", Number(e.target.value));
+          if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+          S.settingsSig = ""; refresh(true); } },
+        UI_ZOOMS.map(v => h("option", { value: String(v), text: v === 100 ? "100% (default)" : v + "%", selected: v === (Number(s.ui_zoom) || 100) })))),
+    h("p", { class: "hint", text: "Makes the whole window bigger or smaller: text, buttons and spacing. Ctrl+= and Ctrl+- step through the sizes, Ctrl+0 goes back to 100%." }),
     row("close_to_tray", "Keep running in the tray when I close the window"),
     row("autostart", "Start with Windows"),
     row("start_minimized", "Start hidden in the tray"),

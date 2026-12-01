@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 
-from ..colors import RGB, hex_to_rgb, scale
+from ..colors import RGB, hex_to_rgb, scale, white_point
 from ..state import LightState
 
 
@@ -65,11 +65,14 @@ class Device:
     fixture: dict | None = None  # its shape, for the light show: {"ring": 8} fans, {"geometry": [...]} keys
     gains: tuple[float, float, float] | None = None   # the light's balance (set_balance); None: as it comes
     swap: tuple[int, int, int] | None = None          # its color order (order_swap); None: RGB, as it comes
-    cap: int | None = None       # the night limit (night.py): no brightness above this now; None: none
+    cap: int | None = None       # the night limit (night.py): no brightness above this now; None: none. 0: switched off (battery.py)
+    plain_only = False           # True: a moving look shows as its plain color (on battery: battery.py); the state itself is untouched
     glide = 0.35                 # seconds a new color, brightness or on/off takes ("How lights change", GLIDES)
     moment = 0.35                # ... for the change being applied now: 0 for a drag or a flash (DeviceWorker sets it)
     overlay = None               # (light, brightness %) -> {pixel: color} | None: keys to light on top of a plain color (lockkeys.py; the manager sets it)
     on_drop = None               # (light) -> None: told when it stops answering after it did (drops.py; the manager sets it)
+    white_range: tuple[int, int] | None = None   # the color temperatures (kelvin) its white LEDs make, e.g. (2200, 6500); None: no white LEDs, or not known. The driver sets it from what the light reports
+    use_white = True             # "Use the white LEDs of lights that have them" (Setup → Lights; the manager sets it): a white goes to the white LEDs, any other color stays RGB
     _online = False
 
     def __init__(self, dev_id: str, name: str):
@@ -125,6 +128,29 @@ class Device:
         i, j, k = s
         return [(c[i], c[j], c[k]) for c in colors]
 
+    # ---- real white: a white is made by the white LEDs, not mixed from red, green and blue ------
+
+    # How far past the ends of its range a white may be and still go to the white LEDs, as a share: a 1800 K
+    # amber on a light that starts at 2200 K is an orange to show in RGB, a 2000 K white is a candle to show at 2200 K.
+    WHITE_SLACK = 0.12
+
+    def white_for(self, rgb: RGB, slack: bool = True) -> int | None:
+        """The color temperature (kelvin, within this light's range) for a plain color that is a white,
+        when this light has white LEDs and the setting allows it; None to send the color as RGB as
+        before. Only for plain colors (show_color): the frames of an effect always go as RGB.
+        `slack` False: a white past the ends of the range is clamped to them instead of left to RGB
+        (for a light that has no RGB to fall back on)."""
+        rng = self.white_range
+        if not rng or not self.use_white:
+            return None
+        wp = white_point(rgb)
+        if wp is None:
+            return None
+        lo, hi = rng
+        if slack and (wp[0] < lo * (1 - self.WHITE_SLACK) or wp[0] > hi * (1 + self.WHITE_SLACK)):
+            return None
+        return max(lo, min(hi, wp[0]))
+
     # ---- implemented by subclasses -------------------------------------------------
 
     def connect(self) -> None:
@@ -165,6 +191,10 @@ class Device:
 
     def apply(self, state: LightState) -> None:
         """Apply a full desired state. Runs on the device's worker thread."""
+        if self.cap == 0 and state.on:
+            state = state.patched({"on": False})        # (a ceiling of nothing is off: the PC's lights on battery, battery.py)
+        if self.plain_only:
+            state = state.plain()                       # (moving looks paused: battery.py)
         if self.cap is not None and state.on and state.brightness > self.cap:
             state = state.patched({"brightness": self.cap})     # (the night limit: night.py)
         with self.lock:

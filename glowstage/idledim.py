@@ -301,14 +301,17 @@ class IdleDim:
                 continue
             if self._covered(i) or reacts_to_music(st):
                 continue
-            out[i] = st.brightness if night is None else min(st.brightness, night)
+            top = m.battery.cap_for(i)      # (on battery the PC's lights already dim, or are off: this goes down from there)
+            if top == 0:
+                continue
+            out[i] = min(b for b in (st.brightness, night, top) if b is not None)
         return out
 
     def _covered(self, dev_id: str) -> bool:
         """The light shows something that keeps its color: the muted microphone, no internet, rain, a program's pulse or glow,
         a flash for Find a light, a Balance test color."""
         m = self.manager
-        painted = {m.micmute.painted, m.netwatch.painted, m.rainwatch.painted}
+        painted = {m.micmute.painted, m.netwatch.painted, m.rainwatch.painted, m.battery.painted}
         return (dev_id in painted or dev_id in m.attention.painted or dev_id in m._identifying
                 or dev_id in getattr(m, "_white", {}))
 

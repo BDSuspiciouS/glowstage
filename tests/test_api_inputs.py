@@ -291,7 +291,7 @@ def wrong(cfg):
         if not ok:
             return f"settings[{key!r}] is {v!r}"[:200]
     if not (is_hex(s["app_color_pick"]) and s["app_color_other"] in ("icon", "color") and s["glide"] in ("instant", "smooth", "slow")
-            and s["theme"] in ("dark", "light", "system") and s["away_lights"] in ("", "pc", "all")
+            and s["theme"] in ("dark", "light", "system") and s["ui_zoom"] in winutil.UI_ZOOMS and s["away_lights"] in ("", "pc", "all")
             and all(is_hex(c) for c in s["recent_colors"] + s["show_colors"])):
         return "a setting that is a choice holds something else"
     return ""

@@ -121,7 +121,7 @@ def report(app) -> str:
     apps = _size(app.config.data.get("app_looks"))
     out.append("Automatic: " + ", ".join([
         f"games {s.get('auto_game') or 'off'}", f"videos {s.get('auto_video') or 'off'}",
-        f"music {'on' if s.get('auto_show') else 'off'}", f"calls {s.get('auto_call') or 'off'}", f"away {s.get('away_lights') or 'off'}", f"idle dim {m.idledim.summary() if hasattr(m, 'idledim') else 'off'}",
+        f"music {'on' if s.get('auto_show') else 'off'}", f"calls {s.get('auto_call') or 'off'}", f"away {s.get('away_lights') or 'off'}", f"idle dim {m.idledim.summary() if hasattr(m, 'idledim') else 'off'}", f"on battery {m.battery.summary() if hasattr(m, 'battery') else 'off'}",
         f"apps {apps}", f"CS2 {'connected' if m.games.settings.get('cs2') else 'off'}",
         f"League of Legends {'on' if m.games.settings.get('lol') else 'off'}",
         f"War Thunder {'on' if m.games.wt_on() else 'off'}",
