@@ -24,7 +24,7 @@ import json
 import re
 import zlib
 
-from . import paintkeys
+from . import follow, paintkeys
 from .effects import EFFECTS
 from .state import LightState
 
@@ -43,7 +43,7 @@ _EFFECT_ID = re.compile(r"[a-z0-9_]{1,40}\Z")
 _FOUND = re.compile(r"GLOWSTAGE1:[A-Za-z0-9_-]+")
 
 
-PERSONAL = {paintkeys.EFFECT}     # looks that are about one keyboard's keys: shared as the light's plain color
+PERSONAL = {paintkeys.EFFECT, follow.EFFECT}     # looks that are about one keyboard's keys, or another of your lights: shared as the light's plain color
 
 class PresetCodeError(ValueError):
     """The code can't be used: the message is meant to be shown as it is."""

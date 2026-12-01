@@ -31,7 +31,7 @@
     ["comet", "Comet", ["speed", "color", "color2", "palette"]], ["twinkle", "Starlight", ["speed", "color", "color2", "palette"]],
     ["fire", "Fire", ["speed"]], ["aurora", "Aurora", ["speed"]], ["candle", "Candle", ["speed"]], ["ocean", "Ocean", ["speed"]],
     ["lava", "Lava lamp", ["speed"]], ["storm", "Thunderstorm", ["speed"]],
-    ["snow", "Snowfall", ["speed"]], ["string_lights", "Holiday lights", ["speed", "palette"]], ["candy_cane", "Candy cane", ["speed", "color", "color2", "palette"]], ["fireworks", "Fireworks", ["speed", "palette"]], ["fireflies", "Fireflies", ["speed"]], ["rain", "Rain", ["speed"]], ["matrix", "Matrix", ["speed", "palette"]], ["starfield", "Starfield", ["speed", "palette"]], ["disco_ball", "Disco ball", ["speed", "palette"]], ["plasma", "Plasma", ["speed", "color", "color2", "palette"]], ["sunset", "Sunset", ["speed"]], ["typing", "Typing ripples", ["speed", "color", "color2"]], ["key_heat", "Key heat", ["speed", "palette"]], ["my_keyboard", "My keyboard", []], ["pc_load", "PC load", ["color", "color2"]], ["daylight", "Follow the sun", []], ["weather", "Weather outside", []], ["app_color", "The app you're in", []], ["album_colors", "Album colors", ["speed"]], ["windows_accent", "Windows accent color", []], ["screen", "Screen sync", []], ["screen_sound", "Screen + sound", []],
+    ["snow", "Snowfall", ["speed"]], ["string_lights", "Holiday lights", ["speed", "palette"]], ["candy_cane", "Candy cane", ["speed", "color", "color2", "palette"]], ["fireworks", "Fireworks", ["speed", "palette"]], ["fireflies", "Fireflies", ["speed"]], ["rain", "Rain", ["speed"]], ["matrix", "Matrix", ["speed", "palette"]], ["starfield", "Starfield", ["speed", "palette"]], ["disco_ball", "Disco ball", ["speed", "palette"]], ["plasma", "Plasma", ["speed", "color", "color2", "palette"]], ["sunset", "Sunset", ["speed"]], ["typing", "Typing ripples", ["speed", "color", "color2"]], ["key_heat", "Key heat", ["speed", "palette"]], ["my_keyboard", "My keyboard", []], ["pc_load", "PC load", ["color", "color2"]], ["daylight", "Follow the sun", []], ["weather", "Weather outside", []], ["app_color", "The app you're in", []], ["album_colors", "Album colors", ["speed"]], ["follow", "Same as another light", []], ["windows_accent", "Windows accent color", []], ["screen", "Screen sync", []], ["screen_sound", "Screen + sound", []],
     ["music_show", "Light show", ["speed"], "music"],
     ["music_party", "Party", ["speed"], "music"], ["music_ripple", "Bass ripple", ["speed"], "music"],
     ["music_spectrum", "Spectrum", ["speed"], "music"], ["music_pulse", "Beat pulse", ["speed", "color", "color2"], "music"],
@@ -792,7 +792,11 @@
       if (!todo.length) return fail("None of those lights can take it: " + left.slice(0, 3).map(x => `${x.name} is ${x.why}`).join(", "));
       for (const d of todo) {
         const own = ["mode", "color", "color2", "effect", "speed", "my_colors", "pulse", "native", "palette"].reduce((o, k) => (o[k] = st[k], o), {});
-        if (st.mode === "native") { Object.assign(own, { mode: "color", pulse: 0 }); near.push({ name: d.name, why: "its built-in effect only runs on the same kind of light" }); }
+        if (st.mode === "effect" && st.effect === "follow") own.follow = st.follow || "";
+        if (st.mode === "effect" && st.effect === "follow" && (d.id === st.follow || ((data.devices.find(x => x.id === st.follow) || {}).state || {}).follow === d.id)) {
+          Object.assign(own, { mode: "color", pulse: 0 }); near.push({ name: d.name, why: "it would end up following itself" });
+        }
+        else if (st.mode === "native") { Object.assign(own, { mode: "color", pulse: 0 }); near.push({ name: d.name, why: "its built-in effect only runs on the same kind of light" }); }
         else if (st.mode === "effect" && st.effect === "my_keyboard" && !d.keys) { Object.assign(own, { mode: "color", pulse: 0, color: st.paint_base || "#505050" }); near.push({ name: d.name, why: "it has no keys to paint" }); }
         else if (st.mode === "effect" && st.effect === "my_keyboard") { own.paint = { ...(st.paint || {}) }; own.paint_base = st.paint_base; }
         if (withBrightness) own.brightness = st.brightness;
@@ -825,6 +829,28 @@
         patch = { ...patch, paint: clean };
       }
       if ("paint_base" in patch && !/^#[0-9a-f]{6}$/i.test(String(patch.paint_base))) patch = { ...patch, paint_base: "#505050" };
+      // ("Same as another light": a light that would follow itself, round and round, is refused in plain words, as the app does it)
+      if (patch.effect === "follow" || "follow" in patch) {
+        const lit = (own || data.devices.filter(d => !d.hidden).map(d => d.id)).filter(i => named || !data.locked.includes(i));
+        const after = Object.fromEntries(data.devices.map(d => [d.id, d.state]));
+        for (const i of lit) if (after[i]) after[i] = { ...after[i], ...patch };
+        const chose = st => (st && st.mode === "effect" && st.effect === "follow" ? st.follow || "" : "");
+        const name = i => (data.devices.find(d => d.id === i) || {}).name;
+        for (const i of lit) {
+          let src = chose(after[i]);
+          if (!src) {
+            if (after[i] && after[i].mode === "effect" && after[i].effect === "follow") return Promise.resolve({ ok: false, error: "Choose a light to follow" });
+            continue;
+          }
+          if (!after[src]) return Promise.resolve({ ok: false, error: "That light isn't there any more" });
+          if (src === i) return Promise.resolve({ ok: false, error: "A light can't follow itself" });
+          const seen = new Set();
+          for (let cur = src; cur && !seen.has(cur); cur = chose(after[cur])) {
+            seen.add(cur);
+            if (chose(after[cur]) === i) return Promise.resolve({ ok: false, error: `${name(src)} already follows ${name(i)}, straight or through other lights. Choose another light, so they don't follow each other in a circle.` });
+          }
+        }
+      }
       ids = own;
       // (and "Pulse with the music": off, or a strength from 1 to 100)
       if ("pulse" in patch) patch = { ...patch, pulse: Math.max(0, Math.min(100, Math.round(Number(patch.pulse) || 0))) };

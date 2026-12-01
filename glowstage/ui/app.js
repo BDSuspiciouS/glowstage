@@ -1058,6 +1058,7 @@ const FX_LOOK = {
   weather: "linear-gradient(90deg, #ffd68c, #ffe6b4 30%, #8a9fc0 55%, #6f86b0 70%, #c8ced8)",
   app_color: "linear-gradient(90deg, #5865f2, #1db954 35%, #2f80ed 65%, #ff7139)",
   album_colors: "linear-gradient(90deg, #c98a4b, #b0647a 50%, #e8cfa8)",
+  follow: "linear-gradient(90deg, #00e5ff, #7c4dff 50%, #ff3bd2)",
   windows_accent: "linear-gradient(90deg, #0078d4, #4cc2ff 50%, #0078d4)",
   candle: "linear-gradient(90deg, #6b2200, #ff7a10, #ffc13a, #ff8a14, #7a2800)",
   ocean: "linear-gradient(90deg, #00125a, #0046a0, #0096a5, #d2f6fa 52%, #0096a5, #00125a)",
@@ -1526,6 +1527,7 @@ const PRESET_PALETTES = {
   weather: ["#ffd68c", "#8a9fc0", "#6f86b0", "#c8ced8"],
   app_color: ["#5865f2", "#1db954", "#2f80ed", "#ff7139"],
   album_colors: ["#c98a4b", "#b0647a", "#e8cfa8"],
+  follow: ["#00e5ff", "#7c4dff", "#ff3bd2"],
   windows_accent: ["#0078d4", "#4cc2ff", "#005a9e"],
   fire: ["#ffd25a", "#ff5a00", "#8a1500"], music_fire: ["#ffd25a", "#ff5a00", "#8a1500"],
   aurora: ["#2bff9a", "#2bd3ff", "#8a4bff"], music_aurora: ["#2bff9a", "#2bd3ff", "#8a4bff"],
@@ -2838,6 +2840,13 @@ const PREVIEW = {
     const k = (t / 3) % own.length, i = Math.floor(k);
     return Array(n).fill(now ? hexToRgb(now) : lerp(hexToRgb(own[i]), hexToRgb(own[(i + 1) % own.length]), clamp(k - i - 0.7, 0, 0.3) / 0.3));
   },
+  follow: (t, n) => {   /* one light's look carried over to another: a soft blend that drifts, as if it were taken from somewhere */
+    const ring = [[0, 229, 255], [124, 77, 255], [255, 59, 210]];
+    return Array.from({ length: n }, (_, i) => {
+      const x = wrap1(i / n - t * 0.08) * ring.length, k = Math.floor(x);
+      return lerp(ring[k], ring[(k + 1) % ring.length], x - k);
+    });
+  },
   album_colors: (t, n) => {   /* the cover's colors when known, else the quiet warm ones: a slow drift along the light */
     const have = S.data && S.data.album && S.data.album.colors && S.data.album.colors.length ? S.data.album.colors : ["#c98a4b", "#b0647a", "#e8cfa8"];
     const cols = have.map(hexToRgb).filter(Boolean);
@@ -3000,6 +3009,7 @@ function buildEffects() {
     class: "fx-card" + (e.group === "music" ? " fx-music" : ""), type: "button", "data-fx": e.id,
     onclick: () => e.id === PAINT_ID      // (My keyboard goes to the keyboards only)
       ? send(paintKeyboards().map(d => d.id), { mode: "effect", on: true, effect: e.id }, "fx", !!S.selected)
+      : e.id === FOLLOW_ID ? startFollow()      // ("Same as another light" starts with a light to follow)
       : sendTargets({ mode: "effect", on: true, effect: e.id }, "fx"),
   }, h("canvas", { height: "14", "aria-hidden": "true" }), h("span", { class: "fx-name", text: e.name, title: e.name }));
   const anim = S.data.effects.filter(e => e.group !== "music" && e.group !== "game" && e.group !== "timer");
@@ -3196,6 +3206,7 @@ function renderEffects() {
     : fx.id === "windows_accent" ? "Your lights take Windows' own accent color, the one of the Start menu and the taskbar. Change it in Windows (Settings, Personalization, Colors), or let Windows pick it from your wallpaper, and your lights glide over to the new one within a few seconds."
     : fx.id === "app_color" ? "Your lights take the color of the program you're in: Discord's blurple while you chat, Spotify's green, VS Code's blue. Other programs show the main color of their own icon. When you switch programs the color glides over, and nothing flashes. Glowstage looks at which program is in front a few times a second while this runs, and keeps and sends nothing."
     : fx.id === "album_colors" ? "Your lights take the colors of the cover of what your PC is playing, whether it's Spotify, YouTube in a browser, Apple Music or anything else that shows up in Windows' media flyout. The colors drift slowly along the light, and when the song changes they glide over to the new cover's over about two seconds. With nothing playing the last cover's colors stay. Glowstage only reads what that flyout already shows, sends nothing anywhere, and keeps the cover in one file in its data folder that is overwritten for each song. It only looks while a light shows this look."
+    : fx.id === FOLLOW_ID ? "This light shows what another light shows, live: its color when that light shows a plain color, the colors of its look when it runs one, its brightness, and dark when it is off. Only the look is taken, not what the other light shows on top of it, like the lights for Caps Lock, the muted microphone or busy. A strip shows a bulb's color, a bulb shows the average of a strip, and strips of different lengths are stretched or squeezed to fit. This light's own brightness, the night limit and the battery limit still apply to it alone. If the other light goes offline this one keeps its last colors; if it is removed, this one shows a calm warm white until you pick another light."
     : fx.id === "gradient" ? "A still blend from the first color to the second along each light, through the colors between them. With Flow on, one blend runs across your whole setup and every light takes the part where it stands."
     : fx.id === "key_heat" ? "Your keyboard as a heat map of your typing: every key you press warms its spot a little, the keys you use most glow warm, and the heat cools slowly, about a minute. It runs from deep blue through teal and yellow to orange-red; your other lights show the board left to right. Speed sets how fast it cools. Glowstage only keeps where your keys sit, in memory while this runs, and saves and sends nothing."
     : fx.id === "typing" ? "Every key you press lights up and sends a ripple across your keyboard; your other lights glow where the key sits, left to right. Speed sets how quickly it fades. Glowstage only looks at which key is down while this runs, keeps that for three seconds, and saves and sends nothing."
@@ -3224,8 +3235,65 @@ function renderEffects() {
   renderWeatherPick(fx);
   renderAppColorPick(fx);
   renderAlbumPick(fx);
+  renderFollowCard();
+  renderFollowPick(fx);
   renderPaintCard();
   renderPaintRow();
+}
+
+/* ---- Same as another light (glowstage/follow.py) ----
+   The look takes one light for its option: the light's id is in the state of the light that follows (follow). It is for one light at
+   a time: its card shows only while the panel is for a single light that has another light to follow. The app refuses a light that
+   would follow itself, straight or through others, and says so; the list here shows those lights grayed out so you see why. */
+
+const FOLLOW_ID = "follow";
+const followOf = d => (d && d.state.mode === "effect" && d.state.effect === FOLLOW_ID ? d.state.follow || "" : "");
+/** Would `light` following `target` come back round to `light`? (The target is the light, or follows it, straight or through other lights.) */
+function followCloses(light, target) {
+  for (let cur = target, seen = new Set(); cur && !seen.has(cur); cur = followOf(byId(cur))) {
+    if (cur === light) return true;
+    seen.add(cur);
+  }
+  return false;
+}
+/** The lights a light can follow: the other lights in the list (the one it follows now too, when that one is hidden). */
+function followCandidates(me) {
+  const keep = (byId(me) || { state: {} }).state.follow;
+  return (S.data ? S.data.devices : []).filter(d => d.id !== me && (!d.hidden || d.id === keep));
+}
+/** Pick the look: the light it followed before when that is still fine, else the first light that doesn't follow this one. */
+function startFollow() {
+  const ids = targetIds();
+  if (ids.length !== 1) return;
+  const me = ids[0], list = followCandidates(me), before = (byId(me).state.follow || "");
+  const pick = list.find(d => d.id === before && !followCloses(me, d.id)) || list.find(d => !followCloses(me, d.id));
+  if (!pick) { toast("There's no other light for this light to follow", true); return; }
+  sendTargets({ mode: "effect", on: true, effect: FOLLOW_ID, follow: pick.id }, "fx");
+}
+
+/** The card shows only for one light that has another light to follow. */
+function renderFollowCard() {
+  const card = document.querySelector(`#fx-grid [data-fx="${FOLLOW_ID}"]`), ids = targetIds();
+  if (card) card.hidden = !(ids.length === 1 && followCandidates(ids[0]).length);
+}
+
+/** The light to follow, for the one light that runs the look. A light that was removed is still named, as "(light removed)". */
+function renderFollowPick(fx) {
+  const box = $("#fx-follow"), ids = targetIds(), wanted = !!fx && fx.id === FOLLOW_ID && ids.length === 1;
+  box.hidden = !wanted;
+  if (!wanted) return;
+  const me = ids[0], now = byId(me).state.follow || "", pick = $("#fx-follow-pick");
+  const options = followCandidates(me).map(d => {
+    const circle = followCloses(me, d.id);
+    return { id: d.id, text: d.name + (circle ? " (already follows this light)" : !d.online ? " (offline)" : ""), disabled: circle };
+  });
+  if (now && !options.some(o => o.id === now)) options.push({ id: now, text: "(light removed)", disabled: false });
+  const sig = JSON.stringify([now, options]);
+  if (pick.dataset.sig === sig || document.activeElement === pick) return;
+  pick.dataset.sig = sig;
+  fill(pick, ...(now ? [] : [h("option", { value: "", text: "Choose a light", disabled: true, selected: true })]),
+    ...options.map(o => h("option", { value: o.id, text: o.text, disabled: o.disabled, selected: o.id === now })));
+  if (now) pick.value = now;
 }
 
 /* Album colors: what plays now (the song and artist Windows shows) and the cover's colors. */
@@ -4327,6 +4395,7 @@ function bindStatic() {
   $("#fx-weather-form").addEventListener("submit", weatherSearch);
   $("#fx-appcolor-other").addEventListener("change", async e => { await call("set_setting", "app_color_other", e.target.value); refresh(true); });
   $("#fx-appcolor-pick").addEventListener("change", async e => { await call("set_setting", "app_color_pick", e.target.value); refresh(true); });
+  $("#fx-follow-pick").addEventListener("change", e => { if (e.target.value) sendTargets({ follow: e.target.value }, "follow"); });
   $("#fx-c1").addEventListener("input", e => sendTargets({ color: e.target.value }, "c1"));
   $("#fx-c2").addEventListener("input", e => sendTargets({ color2: e.target.value }, "c2"));
   $("#fx-mine-own").addEventListener("click", () => { if (fxMineList(currentFxState()).length) setFxMine([]); });
@@ -4714,14 +4783,18 @@ function landOn(el, control) {
 }
 
 /** The look's own setting when its look is the one chosen (the town, the black bars), else the look's card to pick it. */
-const FX_SETTING = { weather: "#fx-weather-town", screen: "#fx-screen-bars", app_color: "#fx-appcolor-other" };
+const FX_SETTING = { weather: "#fx-weather-town", screen: "#fx-screen-bars", app_color: "#fx-appcolor-other", follow: "#fx-follow-pick" };
 function jumpToEffect(id) {
   $("#all-color").click();
   switchTab("effects");
   setTimeout(() => {
     const own = FX_SETTING[id] && $(FX_SETTING[id]);
     if (own && !own.closest("[hidden]")) landOn(own.closest(".field-row") || own, own);
-    else landOn(document.querySelector(`#fx-grid [data-fx="${id}"]`));
+    else {
+      const card = document.querySelector(`#fx-grid [data-fx="${id}"]`);
+      if (card && card.hidden) toast("Open Color & effects for one light to pick this look");     // (a look that is for one light at a time: "Same as another light")
+      else landOn(card);
+    }
   }, 140);
 }
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import threading
 
 from ..colors import RGB, hex_to_rgb, scale, white_point
@@ -54,6 +55,12 @@ def balance_gains(warmth: int = 0, top: int = 100) -> tuple[float, float, float]
     elif t < 0:
         r, g = 1 + 0.5 * t, 1 + 0.15 * t
     return tuple(max(KEEP_MIN, c) * top for c in (r, g, b))
+
+
+@functools.lru_cache(maxsize=64)
+def _gain_table(gain: float) -> tuple[int, ...]:
+    """What each of the 256 levels becomes with this much of the channel (balanced_frame)."""
+    return tuple(min(255, int(i * gain + 0.5)) for i in range(256))
 
 
 class Device:
@@ -120,7 +127,13 @@ class Device:
         g = self.gains
         if g is not None:
             gr, gg, gb = g
-            colors = [(min(255, int(r * gr + 0.5)), min(255, int(gc * gg + 0.5)), min(255, int(b * gb + 0.5))) for r, gc, b in colors]
+            tr, tg, tb = _gain_table(gr), _gain_table(gg), _gain_table(gb)
+            try:    # (a table of the 256 levels: the same numbers as the sum below, without the sums)
+                colors = [(tr[r], tg[gc], tb[b]) if r >= 0 and gc >= 0 and b >= 0
+                          else (min(255, int(r * gr + 0.5)), min(255, int(gc * gg + 0.5)), min(255, int(b * gb + 0.5)))
+                          for r, gc, b in colors]
+            except (TypeError, IndexError, ValueError):     # (a color that isn't three whole numbers from 0 to 255 goes the long way)
+                colors = [(min(255, int(r * gr + 0.5)), min(255, int(gc * gg + 0.5)), min(255, int(b * gb + 0.5))) for r, gc, b in colors]
         # The color order is the very last step: it only moves values around.
         s = self.swap
         if s is None:

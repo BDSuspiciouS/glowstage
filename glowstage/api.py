@@ -136,6 +136,8 @@ def _look(patch) -> dict:
         out["my_colors"] = show.clean_show_colors(out["my_colors"])
     if "paint" in out and not isinstance(out["paint"], dict):
         raise ValueError(NOT_UNDERSTOOD)
+    if "follow" in out and not (isinstance(out["follow"], str) and len(out["follow"]) <= 200):     # (the light "Same as another light" shows: its id)
+        raise ValueError("Choose a light from the list")
     return out
 
 
@@ -696,6 +698,7 @@ class Api:
             raise ValueError(NOT_UNDERSTOOD)
         if ids and not any(i in self._m.devices for i in ids):
             raise ValueError("That light isn't there any more")
+        self._m.check_follow(ids or None, patch, bool(named) and bool(ids))      # (a light that would follow itself, round and round: a plain no, before anything changes)
         # Everything (or a group) on or off, or a new effect: something to undo. (Not every step
         # of a slider, nor one light's own power button.)
         if "mode" in patch or "effect" in patch or (set(patch) <= {"on"} and (not ids or len(ids) > 1)):

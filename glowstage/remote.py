@@ -59,6 +59,7 @@ BASE_POLICY = ("default-src 'none'; style-src 'unsafe-inline'; frame-ancestors '
 
 # The looks the phone offers: the everyday animations, the calm ones, the two that follow the world
 # outside (the weather, the app you're in) and Screen sync, with the colors the tile is drawn in.
+# Not "Same as another light" either: it needs a light to follow, and a tap on a look takes no options.
 # Not the game looks, typing ripples or the music looks: those follow something else (a game, the
 # keyboard, sound) and make no sense as a tap on a phone (the light show button covers music). In the
 # order the page shows them: colorful, calm, seasonal, then the ones that follow something. The names

@@ -330,9 +330,10 @@ def _key(text: str) -> str:
 
 def _effect_id(text: str) -> str | None:
     """The look called `text`: its id ("music_show") or its name ("Light show"), in any case."""
-    from . import effects
+    from . import effects, follow
     want = _key(text)
-    return next((fx.id for fx in effects.EFFECTS.values() if want in (_key(fx.id), _key(fx.name))), None)
+    # ("Same as another light" needs a light to follow, which a command can't name: it is chosen in the window)
+    return next((fx.id for fx in effects.EFFECTS.values() if fx.id != follow.EFFECT and want in (_key(fx.id), _key(fx.name))), None)
 
 
 def _preset_name(m, text: str) -> str | None:

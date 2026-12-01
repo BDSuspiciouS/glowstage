@@ -11,7 +11,7 @@ import time
 
 import numpy as np
 
-from . import albumcolors, appcolor, breathe, keys, paintkeys, show, signals, sun
+from . import albumcolors, appcolor, breathe, follow, keys, paintkeys, show, signals, sun
 from .audio import FLASH_GAP, quiet
 from .colors import RGB, hex_to_rgb, hsv, kelvin_to_rgb, lerp, scale
 from .elite import LENGTH as ED_LENGTH
@@ -57,10 +57,54 @@ def _own_pace(cycles: float, steps: int) -> float:
 def _places(n: int, ctx: dict) -> list[float]:
     """Where each LED sits, 0..1: along the light itself, or with "Flow across all lights"
     (ctx["flow"]) along the stage, so one animation runs from light to light."""
+    return _places_arr(n, ctx).tolist()
+
+
+@functools.lru_cache(maxsize=256)
+def _places_of(n: int, flow: bool, start: float, end: float) -> np.ndarray:
+    """The numbers of _places, as a read-only array: worked out once for each light (they are the same every frame)."""
+    i = np.arange(n)
+    out = start + (end - start) * (i + 0.5) / n if flow else i / max(n, 1)
+    out.setflags(write=False)
+    return out
+
+
+def _places_arr(n: int, ctx: dict) -> np.ndarray:
+    """_places as a read-only array, for the looks that work on a whole light at once."""
     if ctx.get("flow"):
         start, end, _ = ctx.get("span", (0.0, 1.0, "front"))
-        return [start + (end - start) * (i + 0.5) / n for i in range(n)]
-    return [i / max(n, 1) for i in range(n)]
+        return _places_of(n, True, float(start), float(end))
+    return _places_of(n, False, 0.0, 0.0)
+
+
+# From this many LEDs on a look draws the light in one go with numpy; a few LEDs are quicker in a plain loop (a
+# numpy call costs ~20 us before it has done anything, a loop turn 0.4 us), and the numbers are the same either way.
+VECTOR_FROM_HSV = 80
+VECTOR_FROM_NOISE = 24
+
+
+def _tuples(a: np.ndarray) -> list[RGB]:
+    """An n x 3 array of whole numbers as a list of (r, g, b): no list for each color on the way."""
+    return list(zip(*a.T.tolist()))
+
+
+def _hsv_np(h: np.ndarray, s: float, v) -> list[RGB]:
+    """hsv() of colors.py for a whole array of hues (and, if you like, an array of values), the very same numbers:
+    colorsys's steps in the same order, so every color is the one the loop over hsv() gave."""
+    s = min(1.0, max(0.0, s))
+    if s == 0.0:
+        return [hsv(float(x), s, float(y)) for x, y in zip(h, np.broadcast_to(v, np.shape(h)))]
+    v = np.clip(v, 0.0, 1.0)
+    h6 = np.mod(h, 1.0) * 6.0
+    i = h6.astype(np.int64)
+    f = h6 - i
+    p = np.broadcast_to(v * (1.0 - s), h6.shape)
+    q = v * (1.0 - s * f)
+    t = v * (1.0 - s * (1.0 - f))
+    v = np.broadcast_to(v, h6.shape)
+    k = i % 6
+    out = np.stack([np.choose(k, (v, q, p, p, t, v)), np.choose(k, (t, v, v, q, p, p)), np.choose(k, (p, p, t, v, v, q))], axis=1)
+    return _tuples((out * 255 + 0.5).astype(np.int32))
 
 
 class Effect:
@@ -90,6 +134,8 @@ class Rainbow(Effect):
             shift = t * _own_pace(rate(st.speed) * 0.5, len(own))
             return _rgb(_through(own, (np.array(_places(n, ctx), float) - shift) % 1.0, True))
         shift = t * rate(st.speed) * 0.5
+        if n >= VECTOR_FROM_HSV:
+            return _hsv_np(_places_arr(n, ctx) - shift, 1.0, 1.0)
         return [hsv(u - shift) for u in _places(n, ctx)]
 
 
@@ -108,6 +154,8 @@ class Spectrum(Effect):
             u = np.array([hue - 0.5 * p for p in _places(n, ctx)] if ctx.get("flow") else [hue] * n, float) % 1.0
             return _rgb(_through(own, u, True))
         if ctx.get("flow"):                 # each light a step behind the one on its left
+            if n >= VECTOR_FROM_HSV:
+                return _hsv_np(hue - 0.5 * _places_arr(n, ctx), 1.0, 1.0)
             return [hsv(hue - 0.5 * u) for u in _places(n, ctx)]
         return [hsv(hue)] * n
 
@@ -331,18 +379,29 @@ class Twinkle(Effect):
 FIRE = [(0, 0, 0), (120, 8, 0), (255, 50, 0), (255, 130, 10), (255, 210, 80)]
 
 
+_FIRE_A = np.array(FIRE[:-1], float)
+_FIRE_D = np.array(FIRE[1:], float) - _FIRE_A
+
+
 class Fire(Effect):
     id, name = "fire", "Fire"
 
     def render(self, t, n, st, mem, ctx):
         r = rate(st.speed) * 4
-        out = []
-        for i in range(n):
-            heat = 0.35 + 0.65 * (0.6 * _noise(t * r + i * 3.7, 1) + 0.4 * _noise(t * r * 2.3 + i * 5.1, 2))
-            pos = heat * (len(FIRE) - 1)
-            k = min(int(pos), len(FIRE) - 2)
-            out.append(lerp(FIRE[k], FIRE[k + 1], pos - k))
-        return out
+        if n < VECTOR_FROM_NOISE:
+            out = []
+            for i in range(n):
+                heat = 0.35 + 0.65 * (0.6 * _noise(t * r + i * 3.7, 1) + 0.4 * _noise(t * r * 2.3 + i * 5.1, 2))
+                pos = heat * (len(FIRE) - 1)
+                k = min(int(pos), len(FIRE) - 2)
+                out.append(lerp(FIRE[k], FIRE[k + 1], pos - k))
+            return out
+        i = np.arange(n)
+        heat = 0.35 + 0.65 * (0.6 * _noise_np(t * r + i * 3.7, 1) + 0.4 * _noise_np(t * r * 2.3 + i * 5.1, 2))
+        pos = heat * (len(FIRE) - 1)
+        k = np.minimum(pos.astype(np.int64), len(FIRE) - 2)
+        f = np.clip(pos - k, 0.0, 1.0)[:, None]
+        return _tuples((_FIRE_A[k] + _FIRE_D[k] * f + 0.5).astype(np.int32))
 
 
 class Aurora(Effect):
@@ -351,13 +410,18 @@ class Aurora(Effect):
 
     def render(self, t, n, st, mem, ctx):
         r = rate(st.speed)
-        out = []
-        for u in _places(n, ctx):
-            x = u * 3
-            hue = 0.33 + 0.42 * _noise(x + t * r, 3)            # green .. violet
-            val = 0.25 + 0.75 * _noise(x * 1.7 - t * r * 1.3, 4)
-            out.append(hsv(hue, 0.85, val))
-        return out
+        if n < VECTOR_FROM_NOISE:
+            out = []
+            for u in _places(n, ctx):
+                x = u * 3
+                hue = 0.33 + 0.42 * _noise(x + t * r, 3)            # green .. violet
+                val = 0.25 + 0.75 * _noise(x * 1.7 - t * r * 1.3, 4)
+                out.append(hsv(hue, 0.85, val))
+            return out
+        x = _places_arr(n, ctx) * 3
+        hue = 0.33 + 0.42 * _noise_np(x + t * r, 3)            # green .. violet
+        val = 0.25 + 0.75 * _noise_np(x * 1.7 - t * r * 1.3, 4)
+        return _hsv_np(hue, 0.85, val)
 
 
 # ---- ambient looks: calm ones for a room in the evening ------------------------------------
@@ -2484,6 +2548,23 @@ class AppYoureIn(Effect):
         return [tuple(got.get("rgb") or hex_to_rgb(appcolor.START))] * n
 
 
+class SameAsAnotherLight(Effect):
+    """The look of another light, live (follow.py): the desk lamp shows what the keyboard shows, a bulb shows
+    the TV backlight's screen sync. The light follows the frame the other light drew in the pass before (so it
+    is a thirtieth of a second behind), its look only: not the red of a muted microphone, the lock keys or a busy
+    glow that the other light shows on top. A light with many pixels following one with many pixels shows the
+    other's frame stretched or squeezed to fit; a bulb shows its average. It takes the other light's brightness
+    (off is off); this light's own brightness, the night limit and the other ceilings apply on top, to this light
+    only. The engine hands it what to show (ctx["followed"]); with no light to follow (none chosen, the light is
+    gone, or a circle of lights that follow each other) it is a calm soft warm white, and nothing moves or flashes."""
+    id, name = follow.EFFECT, "Same as another light"
+    uses = ()
+
+    def render(self, t, n, st, mem, ctx):
+        got = ctx.get("followed")
+        return follow.fit(got, n) if got else [follow.CALM] * n
+
+
 class AlbumColors(Effect):
     """The colors of the cover art of what the PC is playing (albumcolors.py): a slow, calm flow of the
     cover's three to five colors along the light, drifting like Plasma's fields but never fast. When the
@@ -2754,7 +2835,7 @@ class MyKeyboard(Effect):
 
 
 EFFECTS: dict[str, Effect] = {e.id: e for e in (
-    Rainbow(), Spectrum(), Breathing(), Breathe(), Wave(), Gradient(), Comet(), Twinkle(), Fire(), Aurora(), Candle(), Ocean(), Lava(), Storm(), Snow(), StringLights(), CandyCane(), Fireworks(), Fireflies(), Rain(), Matrix(), Starfield(), DiscoBall(), Plasma(), Sunset(), Typing(), KeyHeat(), MyKeyboard(), PcLoad(), Daylight(), WeatherOutside(), AppYoureIn(), AlbumColors(), WindowsAccent(), Countdown(),
+    Rainbow(), Spectrum(), Breathing(), Breathe(), Wave(), Gradient(), Comet(), Twinkle(), Fire(), Aurora(), Candle(), Ocean(), Lava(), Storm(), Snow(), StringLights(), CandyCane(), Fireworks(), Fireflies(), Rain(), Matrix(), Starfield(), DiscoBall(), Plasma(), Sunset(), Typing(), KeyHeat(), MyKeyboard(), PcLoad(), Daylight(), WeatherOutside(), AppYoureIn(), AlbumColors(), SameAsAnotherLight(), WindowsAccent(), Countdown(),
     Screen(), ScreenSound(),
     LightShow(), Party(), BassRipple(), MusicSpectrum(), BeatPulse(), VuMeter(), Romantic(),
     ColorOrgan(), CenterBloom(), Sparkle(), Meteor(), MusicFire(), NorthernLights(), Heartbeat(), CS2(), LeagueOfLegends(), Dota2(), RocketLeague(), Racing(), EliteDangerous(), WarThunder(),

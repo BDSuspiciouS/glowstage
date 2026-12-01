@@ -61,7 +61,7 @@ from .devices.razer_chroma import RazerChroma
 from .devices.steelseries import SteelSeriesProvider
 from .devices.registry import Found, drivers
 from .colors import RGB, hex_to_rgb, scale
-from . import paintkeys
+from . import follow, paintkeys
 from .effects import EFFECTS, _rgb, blend
 from .engine import EffectEngine
 from .show import SLOW_FPS, stage_spans
@@ -482,6 +482,9 @@ class DeviceManager:
             hub.online, hub.error = False, friendly_error(e)
         else:
             hub.online, hub.error = True, None
+            if self.hubs.get(hub.id) is not hub:
+                hub.close()         # (forgotten, or a WLED switched back to one light, while it was connecting: its lights don't come back)
+                return
             self._take_over(hub)
             for dev in list(hub.devices.values()):
                 if dev.id not in self.devices:
@@ -1318,13 +1321,13 @@ class DeviceManager:
 
     # ---- "Use this look on...": one light's look on other lights, as one change -----------------
 
-    LOOK_KEYS = ("mode", "color", "color2", "effect", "speed", "my_colors", "pulse", "native", "palette")
+    LOOK_KEYS = ("mode", "color", "color2", "effect", "speed", "my_colors", "pulse", "native", "palette", "follow")
 
     def _look_for(self, src: Device, st: LightState, dev: Device) -> tuple[dict, str]:
         """The look of `src` (its state `st`) as `dev` can show it: the patch, and "" when it is the
         look itself or a few words when it is the nearest thing (a plain color, the light's own)."""
-        patch = {k: getattr(st, k) for k in self.LOOK_KEYS}
-        plain = {"mode": "color", "pulse": 0}
+        patch = {k: getattr(st, k) for k in self.LOOK_KEYS if k != "follow" or follow.chosen(st)}     # (the light it follows, only for a light that is following one)
+        plain ={"mode": "color", "pulse": 0}
         if st.mode == "native":
             # (a light's own effect: its id means something only on the same kind of light that has it)
             have = {str(e.get("id")) for e in dev.native_effects()} if dev.kind == src.kind else set()
@@ -1338,7 +1341,34 @@ class DeviceManager:
             return {**plain, "color": st.paint_base}, why
         if st.mode == "effect" and (st.effect not in EFFECTS or EFFECTS[st.effect].group == "timer"):
             return {**plain, "color": st.color}, "it can't show that effect"
+        if follow.chosen(st) and follow.closes_cycle(self.states, dev.id, st.follow):
+            # (a light that shows what another light shows: on that other light it would follow itself, round and round)
+            return {**plain, "color": st.color}, "it would end up following itself"
         return patch, ""
+
+    def check_follow(self, ids: list[str] | None, patch: dict, by_hand: bool = False) -> None:
+        """Before a change that makes lights show what another light shows ("Same as another light"): a plain
+        ValueError when a light has none to follow, the light is gone, or it would follow itself or a light that
+        follows it (the other light follows it straight or through others: a circle, which has nothing to show).
+        The lights that change together are looked at together, as they will be."""
+        if patch.get("effect") != follow.EFFECT and "follow" not in patch:
+            return
+        with self.lock:
+            after = {i: self.states[i].patched(patch) for i in self.targets(ids, by_hand) if i in self.states}
+            states = {**self.states, **after}
+            for i, st in after.items():
+                src = follow.chosen(st)
+                if not src:
+                    if st.mode == "effect" and st.effect == follow.EFFECT:
+                        raise ValueError("Choose a light to follow")
+                    continue
+                if src not in self.devices:
+                    raise ValueError("That light isn't there any more")
+                if src == i:
+                    raise ValueError("A light can't follow itself")
+                if follow.closes_cycle(states, i, src):
+                    raise ValueError(f"{self.devices[src].name} already follows {self.devices[i].name}, straight or through other "
+                                     "lights. Choose another light, so they don't follow each other in a circle.")
 
     def use_look_on(self, src_id: str, where: dict, with_brightness: bool = False) -> dict:
         """Put one light's look (its color or effect with speed, colors and pulse; its brightness only
@@ -2361,13 +2391,14 @@ class DeviceManager:
         if hub.kind != "wled":
             return
         with self.lock:
-            old = self.devices.get(hub.id)
+            dev_id = hub.id
+            old = self.devices.get(dev_id)
             news = sorted((d for d in hub.devices.values() if not d.gone), key=lambda d: d.seg_id)
-            if not isinstance(old, wled.WledDevice) or not news:
+            if not news or not (isinstance(old, wled.WledDevice) or (old is None and self._single_left(dev_id))):
                 return
             cfg = self.config.data
-            saved, shown = cfg["states"].pop(old.id, None), self.states.pop(old.id, None)
-            asked = old.id in self._applied
+            saved, shown = cfg["states"].pop(dev_id, None), self.states.pop(dev_id, None)
+            asked = dev_id in self._applied
             for n in news:
                 if saved is not None:
                     cfg["states"][n.id] = copy.deepcopy(saved)
@@ -2375,18 +2406,18 @@ class DeviceManager:
                     self.states[n.id] = shown
                 if asked:
                     self._applied.add(n.id)
-            self._applied.discard(old.id)
-            custom = cfg["names"].pop(old.id, None)      # (the name you gave the controller starts the names of its segments)
+            self._applied.discard(dev_id)
+            custom = cfg["names"].pop(dev_id, None)      # (the name you gave the controller starts the names of its segments)
             if custom:
                 hub.entry["name"] = custom
                 self.config["devices"][hub.id]["name"] = custom
-            same = {old.id: [n.id for n in news]}
+            same = {dev_id: [n.id for n in news]}
             for table in ("hidden", "locked", "show_excluded"):
-                if old.id in (cfg.get(table) or []):
-                    cfg[table] = [i for i in cfg[table] if i != old.id] + same[old.id]
+                if dev_id in (cfg.get(table) or []):
+                    cfg[table] = [i for i in cfg[table] if i != dev_id] + same[dev_id]
             for table in ("balance", "show_layout"):
-                if table in cfg and old.id in cfg[table]:
-                    value = cfg[table].pop(old.id)
+                if table in cfg and dev_id in cfg[table]:
+                    value = cfg[table].pop(dev_id)
                     for n in news:
                         part = self._slice_of_place(value, n) if table == "show_layout" else copy.deepcopy(value)
                         if part is not None:
@@ -2394,21 +2425,32 @@ class DeviceManager:
             self._replace_in_groups(same)
             for p in cfg.get("presets") or []:
                 held = p.get("states")
-                if isinstance(held, dict) and old.id in held:
-                    value = held.pop(old.id)
+                if isinstance(held, dict) and dev_id in held:
+                    value = held.pop(dev_id)
                     for n in news:
                         held[n.id] = copy.deepcopy(value)
-            self._retarget_light_refs({old.id: news[0].id})
-            worker = self.workers.pop(old.id, None)
+            self._retarget_light_refs({dev_id: news[0].id})
+            worker = self.workers.pop(dev_id, None)
             if worker is not None:
                 worker.stop()
-            self.devices.pop(old.id, None)
-            self.drops.forget(old.id)
-            old.streaming = old.online = False
-            old._beat_stop.set()
-            old._sock.close()
+            self.devices.pop(dev_id, None)
+            self.drops.forget(dev_id)
+            if old is not None:
+                old.streaming = old.online = False
+                old._beat_stop.set()
+                old._sock.close()
         hub.sync(hub.link.segs, notify=False)       # (the names now start with the controller's own name)
         self.config.save_soon()
+
+    def _single_left(self, dev_id: str) -> bool:
+        """Does the settings file still hold what the one light of this WLED had? (The option went on while the WLED
+        didn't answer and Glowstage was closed before it did: there is no one light to hand it over from, but its look,
+        groups and place are still there for the segments.)"""
+        cfg = self.config.data
+        return (any(dev_id in (cfg.get(t) or {}) for t in ("states", "names", "balance", "show_layout"))
+                or any(dev_id in (cfg.get(t) or []) for t in ("hidden", "locked", "show_excluded"))
+                or any(isinstance(g, dict) and dev_id in (g.get("ids") or []) for g in cfg.get("groups") or [])
+                or any(isinstance(p.get("states"), dict) and dev_id in p["states"] for p in cfg.get("presets") or []))
 
     @staticmethod
     def _slice_of_place(span, seg) -> list | None:
@@ -2503,6 +2545,7 @@ class DeviceManager:
     def _retarget_light_refs(self, replace: dict[str, str]) -> None:
         """Settings that name one light ("light:<id>": the pulse for a program, the sound alerts, ...) follow it."""
         names = {f"light:{old}": f"light:{new}" for old, new in replace.items()}
+        names.update(replace)       # (and the settings that hold a light's id as it is: the busy light, the mute light, ...)
 
         def walk(node):
             items = node.items() if isinstance(node, dict) else enumerate(node) if isinstance(node, list) else ()

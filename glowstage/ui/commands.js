@@ -269,7 +269,7 @@ const Commands = (() => {
   function effectsFor(strings, ctx) {
     let best = 9, found = [];
     for (const e of ctx.effects || []) {
-      if (e.id === "music_show" || /^game_/.test(e.id)) continue;      // (the show has its own words; games play by themselves)
+      if (e.id === "music_show" || e.id === "follow" || /^game_/.test(e.id)) continue;      // (the show has its own words; games play by themselves; "Same as another light" needs a light chosen in the panel)
       const names = [words(e.name).join(" "), e.id.replace(/_/g, " ")];
       let tier = 9;
       for (const s of strings) for (const n of names) { const t = MATCH_TIER(s, n); if (t >= 0) tier = Math.min(tier, t); }
@@ -586,6 +586,8 @@ const Commands = (() => {
       words: "weather town city place location rain sun sunny storm snow forecast temperature outside look" },
     { name: "The color of the app you're in", where: "Color & effects", go: "fx:app_color",
       words: "app color colour program window discord spotify blurple icon foreground active look the app you're in" },
+    { name: "A light that shows what another light shows", where: "Color & effects", go: "fx:follow",
+      words: "same as another light follow copy mirror live match keyboard tv backlight lamp bulb look" },
     { name: "Lights in the colors of the album cover", where: "Color & effects", go: "fx:album_colors",
       words: "album cover art song music playing spotify youtube apple media now playing colors colours look" },
     { name: "Desktop shortcut for a preset", where: "Presets", go: "shortcut",

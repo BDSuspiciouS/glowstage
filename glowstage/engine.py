@@ -11,7 +11,7 @@ from .albumcolors import AlbumColors
 from .appcolor import AppColor
 from .audio import AudioAnalyzer, BeatFilter
 from .colors import scale_all
-from . import pulse, signals
+from . import follow, pulse, signals
 from .effects import EFFECTS, GAME_EFFECTS, HEARING_EFFECTS, PLAIN, SCREEN_EFFECTS
 from .soft import Softener
 from .genre import DiscogsDetector
@@ -62,6 +62,7 @@ class EffectEngine:
         self._last: dict[str, float] = {}
         self._rest: dict[str, float] = {}     # light -> when it may have its next frame, after a slow one (SLOW_SEND)
         self._live: dict[str, tuple[float, list]] = {}   # id -> (time, last frame), for the stage view
+        self._looks: dict[str, tuple[str, list]] = {}    # id -> (look, the frame it drew): before the brightness and the overlays, kept for the lights that follow it (follow.py)
         self._failed: set[tuple[str, str]] = set()      # (light, look) that failed to draw once: logged once
         self._soft = Softener()                          # "Soften flashes" (soft.py)
         self._heard: collections.deque[tuple[float, dict]] = collections.deque(maxlen=40)  # for the sync delay
@@ -218,6 +219,9 @@ class EffectEngine:
         flow = bool(self.manager.config["settings"].get("flow")) and any(
             getattr(EFFECTS.get(st.effect), "flows", False) for _, st in targets)
         ctx["flow"] = flow
+        followers = any(st.effect == follow.EFFECT for _, st in targets)
+        states = dict(self.manager.states) if followers else {}      # (who follows whom: a copy, the manager changes them from other threads)
+        drawn: dict[str, tuple[str, list]] = {}      # the looks drawn in this pass: kept at its end, so a follower always reads the pass before (one frame behind, whatever the order of the lights)
         if show or screen or game or flow:   # where each light sits on the stage
             spans = stage_spans(list(self.manager.devices.values()), self.manager.config.data.get("show_layout"))
         for dev, st in targets:
@@ -232,6 +236,7 @@ class EffectEngine:
             ctx["gpu"] = is_gpu(dev)
             ctx["slow"] = slow
             ctx["fps"] = dev.max_fps    # for looks that hold a flash longer on slow lights (Thunderstorm)
+            ctx["followed"] = self._followed(dev, st, states) if st.effect == follow.EFFECT else None
             effect = PLAIN if st.effect == PLAIN.id else EFFECTS.get(st.effect) or EFFECTS["rainbow"]
             try:
                 colors = effect.render(t, dev.pixel_count, st, self._mem.setdefault((dev.id, effect.id), {}), ctx)
@@ -241,6 +246,7 @@ class EffectEngine:
                     f = pulse.level(self._mem.setdefault((dev.id, "pulse"), {}), now, ctx.get("audio") or {},
                                     st.pulse, soft, dev.max_fps <= SLOW_FPS)
                     colors = scale_all(colors, f)
+                drawn[dev.id] = (effect.id, colors)      # (the look as it is: the light's own brightness, the overlays and Soften flashes come after)
                 brightness = st.brightness if dev.cap is None else min(st.brightness, dev.cap)   # (the night limit)
                 if not dev.hardware_brightness and brightness < 100:
                     colors = scale_all(colors, brightness / 100)
@@ -281,3 +287,17 @@ class EffectEngine:
                 self.manager.report_error(dev, e)
             finally:
                 dev.lock.release()
+        self._looks.update(drawn)
+        for gone in [i for i in self._looks if i not in self.manager.devices]:      # (a light that was removed)
+            del self._looks[gone]
+
+    def _followed(self, dev, st, states: dict) -> list | None:
+        """The colors the light `dev` (running "Same as another light") takes this frame: those of the light it
+        follows, from the last pass. None when there is nothing to follow: no light chosen, the light is gone, or
+        the two follow each other (round and round, directly or through other lights)."""
+        src_id = st.follow
+        src, src_state = self.manager.devices.get(src_id), states.get(src_id)
+        if not src_id or src is None or src_state is None or follow.closes_cycle(states, dev.id, src_id):
+            return None
+        paused = bool(getattr(src, "plain_only", False)) and src_state.moves      # (on battery a moving look shows as its plain color)
+        return follow.look_of(src_state, self._looks.get(src_id), paused)

@@ -447,6 +447,20 @@ class Mixed(Base):
         self.assertEqual(frame[20:50], [OFF] * 30)
 
 
+class TheSenderEndsWithItsCheck(Base):
+    def test_when_the_sender_stops_because_nothing_streams_any_more_the_check_on_the_controller_stops_too(self):
+        fake = self.fake()
+        hub = self.hub(fake)
+        link, dev = hub.link, hub.devices[SEG(0)]
+        dev.apply(LightState(mode="effect"))
+        stop = link._stop
+        self.assertFalse(stop.is_set())
+        dev.online = False                                           # (the segment went offline: the sender lets it go)
+        link.paint(dev, [(1, 1, 1)] * 20)                            # (a frame wakes the sender)
+        self.assertTrue(wait_for(stop.is_set), "the check on the controller keeps running with no stream")
+        self.assertTrue(wait_for(lambda: link._sender is None))
+
+
 class WhenTheControllerGoesAway(Base):
     def test_every_streaming_segment_hears_of_it_once(self):
         fake = self.fake()
@@ -733,6 +747,35 @@ class Switching(WithManager):
         self.assertEqual(self.m.config["settings"]["attention_lights"], f"light:{SEG(0)}")
         self.switch(False, [ID])
         self.assertEqual(self.m.config["settings"]["attention_lights"], f"light:{ID}")
+
+    def test_a_setting_that_holds_a_lights_id_follows_it_too(self):
+        self.add(False)
+        s = self.m.config["settings"]
+        s["busy_light"], s["net_watch_light"], s["ok_to_wake"] = ID, ID, {"on": True, "light": ID}
+        self.switch(True, [SEG(0), SEG(1), SEG(2)])
+        self.assertEqual((s["busy_light"], s["net_watch_light"], s["ok_to_wake"]["light"]), (SEG(0),) * 3)
+        self.switch(False, [ID])
+        self.assertEqual((s["busy_light"], s["net_watch_light"], s["ok_to_wake"]["light"]), (ID,) * 3)
+
+    def test_a_hub_that_was_let_go_while_it_connected_does_not_take_the_light_over(self):
+        self.add(False)
+        self.m.update([ID], {"color": "#ff0000"}, by_hand=True)
+        hub = wled.Driver().create(ID, {**self.m.config["devices"][ID], "segments": True})
+        self.addCleanup(hub.close)
+        self.m._connect_hub(hub)                                     # (it isn't in manager.hubs any more: switched off or forgotten meanwhile)
+        self.assertTrue(hub.online)
+        self.assertIn(ID, self.m.devices)
+        self.assertNotIn(SEG(0), self.m.devices)
+        self.assertEqual(self.m.config["states"][ID]["color"], "#ff0000")
+
+    def test_segments_still_get_the_look_when_the_option_went_on_while_the_wled_was_off_and_the_app_restarted(self):
+        self.m.config.data["states"][ID] = LightState(color="#ff0000", brightness=40, on=True).to_dict()
+        self.m.config.data["groups"] = [{"name": "Desk", "ids": [ID, "other"]}]
+        self.add(True)                                               # (no one light was ever made: the settings still name it)
+        for i in (SEG(0), SEG(1), SEG(2)):
+            self.assertEqual(self.m.states[i].color, "#ff0000")
+        self.assertNotIn(ID, self.m.config["states"])
+        self.assertEqual(self.m.config["groups"][0]["ids"], [SEG(0), SEG(1), SEG(2), "other"])
 
     def test_a_light_that_is_not_a_wled_is_turned_down(self):
         self.add(False)

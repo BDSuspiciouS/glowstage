@@ -399,6 +399,7 @@ class WledLink:
                 if not self.streamers:
                     if self._stop is stop:
                         self._sender = None
+                    stop.set()          # (and the check on the controller ends with it: nothing is streamed any more)
                     return
                 frame, self._dirty = list(self.frame), False
             try:

@@ -30,6 +30,10 @@ class LightState:
     # and the color of every key that isn't painted. Old states have none and load as a plain dim white.
     paint: dict = field(default_factory=dict)
     paint_base: str = "#505050"
+    # "Same as another light" (follow.py): the id of the light this one shows the look of, live. Old states
+    # have none and load as nobody. It is kept while the light runs another look, so picking the look again
+    # finds the same light; a light that is gone is a light that isn't there (the look shows a calm color).
+    follow: str = ""
 
     @classmethod
     def from_dict(cls, data: dict | None) -> "LightState":
@@ -58,6 +62,7 @@ class LightState:
             self.pulse = 0
         self.paint = clean_paint(self.paint)
         self.paint_base = clean_paint_base(self.paint_base)
+        self.follow = self.follow.strip()[:200] if isinstance(self.follow, str) else ""      # (a damaged setting means nobody)
         return self
 
     @property
