@@ -8,9 +8,11 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from glowstage import api as api_module
 from glowstage.colors import scale
@@ -160,6 +162,12 @@ class FakeWled:
         self.http.shutdown()
         self.http.server_close()
         self.udp.close()
+
+
+def no_answer():
+    """A controller that never answers: the call runs into its timeout at once (a real wait would be the whole
+    timeout, seconds, and a closed port on Windows takes two seconds to be refused)."""
+    return mock.patch.object(wled, "http_json", side_effect=urllib.error.URLError(socket.timeout("timed out")))
 
 
 class Base(unittest.TestCase):
@@ -702,7 +710,8 @@ class Switching(WithManager):
         self.m.hubs[ID] = hub
         self.assertIn(ID, self.m.devices)
         self.assertEqual(self.m.states[ID].color, "#ff0000")
-        self.m._connect_hub(hub)                                     # (it can't connect: still one light, nothing lost)
+        with no_answer():
+            self.m._connect_hub(hub)                                 # (it can't connect: still one light, nothing lost)
         self.assertFalse(hub.online)
         self.assertIn(ID, self.m.devices)
         self.assertEqual(self.m.config["states"][ID]["color"], "#ff0000")
@@ -947,7 +956,8 @@ class SegmentsComeAndGo(WithManager):
     def test_a_controller_that_does_not_answer_a_poll_changes_nothing(self):
         self.add(True)
         self.fake_.http.shutdown()
-        self.poll()
+        with no_answer():
+            self.poll()
         self.assertEqual(len(self.m.devices), 3)
         self.assertTrue(all(not d.gone for d in self.m.devices.values()))
 

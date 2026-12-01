@@ -299,6 +299,12 @@ def rain_on_the_way(c: Ctx):
                     "rain-watch")
 
 
+def poor_air(c: Ctx):
+    if c.s.get("air_watch"):
+        return item("air_watch", "Poor air outside", f"{_light(c.m, c.s.get('air_watch_light'))} takes a soft color while the air outside is poor.",
+                    "air-watch")
+
+
 def lock_keys(c: Ctx):
     if c.s.get("lock_keys"):
         which = [LOCK_KEYS[w] for w in _list(c.s.get("lock_keys_which")) if w in LOCK_KEYS]
@@ -510,7 +516,7 @@ ITEMS = (countdown, focus, sleep_timer, waking, breathe, cycle, wallpaper, light
          games, full_screen_look("auto_game", "A game in full screen", "a game is full screen"),
          full_screen_look("auto_video", "A video in full screen", "a video is full screen"),
          full_screen_look("auto_call", "A call", "your camera or microphone is on"),
-         on_air, obs_scenes, app_looks, music, stepping_away, idle_dim, on_battery, attention, sounds, clapping, mic_mute, busy_light, internet_down, rain_on_the_way, lock_keys,
+         on_air, obs_scenes, app_looks, music, stepping_away, idle_dim, on_battery, attention, sounds, clapping, mic_mute, busy_light, internet_down, rain_on_the_way, poor_air, lock_keys,
          volume_keys, timer_keys, game_keys, hotkey_glow,
          schedules, wake_up, night_limit, quiet_hours, ok_to_wake, break_reminders, presence, new_year,
          phone, home_assistant, hotkeys, updates)

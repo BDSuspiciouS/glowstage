@@ -288,6 +288,31 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .slider.is-dragging .slider-fill { transition: none; }
 .slider.is-off .slider-fill { background: rgba(var(--ink), .14); }
 
+/* ---------- home: Coming up (what the lights will still do in the next 24 hours) ---------- */
+.upcoming { margin-top: 12px; padding: 14px 16px 10px; }
+.upcoming-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 14px; margin-bottom: 6px; }
+.upcoming-head h2 { margin: 0; font-family: var(--f-display); font-size: 15px; font-weight: 600; }
+.upcoming-more { color: var(--muted); font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
+.upcoming-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.upcoming-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 4px 0; border-top: 1px solid var(--line); }
+.upcoming-row:first-child { border-top: 0; }
+/* the row is one button (when, what, where it comes from); Skip or Undo sits beside it, and drops under it when the window is narrow */
+.upcoming-open {
+  display: flex; align-items: center; gap: 14px; flex: 1 1 220px; min-width: 0; min-height: 40px; padding: 4px 6px; margin: 0 -6px;
+  border: 0; border-radius: 8px; background: none; color: inherit; text-align: left;
+}
+.upcoming-open:hover { background: rgba(var(--ink), .06); }
+.upcoming-open:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.upcoming-time { flex: none; min-width: 6.5em; font-weight: 600; white-space: nowrap; }
+.upcoming-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.upcoming-what, .upcoming-source { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upcoming-source { color: var(--muted); font-size: 12.5px; }
+.upcoming-tail { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
+.upcoming-skipped { color: var(--muted); font-size: 13px; }
+.upcoming-row.is-skipped .upcoming-what, .upcoming-row.is-skipped .upcoming-time { text-decoration: line-through; color: var(--muted); }
+.upcoming-empty { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 6px 0 4px; color: var(--muted); }
+.upcoming-empty .link { min-height: 32px; color: var(--text); text-decoration: underline; }
+
 /* ---------- home ---------- */
 .master { display: flex; align-items: center; gap: 22px; padding: 16px 18px 16px 22px; }
 .master-text { display: flex; flex-direction: column; min-width: 120px; }

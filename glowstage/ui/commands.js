@@ -694,6 +694,8 @@ const Commands = (() => {
       words: "internet connection offline down network wifi wi-fi router lag disconnected outage warning light ping stream streamer gamer" },
     { name: "Show when rain is on the way", where: "Setup · Automatic", go: "rain-watch",
       words: "rain weather forecast buienradar raining wet cycle cycling bike bicycle fiets walk walking umbrella jacket leave now blue light open-meteo" },
+    { name: "Show poor air outside on a light", where: "Setup · Automatic", go: "air-watch",
+      words: "air quality pollution smog fine dust particles pm2.5 aqi poor outside window ventilate asthma allergy hay fever breathing sensitive open-meteo orange light" },
     { name: "Pulse when a program wants your attention", where: "Setup · Automatic", go: "attention",
       words: "attention notification notifications notify taskbar flash flashing message call discord whatsapp teams alert ping soft glow" },
     { name: "OK to wake: amber at bedtime, green to get up", where: "Setup · Schedule", go: "ok-to-wake",

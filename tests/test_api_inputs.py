@@ -388,6 +388,7 @@ class ApiInputs(unittest.TestCase):
         env = self.build()
         problems = []       # (method, kind of trouble, what happened, the call)
         for name, fair in table(env[0].manager).items():
+            before = set(threading.enumerate())
             if died:        # (found while the method before it was being tried)
                 problems.append(("a thread", "thread", died[0], "after the call before"))
                 died.clear()
@@ -412,7 +413,12 @@ class ApiInputs(unittest.TestCase):
                 if found:
                     problems += found
                     env = self.build()       # (carry on with a fresh app, so one bad value shows up once)
-            time.sleep(0.05)
+            # (a thread this method started gets up to 50 ms to die in an exception; one that is already gone
+            # has already been counted, so there is nothing to wait for)
+            ends = time.monotonic() + 0.05
+            for thread in threading.enumerate():
+                if thread not in before and thread is not threading.current_thread():
+                    thread.join(max(0.0, ends - time.monotonic()))
         if died:
             problems.append(("a thread", "thread", died[0], "after the last call"))
         # (one line per method and kind of trouble, with the first value that showed it)

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import webview
 
-from . import attention, automations, backups, battery, commandline, diagnostics, genre_install, huescenes, idledim, online, overview, paintkeys, palette, palette_text, screen, setup_check, show, wallpaper, weather, webfix, whatsnew, winutil
+from . import attention, automations, backups, battery, commandline, diagnostics, genre_install, huescenes, idledim, online, overview, paintkeys, palette, palette_text, screen, setup_check, show, upcoming, wallpaper, weather, webfix, whatsnew, winutil
 from .devices import openrgb_install as installer
 from .manager import DeviceManager, friendly_error
 from .paths import APP_NAME, DONATE, REPO, VERSION
@@ -230,6 +230,7 @@ class Api:
                  "busy": self._m.busy.describe(),
                  "netWatch": self._m.netwatch.describe(),
                  "rainWatch": self._m.rainwatch.describe(),
+                 "airWatch": self._m.airwatch.describe(),
                  "battery": self._m.battery.describe(),
                  "volumeKeys": self._m.volume.describe(),
                  "timerKeys": self._m.timerkeys.describe(),
@@ -736,6 +737,11 @@ class Api:
         return overview.automatic_overview(self._m)
 
     @_safe
+    def upcoming(self):
+        """Home's "Coming up" card: what the lights will still do in the next 24 hours, soonest first (upcoming.py)."""
+        return upcoming.upcoming(self._m)
+
+    @_safe
     def undo(self):
         """Back to the lights as they were before the last big change by hand (again: one more step back)."""
         if not self._m.undo():
@@ -1178,6 +1184,12 @@ class Api:
             value = clean_net_light(value)
             if value and value not in self._m.devices:
                 raise ValueError("Choose a light from the list")
+        if key == "air_watch_light":   # "" or the id of a light
+            value = clean_net_light(value)
+            if value and value not in self._m.devices:
+                raise ValueError("Choose a light from the list")
+        if key == "air_watch_from" and value not in ("moderate", "poor", "very_poor"):
+            raise ValueError("Choose from the list")
         if key == "busy_light":   # "" or the id of a light
             value = clean_net_light(value)
             if value and value not in self._m.devices:
@@ -1208,6 +1220,8 @@ class Api:
             self._m.netwatch.changed()
         if key.startswith("rain_watch"):
             self._m.rainwatch.changed()
+        if key.startswith("air_watch") or key == "colorblind_signals":
+            self._m.airwatch.changed()      # (the color-blind setting recolors the light that shows it)
         if key.startswith("volume_"):
             self._m.volume.changed()
         if key == "newyear_countdown":

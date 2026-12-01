@@ -349,8 +349,10 @@ class NetWatch:
                 back = st
                 if color is None:
                     rain = getattr(m, "rainwatch", None)         # (the light also shows "rain on the way": it goes to the blue, not to its own look)
+                    air = getattr(m, "airwatch", None)           # (or the poor air's color, behind that)
                     low = getattr(m, "battery", None)            # (or the low battery's amber, behind that)
-                    back = (rain.held(dev_id, st) if rain is not None else None) or (low.held(dev_id, st) if low is not None else None) or st
+                    back = ((rain.held(dev_id, st) if rain is not None else None) or (air.held(dev_id, st) if air is not None else None)
+                            or (low.held(dev_id, st) if low is not None else None) or st)
                 worker.submit(back if color is None else self._warning(st, color), instant=True)
         return True
 

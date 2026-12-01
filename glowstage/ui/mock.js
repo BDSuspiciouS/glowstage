@@ -5,9 +5,13 @@
    (the light shows the warning), ?netwatch=unknown Windows can't tell.
    The rain watch (a light that turns blue when rain is on the way): ?rain it is on with the Desk strip and rain is expected (the light is blue),
    ?rain=now it is raining, ?rain=dry the forecast is dry, ?rain=unknown the forecast can't be had.
+   The air watch (a light that takes a soft color while the air outside is poor): ?air it is on with the Desk strip and the air is poor (AQI 64, orange),
+   ?air=good the air is good (AQI 18), ?air=unknown the air quality can't be had.
    The busy light (one light that is red while you say you're busy): ?busy it is on with the Desk strip and you are busy until half an hour from now (the
    light is red), ?busy=call you are busy because you're on a call, ?busy=free you said you're free (soft green), ?busy=off the light is chosen and nothing is said.
    Calmer light show at night: ?nightshow quiet hours are on and inside their hours: the Light show page says "Calmer now: quiet hours until 07:00"; without it quiet hours are off.
+   Coming up (Home): ?upcoming four sample rows (a schedule's next time is skipped, the others can be skipped), ?upcoming=none nothing planned (the empty state);
+   without it the list is worked out from the sample schedules, the night limit (?night) and the sleep timer (?sleep).
    Touch actions of a Nanoleaf (Setup → Lights): ?nanotouch the Shapes has them on (double tap, swipes); without it they are off.
    The countdown (a kitchen timer in light): ?countdown two that run (Tea and Pizza), ?countdownring one that rings and one that runs.
    The first start and the empty states:
@@ -294,6 +298,7 @@
     netWatch: { on: /[?&]netwatch/.test(location.search), light: /[?&]netwatch/.test(location.search) ? "wled:1" : "", shown: false, state: "", text: "" },    // (filled in by netWatchMock below)
     busy: { on: false, light: "", state: "", source: "", until: 0, text: "", shown: false, call: false, free: false, choices: [30, 60] },    // (filled in by busyMock below)
     rainWatch: { on: /[?&]rain\b/.test(location.search), light: /[?&]rain\b/.test(location.search) ? "wled:1" : "", shown: false, state: "", text: "" },    // (filled in by rainWatchMock below)
+    airWatch: { on: /[?&]air\b/.test(location.search), light: /[?&]air\b/.test(location.search) ? "wled:1" : "", from: "poor", shown: false, state: "", text: "" },    // (filled in by airWatchMock below)
     timerKeys: { on: /[?&]timerkeys\b/.test(location.search), shown: false,
       keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard" }] },
     gameKeys: { on: /[?&]gamekeys\b/.test(location.search), more: [], color: "", shown: false,
@@ -334,6 +339,7 @@
       battery_low: /[?&]battery=low/.test(location.search) ? 15 : 0, battery_low_light: "",
       net_watch: /[?&]netwatch/.test(location.search), net_watch_light: /[?&]netwatch/.test(location.search) ? "wled:1" : "",
       rain_watch: /[?&]rain\b/.test(location.search), rain_watch_light: /[?&]rain\b/.test(location.search) ? "wled:1" : "",
+      air_watch: /[?&]air\b/.test(location.search), air_watch_light: /[?&]air\b/.test(location.search) ? "wled:1" : "", air_watch_from: "poor",
       busy_light: /[?&]busy\b/.test(location.search) ? "wled:1" : "", busy_free: /[?&]busy=free/.test(location.search), busy_call: /[?&]busy=call/.test(location.search),
       volume_keys: /[?&]volume\b/.test(location.search), volume_color: "", timer_keys: /[?&]timerkeys\b/.test(location.search), hotkey_keys_glow: /[?&]hotkeyglow\b/.test(location.search),
       game_keys: /[?&]gamekeys\b/.test(location.search), game_keys_more: [], game_keys_color: "",
@@ -369,6 +375,17 @@
       text: { now: "Raining now", dry: "Dry for the next 30 minutes", unknown: "Can't tell right now", soon: "Rain expected around 17:45" }[state] || "" });
   }
   rainWatchMock();
+  // The air watch: what airwatch.py tells the window, from the switch, the light, the band and the flag in the address.
+  function airWatchMock() {
+    const flag = (location.search.match(/[?&]air=(good|unknown)/) || [])[1] || "";
+    const s = data.settings, aw = data.airWatch;
+    const watching = !!s.air_watch && !!s.air_watch_light;
+    const state = !watching ? "off" : flag === "unknown" ? "unknown" : flag === "good" ? "clear" : "show";
+    const lamp = (data.devices.find(d => d.id === s.air_watch_light) || {}).name || "";
+    Object.assign(aw, { on: !!s.air_watch, light: s.air_watch_light || "", from: s.air_watch_from || "poor", state, shown: state === "show",
+      text: { clear: "Air is good (AQI 18)", unknown: "Can't tell right now", show: `Air is poor (AQI 64): ${lamp} is orange` }[state] || "" });
+  }
+  airWatchMock();
   // The busy light: what busy.py tells the window. Busy isn't kept across a restart, and neither is this (the address says where it starts).
   const busySaid = { said: (location.search.match(/[?&]busy=(call|free|off)/) || [])[1] || (/[?&]busy\b/.test(location.search) ? "busy" : ""), until: Date.now() / 1000 + 30 * 60 };
   function busyMock() {
@@ -499,6 +516,46 @@
       { at: now - 3600, what: "Preset Movie night", by: "Game: Counter-Strike 2 is over" }, { at: now - 5400, what: "All off", by: "Night limit" },
       { at: now - 7200, what: "Color on Desk", by: "You, in the window" }];
   };
+  // "Coming up" on Home: what upcoming.py says. ?upcoming gives four sample rows (the first schedule's next time is skipped, as in
+  // Setup → Schedule), ?upcoming=none gives none; without the flag the list is worked out from the sample schedules, the night limit
+  // and the sleep timer, like the app does it (a window of 24 hours from now).
+  const UPCOMING_FLAG = (location.search.match(/[?&]upcoming(?:=(\w+))?(?=&|$)/) || []);
+  const UPCOMING = () => {
+    if (UPCOMING_FLAG[1] === "none") return [];
+    const now = new Date(), end = new Date(+now + 864e5), p2 = n => String(n).padStart(2, "0");
+    const row = (at, what, source, kind, ref, extra = {}) => ({
+      at: `${at.getFullYear()}-${p2(at.getMonth() + 1)}-${p2(at.getDate())}T${p2(at.getHours())}:${p2(at.getMinutes())}:00`,
+      when: (at.toDateString() === now.toDateString() ? "Today " : "Tomorrow ") + `${p2(at.getHours())}:${p2(at.getMinutes())}`,
+      what, source, kind, ref, canSkip: false, ...extra });
+    const sched = (i, minutes, what) => {      // (a schedule of the sample list, `minutes` from now; skipped as Setup says)
+      const s = data.schedules[i], at = new Date(+now + minutes * 6e4);
+      return row(at, what, `Schedule: ${s.time}${s.offset ? (s.offset > 0 ? "+" : "") + s.offset : ""}`, "schedule", "schedules",
+        s.skip ? { index: i, entry: { ...s }, skipped: true } : { index: i, entry: { ...s }, canSkip: !s.date });
+    };
+    if (UPCOMING_FLAG.length) return [sched(6, 40, "Room lights on"), sched(0, 95, "Late night preset"), row(new Date(+now + 150 * 6e4), "Night limit starts: lights stay under 30%", "Night limit", "night_limit", "night-limit"),
+      sched(3, 14 * 60, "Wake-up light, ready at 07:00, then Focus")];
+    const out = [], at = (h, m, day) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + day, h, m);
+    data.schedules.forEach((s, i) => {
+      if (s.enabled === false || s.date) return;
+      const sun = s.time === "sunrise" ? [7, 0] : s.time === "sunset" ? [17, 30] : s.time.split(":").map(Number);
+      const early = /^wake:(\d+)/.test(s.action) ? +s.action.slice(5) : 0, mins = sun[0] * 60 + sun[1] + (s.offset || 0) - early;
+      for (const day of [0, 1]) {
+        const when = at(0, mins, day);
+        if (when <= now || when > end || !s.days.includes((when.getDay() + 6) % 7)) continue;
+        const name = s.action.startsWith("preset:") ? s.action.slice(7) + " preset" : s.action === "off" || s.action === "on" ? "Lights " + s.action
+          : s.action.startsWith("sleep:") ? `Fade off over ${s.action.slice(6)} min` : s.action.startsWith("wake:") ? "Wake-up light" : "Light show starts";
+        const skipped = s.skip === `${when.getFullYear()}-${p2(when.getMonth() + 1)}-${p2(when.getDate())}`;
+        out.push(row(when, name, `Schedule: ${s.time}${s.offset ? (s.offset > 0 ? "+" : "") + s.offset : ""}`, "schedule", "schedules",
+          { index: i, entry: { ...s }, canSkip: !skipped, ...(skipped ? { skipped: true } : {}) }));
+      }
+    });
+    if (data.night.on) for (const [t, what] of [[data.night.from, `Night limit starts: lights stay under ${data.night.max}%`], [data.night.to, "Night limit ends"]]) {
+      const [h, m] = t.split(":").map(Number), when = at(h, m, +(at(h, m, 0) <= now));
+      out.push(row(when, what, "Night limit", "night_limit", "night-limit"));
+    }
+    if (data.sleep) out.push(row(new Date(data.sleep.until * 1000), "Lights fade out and switch off", "Sleep timer", "sleep", "home:#sleep-timer"));
+    return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  };
   // "What's switched on": what overview.py says, made from the sample settings (nothing on a first start)
   const AUTOMATIC = () => {
     if (FRESH) return [];
@@ -539,6 +596,7 @@
       add("busy", "Busy light", parts.join(". ") + ".", "busy");
     }
     if (s.net_watch) add("net_watch", "Internet is down", `${light(s.net_watch_light)} turns a dim warning color while the PC has no internet.`, "net-watch");
+    if (s.air_watch) add("air_watch", "Poor air outside", `${light(s.air_watch_light)} takes a soft color while the air outside is poor.`, "air-watch");
     if (s.rain_watch) add("rain_watch", "Rain on the way", `${light(s.rain_watch_light)} turns a soft blue while rain is expected in the next 30 minutes.`, "rain-watch");
     const mine = (data.schedules || []).filter(x => x.enabled !== false);
     if (mine.length) {
@@ -936,6 +994,7 @@
       if (k.startsWith("battery")) batteryMock();
       if (k.startsWith("net_watch")) netWatchMock();
       if (k.startsWith("rain_watch")) rainWatchMock();
+      if (k.startsWith("air_watch")) airWatchMock();
       if (k.startsWith("busy_")) busyMock();
       if (k.startsWith("attention")) Object.assign(data.attention, { on: !!data.settings.attention, lights: data.settings.attention_lights, color: data.settings.attention_color,
         glow: !!data.settings.attention_glow, glowLight: data.settings.attention_glow_light, fullScreen: data.settings.attention_full_screen !== false });
@@ -1031,6 +1090,7 @@
     whats_new_seen: () => { data.whatsNew = null; return ok(); },
     change_log: () => ok(CHANGES()),
     automatic_overview: () => ok(AUTOMATIC()),
+    upcoming: () => ok(UPCOMING()),
     undo: () => ok(),
     undo_to: () => ok(),
     redo: () => ok(),

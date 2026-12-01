@@ -34,7 +34,7 @@ doesn't come back until the next time rain is on the way); only the start of the
 Quiet hours do not hold it back: they are for what flashes by itself, and this is a steady color on a light
 that is already on.
 
-Four overlays can want one light: the muted microphone (micmute.py), "I'm busy" (busy.py), no internet
+Four overlays (and the poor air outside behind them, airwatch.py) can want one light: the muted microphone (micmute.py), "I'm busy" (busy.py), no internet
 (netwatch.py) and this. The order is mute, then busy, then no internet, then rain: the one in front keeps the
 light and the others wait behind it without sending anything. This one stays "painted" while covered, so when
 the one in front lets go, the light goes to the blue (the manager's effective() chain asks micmute, then busy,
@@ -427,8 +427,8 @@ class RainWatch:
             if self._covered(dev_id):
                 return True                         # (the mute or no internet has the light: it keeps it, and gives back what's right itself)
             if dev_id not in getattr(m, "_white", {}):      # (its Balance window is open: the color comes when it closes)
-                low = getattr(m, "battery", None)       # (the light also shows the low battery: it goes to the amber, not to its own look)
-                back = (low.held(dev_id, st) if low is not None else None) or st
+                air, low = getattr(m, "airwatch", None), getattr(m, "battery", None)    # (the light also shows poor air or the low battery: it goes to that color, not to its own look)
+                back = (air.held(dev_id, st) if air is not None else None) or (low.held(dev_id, st) if low is not None else None) or st
                 worker.submit(back if color is None else self._blue(st, color), instant=True)
         return True
 
@@ -452,7 +452,10 @@ class RainWatch:
             blue = self.held(dev_id, st)
             if blue is not None:
                 return blue
-        low = getattr(self.m, "battery", None)             # (the next in line: battery.py, which asks attention next)
+        air = getattr(self.m, "airwatch", None)             # (the next in line: airwatch.py, which asks battery.py next)
+        if air is not None:
+            return air.effective(dev_id, st)
+        low = getattr(self.m, "battery", None)
         if low is not None:
             return low.effective(dev_id, st)
         attention = getattr(self.m, "attention", None)

@@ -28,6 +28,7 @@ from .busy import Busy
 from .nanotouch import CHOICES as NANO_CHOICES, NanoTouch
 from .netwatch import NetWatch
 from .rainwatch import RainWatch
+from .airwatch import AirWatch
 from .volume import VolumeKeys
 from .timerkeys import TimerKeys
 from .hotkeyglow import HotkeyGlow
@@ -265,6 +266,7 @@ class DeviceManager:
         self.busy = Busy(self)             # one light that is red while you say you are busy, in front of the internet and rain lights (busy.py)
         self.nanotouch = NanoTouch(self)   # touch actions on Nanoleaf panels: a tap, a double tap or a swipe does something (nanotouch.py)
         self.netwatch = NetWatch(self)     # one light that is a dim warning color while the PC has no internet (netwatch.py)
+        self.airwatch = AirWatch(self)     # one light that is a soft color while the air outside is poor (airwatch.py)
         self.rainwatch = RainWatch(self)   # one light that is a soft blue while rain is on the way (rainwatch.py)
         self.volume = VolumeKeys(self)     # the volume on the number keys when it changes (volume.py)
         self.timerkeys = TimerKeys(self)   # the focus and sleep timers on the F-keys (timerkeys.py)
@@ -307,7 +309,7 @@ class DeviceManager:
         self.steelseries.start()
         self.discovery.start()
         self.engine.start()
-        for name in ("games", "obs", "mqtt", "automations", "night", "oktowake", "presence", "reminders", "idledim", "battery", "attention", "soundalerts", "newyear", "busy", "netwatch", "rainwatch"):
+        for name in ("games", "obs", "mqtt", "automations", "night", "oktowake", "presence", "reminders", "idledim", "battery", "attention", "soundalerts", "newyear", "busy", "netwatch", "rainwatch", "airwatch"):
             try:                    # (one part failing to start mustn't keep the rest from starting)
                 getattr(self, name).start()
             except Exception:
@@ -342,6 +344,7 @@ class DeviceManager:
         self.nanotouch.stop()
         self.netwatch.stop()
         self.rainwatch.stop()
+        self.airwatch.stop()
         self.volume.stop()
         self.timerkeys.stop()
         self.hotkeyglow.stop()
@@ -395,6 +398,7 @@ class DeviceManager:
         self.nanotouch.sync()
         self.netwatch.sync()
         self.rainwatch.sync()
+        self.airwatch.sync()
         self.volume.sync()
         self.timerkeys.sync()
         self.hotkeyglow.sync()
@@ -557,6 +561,7 @@ class DeviceManager:
                 self.busy.repaint(dev.id)        # (and the light that shows you are busy is red again)
                 self.netwatch.repaint(dev.id)    # (and the light that shows the internet is down is dim again)
                 self.rainwatch.repaint(dev.id)   # (and the light that shows rain is on the way is blue again)
+                self.airwatch.repaint(dev.id)    # (and the light that shows poor air is its color again)
                 self.battery.repaint(dev.id)     # (and the light that shows the battery is low is amber again)
                 self.attention.repaint(dev.id)   # (and the light that glows for a program glows again)
             elif not has_saved:
@@ -680,7 +685,7 @@ class DeviceManager:
         out = []
         for dev_id, dev in list(self.devices.items()):
             st = self.states.get(dev_id)
-            if dev_id in self._identifying or dev_id == self.micmute.painted or dev_id == self.busy.painted or dev_id == self.netwatch.painted or dev_id == self.rainwatch.painted or dev_id == self.battery.painted or dev_id in self.attention.painted:
+            if dev_id in self._identifying or dev_id == self.micmute.painted or dev_id == self.busy.painted or dev_id == self.netwatch.painted or dev_id == self.rainwatch.painted or dev_id == self.airwatch.painted or dev_id == self.battery.painted or dev_id in self.attention.painted:
                 continue   # (flashing, red for the muted microphone or for busy, dim for no internet, amber for a low battery, or pulsing for a program that wants you: the effect must not draw over it)
             if getattr(dev, "cap", None) == 0 or (getattr(dev, "plain_only", False) and st is not None and st.moves):
                 continue   # (switched off, or moving looks paused, on battery: battery.py; painted keys hold still anyway)

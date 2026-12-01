@@ -135,6 +135,11 @@ const S = {
   targetName: "",          // the panel's title when it shows one of your groups
   settingsSig: "",
   fxBuilt: "",
+  upcoming: null,          // "Coming up" on Home: the list (upcoming.py), null until it was asked for
+  upcomingRev: -1,         // the revision it was asked for at
+  upcomingBusy: null,
+  upcomingAgain: false,
+  upcomingTimer: 0,
 };
 
 const visible = () => (S.data ? S.data.devices.filter(d => !d.hidden) : []);
@@ -237,6 +242,7 @@ function go(page) {
   $(".main").scrollTop = 0;
   if (page === "setup") S.settingsSig = "";
   render();
+  if (page === "home") loadUpcoming();         // (Home is shown: what is coming up is asked for, then once a minute: start())
 }
 
 /* ---- the look of the window: Setup > App > "Look of the window" (dark, light or like Windows) ----
@@ -1211,6 +1217,8 @@ function renderHome() {
   renderLastChange();
   renderAutomaticLine();
   renderHomeNotes();
+  renderUpcoming();
+  upcomingMaybeStale();
   $("#master").hidden = !devs.length;
   const power = $("#all-power");
   power.querySelector("span").textContent = anyOn ? "All off" : "All on";
@@ -4293,6 +4301,103 @@ async function openAutomatic() {
 }
 /* ===== end of What's switched on ===== */
 
+/* ===== Coming up: what the lights will still do in the next 24 hours, the first few on Home (upcoming.py) ===== */
+
+const UPCOMING_MAX = 4;
+
+/** One row of the card, as a list item: a button that opens its setting (when, what, where it comes from) and, for a
+    schedule, "Skip" (its next time doesn't run) or "Skipped" with "Undo". `on` has open, skip and undo, each given the item. */
+function upcomingRow(it, on = {}) {
+  const key = `${it.kind}|${it.at}|${it.what}`, said = `${it.what}, ${it.when}`;
+  const open = h("button", { class: "upcoming-open", type: "button", "data-row": key, "data-act": "open",
+    "aria-label": `${said}${it.skipped ? ", skipped" : ""}, ${it.source}. Open its setting`, title: `${it.source}. Open its setting`,
+    onclick: () => on.open && on.open(it) },
+    h("span", { class: "upcoming-time num", text: it.when }),
+    h("span", { class: "upcoming-text" },
+      h("span", { class: "upcoming-what", text: it.what }),
+      h("span", { class: "upcoming-source", text: it.source })));
+  const tail = it.skipped
+    ? h("span", { class: "upcoming-tail" },
+      h("span", { class: "upcoming-skipped", text: "Skipped" }),
+      h("button", { class: "btn btn-sm", type: "button", text: "Undo", "data-row": key, "data-act": "undo", "aria-label": `Undo skip: ${said}`,
+        onclick: () => on.undo && on.undo(it) }))
+    : it.canSkip
+      ? h("span", { class: "upcoming-tail" },
+        h("button", { class: "btn btn-sm", type: "button", text: "Skip", "data-row": key, "data-act": "skip", "aria-label": `Skip: ${said}`,
+          title: "This time doesn't run, the next one does", onclick: () => on.skip && on.skip(it) }))
+      : null;
+  return h("li", { class: "upcoming-row" + (it.skipped ? " is-skipped" : "") }, open, tail);
+}
+
+/** The card: the first four, "N more" when there are more, or the empty state. Drawn again only when what it shows changed
+    (Home is drawn every second; a row you are on keeps its focus). */
+function renderUpcoming() {
+  const card = $("#home-upcoming"), list = S.upcoming;
+  card.hidden = !Array.isArray(list) || !visible().length;
+  if (card.hidden) return;
+  const shown = list.slice(0, UPCOMING_MAX), more = list.length - shown.length, box = $("#upcoming-list");
+  setText($("#upcoming-more"), more > 0 ? `${more} more in the next 24 hours` : "");
+  $("#upcoming-empty").hidden = list.length > 0;
+  box.hidden = !list.length;
+  const sig = JSON.stringify(shown);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  const was = box.contains(document.activeElement) ? document.activeElement : null;
+  const wasRow = was && was.getAttribute("data-row"), wasAct = was && was.getAttribute("data-act");
+  fill(box, shown.map(it => upcomingRow(it, { open: it => jumpToAutomatic(it.ref), skip: skipUpcoming, undo: unskipUpcoming })));
+  if (wasRow) {       // (the button you were on is gone or changed into another: its row's, or the first)
+    const mine = [...box.querySelectorAll("button")].filter(b => b.getAttribute("data-row") === wasRow);
+    const again = mine.find(b => b.getAttribute("data-act") === wasAct) || mine[0] || box.querySelector("button");
+    if (again) again.focus({ preventScroll: true });
+  }
+}
+
+/** Ask for the list (quietly: a failed ask keeps what is shown, the next minute asks again). */
+async function loadUpcoming() {
+  if (!S.data) return;
+  if (S.upcomingBusy) { S.upcomingAgain = true; return S.upcomingBusy; }
+  S.upcomingBusy = askUpcoming();
+  try { await S.upcomingBusy; } finally {
+    S.upcomingBusy = null;
+    if (S.upcomingAgain) { S.upcomingAgain = false; loadUpcoming(); }
+  }
+}
+
+async function askUpcoming() {
+  S.upcomingRev = S.data.revision;
+  const r = await callRaw("upcoming");
+  if (r && r.ok !== false && Array.isArray(r.result)) {
+    S.upcoming = r.result;
+    if (S.page === "home") renderUpcoming();
+  }
+}
+
+/** After a setting changed (the revision moved on): ask again once things have settled (a slider sends a change every moment). */
+function upcomingMaybeStale() {
+  if (!S.data || S.data.revision === S.upcomingRev) return;
+  clearTimeout(S.upcomingTimer);
+  S.upcomingTimer = setTimeout(loadUpcoming, 500);
+}
+
+async function skipUpcoming(it) {
+  const r = await callRaw("skip_next_schedule", it.index, it.entry);
+  if (!r || r.ok === false) toast((r && r.error) || "Couldn't skip it", true);
+  else toast(`Skipped: ${it.what}, ${it.when.charAt(0).toLowerCase()}${it.when.slice(1)}.`, false, { label: "Undo", run: () => unskipUpcoming(it) });
+  S.settingsSig = "";
+  await loadUpcoming();
+  refresh(true);
+}
+
+async function unskipUpcoming(it) {
+  const r = await callRaw("unskip_schedule", it.index, it.entry);
+  if (!r || r.ok === false) toast((r && r.error) || "Couldn't take the skip back", true);
+  S.settingsSig = "";
+  await loadUpcoming();
+  refresh(true);
+}
+/* ===== end of Coming up ===== */
+
+
 /* ============================== wiring ============================== */
 
 /** One tab stop for a group of choices: the one that's picked (or the first). */
@@ -4336,6 +4441,7 @@ function bindStatic() {
   $("#see-presets").addEventListener("click", () => go("presets"));
   $("#last-change").addEventListener("click", openChanges);
   $("#automatic-line").addEventListener("click", openAutomatic);
+  $("#upcoming-add").addEventListener("click", () => jumpToAutomatic("schedules"));
   $("#home-setup").addEventListener("click", () => go("setup"));
   $("#home-pc").addEventListener("click", () => showNew("setup:pc"));
   $("#all-color").addEventListener("click", () => { S.selected = null; openSheet(); });
@@ -5116,6 +5222,7 @@ async function start() {
   await refresh(true);
   setTimeout(pollState, 1000);
   setInterval(tickCountdowns, 1000);
+  setInterval(() => { if (S.page === "home" && !document.hidden) loadUpcoming(); }, 60000);     // (Coming up: "Today" turns "Tomorrow" at midnight, and a timer is nearer)
   const page = new URLSearchParams(location.search).get("page");   // (the README's screenshots)
   go(["home", "presets", "show", "setup"].includes(page) ? page : "home");
   tourDue = true;

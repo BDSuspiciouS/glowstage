@@ -9,6 +9,7 @@ import unittest
 import numpy as np
 
 from glowstage import show
+from tests.parallel import pmap
 from glowstage.show import ShowDirector, clean_show_colors, led_color
 
 BPM = 128
@@ -73,6 +74,12 @@ def _director(colors=None, style: str = "edm", seed: int = 7) -> ShowDirector:
     if colors is not None:
         d.set_colors(colors)
     return d
+
+
+def _run_job(job):
+    """One whole-song run, for pmap (a plain job in, the frames out): the colors of the director and its seed."""
+    colors, seed = job
+    return _run(_director(colors, seed=seed))
 
 
 def _is_blend(c: np.ndarray, palette: list[np.ndarray], tol: float = 1e-4) -> bool:
@@ -188,9 +195,9 @@ class MyColorsTests(unittest.TestCase):
 
     def test_follow_the_music_is_unchanged(self):
         """With no colors set, or none valid, the frames are the ones the show always gave."""
-        base = _run(_director(seed=11))
-        for colors in (None, [], ["#ff0000"], ["nope", "#00ff00"]):
-            other = _run(_director(colors, seed=11))
+        tried = (None, [], ["#ff0000"], ["nope", "#00ff00"])
+        base, *others = pmap(_run_job, [(None, 11)] + [(colors, 11) for colors in tried])
+        for other in others:
             for a, b in zip(base, other):
                 for name in ("main", "accent", "flash_color", "white"):
                     self.assertTrue(np.array_equal(getattr(a, name), getattr(b, name)), (a.t, name))

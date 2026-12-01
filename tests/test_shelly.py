@@ -526,7 +526,8 @@ class TestStreaming(ShellyCase):
         dev.begin_stream(LightState(mode="effect"))
         for _ in range(10):
             dev.send_frame([(0, 255, 0)])
-            time.sleep(0.25)
+            self.assertTrue(wait_for(lambda: dev._latest is None))     # (the sender has taken this frame: it weighed it, one by one)
+        time.sleep(0.25)                                                # (and a send that wrongly followed has had time to arrive)
         self.assertEqual(len(fake.commands()), 1)
         self.assertEqual(fake.commands()[0][1]["rgb"], [0, 255, 0])
         self.assertEqual(fake.commands()[0][1]["transition_duration"], 0.2)

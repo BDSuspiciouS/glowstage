@@ -59,6 +59,7 @@ const SIG_PARTS = {
   signalKeys: ["keys", "signals", "keyboards"],
   netWatch: ["on", "light", "text"],
   rainWatch: ["on", "light", "text"],
+  airWatch: ["on", "light", "from", "text"],
   busy: ["on", "light", "text", "call", "free"],
   battery: ["present"],
   volumeKeys: ["keyboards"],
@@ -1014,6 +1015,7 @@ function automaticSection() {
     ...clapRows(),
     ...netWatchRows(),
     ...rainWatchRows(),
+    ...airWatchRows(),
     ...busyRows(),
     h("h4", { class: "set-sub", text: "When you're away or idle" }),
     pick("away_lights", "When you step away: the PC is locked, its screen goes off or it sleeps",
@@ -1161,6 +1163,34 @@ function rainWatchRows() {
     out.push(h("p", { class: "hint", text: "The light turns a soft blue while rain is expected within 30 minutes, or it is raining now, and goes back to its own look when the forecast is dry. A light that is off stays off." }));
   }
   out.push(h("p", { class: "hint", text: "Asks Open-Meteo every 10 minutes for the rain where you are (only your rough location is sent)." }));
+  return out;
+}
+
+/* "Show poor air outside on a light": one light you pick takes a soft color while the air outside is at or above the band you choose
+   (the European air quality index), and goes back to its own look when the air is better. Off until switched on; it asks Open-Meteo
+   only while it is on and a light is chosen (airwatch.py). */
+function airWatchRows() {
+  const s = S.data.settings, aw = S.data.airWatch || {};
+  const save = async (key, value) => {
+    const r = await callRaw("set_setting", key, value);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
+  const out = [h("label", { class: "toggle-row", "data-find": "air-watch" },
+    h("span", {}, "Show poor air outside on a light", aw.text ? h("span", { class: "hint", text: ` · ${aw.text}` }) : null),
+    h("input", { type: "checkbox", checked: !!s.air_watch, onchange: e => save("air_watch", e.target.checked) }))];
+  if (s.air_watch) {
+    out.push(h("label", { class: "toggle-row" }, h("span", { text: "Show it on this light" }),
+      h("select", { class: "auto-look", onchange: e => save("air_watch_light", e.target.value) },
+        [["", "No light"], ...lights].map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.air_watch_light || "") })))));
+    out.push(h("label", { class: "toggle-row" }, h("span", { text: "From" }),
+      h("select", { class: "auto-look", "aria-label": "Show poor air from", onchange: e => save("air_watch_from", e.target.value) },
+        [["moderate", "Moderate"], ["poor", "Poor"], ["very_poor", "Very poor"]].map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.air_watch_from || "poor") })))));
+    out.push(h("p", { class: "hint", text: "The light takes a soft color while the air is at or above that level: amber for moderate, orange for poor, red for very poor and magenta for extremely poor. It goes back to its own look when the air is better. A light that is off stays off." }));
+  }
+  out.push(h("p", { class: "hint", text: "Asks Open-Meteo every 30 minutes for the air quality where you are (only your rough location is sent)." }));
   return out;
 }
 

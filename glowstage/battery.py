@@ -244,7 +244,7 @@ class BatteryEase:
         (or a program's pulse or glow, or are flashing for Find a light, or show a white or test color while their Balance
         window is open), and so a ceiling would hide what they say."""
         m = self.m
-        out = {m.micmute.painted, m.busy.painted, m.netwatch.painted, m.rainwatch.painted, self.painted}
+        out = {m.micmute.painted, m.busy.painted, m.netwatch.painted, m.rainwatch.painted, m.airwatch.painted, self.painted}
         out |= set(m.attention.painted) | set(m._identifying) | set(getattr(m, "_white", {}))
         out.discard(None)
         return out
@@ -438,7 +438,7 @@ class BatteryEase:
     def _covered(self, dev_id: str) -> bool:
         """Does something in front of this overlay hold the light (the mute, busy, no internet or rain)?"""
         m = self.m
-        return dev_id in (m.micmute.painted, m.busy.painted, m.netwatch.painted, m.rainwatch.painted)
+        return dev_id in (m.micmute.painted, m.busy.painted, m.netwatch.painted, m.rainwatch.painted, m.airwatch.painted)
 
     def _refit(self, dev_id: str) -> None:
         """The light took or gave up the amber: its ceiling follows."""

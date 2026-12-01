@@ -30,7 +30,7 @@ MARKS = {
     "auto_live": r'pick\("auto_live"', "auto_show": r'pick\("auto_show"', "away_lights": r'pick\("away_lights"',
     "idle_dim": r'pick\("idle_dim"', "battery": r'\), "battery"\)',
     "attention": r'\), "attention"\)', "sound-alerts": r'\), "sound-alerts"\)', "clap": r'\), "clap"\)',
-    "net-watch": r'"data-find": "net-watch"', "rain-watch": r'"data-find": "rain-watch"', "busy": r'"data-find": "busy"',
+    "net-watch": r'"data-find": "net-watch"', "rain-watch": r'"data-find": "rain-watch"', "air-watch": r'"data-find": "air-watch"', "busy": r'"data-find": "busy"',
     "app-looks": r'"data-find": "app-looks"',
     "obs": r'\), "obs"\)', "obs-scenes": r'\), "obs-scenes"\)',
 }
@@ -39,7 +39,7 @@ MARKS = {
 GROUPS = [
     ("Games, videos and calls", ['pick("auto_game"', 'pick("auto_video"', 'pick("auto_call"']),
     ("Music and apps", ['pick("auto_show"', "appLooks()"]),
-    ("Signals", ["attentionRows()", "soundAlertRows()", "clapRows()", "netWatchRows()", "rainWatchRows()", "busyRows()"]),
+    ("Signals", ["attentionRows()", "soundAlertRows()", "clapRows()", "netWatchRows()", "rainWatchRows()", "airWatchRows()", "busyRows()"]),
     ("When you're away or idle", ['pick("away_lights"', "idleDimRows(pick)"]),
 ]
 

@@ -40,6 +40,12 @@ SIGNALS: dict[str, tuple[RGB, RGB]] = {
     "free": ((40, 210, 90), (40, 130, 230)),
     # Rain on the way (rainwatch.py): a soft calm blue, shown dim. Blue needs no color-blind variant.
     "rain": ((70, 130, 255), (70, 130, 255)),
+    # Poor air outside (airwatch.py): soft colors that get warmer with the band, shown dim.
+    # Only the red one changes with the color-blind setting (to the vermillion of busy); amber, orange and magenta are the same for everyone.
+    "air_moderate": ((255, 205, 70), (255, 205, 70)),
+    "air_poor": ((255, 150, 0), (255, 150, 0)),
+    "air_very_poor": ((255, 30, 20), (213, 94, 0)),
+    "air_extreme": ((170, 0, 120), (170, 0, 120)),
     # Low battery (battery.py): the one PC light that warns the laptop is running out. A dim amber, neither green nor red,
     # so it is the same with the color-blind setting.
     "battery": ((255, 150, 0), (255, 150, 0)),

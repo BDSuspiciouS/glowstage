@@ -819,12 +819,13 @@ def _held(m) -> set[str]:
 
 def _shows_something(m, dev_id: str) -> bool:
     """Does this light show the muted microphone (micmute.py), that you are busy (busy.py), that the internet is down
-    (netwatch.py), that rain is on the way (rainwatch.py) or that the battery is low (battery.py)? None of them has a
+    (netwatch.py), that rain is on the way (rainwatch.py), that the air outside is poor (airwatch.py) or that the battery is low (battery.py)? None of them has a
     pulse go over it."""
     busy, net = getattr(m, "busy", None), getattr(m, "netwatch", None)
     rain, low = getattr(m, "rainwatch", None), getattr(m, "battery", None)
+    air = getattr(m, "airwatch", None)
     return (dev_id == m.micmute.painted or (busy is not None and dev_id == busy.painted) or (net is not None and dev_id == net.painted)
-            or (rain is not None and dev_id == rain.painted) or (low is not None and dev_id == low.painted))
+            or (rain is not None and dev_id == rain.painted) or (air is not None and dev_id == air.painted) or (low is not None and dev_id == low.painted))
 
 
 def _full_screen() -> str | None:

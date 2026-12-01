@@ -126,6 +126,19 @@
         </div>
       </div>
 
+      <!-- Coming up: what the lights will still do in the next 24 hours (upcoming.py), the first four -->
+      <section id="home-upcoming" class="upcoming card" aria-labelledby="upcoming-title" hidden>
+        <div class="upcoming-head">
+          <h2 id="upcoming-title">Coming up</h2>
+          <span id="upcoming-more" class="upcoming-more"></span>
+        </div>
+        <ul id="upcoming-list" class="upcoming-list" aria-label="Next 24 hours"></ul>
+        <p id="upcoming-empty" class="upcoming-empty" hidden>
+          <span>Nothing planned for the next 24 hours.</span>
+          <button id="upcoming-add" class="link" type="button">Add a schedule<svg aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></button>
+        </p>
+      </section>
+
       <div id="home-presets-head" class="section-head">
         <h2>Presets</h2>
         <button id="see-presets" class="link" type="button">All presets<svg aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></button>

@@ -12,6 +12,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -1104,7 +1105,9 @@ class Phone(Rig):
             out = subprocess.run(["node", str(Path(__file__).parent / "busy_mock_runner.js"), str(UI / "phone-mock.js"), search],
                                  capture_output=True, text=True, encoding="utf-8", check=True, cwd=ROOT).stdout
             return json.loads(out)
-        got = mock_run("?mock")
+        searches = ("?mock", "?mock&busy", "?mock&busy=call", "?mock&busy=nolight")
+        with ThreadPoolExecutor(len(searches)) as pool:        # (four separate Node starts: no reason to wait for them in turn)
+            got, busy, call, nolight = pool.map(mock_run, searches)
         self.assertNotIn("error", got)
         self.assertEqual((got["first"]["on"], got["first"]["state"]), (True, ""))
         self.assertEqual(got["toggle"]["state"], "busy")
@@ -1114,9 +1117,9 @@ class Phone(Rig):
         self.assertFalse(got["badMinutes"]["ok"])
         self.assertFalse(got["badAction"]["ok"])
         self.assertFalse(got["canUndo"])
-        self.assertEqual(mock_run("?mock&busy")["first"]["state"], "busy")
-        self.assertEqual(mock_run("?mock&busy=call")["first"]["text"], "Busy: on a call")
-        self.assertFalse(mock_run("?mock&busy=nolight")["first"]["on"])
+        self.assertEqual(busy["first"]["state"], "busy")
+        self.assertEqual(call["first"]["text"], "Busy: on a call")
+        self.assertFalse(nolight["first"]["on"])
 
 
 @unittest.skipUnless(shutil.which("node"), "needs Node on the PATH")
