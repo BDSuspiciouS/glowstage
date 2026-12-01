@@ -32,6 +32,16 @@ DATA_DIR = _local / APP_NAME            # downloads the app manages itself (Open
 COMMAND_DIR = APP_DIR / "commands"      # light commands waiting for the running copy (commandline.py)
 LEGACY_APP_DIR = _roaming / "RGBControl"   # where the app kept its settings before it was renamed
 
+# Glowstage Service (service.py): a Windows service the setup installs next to the app. It starts
+# OpenRGB with administrator rights, installs updates into Program Files and starts Glowstage again
+# after a crash. The app talks to it through one named pipe (servicelink.py).
+SERVICE_NAME = "GlowstageService"
+SERVICE_PIPE = r"\\.\pipe\Glowstage.Service"
+# The service's own files (its log, updates it checks, what to start after an update): only SYSTEM
+# and administrators may change them, so nothing in there can be swapped by another program.
+SERVICE_DIR = Path(os.environ.get("ProgramData") or r"C:\ProgramData") / APP_NAME / "Service"
+CRASH_EXIT_CODE = 70        # the app's exit code after an error it couldn't survive: the service starts it again
+
 
 def launch_command(*args: str) -> list[str]:
     """How to start this app again (autostart, restart), without a console window."""
