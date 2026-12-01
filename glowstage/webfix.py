@@ -8,10 +8,11 @@
    without blocking on the window's thread either.
 2. When WebView2's page process crashes or stops responding, the window stays white or frozen.
    Here the page reloads by itself.
-3. watch(): a black box. Every few seconds it checks that the window still answers; when it
-   doesn't for HANG_AFTER seconds (or a call from the page runs that long), it writes down where
-   every thread of the app is (hang.log), so a freeze can be found and fixed. Native crashes go
-   to crash.log (faulthandler).
+3. watch(): a black box. Every few seconds it checks that the window still answers, both the page and,
+   from Windows itself, the window's own thread ("Not responding"); when it doesn't for HANG_AFTER
+   seconds (or a call from the page runs that long), it writes down where every thread of the app is
+   (hang.log), so a freeze can be found and fixed. A window that stays frozen STUCK_AFTER seconds
+   makes the app start again (app.py). Native crashes go to crash.log (faulthandler).
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from __future__ import annotations
 import faulthandler
 import json
 import logging
+import os
 import sys
 import threading
 import time
@@ -30,6 +32,7 @@ log = logging.getLogger(__name__)
 
 EVAL_TIMEOUT = 10.0    # seconds a call's answer may take to reach the page
 HANG_AFTER = 15.0      # seconds without an answer from the window before the black box writes
+STUCK_AFTER = 90.0     # seconds a window may stay frozen ("Not responding") before the app starts again
 _busy: dict[int, tuple[str, float]] = {}   # thread id -> (page call, since when): see track()
 _busy_lock = threading.Lock()
 
@@ -168,26 +171,67 @@ class track:
         return False
 
 
-def watch(window, stop: threading.Event) -> None:
-    """Runs on its own thread for as long as the app runs."""
+def our_window_hung() -> bool:
+    """A visible window of this process that Windows itself calls hung: its thread hasn't taken a message for 5 s
+    (the "Not responding" of the title bar). The page can still answer while the window's thread is stuck."""
+    try:
+        import ctypes
+        from ctypes import wintypes as wt
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        pid, found = os.getpid(), []
+
+        @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+        def each(hwnd, _):
+            owner = wt.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            if owner.value == pid and user32.IsWindowVisible(hwnd) and user32.IsHungAppWindow(hwnd):
+                found.append(hwnd)
+            return True
+        user32.EnumWindows(each, 0)
+        return bool(found)
+    except Exception:
+        return False
+
+
+def watch(window, stop: threading.Event, on_stuck=None, *, hung=our_window_hung, every: float = 5.0) -> None:
+    """Runs on its own thread for as long as the app runs. `on_stuck` is called once when the window has been
+    frozen for STUCK_AFTER seconds (the app starts again: app.py)."""
     last_dump = 0.0
     health_at = time.monotonic() + 600
-    while not stop.wait(5.0):
+    hung_since = None
+    told = False
+    while not stop.wait(every):
         t0 = time.monotonic()
         try:
             answered = window.evaluate_js("1") == 1 if not stop.is_set() else True
         except Exception:               # (pywebview gives up after 20 s: that's an answer too, a "no")
             answered = False
         took = time.monotonic() - t0
+        now = time.monotonic()
+        # (Windows' own word on the window's thread: the page above may answer while that thread is stuck, and a
+        # call that fails at once is no answer either; this is what the user sees as "Not responding")
+        if hung():
+            hung_since = hung_since if hung_since is not None else now
+        else:
+            hung_since = None
+        frozen = now - hung_since if hung_since is not None else 0.0
         with _busy_lock:
-            stuck = [(n, time.monotonic() - s) for n, s in _busy.values() if time.monotonic() - s > HANG_AFTER]
-        if (not answered and took >= EVAL_TIMEOUT or stuck) and time.monotonic() - last_dump > 600:
-            last_dump = time.monotonic()
-            reason = f"window didn't answer for {took:.0f} s" if not answered else \
+            stuck = [(n, now - s) for n, s in _busy.values() if now - s > HANG_AFTER]
+        if (not answered and took >= EVAL_TIMEOUT or stuck or frozen >= HANG_AFTER) and now - last_dump > 600:
+            last_dump = now
+            reason = f"the window hasn't answered Windows for {frozen:.0f} s" if frozen >= HANG_AFTER else \
+                f"window didn't answer for {took:.0f} s" if not answered else \
                 ", ".join(f"{n} running {s:.0f} s" for n, s in stuck)
             _dump(reason)
-        if time.monotonic() > health_at:
-            health_at = time.monotonic() + 600
+        if frozen >= STUCK_AFTER and on_stuck is not None and not told:
+            told = True
+            log.error("The window has been frozen for %.0f s", frozen)
+            try:
+                on_stuck()
+            except Exception:
+                log.exception("Starting again after a frozen window failed")
+        if now > health_at:
+            health_at = now + 600
             log.info("Health: %d threads", threading.active_count())
 
 

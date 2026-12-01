@@ -245,8 +245,9 @@ class PipeEnd:
         ov.hEvent = self._ev
         return ov
 
-    def connect(self, stop: threading.Event, seconds: float = 3600.0) -> bool:
-        """Wait for a client. False when stopped."""
+    def connect(self, stop: threading.Event, seconds: float = float("inf")) -> bool:
+        """Wait for a client: for as long as it takes (a service can go hours without one), or `seconds`.
+        False when stopped, or when `seconds` ran out."""
         k = dlls().kernel32
         ov = self._start()
         if not k.ConnectNamedPipe(self.handle, ctypes.byref(ov)):

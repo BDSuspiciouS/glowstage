@@ -635,9 +635,10 @@ class PipeServer:
     """Accepts clients on the pipe and hands each to a thread of its own (a few at most)."""
 
     def __init__(self, name: str, answer: Callable[[bytes, Client], bytes], *, win=winsvc, sddl: str = PIPE_SDDL,
-                 read_timeout: float = READ_TIMEOUT, max_clients: int = MAX_CLIENTS):
+                 read_timeout: float = READ_TIMEOUT, max_clients: int = MAX_CLIENTS, connect_wait: float = float("inf")):
         self.name, self.answer, self.win, self.sddl = name, answer, win, sddl
         self.read_timeout = read_timeout
+        self.connect_wait = connect_wait        # (how long one wait for a client lasts before it starts again: the tests shorten it)
         self._slots = threading.BoundedSemaphore(max_clients)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -666,9 +667,13 @@ class PipeServer:
     def _serve(self, end) -> None:
         while not self._stop.is_set():
             try:
-                if not end.connect(self._stop):
-                    end.close()
-                    return
+                if not end.connect(self._stop, self.connect_wait):
+                    if self._stop.is_set():
+                        end.close()
+                        return
+                    # No client came in that time. That is no reason to stop: before 0.9.14 a wait gave up
+                    # after an hour and the pipe was gone until the service restarted ("can't be reached").
+                    continue
             except OSError as e:
                 log.warning("The pipe stopped waiting for a client (%s)", e)
                 end.close()

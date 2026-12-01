@@ -106,7 +106,7 @@ class App:
         self.window.events.shown += lambda: winutil.set_frame_theme(self.config["settings"].get("theme"))
         self.window.events.loaded += self._on_loaded
         self.window.events.closing += self._on_closing
-        threading.Thread(target=webfix.watch, args=(self.window, self._watch_stop), name="watchdog", daemon=True).start()
+        threading.Thread(target=webfix.watch, args=(self.window, self._watch_stop, self._window_stuck), name="watchdog", daemon=True).start()
         webview.start(gui="edgechromium", icon=str(icon_file(APP_DIR)), private_mode=False,
                       storage_path=str(APP_DIR / "webview"))
         self._watch_stop.set()
@@ -258,6 +258,49 @@ class App:
                          creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
         self._restarting = True         # (only once the new copy is on its way)
         self.quit()
+
+    def _window_stuck(self) -> None:
+        """The window has been frozen ("Not responding") for a minute and a half (webfix.watch): rather than leave a
+        dead window on the screen, Glowstage starts again, with its window. hang.log has where it was stuck. Not more
+        than FREEZE_RESTARTS times in FREEZE_WINDOW seconds, so a window that freezes again at once isn't started over
+        and over. No quit() here: that goes through the frozen window's thread."""
+        if not may_restart_after_freeze(APP_DIR):
+            log.error("The window froze again soon after Glowstage started again for that: leaving it as it is (hang.log)")
+            return
+        saver = threading.Thread(target=self.config.save_now, name="save-before-restart", daemon=True)
+        saver.start()
+        saver.join(3)                   # (a stuck save must not keep the frozen copy alive)
+        try:
+            subprocess.Popen(launch_command("--after", str(os.getpid())), cwd=str(INSTALL_DIR),
+                             creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+        except OSError:
+            log.exception("Couldn't start a new copy after the window froze")
+            return
+        log.error("Started a new copy of Glowstage after the window froze; this one ends now")
+        logging.shutdown()
+        os._exit(0)                     # (0: not a crash, so Glowstage Service doesn't start a second copy too)
+
+
+FREEZE_RESTARTS = 3
+FREEZE_WINDOW = 1800.0
+
+
+def may_restart_after_freeze(folder, now: float | None = None) -> bool:
+    """True when Glowstage may start again after a frozen window, and notes it (frozen-restarts.json: when it did)."""
+    import json
+    now = time.time() if now is None else now
+    path = folder / "frozen-restarts.json"
+    try:
+        times = [t for t in json.loads(path.read_text(encoding="utf-8")) if isinstance(t, (int, float)) and now - t < FREEZE_WINDOW]
+    except (OSError, ValueError, TypeError):
+        times = []
+    if len(times) >= FREEZE_RESTARTS:
+        return False
+    try:
+        path.write_text(json.dumps(times + [now]), encoding="utf-8")
+    except OSError:
+        pass
+    return True
 
 
 def main() -> None:

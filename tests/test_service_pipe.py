@@ -71,6 +71,15 @@ class Pipe(unittest.TestCase):
         self.assertEqual(client.pid, os.getpid())
         self.assertEqual(client.session, winsvc.process_session(os.getpid()))
 
+    def test_a_long_wait_without_a_client_doesnt_end_the_pipe(self):
+        # (it did: after an hour without a client the pipe was gone until the service restarted, and the app said
+        # "Glowstage Service can't be reached". Here a wait lasts 0.2 s, so a few of them run out first.)
+        name = self.serve(connect_wait=0.2)
+        time.sleep(1.0)
+        self.assertEqual(ask(name, b'{"cmd": "status"}\n')["ok"], True)
+        time.sleep(0.5)
+        self.assertEqual(ask(name, b'{"cmd": "status"}\n')["ok"], True)     # (and again after the next quiet spell)
+
     def test_many_requests_one_after_the_other_and_at_the_same_time(self):
         name = self.serve()
         for i in range(10):
