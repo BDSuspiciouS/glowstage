@@ -119,12 +119,12 @@ if (input.case === "refusedSwitch") {
     getAttribute: () => (t === "none" ? null : t) })));
 } else if (input.case === "hotkeys") {
   const calls = [], modals = [], gates = [];
-  const ctx = { h, fill, toast: noop, refresh: async () => {}, setTimeout: noop, setInterval: () => 1, clearInterval: noop, Object, Map,
+  const ctx = { h, fill, S: {}, toast: noop, refresh: async () => {}, setTimeout: noop, setInterval: () => 1, clearInterval: noop, Object, Map,
     openModal: m => modals.push(m),
     call: () => (input.gate ? new Promise(res => gates.push(res)) : Promise.resolve(input.state)),
     callRaw: async m => { calls.push(m); return { ok: true, result: null }; } };
   vm.createContext(ctx);
-  vm.runInContext(cut(src, "let hotkeysOpening = false;", "}") + "\nthis.f = openHotkeys;", ctx);
+  vm.runInContext(FOLDS + "\n" + cut(src, "let hotkeysOpening = false;", "}") + "\nthis.f = openHotkeys;", ctx);
   (async () => {
     const out = {};
     if (input.gate) {

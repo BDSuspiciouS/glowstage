@@ -363,8 +363,8 @@ function openSupport() {
   openModal({
     title: "Support Glowstage",
     body: [
-      h("p", { class: "support-lead", text: "Glowstage is free, has no ads and collects nothing about you. It's made by one person, in spare time." }),
-      h("p", { class: "hint", text: "If it brings your room to life, a donation keeps it going: support for more lights, better light shows, fixes." }),
+      h("p", { class: "support-lead", text: "Glowstage is free, has no ads and collects nothing about you." }),
+      h("p", { class: "hint", text: "A donation keeps it going." }),
       links.length ? h("div", { class: "support-links" }, links.map(give)) : null,
       h("div", { class: "support-free" },
         h("span", { class: "muted", text: "Free ways to help:" }),
@@ -476,7 +476,7 @@ function openDropAdvice(lights) {
   openModal({
     title: lights.length > 1 ? "Lights that keep dropping off" : `${lights[0].name} keeps dropping off`,
     body: h("div", {},
-      h("p", { class: "hint", text: `${lights.length > 1 ? "These lights" : "This light"} stopped answering three or more times in the last 24 hours and came back each time. Glowstage counts it while it runs: nothing is saved or sent. A PC that sleeps doesn't count.` }),
+      h("p", { class: "hint", text: `${lights.length > 1 ? "These lights" : "This light"} stopped answering three or more times in the last 24 hours; nothing is saved or sent.` }),
       h("ul", { class: "off-list", role: "list", "aria-label": "Lights that drop off" }, lights.map(d => h("li", {},
         h("span", { class: "new-title", text: dropLine(d) }),
         h("span", { class: "muted", text: dropTip(d) }))))),
@@ -745,7 +745,7 @@ function openSleepTimer() {
     body: h("div", {},
       h("p", { class: "hint", text: running
         ? `Your lights switch off at ${clockTime(running.until)}. Pick a new time, or keep it.`
-        : "The lights that are on fade out slowly, like a sunset, and switch off at the end. Next time they come on as they were." }),
+        : "The lights that are on fade out slowly and switch off. They come back as they were." }),
       h("div", { class: "sleep-choices" }, [[15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"], [90, "1½ hours"]].map(([m, t]) =>
         h("button", { class: "app-pick", type: "button", onclick: async () => {
           const res = await pick(m);
@@ -786,7 +786,7 @@ function openCycle() {
     body: h("div", {},
       h("p", { class: "hint", text: running
         ? `Running now: ${running.now}. Starting again begins with the first one.`
-        : "Glowstage switches between the presets you tick by itself. It stops when you change a light yourself." }),
+        : "Glowstage switches between the ticked presets until you change a light yourself." }),
       // (when and how first, then the presets: the list is long and scrolls on its own)
       h("div", { class: "cycle-when" },
         h("label", { class: "field-label", for: "cycle-every", text: "Every" }), every,
@@ -859,7 +859,7 @@ function openFocus() {
     body: h("div", {},
       h("p", { class: "hint", text: running
         ? `Running now: ${running.label}. Starting again begins with the first round.`
-        : `Work for a while, then a short break. In the break your lights turn soft ${(d.settings || {}).colorblind_signals ? "blue" : "green"}, so you see it without a sound. Afterwards they go back.` }),
+        : `Work, then a short break. In the break your lights turn soft ${(d.settings || {}).colorblind_signals ? "blue" : "green"}.` }),
       h("div", { class: "focus-grid" }, workLabel, work, restLabel, rest, roundsLabel, rounds, lookLabel, look)),
     ok: "Start",
     onOk: async () => {
@@ -938,7 +938,7 @@ function openCountdown() {
   openModal({
     title: "Countdown",
     body: h("div", {},
-      h("p", { class: "hint", text: "Tea, pizza in the oven, the laundry: when the time is up your lights pulse orange, so you notice it from across the room. Nothing changes in your lights until then." }),
+      h("p", { class: "hint", text: "When the time is up, your lights pulse orange. Nothing changes until then." }),
       h("label", { class: "field-label dialog-label", for: "countdown-label", text: "Label (optional)" }), label,
       h("div", { class: "sleep-choices" }, [3, 5, 10, 15, 30].map(m =>
         h("button", { class: "app-pick", type: "button", onclick: async () => {
@@ -1008,7 +1008,7 @@ function openBreathe() {
     body: h("div", {},
       h("p", { class: "hint", text: running
         ? `Running now: ${running.label}. Starting again begins with the first breath.`
-        : "A calm minute in light. Your lights brighten slowly as you breathe in and dim as you breathe out. Afterwards they go back as they were." }),
+        : "A calm minute: your lights brighten as you breathe in and dim as you breathe out." }),
       h("div", { class: "focus-grid" }, patternLabel, pattern, lengthLabel, length, colorLabel, color, placeLabel, place)),
     ok: "Start",
     onOk: async () => {
@@ -1602,10 +1602,12 @@ function presetDrag(card, p) {
   return card;
 }
 
-function presetCard(p) {
+function presetCard(p, opts) {
   const active = S.data && S.data.activePreset === p.name;
+  // (opts.noDrag: while the Presets page is filtered, dragging to reorder is off: the order on screen is not the real order)
+  const drag = opts && opts.noDrag === true ? (c => c) : (c => presetDrag(c, p));
   // (two real buttons side by side, not one inside the other: the card applies it, the dots open its menu)
-  return presetDrag(h("div", { class: "preset" + (active ? " is-active" : "") },
+  return drag(h("div", { class: "preset" + (active ? " is-active" : "") },
     h("button", {
       class: "preset-main", type: "button", "aria-pressed": active ? "true" : "false",
       "aria-label": p.name + (p.lights ? `, sets ${p.lights} of ${nLights(visible().length)}` : "") + (isMusicPreset(p) ? ", moves to the music" : ""),
@@ -1622,7 +1624,7 @@ function presetCard(p) {
       class: "preset-x", type: "button", "aria-label": `More for ${p.name}: rename, update, move, delete`,
       title: "Rename, update, move or delete",
       onclick: () => openPresetMenu(p),
-    }, icon("more"))), p);
+    }, icon("more"))));
 }
 
 /** Which lights a preset sets, in words ("Sets 3 lights: Bureau, Monitor, Shapes"). */
@@ -1647,8 +1649,8 @@ function openPresetMenu(p) {
     refresh(true);
     return true;
   };
-  const place = `Number ${at + 1} of ${names.length}: the tray menu and Home show presets in this order (drag a card to move it)`
-    + (presetKey(p.name, at) ? `, and ${presetKey(p.name, at)} switches it on${hotkeys ? "" : " (with hotkeys on, in Setup → App)"}.` : ".");
+  const place = `Number ${at + 1} of ${names.length} on Home and in the tray`
+    + (presetKey(p.name, at) ? `. ${presetKey(p.name, at)} switches it on${hotkeys ? "" : " (with hotkeys on, in Setup → App)"}.` : ".");
   openModal({
     title: p.name,
     body: h("div", { class: "preset-menu" },
@@ -1791,7 +1793,7 @@ function openFromCode() {
   box.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(check, 150); });
   openModal({
     title: "Add from a code",
-    body: h("div", {}, h("p", { class: "hint", style: "margin-bottom:10px", text: "Paste a preset code someone shared. It sets each of your lights by where it stands, so a left-to-right look stays left to right." }),
+    body: h("div", {}, h("p", { class: "hint", style: "margin-bottom:10px", text: "Paste a preset code someone shared." }),
       box, problem, preview),
     ok: "Add preset",
     onOk: async () => {
@@ -1891,9 +1893,65 @@ function seePresetsText(n) {
   return n ? `All ${n} preset${n === 1 ? "" : "s"}` : "Save your first preset";
 }
 
+/* ===== find a preset ===== */
+const PRESET_FIND_MIN = 9;                 // (the field shows with more than 8 presets)
+
+/** A preset shows when every word typed is somewhere in its name (any order, any case: "warm ev" finds "Warm evening"). */
+function presetNameMatches(name, query) {
+  const words = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
+  const low = String(name || "").toLowerCase();
+  return words.every(w => low.includes(w));
+}
+/** The text filtering the page now: none when there are too few presets for the field to show. */
+function presetFindQuery() {
+  const n = S.data && S.data.presets ? S.data.presets.length : 0;
+  return n >= PRESET_FIND_MIN ? String(S.presetQuery || "").trim() : "";
+}
+/** The cards the page shows now, in page order (lighting, then music). */
+function presetsShown() {
+  const q = presetFindQuery();
+  const all = S.data.presets.filter(p => !isMusicPreset(p)).concat(S.data.presets.filter(isMusicPreset));
+  return q ? all.filter(p => presetNameMatches(p.name, q)) : all;
+}
+/** The field: shown or not, its text, and the count for screen readers (only touched when it changes). */
+function syncPresetFind() {
+  const box = $("#preset-find"), input = $("#preset-find-input"), status = $("#preset-find-status");
+  const on = S.data.presets.length >= PRESET_FIND_MIN;
+  if (box.hidden === on) box.hidden = !on;
+  const q = presetFindQuery();
+  if (input.value !== (S.presetQuery || "") && document.activeElement !== input) input.value = S.presetQuery || "";
+  const n = presetsShown().length;
+  const text = q ? `${n} preset${n === 1 ? "" : "s"}` : "";
+  if (status.textContent !== text) status.textContent = text;
+}
+function setPresetQuery(v) {
+  S.presetQuery = v;
+  renderPresetPage();                       // (the field itself is not redrawn, so the focus and the caret stay)
+}
+function bindPresetFind() {
+  const input = $("#preset-find-input");
+  input.addEventListener("input", () => setPresetQuery(input.value));
+  input.addEventListener("keydown", e => {
+    if (e.isComposing) return;
+    if (e.key === "Escape" && (input.value || S.presetQuery)) {
+      e.preventDefault(); e.stopPropagation();
+      input.value = ""; setPresetQuery("");
+    } else if (e.key === "ArrowDown") {
+      const first = $("#preset-list .preset-main");
+      if (first) { e.preventDefault(); first.focus(); }
+    } else if (e.key === "Enter") {
+      const shown = presetsShown();
+      if (presetFindQuery() && shown.length === 1) { e.preventDefault(); applyPreset(shown[0]); }
+    }
+  });
+}
+/* ===== end of find a preset ===== */
+
 function renderPresetPage() {
   const host = $("#preset-list");
-  const sig = JSON.stringify([S.data.presets, S.data.activePreset]);
+  syncPresetFind();
+  const q = presetFindQuery();
+  const sig = JSON.stringify([S.data.presets, S.data.activePreset, q]);
   if (host.dataset.sig === sig) return;
   host.dataset.sig = sig;
   const lighting = S.data.presets.filter(p => !isMusicPreset(p));
@@ -1907,7 +1965,19 @@ function renderPresetPage() {
   }
   const group = (title, ic, list, extra) => [
     h("h2", { class: "preset-group-title" }, icon(ic), title, h("span", { class: "count", text: list.length })),
-    h("div", { class: "preset-grid" }, list.map(presetCard), extra)];
+    h("div", { class: "preset-grid" }, list.map(p => presetCard(p, { noDrag: !!q })), extra)];
+  if (q) {                                 // (filtering: only the groups with a match, no "Save current", no drag)
+    const f = list => list.filter(p => presetNameMatches(p.name, q));
+    const a = f(lighting), b = f(music);
+    if (!a.length && !b.length) {
+      fill(host, h("p", { class: "hint preset-find-empty" }, "No preset is called that",
+        h("button", { class: "btn btn-quiet", type: "button", text: "Clear", "aria-label": "Clear the filter",
+          onclick: () => { $("#preset-find-input").value = ""; setPresetQuery(""); $("#preset-find-input").focus(); } })));
+      return;
+    }
+    fill(host, a.length ? group("Lighting", "palette", a) : null, b.length ? group("Moves to the music", "music", b) : null);
+    return;
+  }
   fill(host,
     group("Lighting", "palette", lighting, h("button", { class: "preset-add", type: "button", onclick: openSavePreset },
       icon("plus"), "Save current")),
@@ -1955,7 +2025,7 @@ function openSavePreset() {
       onclick: () => { for (const [id, box] of boxes) box.checked = g.ids.includes(id); } })))) : null;
   openModal({
     title: "Save as preset",
-    body: h("div", {}, h("p", { class: "hint", style: "margin-bottom:12px", text: "Saves the color, effect and brightness of the lights you tick, as they are now. Lights you leave out keep their look when you switch it on." }), input, quick, picker),
+    body: h("div", {}, h("p", { class: "hint", style: "margin-bottom:12px", text: "Saves the lights you tick as they are now." }), input, quick, picker),
     ok: "Save preset",
     onOk: async () => {
       if (!input.value.trim()) return "Give the preset a name.";
@@ -2004,10 +2074,10 @@ function openUseLook(srcId) {
   openModal({
     title: `Use the look of ${src.name}`,
     body: h("div", {},
-      h("p", { class: "hint", style: "margin-bottom:12px", text: "Puts this light's color or effect, with its speed, colors and pulse, on other lights. A light that can't show it gets the nearest color. Lights that are offline are skipped, and so are lights you leave alone, unless you pick them yourself." }),
+      h("p", { class: "hint", style: "margin-bottom:12px", text: "Puts this light's look on other lights. Offline lights and lights you leave alone are skipped." }),
       h("label", { class: "field-label", for: "use-where", text: "Use it on" }), where, list,
       h("label", { class: "check-row" }, h("span", { class: "check-text" }, h("span", { class: "check-name", text: "Brightness too" }),
-        h("span", { class: "muted", text: `Also set them to ${src.state.brightness}%. Otherwise they keep their own brightness.` })), bright)),
+        h("span", { class: "muted", text: `Also set them to ${src.state.brightness}%.` })), bright)),
     ok: "Use this look",
     onOk: async () => {
       const v = where.value;
@@ -2044,10 +2114,10 @@ function fromPicture() {
     title: "Colors from a picture",
     body: h("div", {},
       h("p", { class: "hint", text: "Your lights take the main colors of a picture, left to right as they stand." }),
-      h("p", { class: "hint", text: "Or use the picture on your desktop right now." }),
+      h("p", { class: "hint", text: "Or use your desktop picture." }),
       h("button", { class: "btn", type: "button", id: "use-wallpaper", text: "Use my wallpaper",
         onclick: () => { closeModal(); fromWallpaper(); } }),
-      h("p", { class: "hint", style: "margin-top:14px", text: "Or paste colors you found, like a palette from coolors.co." }),
+      h("p", { class: "hint", style: "margin-top:14px", text: "Or paste colors, like a palette from coolors.co." }),
       h("button", { class: "btn", type: "button", id: "paste-picture-colors", text: "Paste colors",
         onclick: () => { closeModal(); pastePictureColors(); } })),
     ok: "Choose a picture…",
@@ -2086,7 +2156,7 @@ function pastePictureColors() {
   if (!visible().length) return noLights();
   openPasteColors({
     title: "Paste colors",
-    hint: "Paste hex codes, rgb() colors or a coolors.co link. Your lights take up to 5 of them, left to right as they stand.",
+    hint: "Paste hex codes, rgb() colors or a coolors.co link. Up to 5, left to right.",
     limit: 5, least: 1,
     use: (colors, text) => {
       setTimeout(async () => {                            // (this window closes first, then the one that shows what was found)
@@ -2126,7 +2196,7 @@ function showPictureColors({ colors, name, thumb }, isWallpaper) {
           h("p", { class: "hint", text: "Your lights show these colors now, left to right as they stand." }))),
       follow ? h("label", { class: "check-row follow-row", for: "follow-wallpaper" },
         h("span", { class: "check-text" }, h("span", { class: "check-name", text: "Keep following my wallpaper" }),
-          h("span", { class: "muted", text: "When it changes by itself, your lights take its new colors. If you change a light yourself, it stops." })),
+          h("span", { class: "muted", text: "Your lights take its new colors when it changes. Changing a light yourself stops it." })),
         follow) : null,
       h("label", { class: "field-label", text: "Preset name" }), input),
     ok: "Save as preset",
@@ -3170,7 +3240,7 @@ function openPasteColors({ title, hint, limit, least, use }) {
 function pasteFxMine() {
   openPasteColors({
     title: "Paste colors",
-    hint: `Paste hex codes, rgb() colors or a coolors.co link. Your look uses up to ${FX_MINE_MAX} of them, in the order you paste them.`,
+    hint: `Paste hex codes, rgb() colors or a coolors.co link. Up to ${FX_MINE_MAX}, in this order.`,
     limit: FX_MINE_MAX, least: FX_MINE_MIN,
     use: colors => { setFxMine(colors); return true; },
   });
@@ -3727,7 +3797,7 @@ function openShowLights() {
   };
   openModal({
     title: "Lights in the show",
-    body: [h("p", { class: "hint", text: "Lights you switch off here keep their own look while the show runs, like a desk lamp that stays white." }),
+    body: [h("p", { class: "hint", text: "Lights you switch off here keep their own look during the show." }),
       h("div", { class: "check-list" }, lights.map(row))],
     ok: "Save",
     onOk: async () => {
@@ -3955,7 +4025,7 @@ function addShowColor(c) {
 function pasteShowColors() {
   openPasteColors({
     title: "Paste colors",
-    hint: `Paste hex codes, rgb() colors or a coolors.co link. The light show uses up to ${SHOW_COLORS_MAX} of them, in the order you paste them.`,
+    hint: `Paste hex codes, rgb() colors or a coolors.co link. Up to ${SHOW_COLORS_MAX}, in this order.`,
     limit: SHOW_COLORS_MAX, least: SHOW_COLORS_MIN,
     use: async colors => {
       const r = await callRaw("set_show_colors", colors);
@@ -4250,14 +4320,14 @@ async function openHistory() {
     h("span", { class: "history-what", text: step.what }),
     h("span", { class: "history-time", text: `${stepTime(step.at)} · ${label}` })));
   const body = !hist.steps.length && !hist.redo.length
-    ? h("p", { class: "hint", text: "Nothing to go back to yet. Your last ten big changes show up here." })
+    ? h("p", { class: "hint", text: "Nothing to go back to yet." })
     : h("div", {},
       hist.redo.length ? h("div", {},
         h("h3", { class: "keys-head", text: "Undone" }),
         h("div", { class: "history-list", role: "list" }, row(hist.redo[0], "Redo it", redoNow)),
         hist.redo.length > 1 ? h("p", { class: "hint", text: `${hist.redo.length - 1} more after it: redo again for the next one.` }) : null) : null,
       h("h3", { class: "keys-head", text: "Changes you made" }),
-      hist.steps.length ? h("p", { class: "hint", text: "Newest first. Choose one to put your lights back as they were just before it." }) : null,
+      hist.steps.length ? h("p", { class: "hint", text: "Newest first. Choose one to go back to just before it." }) : null,
       h("div", { class: "history-list", role: "list" }, ...hist.steps.map(st => row(st, "Go back to before it", () => undoTo(st)))));
   openModal({ title: "Undo history", body, ok: "Close", cancel: false, onOk: () => true });
 }
@@ -4292,8 +4362,8 @@ async function openChanges() {
   const body = !list.length
     ? h("p", { class: "hint", text: "Nothing has changed your lights since Glowstage started." })
     : h("div", {},
-      h("p", { class: "hint", text: "Newest first: what changed, when, and what did it. Glowstage keeps the last 30 until it closes." }),
-      list.some(c => c.kind) ? h("p", { class: "hint", text: "A pulse or a signal is a light that showed something for a moment, like a program that wants your attention. It isn't a change to your lights, so there is nothing to undo." }) : null,
+      h("p", { class: "hint", text: "Newest first: what changed, when, and what did it." }),
+      list.some(c => c.kind) ? h("p", { class: "hint", text: "A pulse or a signal shows something for a moment. There is nothing to undo." }) : null,
       h("div", { class: "history-list", role: "list", "aria-label": "Changes to your lights" }, ...list.map(row)));
   openModal({ title: "Why did my lights change?", body, ok: "Close", cancel: false, onOk: () => true });
 }
@@ -4343,7 +4413,7 @@ async function openAutomatic() {
   const body = !list.length
     ? h("p", { class: "hint", text: "Nothing automatic is on. Your lights change only when you change them." })
     : h("div", {},
-      h("p", { class: "hint", text: "What is on right now comes first, then what reacts to things, what follows the clock and what connects to other apps." }),
+      h("p", { class: "hint", text: "Everything automatic that is on, each with a link to its setting." }),
       h("div", { class: "automatic-list", role: "list", "aria-label": "Everything automatic that is on" }, ...list.map(row)));
   openModal({ title: "What's switched on", body, ok: "Close", cancel: false, onOk: () => true, wide: true });
 }
@@ -4643,6 +4713,7 @@ function bindStatic() {
   bindSetup();
   bindSearch();
   bindSetupFind();
+  bindPresetFind();
   bindKeys();
   $("#modal-cancel").addEventListener("click", closeModal);
   $("#modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });
@@ -5336,9 +5407,9 @@ function openKeys() {
       h("h3", { class: "keys-head", text: "In this window" }),
       rows(WINDOW_KEYS),
       h("h3", { class: "keys-head", text: "From any program" }),
-      h("p", { class: "hint", text: hot ? "On: they work while you're in a game or another program."
+      h("p", { class: "hint", text: hot ? "On: they work in games and other programs."
         : "Off now: switch them on in Setup → App → Hotkeys." }),
-      anywhereKeys().length ? rows(anywhereKeys()) : h("p", { class: "hint", text: "No keys are set: choose some under Change keys." }),
+      anywhereKeys().length ? rows(anywhereKeys()) : h("p", { class: "hint", text: "No keys are set." }),
       h("p", { class: "hint", text: "Change them in Setup → App → Change keys." })),
     ok: "Close",
     onOk: () => true,

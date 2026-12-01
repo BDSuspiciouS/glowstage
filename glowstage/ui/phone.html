@@ -17,11 +17,12 @@
   :root {
     --bg: #0f1013; --card: #17181c; --card-2: #1e1f24; --line: rgba(255,255,255,.08); --line-2: rgba(255,255,255,.14); --edge: #70717a;
     --text: #f3f1ed; --muted: #9c9ca5; --primary: #f3f1ed; --primary-ink: #141418; --danger: #ff6b5b; --warn: #ff9a3c; --on-warn: #1c1406;
+    --bar: 60px;
     --f: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 var(--f); }
-  main { max-width: 520px; margin: 0 auto; padding: max(18px, env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom)); }
+  main { max-width: 520px; margin: 0 auto; padding: max(18px, env(safe-area-inset-top)) 16px calc(var(--bar) + 28px + env(safe-area-inset-bottom)); }   /* (room under the last section for the tab bar) */
   header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
   h1 { font-size: 22px; margin: 0; letter-spacing: -.01em; }
   .sub { color: var(--muted); font-size: 13.5px; margin-top: 2px; }
@@ -74,7 +75,7 @@
   .banner { display: none; position: sticky; top: max(8px, env(safe-area-inset-top)); z-index: 10; background: #2c1b1c; color: #ffb3aa;
     border: 1px solid rgba(255,107,91,.3); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; font-size: 14px; }
   .banner.show { display: block; }
-  .toast { display: none; position: fixed; left: 16px; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 11; margin: 0 auto; max-width: 420px;
+  .toast { display: none; position: fixed; left: 16px; right: 16px; bottom: calc(var(--bar) + 12px + env(safe-area-inset-bottom)); z-index: 11; margin: 0 auto; max-width: 420px;
     background: #1c1e24; color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: 14px; text-align: center; }
   .toast.show { display: block; }
   /* "Color-blind friendly signals" (Setup > App): the phone's red turns orange. Its messages are words, never color alone. */
@@ -144,6 +145,20 @@
   .change-pulse .history-what, .change-signal .history-what { color: var(--muted); }
   #changes .btn { margin-top: 12px; }
   h2:focus { outline: none; }
+  /* The tab bar: fixed at the bottom, above the home indicator; each tab is at least 44 px, with an icon and a word */
+  .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 12; background: var(--card); border-top: 1px solid var(--line-2);
+    padding-bottom: env(safe-area-inset-bottom); }
+  .tabs { display: flex; max-width: 520px; margin: 0 auto; }
+  .tab { flex: 1 1 0; min-width: 44px; min-height: 56px; border: 0; background: none; color: var(--muted); font: 600 12px var(--f);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer; }
+  .tab svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .tab[aria-selected=true] { color: var(--text); box-shadow: inset 0 3px 0 var(--text); }
+  /* What runs: a small line on every tab, each with its Stop */
+  .running { background: var(--card); border: 1px solid var(--line-2); border-radius: 14px; padding: 4px 14px; margin-bottom: 12px; }
+  .running-row { display: flex; align-items: center; gap: 12px; min-height: 48px; border-top: 1px solid var(--line); }
+  .running-row:first-child { border-top: 0; }
+  .running-what { flex: 1 1 auto; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+  .running-row .chip { flex: 0 0 auto; min-width: 76px; padding: 0 16px; }
   :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   /* High contrast (a phone's forced colors): a switch that is on must still look different from one that is off, and the toast keeps its edge */
   @media (forced-colors: active) {
@@ -151,6 +166,7 @@
     .switch[aria-checked=true]::before { background: Highlight; border-color: ButtonText; }
     .switch[aria-checked=true]::after { background: HighlightText; }
     .toast { border: 2px solid CanvasText; }
+    .tab[aria-selected=true] { box-shadow: none; border-top: 3px solid Highlight; }
   }
   /* Motion: the page's own (a pressed button shrinking, a switch sliding) stops when the phone asks for less of it */
   @media (prefers-reduced-motion: reduce) {
@@ -161,21 +177,26 @@
 </head>
 <body>
 <main>
+  <div class="banner" id="banner" role="alert"></div>
+  <div class="toast" id="toast" role="status"></div>
+  <div id="countdown-ring" hidden></div>
+  <div class="sr-only" id="countdown-say" role="status"></div>
+  <div id="notes" aria-live="polite"></div>
+  <!-- What runs (a timer, a countdown, breathe, busy, the light show): on every tab, with its Stop. Not a live region: it ticks. -->
+  <div class="running" id="running" role="group" aria-label="Running now" hidden></div>
+
+  <!-- Home: status and power, brightness, presets, color, undo -->
+  <div id="panel-home" role="tabpanel" aria-labelledby="tab-home">
   <header>
     <div><h1>Glowstage</h1><div class="sub" id="sub">Connecting…</div></div>
     <button class="power" id="power" type="button" aria-label="All lights on or off">
       <svg viewBox="0 0 24 24"><path d="M12 3.5v8"/><path d="M6.6 6.9a7.5 7.5 0 1 0 10.8 0"/></svg>
     </button>
   </header>
-  <div class="banner" id="banner" role="alert"></div>
-  <div class="toast" id="toast" role="status"></div>
-  <div id="countdown-ring" hidden></div>
-  <div class="sr-only" id="countdown-say" role="status"></div>
-  <div id="notes" aria-live="polite"></div>
   <button class="last-change" id="last-change" type="button" aria-expanded="false" aria-controls="changes" hidden></button>
   <section id="changes" aria-labelledby="changes-title" hidden>
     <h2 id="changes-title" tabindex="-1">Why did my lights change?</h2>
-    <p class="hint" id="changes-hint">Newest first: what changed, when, and what did it. Glowstage keeps the last 30 until it closes.</p>
+    <p class="hint" id="changes-hint">Newest first. Glowstage keeps the last 30 until it closes.</p>
     <div class="history" id="changes-list" role="list" aria-label="Changes to your lights"></div>
     <button class="btn" id="changes-close" type="button">Close</button>
   </section>
@@ -194,54 +215,37 @@
     <input type="color" class="pick" id="pick" value="#ffb46b" aria-label="Choose a color" tabindex="-1">
   </section>
   <section>
-    <h2>Looks</h2>
-    <div class="presets looks" id="looks"></div>
-  </section>
-  <section>
     <h2>Change your mind</h2>
     <div class="chips">
       <button class="chip" id="undo" type="button" disabled>Undo</button>
       <button class="chip" id="redo" type="button" disabled>Redo</button>
     </div>
   </section>
+  </div>
+
+  <!-- Lights: the groups and every light -->
+  <div id="panel-lights" role="tabpanel" aria-labelledby="tab-lights" hidden>
+  <p class="hint" id="lights-empty" hidden>No lights found. Check the PC.</p><section id="groups-box" hidden><div id="groups"></div></section>
+  <section id="lights-box" hidden>
+    <h2>Lights</h2>
+    <div id="lights"></div>
+  </section>
+  </div>
+
+  <!-- More: ordered by how often people reach for them (looks and the show are one tap, then the timers, then what is set once) -->
+  <div id="panel-more" role="tabpanel" aria-labelledby="tab-more" hidden>
   <section>
-    <h2>From a photo</h2>
-    <p class="hint">Take a photo of a sunset, a poster or a plant, or pick one, and your lights take its colors.</p>
-    <button class="btn" id="photo-btn" type="button">Take or pick a photo</button>
-    <input type="file" id="photo" accept="image/*" hidden>
-    <div id="photo-done" hidden>
-      <div class="swatches" id="swatches" role="img" aria-label="The photo's colors"></div>
-      <div class="save-row">
-        <input type="text" id="photo-name" maxlength="40" aria-label="Preset name" autocomplete="off">
-        <button class="chip" id="photo-save" type="button">Save as preset</button>
-        <button class="chip" id="photo-undo" type="button">Undo</button>
-      </div>
-      <div class="done" id="photo-note" aria-live="polite"></div>
-    </div>
+    <h2>Looks</h2>
+    <div class="presets looks" id="looks"></div>
   </section>
   <section>
     <button class="btn" id="show" type="button">Start the light show</button>
   </section>
   <section>
-    <h2>Busy</h2>
-    <div class="sound-row">
-      <span class="name" id="busy-name">I'm busy</span>
-      <button class="switch" id="busy" type="button" role="switch" aria-checked="false" aria-labelledby="busy-name"></button>
-    </div>
-    <p class="hint" id="busy-note" aria-live="polite"></p>
-  </section>
-  <section>
-    <h2>Sound alerts</h2>
-    <div class="sound-row">
-      <span class="name" id="sound-name">Sound alerts</span>
-      <button class="switch" id="sound" type="button" role="switch" aria-checked="false" aria-labelledby="sound-name"></button>
-    </div>
-    <p class="hint" id="sound-note" aria-live="polite"></p>
-  </section>
-  <section>
-    <h2>Find my lights</h2>
-    <p class="hint">Pulses all the lights in a warm color, to see which ones are your PC's from another room.</p>
-    <button class="btn" id="find" type="button">Find me</button>
+    <h2 id="countdown-title" tabindex="-1">Countdown</h2>
+    <p class="hint" id="countdown-hint">Your lights pulse orange when the time is up.</p>
+    <div id="countdown-list"></div>
+    <div class="chips" id="countdown-choices" role="group" aria-label="Start a countdown"></div>
   </section>
   <section>
     <h2>Focus timer</h2>
@@ -259,10 +263,8 @@
     </div>
   </section>
   <section>
-    <h2 id="countdown-title" tabindex="-1">Countdown</h2>
-    <p class="hint" id="countdown-hint">A kitchen timer in light: your lights pulse orange when the time is up.</p>
-    <div id="countdown-list"></div>
-    <div class="chips" id="countdown-choices" role="group" aria-label="Start a countdown"></div>
+    <h2>Sleep timer</h2>
+    <div id="sleep"></div>
   </section>
   <section>
     <h2>Breathe</h2>
@@ -282,23 +284,66 @@
     </div>
   </section>
   <section>
-    <h2>Sleep timer</h2>
-    <div id="sleep"></div>
+    <h2>Busy</h2>
+    <div class="sound-row">
+      <span class="name" id="busy-name">I'm busy</span>
+      <button class="switch" id="busy" type="button" role="switch" aria-checked="false" aria-labelledby="busy-name"></button>
+    </div>
+    <p class="hint" id="busy-note" aria-live="polite"></p>
+  </section>
+  <section>
+    <h2>Sound alerts</h2>
+    <div class="sound-row">
+      <span class="name" id="sound-name">Sound alerts</span>
+      <button class="switch" id="sound" type="button" role="switch" aria-checked="false" aria-labelledby="sound-name"></button>
+    </div>
+    <p class="hint" id="sound-note" aria-live="polite"></p>
+  </section>
+  <section>
+    <h2>From a photo</h2>
+    <p class="hint">Take or pick a photo and your lights take its colors.</p>
+    <button class="btn" id="photo-btn" type="button">Take or pick a photo</button>
+    <input type="file" id="photo" accept="image/*" hidden>
+    <div id="photo-done" hidden>
+      <div class="swatches" id="swatches" role="img" aria-label="The photo's colors"></div>
+      <div class="save-row">
+        <input type="text" id="photo-name" maxlength="40" aria-label="Preset name" autocomplete="off">
+        <button class="chip" id="photo-save" type="button">Save as preset</button>
+        <button class="chip" id="photo-undo" type="button">Undo</button>
+      </div>
+      <div class="done" id="photo-note" aria-live="polite"></div>
+    </div>
+  </section>
+  <section>
+    <h2>Find my lights</h2>
+    <p class="hint">Pulses the lights warm, to spot your PC's from another room.</p>
+    <button class="btn" id="find" type="button">Find me</button>
   </section>
   <section id="auto-box">
     <h2>Automatic looks</h2>
-    <p class="hint">Rest the looks that games, programs and your schedule switch on by themselves.</p>
+    <p class="hint">Pause what games, programs and your schedule switch on.</p>
     <div class="chips">
       <button class="chip" id="pause-hour" type="button">Pause for an hour</button>
       <button class="chip" id="pause-tomorrow" type="button">Until tomorrow</button>
     </div>
   </section>
-  <section id="groups-box" hidden><div id="groups"></div></section>
-  <section id="lights-box" hidden>
-    <h2>Lights</h2>
-    <div id="lights"></div>
-  </section>
+  </div>
 </main>
+
+<!-- The tab bar: fixed at the bottom, above the home indicator -->
+<nav class="tabbar" id="tabbar" aria-label="Glowstage">
+  <div class="tabs" role="tablist" aria-label="Sections">
+    <button class="tab" id="tab-home" type="button" role="tab" aria-selected="true" aria-controls="panel-home" data-tab="home">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 11l8-7 8 7"/><path d="M6 10v9h12v-9"/></svg><span>Home</span>
+    </button>
+    <button class="tab" id="tab-lights" type="button" role="tab" aria-selected="false" aria-controls="panel-lights" data-tab="lights" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg><span>Lights</span>
+    </button>
+    <button class="tab" id="tab-more" type="button" role="tab" aria-selected="false" aria-controls="panel-more" data-tab="more" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/></svg><span>More</span>
+    </button>
+  </div>
+</nav>
 <script>
 "use strict";
 const key = new URLSearchParams(location.search).get("k") || "";
@@ -541,8 +586,7 @@ async function loadChanges() {
   catch (e) { problem(e.message); return; }
   if (!Array.isArray(list)) return;
   $("changes-hint").textContent = list.length
-    ? "Newest first: what changed, when, and what did it. Glowstage keeps the last 30 until it closes."
-      + (list.some(c => c.kind) ? " A pulse or a signal is a light that showed something for a moment. It isn't a change to your lights, so there is nothing to undo." : "")
+    ? (list.some(c => c.kind) ? "Newest first. A pulse or a signal is a moment of light: nothing to undo." : "Newest first. Glowstage keeps the last 30 until it closes.")
     : "Nothing has changed your lights since Glowstage started.";
   $("changes-list").replaceChildren(...list.map(c => {
     const row = document.createElement("div");
@@ -589,6 +633,7 @@ function render(s) {
   const groups = s.groups.map(g => ({ id: g.key, name: g.name, on: g.on, brightness: g.brightness, online: true }));
   $("groups-box").hidden = !groups.length;
   $("lights-box").hidden = !s.lights.length;
+  $("lights-empty").hidden = !!(s.lights.length || groups.length);
   syncRows($("groups"), "group", groups, g => `${g.name} lights`, false);
   syncRows($("lights"), "light", s.lights, l => l.name, true);
   // (the big switch goes by the lights it reaches: one you leave alone stays as it is)
@@ -648,8 +693,8 @@ function render(s) {
   $("sound").setAttribute("aria-checked", String(s.sound.on));
   const heard = s.sound.last ? `Last heard: ${s.sound.last}.` : "";
   const idle = s.sound.on ? "Listening. Your lights pulse for a doorbell, a smoke alarm and more."
-    : s.sound.clap ? "Off, but two claps switch the lights. Which sounds, which microphone and which lights: Setup on the PC."
-    : "Off. Which sounds, which microphone and which lights: Setup on the PC.";
+    : s.sound.clap ? "Off, but two claps switch the lights. Choose the sounds in Setup on the PC."
+    : "Off. Choose the sounds in Setup on the PC.";
   setText($("sound-note"), s.sound.problem ? `${s.sound.problem}. ${heard}`.trim() : (heard || idle));
   $("sound-note").classList.toggle("problem", !!s.sound.problem);
   $("show").textContent = s.show ? "Stop the light show" : "Start the light show";
@@ -663,7 +708,7 @@ function render(s) {
   const breathing = !!s.breathe.phase;       // (also for a moment after it ended by itself: "Done")
   $("breathe-off").hidden = breathing;
   $("breathe-on").hidden = !breathing;
-  $("breathe-last").textContent = `Your lights brighten as you breathe in and dim as you breathe out. Last time: ${s.breathe.last}.`;
+  $("breathe-last").textContent = `Lights brighten as you breathe in, dim as you breathe out. Last time: ${s.breathe.last}.`;
   $("breathe-label").textContent = s.breathe.label;
   $("breathe-text").textContent = s.breathe.text;
   $("breathe-stop").hidden = s.breathe.phase === "done";
@@ -689,6 +734,7 @@ function render(s) {
     }
   }
   renderCountdown(s);
+  renderRunning(s);
   const sleep = $("sleep");
   const sleepSig = s.sleep ? `on:${s.sleep.until}` : "off";    // (rebuilt only when it changes, so a tap on Cancel lands)
   if (sleep.dataset.sig === sleepSig) return;
@@ -789,15 +835,100 @@ function renderCountdown(s) {
   }
   for (const c of choices.children) c.disabled = !!cd.full;
   $("countdown-hint").textContent = cd.full ? "3 countdowns are running: stop one to start another."
-    : "A kitchen timer in light: your lights pulse orange when the time is up.";
+    : "Your lights pulse orange when the time is up.";
 }
 setInterval(() => {                             // (a second at a time, between two looks at the PC)
   if (!state || !state.countdown) return;
-  for (const el of document.querySelectorAll("#countdown-list .clock")) {
+  for (const el of document.querySelectorAll("#countdown-list .clock, #running .clock")) {
     const c = state.countdown.items.find(i => String(i.id) === el.dataset.id);
     if (c && c.state === "running") el.textContent = clockText(c.left - (Date.now() - countdownSeen) / 1000);
   }
 }, 1000);
+
+// What runs, on every tab: a line per focus timer, countdown, breathe, busy, light show and sleep timer, each with its Stop. Built again only
+// when the set of them changes (so a tap on Stop lands); the words are updated in place.
+function runningItems(s) {
+  const out = [];
+  if (s.focus && s.focus.phase) out.push({ key: "focus", text: `Focus: ${s.focus.label}`, stop: { do: "focus", action: "stop" } });
+  if (s.breathe && s.breathe.phase && s.breathe.phase !== "done") out.push({ key: "breathe", text: `Breathe: ${s.breathe.label}`, stop: { do: "breathe", action: "stop" } });
+  for (const c of (s.countdown && s.countdown.items) || [])
+    if (c.state === "running") out.push({ key: `cd${c.id}`, text: c.name, clock: c, stop: { do: "countdown", action: "stop", id: c.id } });
+  if (s.busy && s.busy.state === "busy") out.push({ key: "busy", text: s.busy.text || "Busy", stop: { do: "busy", action: "free" } });
+  if (s.show) out.push({ key: "show", text: "Light show", stop: { do: "show" } });
+  if (s.sleep) out.push({ key: "sleep", text: `Sleep timer: lights off at ${clock(s.sleep.until)}`, stop: { do: "sleep", minutes: 0 } });
+  return out;
+}
+function renderRunning(s) {
+  const box = $("running"), items = runningItems(s), sig = items.map(i => i.key).join("|");
+  box.hidden = !items.length;
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig;
+    box.replaceChildren(...items.map(i => {
+      const row = document.createElement("div");
+      row.className = "running-row";
+      row.dataset.key = i.key;
+      const what = document.createElement("span");
+      what.className = "running-what";
+      const label = document.createElement("span");
+      label.className = "running-label";
+      what.append(label);
+      if (i.clock) {
+        const clk = document.createElement("span");
+        clk.className = "clock"; clk.dataset.id = String(i.clock.id);
+        what.append(" ", clk);
+      }
+      const b = document.createElement("button");
+      b.className = "chip"; b.type = "button"; b.textContent = "Stop";
+      b.setAttribute("aria-label", `Stop ${i.text}`);
+      b.onclick = async () => {
+        if (await act(i.stop) && (!document.activeElement || document.activeElement === document.body)) $("tab-" + currentTab).focus({ preventScroll: true });
+      };
+      row.append(what, b);
+      return row;
+    }));
+  }
+  for (const row of box.children) {
+    const i = items.find(x => x.key === row.dataset.key);
+    if (!i) continue;
+    setText(row.firstChild.firstChild, i.text);
+    if (i.clock) { const clk = row.querySelector(".clock"); if (clk) clk.textContent = i.clock.clock; }
+  }
+}
+
+// The tabs: Home, Lights and More show one panel each (hidden, so nothing is rebuilt or redrawn). The chosen one is
+// remembered on this phone (storage can be blocked: then it opens on Home) and a #home / #lights / #more address opens one.
+const TABS = ["home", "lights", "more"], TAB_KEY = "glowstage-phone-tab";
+let currentTab = "home";
+const tabInHash = () => { const h = String(location.hash || "").replace(/^#/, ""); return TABS.includes(h) ? h : null; };
+function savedTab() { try { const t = localStorage.getItem(TAB_KEY); return TABS.includes(t) ? t : null; } catch (e) { return null; } }
+function showTab(name, o = {}) {
+  if (!TABS.includes(name)) name = "home";
+  const changed = name !== currentTab;
+  currentTab = name;
+  for (const t of TABS) {
+    $("panel-" + t).hidden = t !== name;
+    $("tab-" + t).setAttribute("aria-selected", String(t === name));
+    $("tab-" + t).tabIndex = t === name ? 0 : -1;
+  }
+  if (o.focus) $("tab-" + name).focus({ preventScroll: true });
+  if (changed || o.top) { try { window.scrollTo(0, 0); } catch (e) { /* (no window) */ } }
+  if (o.save !== false) {
+    try { localStorage.setItem(TAB_KEY, name); } catch (e) { /* (blocked: it just isn't remembered) */ }
+    try { history.replaceState(null, "", location.pathname + location.search + "#" + name); } catch (e) { /* (the address stays) */ }
+  }
+}
+for (const t of TABS) {
+  $("tab-" + t).onclick = () => showTab(t, { top: true });
+  $("tab-" + t).onkeydown = e => {                    // (arrows, Home and End move between the tabs)
+    const at = TABS.indexOf(t), to = e.key === "ArrowRight" ? (at + 1) % 3 : e.key === "ArrowLeft" ? (at + 2) % 3
+      : e.key === "Home" ? 0 : e.key === "End" ? 2 : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    showTab(TABS[to], { focus: true });
+  };
+}
+try { window.addEventListener("hashchange", () => { const h = tabInHash(); if (h) showTab(h, { top: true, save: false }); }); } catch (e) { /* (no window) */ }
+showTab(tabInHash() || savedTab() || "home", { save: false });
 
 // From a photo: the phone shrinks the photo itself (a few dozen KB instead of a few MB, and an
 // iPhone's HEIC arrives as a JPEG), the right way up, and Glowstage takes its main colors.

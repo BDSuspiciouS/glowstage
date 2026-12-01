@@ -443,7 +443,9 @@ class PhoneLinks(PhoneBase):
 def tray_items(manager):
     tray = Tray.__new__(Tray)   # without starting the icon
     tray.app = SimpleNamespace(manager=manager)
-    return list(tray._items())
+    items = list(tray._items())
+    more = next(i for i in items if getattr(i, "text", None) == "More")
+    return items + list(more.submenu.items)      # (the top level, then what is under More)
 
 
 class TrayGroups(Base):

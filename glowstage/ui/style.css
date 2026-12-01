@@ -1018,6 +1018,9 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 }
 .setup-find-pop[hidden], .setup-find-pop .qs-list[hidden] { display: none; }
 .setup-find-hint { margin: 0; padding: 8px 18px 10px; border-top: 1px solid var(--line); font-size: 12px; }
+/* find a preset (Presets header): the same field as Setup's, only shown with more than 8 presets */
+.preset-find[hidden] { display: none; }
+.preset-find-empty { margin: 8px 0 0; display: flex; align-items: center; gap: 10px; }
 
 /* ---------- modal & toasts ---------- */
 .modal { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: var(--scrim); backdrop-filter: blur(3px); }

@@ -115,9 +115,9 @@ if (input.case === "words") {
   const host = { dataset: {}, kids: [] };
   const ctx = { S: { data: { presets: input.presets, activePreset: "" } }, h, JSON, Object, $: () => host,
     fill: (node, ...k) => { node.kids = k.flat(Infinity).filter(Boolean); }, icon: () => null, isMusicPreset: () => false,
-    presetCard: p => h("div", { text: p.name }), openSavePreset: () => {} };
+    presetCard: p => h("div", { text: p.name }), openSavePreset: () => {}, document: { activeElement: null } };
   vm.createContext(ctx);
-  vm.runInContext(cut(app, "function renderPresetPage() {", "}") + "\nthis.f = renderPresetPage;", ctx);
+  vm.runInContext(app.slice(app.indexOf("/* ===== find a preset"), app.indexOf("/* ===== end of find a preset")) + cut(app, "function renderPresetPage() {", "}") + "\nthis.f = renderPresetPage;", ctx);
   ctx.f();
   const buttons = all({ kids: host.kids }, n => n.tag === "button").map(n => n.attrs.text);
   done({ text: words({ kids: host.kids }), buttons });

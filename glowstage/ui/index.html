@@ -165,6 +165,10 @@
           <details class="fold page-fold" data-fold="info:presets"><summary>How it works</summary><div class="fold-body"><p class="hint">Presets also show up in the tray menu. Drag one to change the order.</p></div></details>
         </div>
         <div class="head-actions">
+          <div id="preset-find" class="setup-find preset-find" hidden>
+            <input id="preset-find-input" class="text-input setup-find-input" type="search" placeholder="Find a preset" aria-label="Find a preset" aria-controls="preset-list" autocomplete="off" spellcheck="false">
+            <p id="preset-find-status" class="sr-only" role="status" aria-live="polite"></p>
+          </div>
           <button id="take-turns" class="btn" type="button" title="Switch between a few presets by itself, every few minutes"><svg aria-hidden="true" focusable="false"><use href="#i-presets"/></svg>Take turns</button>
           <button id="from-picture" class="btn" type="button" title="Your lights take the main colors of a photo, left to right as they stand"><svg aria-hidden="true" focusable="false"><use href="#i-palette"/></svg>From a picture</button>
           <button id="hue-scenes" class="btn" type="button" hidden title="Your Hue scenes from the Hue app, as presets that set just their lights"><svg aria-hidden="true" focusable="false"><use href="#i-bulb"/></svg>Import Hue scenes</button>

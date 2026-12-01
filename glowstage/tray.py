@@ -273,56 +273,71 @@ class Tray:
         return run0 if n <= 0 else run1 if n == 1 else run2
 
     def _items(self):
+        """A short menu: what runs now (each with its Stop) on top, the everyday things, then "More" for the rest."""
         m = self.app.manager
         yield self._item(f"Open {APP_NAME}", lambda: self.app.show_window(), default=True)
         if m.countdown.ringing:
             yield self._item("Done", lambda: m.countdown.done())
-        yield Menu.SEPARATOR
-        yield self._item("All lights on", lambda: (m.remember("All on"), m.set_power_all(True)))
-        yield self._item("All lights off", lambda: (m.remember("All off"), m.set_power_all(False)))
-        yield self._item("Brightness", Menu(*self._brightness_items()), enabled=lambda item: bool(m.brightness_on()))
-        groups = m.groups_present()
-        mine = [g["name"] for g in m.groups_info() if g["lights"]]
-        if groups or mine:
-            yield self._item("Lights", Menu(*self._group_items(groups, mine)))
-        yield self._item("Stop the light show" if m.show_running() else "Start the light show",
-                         lambda: (m.remember("Light show off" if m.show_running() else "Light show on"), m.toggle_show()))
-        presets = m.preset_names()
-        if presets:
-            active = m.config["settings"].get("active_preset", "")
-            yield self._item("Presets", Menu(*(self._item(name.replace("&", "&&"), self._preset_action(name), radio=True,
-                                                          checked=lambda item, n=name: n == active)
-                                               for name in presets)))
-        yield self._item("Color & looks", Menu(*self._quick_items()))
-        yield self._item("Sleep timer", Menu(*self._sleep_items()))
-        yield self._item("Busy", Menu(*self._busy_items()))
-        if m.cycle.active:
-            yield self._item("Stop presets in turn", lambda: m.cycle.cancel())
+        if m.show_running():
+            yield self._item("Stop the light show", self._toggle_show)
         if m.focus.active:
             yield self._item("Stop focus timer", lambda: m.focus.cancel())
-        else:
-            yield self._item("Start focus timer", self._focus_start)
-        yield self._item("Countdown", Menu(*self._countdown_items()))
         if m.breathe.active:
             yield self._item("Stop breathing exercise", lambda: m.breathe.cancel())
-        else:
-            yield self._item("Breathe", Menu(*self._breathe_items()))
+        if m.cycle.active:
+            yield self._item("Stop presets in turn", lambda: m.cycle.cancel())
         if m.wallpaper.active:
             yield self._item("Stop following my wallpaper", lambda: m.wallpaper.cancel())
         until = m.automations.paused_until()
         if until:
             yield self._item(f"Automatic looks paused until {time.strftime('%H:%M', time.localtime(until))}: resume",
                              lambda: m.automations.resume())
-        else:
+        yield Menu.SEPARATOR
+        yield self._item("All lights on", lambda: (m.remember("All on"), m.set_power_all(True)))
+        yield self._item("All lights off", lambda: (m.remember("All off"), m.set_power_all(False)))
+        presets = m.preset_names()
+        if presets:
+            active = m.config["settings"].get("active_preset", "")
+            yield self._item("Presets", Menu(*(self._item(name.replace("&", "&&"), self._preset_action(name), radio=True,
+                                                          checked=lambda item, n=name: n == active)
+                                               for name in presets)))
+        if not m.show_running():
+            yield self._item("Start the light show", self._toggle_show)
+        yield self._item("Brightness", Menu(*self._brightness_items()), enabled=lambda item: bool(m.brightness_on()))
+        yield self._item("More", Menu(*self._more_items(until)))
+        yield self._item("Undo", lambda: m.undo(), enabled=lambda item: m.can_undo())
+        yield self._item("Redo", lambda: m.redo(), visible=lambda item: m.can_redo())
+        yield Menu.SEPARATOR
+        yield self._item("Quit", lambda: self.app.quit())
+
+    def _toggle_show(self) -> None:
+        m = self.app.manager
+        m.remember("Light show off" if m.show_running() else "Light show on")
+        m.toggle_show()
+
+    def _more_items(self, paused_until):
+        """What is not for every day. Whatever runs has its Stop on top of the menu, so its Start is only here
+        while it doesn't run."""
+        m = self.app.manager
+        groups = m.groups_present()
+        mine = [g["name"] for g in m.groups_info() if g["lights"]]
+        if groups or mine:
+            yield self._item("Lights", Menu(*self._group_items(groups, mine)))
+        yield self._item("Color & looks", Menu(*self._quick_items()))
+        yield self._item("Sleep timer", Menu(*self._sleep_items()))
+        yield self._item("Busy", Menu(*self._busy_items()))
+        if not m.focus.active:
+            yield self._item("Start focus timer", self._focus_start)
+        yield self._item("Countdown", Menu(*self._countdown_items()))
+        if not m.breathe.active:
+            yield self._item("Breathe", Menu(*self._breathe_items()))
+        if not paused_until:
             yield self._item("Pause automatic looks", Menu(
                 self._item("For an hour", lambda: m.automations.pause(60)),
                 self._item("For 3 hours", lambda: m.automations.pause(180)),
                 self._item("Until tomorrow", lambda: m.automations.pause("tomorrow"))))
-        yield self._item("Undo", lambda: m.undo(), enabled=lambda item: m.can_undo())
-        yield self._item("Redo", lambda: m.redo(), visible=lambda item: m.can_redo())
         yield Menu.SEPARATOR
         yield self._item(f"Restart {APP_NAME}", lambda: self.app.restart())
-        yield self._item("Quit", lambda: self.app.quit())
 
     def _brightness_items(self):
         m = self.app.manager

@@ -711,25 +711,25 @@ function openBalanceDialog(d) {
   openModal({
     title: `Balance ${d.name}`,
     body: h("div", { class: "balance-dialog" },
-      h("p", { class: "hint", text: "Lights show the same color a little differently. Match this one to the others: put it next to them with Show white, then nudge the sliders until the whites look alike." }),
+      h("p", { class: "hint", text: "Make this light match the others: use Show white, then nudge the sliders." }),
       h("div", { class: "control-head" }, h("span", { class: "control-title", text: "White balance" }), warmthVal),
       h("div", { class: "balance-row" }, h("span", { class: "muted", text: "Cooler" }), warmth, h("span", { class: "muted", text: "Warmer" })),
       h("div", { class: "control-hint" }, resetWarmth),
       h("div", { class: "control-head" }, h("span", { class: "control-title", text: "Brightness at 100%" }), topVal),
       h("div", { class: "balance-row" }, top),
-      h("div", { class: "control-hint" }, h("span", { text: "Lower it if this light is brighter than the others at full. The brightness numbers in Glowstage stay the same. " }), resetTop),
+      h("div", { class: "control-hint" }, h("span", { text: "Lower it if this light is brighter than the others at full. " }), resetTop),
       h("label", { class: "check-row", for: "balance-white" },
         h("span", { class: "check-text" }, h("span", { class: "check-name", text: "Show white" }),
           h("span", { class: "muted", text: d.online ? "A plain white on this light while this window is open." : "This light isn't answering." })),
         showWhite),
       h("div", { class: "control-head" }, h("span", { class: "control-title", text: "Color order" }), orderVal),
-      h("div", { class: "control-hint" }, h("span", { text: "Pick red and the strip shows green? Its colors are wired in another order. " }), resetOrder),
+      h("div", { class: "control-hint" }, h("span", { text: "Red shows as green? The colors are wired in another order. " }), resetOrder),
       h("div", { class: "balance-row" }, testBtn, nowText),
       h("p", { class: "balance-ask", text: "Colors look mixed up?" }),
       h("label", { class: "balance-row" }, h("span", { text: "When Glowstage shows red, this light shows" }), seenRed),
       h("label", { class: "balance-row" }, h("span", { text: "When it shows green, it shows" }), seenGreen),
       orderNote,
-      h("div", { class: "control-hint", text: "Lights playing their own built-in effects keep those effects' own colors." })),
+      h("div", { class: "control-hint", text: "Built-in effects keep their own colors." })),
     ok: "Done",
     cancel: false,
     onOk: () => true,
@@ -2412,7 +2412,7 @@ async function openBackups() {
     cancel: false,
     body: good.length
       ? h("div", {},
-          h("p", { class: "hint", text: "Your presets, lights and settings as they were then. What you have now is kept as a copy too." }),
+          h("p", { class: "hint", text: "Pick a copy to go back to. What you have now is kept too." }),
           h("div", { class: "app-pick-list" }, ...good.map(b => h("button", {
             class: "app-pick backup-pick", type: "button",
             onclick: () => confirmLoad(`Go back to ${savedWhen(b.saved)}?`,
@@ -2420,7 +2420,7 @@ async function openBackups() {
               () => callRaw("restore_backup", b.file)) },
             h("span", { text: savedWhen(b.saved) + (b.before ? " (what you had before a load)" : "") }),
             h("span", { class: "muted", text: holds(b) })))))
-      : h("p", { class: "hint", text: "No copies yet: the first one is made tomorrow, the first time something changes." }),
+      : h("p", { class: "hint", text: "No copies yet. The first is made tomorrow." }),
     ok: "Close",
     onOk: () => true,
   });
@@ -2430,7 +2430,7 @@ function confirmLoad(title, text, ok, run) {
   openModal({
     title,
     body: h("p", { class: "hint", style: "font-size:14px",
-      text: `${text} Glowstage restarts with them. What you have now is kept as a copy, under Go back to a copy.` }),
+      text: `${text} Glowstage restarts. What you have now is kept as a copy.` }),
     ok,
     onOk: async () => {
       const r = await run();
@@ -2846,8 +2846,11 @@ async function openHotkeys() {
     const of = name => st.actions.filter(a => a.section === name);
     const free = st.presets.filter(n => !st.actions.some(a => a.id === "preset:" + n));
     fill(wrap,
-      h("p", { class: "hint", text: "Click a key, or press Enter on it, then press the new combination. Escape cancels; Backspace or Delete clears it." }),
-      h("p", { class: "hint", text: "Use Ctrl, Alt, Shift or Win with a letter, a digit, F1 to F24, an arrow, Home, End, Page Up, Page Down, Insert, Delete, Space or a numpad key. F13 to F24 need no modifier: macro keys on a keyboard or mouse often send them. Glowstage's own hotkeys are paused while this window is open." }),
+      h("p", { class: "hint", text: "Click a key, then press the new combination. Escape cancels, Delete clears." }),
+      moreInfo("hotkeys-keys",
+        "Use Ctrl, Alt, Shift or Win with a letter, a digit, F1 to F24, an arrow, Home, End, Page Up, Page Down, Insert, Delete, Space or a numpad key. F13 to F24 need no modifier: macro keys often send them.",
+        "Glowstage's own hotkeys are paused while this window is open.",
+        "A preset keeps its key when you rename it, and loses it when you delete it."),
       !st.enabled ? h("p", { class: "hint", text: "The hotkeys are off now: switch them on in Setup → App." }) : null,
       section("Lights and timers", of("actions")),
       section("Presets by place in the list", of("positions")),
@@ -2861,7 +2864,7 @@ async function openHotkeys() {
             draw();
           } },
           h("option", { value: "", text: "Add a key for a preset…" }), free.map(n => h("option", { value: n, text: n }))) : null,
-        h("p", { class: "hint", text: "A preset keeps its key when you rename it, and loses it when you delete it." }))),
+        null)),
       h("div", { class: "form-actions", style: "margin-top:16px" },
         h("button", { class: "btn", type: "button", text: "Reset all", onclick: async () => {
           Object.keys(msgs).forEach(k => delete msgs[k]);
@@ -2869,7 +2872,7 @@ async function openHotkeys() {
           if (err) toast(err, true);
           draw();
         } }),
-        h("span", { class: "hint", text: "Puts every key back as it came, and removes the keys for presets by name." })));
+        h("span", { class: "hint", text: "Back to the default keys." })));
     if (focusAction) {
       const btn = [...wrap.querySelectorAll(".hk-key")].find(b => b.dataset.action === focusAction);
       focusAction = null;
@@ -2903,7 +2906,8 @@ async function openReport() {
     title: "Report a problem",
     wide: true,
     body: h("div", {},
-      h("p", { class: "hint", text: "This goes with your report: your Glowstage version, Windows, your lights and whether they answer, and the last warnings from the log. No keys or passwords. Read it first; on GitHub you add what happened before you send it." }),
+      h("p", { class: "hint", text: "This goes with your report: version, Windows, your lights and recent warnings. No keys or passwords." }),
+      moreInfo("report", "Read it first. On GitHub you add what happened before you send it."),
       box,
       h("div", { class: "form-actions", style: "margin-top:10px" },
         h("button", { class: "btn", type: "button", text: "Copy", onclick: async () => {
@@ -2926,7 +2930,7 @@ function checkRow(r, onAction) {
     h("div", { class: "check-body" },
       h("div", { class: "check-title" }, h("span", { class: "sr-only", text: r.word + ": " }), r.title),
       h("p", { class: "check-text", text: r.text }),
-      r.details && r.details.length ? h("ul", { class: "check-details", role: "list" }, r.details.map(t => h("li", { text: t }))) : null,
+      r.details && r.details.length ? foldable("check:" + r.title, "Details", h("ul", { class: "check-details", role: "list" }, r.details.map(t => h("li", { text: t })))) : null,
       r.tip ? h("p", { class: "check-tip" }, h("strong", { text: "What to do: " }), r.tip) : null),
     r.action ? h("button", { class: "btn", type: "button", text: r.action.label, onclick: e => onAction(r, e.currentTarget) }) : null);
 }
@@ -2997,7 +3001,7 @@ function openCheck() {
     wide: true,
     cancel: false,
     body: h("div", {},
-      h("p", { class: "hint", text: "A quick look at what is most often wrong. It only looks: nothing changes unless you press a button." }),
+      h("p", { class: "hint", text: "It only looks. Nothing changes unless you press a button." }),
       summary, list, spare,
       h("div", { class: "form-actions", style: "margin-top:10px" }, again, copy)),
     ok: "Close",
@@ -3065,7 +3069,7 @@ function openDmxEditor(hub) {
     wide: true,
     body: h("div", {},
       h("p", { class: "hint", style: "margin-bottom:12px",
-        text: "Each fixture starts at its DMX address and uses one channel per color for every pixel (a plain RGB par is 1 pixel, RGB)." }),
+        text: "One row per fixture: its first DMX channel, pixels and layout." }),
       table, h("div", { class: "form-actions" }, addRow)),
     ok: "Save fixtures",
     onOk: async () => {
@@ -3094,17 +3098,17 @@ function openDmxEditor(hub) {
 const WIZ_STEPS = ["Find lights", "PC lighting", "Place them", "Play music", "Good to know"];
 /** Where most people have fun first: [where (as showNew takes it), title, why]. */
 const WIZ_TRY = [
-  ["setup:games", "Games that play along", "Counter-Strike, racing games and more light up your room."],
-  ["pulse", "Pulse with the music", "Any look can swell gently on the beat."],
-  ["effect:weather", "The weather outside", "Your lights show the sky where you live."],
+  ["setup:games", "Games that play along", "Your room reacts to the game."],
+  ["pulse", "Pulse with the music", "Any look swells on the beat."],
+  ["effect:weather", "The weather outside", "Your lights show the sky."],
 ];
 /** The last step, "Good to know": [where (as showNew takes it), title, why]. The phone remote lives here, not in the list above. */
 const WIZ_KNOW = [
-  ["setup:automatic", "Lights that tell you things", "Rain on the way, the internet down, the doorbell."],
-  ["setup:schedule", "Lights on a schedule", "A slow wake-up in the morning, a fade at bedtime."],
-  ["setup:phone", "Your phone as a remote", "Scan a code and dim the room from the couch."],
-  ["presets:picture", "A preset from a picture", "Take the colors of a photo or wallpaper."],
-  ["setup:mqtt", "Home Assistant", "Your lights, presets and signals in its dashboards and automations."],
+  ["setup:automatic", "Lights that tell you things", "Rain, internet down, the doorbell."],
+  ["setup:schedule", "Lights on a schedule", "Wake-up and bedtime fades."],
+  ["setup:phone", "Your phone as a remote", "Scan a code, dim from the couch."],
+  ["presets:picture", "A preset from a picture", "Colors from a photo."],
+  ["setup:mqtt", "Home Assistant", "Lights and presets in its dashboards."],
 ];
 /** The things worth knowing: without lights a preset has nothing to color, so that one is left out. */
 function wizardKnow(haveLights) {
@@ -3156,16 +3160,17 @@ function renderWizard(force = false) {
     const brands = (S.data.drivers || []).map(x => x.title.replace(/ \(.*\)$/, ""));
     fill(body, 
       h("h2", { id: "wizard-title", text: "Welcome to Glowstage" }),
-      h("p", { class: "hint", text: "Let's find your lights. Glowstage looks on your network and inside your PC; lights show up here as they're found." }),
+      h("p", { class: "hint", text: "Glowstage is looking for lights on your network and in your PC." }),
       devs.length ? h("div", { class: "found-list" }, devs.map(d => h("div", { class: "found-item" },
         h("span", { class: "dev-dot" + (d.online ? " is-on" : d.paired === false ? " is-warn" : ""), role: "img", "aria-label": d.online ? "Connected" : d.paired === false ? "Needs pairing" : "Not connected", title: d.online ? "Connected" : d.paired === false ? "Needs pairing" : "Not connected" }),
         h("span", { class: "found-name", text: d.name }),
         h("span", { class: "found-kind", text: kindTitle(d) }),
         d.paired === false ? h("button", { class: "btn btn-primary", type: "button", text: "Pair", onclick: () => openPairDialog(d) }) : null)))
         : null,
-      h("div", { class: "scanning", text: devs.length ? "Still looking…" : "Looking for lights… this can take up to a minute." }),
-      h("p", { class: "hint", style: "margin-top:14px; font-size:12px",
-        text: `Works with ${brands.join(", ")}, and the RGB in your PC through OpenRGB. Missing one? Add it by IP address later in Setup. Nothing found yet? Press Next, you can come back to this any time.` }));
+      h("div", { class: "scanning", text: devs.length ? "Still looking…" : "Looking for lights… this can take a minute." }),
+      moreInfo("wizard-brands",
+        `Works with ${brands.join(", ")}, and the RGB in your PC through OpenRGB.`,
+        "Missing one? Add it by IP address later in Setup. Nothing found yet? Press Next and come back any time."));
   } else if (step === 1) {
     const o = S.data.openrgb;
     const pc = devs.filter(d => d.group === "pc");
@@ -3178,20 +3183,21 @@ function renderWizard(force = false) {
       o.path && o.status !== "connected" ? h("div", { class: "form-actions" },
         h("button", { class: "btn btn-primary", type: "button", text: "Start OpenRGB",
           onclick: async () => { if (await callDone("openrgb_restart", false)) toast("Starting OpenRGB"); } })) : null,
-      h("p", { class: "hint", style: "margin-top:14px; font-size:12px", text: "No RGB in your PC? Just press Next." }));
+      h("p", { class: "hint", text: "No RGB in your PC? Press Next." }));
   } else if (step === 2) {
     fill(body, 
       h("h2", { id: "wizard-title", text: "Put them where they are" }),
-      h("p", { class: "hint", text: "The light show runs chases from left to right across the lights in front of you, and lights the wall behind you as one wash. "
-        + (devs.length ? "Glowstage made a first guess from what each light is." : "Once Glowstage has found your lights, it makes a first guess from what each light is.") }),
-      h("p", { class: "hint", text: "You'll find the stage under Light show in the menu: if a light is in the wrong spot, press Arrange and drag it to where it is, as seen from your chair." }),
+      h("p", { class: "hint", text: devs.length ? "Glowstage placed each light with a first guess. Fix any that are off." : "Once your lights are found, Glowstage places them with a first guess." }),
+      moreInfo("wizard-stage",
+        "The light show runs chases from left to right across the lights in front of you, and lights the wall behind you as one wash.",
+        "Open Light show in the menu, press Arrange and drag a light to where it is, as seen from your chair."),
       devs.length ? h("div", { class: "form-actions" },
         h("button", { class: "btn", type: "button", text: "Arrange the stage now",
           onclick: async () => { await finishWizard(); go("show"); S.arrange = true; renderStage(); } })) : null);
   } else if (step === 4) {
     fill(body,
       h("h2", { id: "wizard-title", text: "Good to know" }),
-      h("p", { class: "hint", text: "A few things Glowstage can do besides this. Press Finish when you're done, or open one and come back later." }),
+      h("p", { class: "hint", text: "Open one now or press Finish." }),
       h("ul", { class: "wizard-try", "aria-label": "Things worth knowing" }, wizardKnow(devs.length > 0).map(([where, title, why]) => h("li", {},
         h("button", { class: "link-btn", type: "button", text: title,
           onclick: async () => { await finishWizard(); showNew(where); } }),
@@ -3199,19 +3205,19 @@ function renderWizard(force = false) {
   } else {
     fill(body,
       h("h2", { id: "wizard-title", text: "Play something loud" }),
-      h("p", { class: "hint", text: "Start any music on this PC: Spotify, YouTube, a game. The light show listens to what the PC plays (no microphone), hears the genre and follows the beat, build-ups and drops." }),
+      h("p", { class: "hint", text: "Play music on this PC. The light show listens to what the PC plays (no microphone) and follows the beat." }),
       devs.length ? h("button", { class: "btn btn-show", type: "button", text: "Start the light show",
         onclick: async () => {
           await call("update", null, { on: true, mode: "effect", effect: "music_show" });
           await finishWizard();
           go("show");
-        } }) : h("p", { class: "hint", text: "Once your lights are found, press Start the show on the Light show page." }),
-      h("h3", { class: "wizard-try-title", text: "A few things to try" }),
+        } }) : h("p", { class: "hint", text: "Once your lights are found, start the show on the Light show page." }),
+      h("h3", { class: "wizard-try-title", text: "To try" }),
       h("ul", { class: "wizard-try" }, wizardTry(devs.length > 0).map(([where, title, why]) => h("li", {},
         h("button", { class: "link-btn", type: "button", text: title,
           onclick: async () => { await finishWizard(); showNew(where); } }),
         h("span", { class: "hint", text: " " + why })))),
-      h("p", { class: "hint", style: "margin-top:10px; font-size:12px", text: "Presets are on Home. Click any light to give it a color or an effect. You can open this tour again from Setup, under App." }));
+      h("p", { class: "hint", text: "Open this tour again from Setup, under App." }));
   }
 }
 

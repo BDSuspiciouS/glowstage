@@ -10,6 +10,10 @@
 - Find a setting: a search field at the top of Setup lists the settings that match what you type and takes you straight to the one you pick.
 - Each light in Setup → Lights is one row: its name, what it is, *Find*, and a *More* menu with Rename, Balance, Leave alone, Hide and Forget. A light that needs you (not paired yet) keeps its button on the row.
 - Home, Presets, the Light show and Color & effects say less too: a line per control, the rest under *How it works*. Light names on Home wrap to a second line instead of being cut off.
+- The dialogs and the welcome tour say less as well: the keys, Check my setup, Report a problem, Balance, the timers and the others keep a line or two, and the rest is under *How it works*.
+- Find a preset: with more than 8 presets, the Presets page has a field that shows only the presets whose name matches (words in any order); Enter turns on the only match.
+- A shorter tray menu: Open, what runs now (with its Stop), All lights on and off, Presets, the light show, Brightness, Undo and Quit; the rest is under *More*.
+- The phone remote has tabs at the bottom: Home (brightness, presets, colors), Lights and More. Whatever runs (a timer, a countdown, busy, the light show, the sleep timer) shows on every tab with its Stop, and a link can open a tab (`#lights`).
 
 **Glowstage Service and your PC's lights**
 - Before you sign in: when the PC starts, Glowstage Service puts the PC's lights back in the colors they had when it went down (with *Switch all lights on when Windows starts* on), before anybody has signed in. Glowstage takes over when you do.

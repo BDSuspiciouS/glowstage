@@ -567,8 +567,14 @@ class RealManager(unittest.TestCase):
         tray.app = SimpleNamespace(manager=self.m, config=self.config, show_window=lambda: None)
         return tray
 
-    def test_the_tray_menu_starts_one(self):
+    def with_more(self):
+        """The top level of the tray menu, then what is under More."""
         items = list(self.tray()._items())
+        more = next(i for i in items if str(i.text) == "More")
+        return items + list(more.submenu.items)
+
+    def test_the_tray_menu_starts_one(self):
+        items = self.with_more()
         texts = [str(i.text) for i in items]
         self.assertIn("Countdown", texts)
         self.assertNotIn("Done", texts)
@@ -582,7 +588,7 @@ class RealManager(unittest.TestCase):
     def test_the_tray_menu_stops_one_and_says_done_while_one_rings(self):
         self.m.countdown.start(1, "Tea & toast")
         self.m.countdown.start(20, "Laundry")
-        menu = next(i for i in self.tray()._items() if str(i.text) == "Countdown")
+        menu = next(i for i in self.with_more() if str(i.text) == "Countdown")
         texts = [str(i.text) for i in menu.submenu.items if str(i.text)]
         self.assertTrue(any(t.startswith("Stop Tea && toast (until ") for t in texts), texts)
         self.clock.advance(60)
@@ -596,7 +602,7 @@ class RealManager(unittest.TestCase):
         self.assertNotIn("Done", [str(i.text) for i in self.tray()._items()])
 
     def test_the_tray_start_entries_are_greyed_out_when_three_run(self):
-        menu = next(i for i in self.tray()._items() if str(i.text) == "Countdown")
+        menu = next(i for i in self.with_more() if str(i.text) == "Countdown")
         for _ in range(3):
             self.m.countdown.start(5)
         self.assertFalse(any(i.enabled for i in list(menu.submenu.items)[:4]))
