@@ -180,8 +180,17 @@ class RainWatch:
         light = clean_light(self.settings.get("rain_watch_light"))
         return light if light in self.m.devices else ""
 
+    def key_option(self) -> bool:
+        """Does it show on a key of a keyboard (signalkeys.py)? With its switch on that counts as using it, with or without a light."""
+        keys = getattr(self.m, "signalkeys", None)
+        return bool(keys is not None and keys.uses("rain"))
+
     def wanted(self) -> bool:
-        return self.enabled() and bool(self.light_id())
+        return self.enabled() and (bool(self.light_id()) or self.key_option())
+
+    def key_signal(self) -> bool:
+        """Is rain on the way (or here) now, for a key to show?"""
+        return self.wanted() and self.state in ("soon", "now")
 
     def color(self) -> RGB:
         return signals.rgb("rain", self.m)
@@ -320,8 +329,18 @@ class RainWatch:
         self._give_back()
         self.state, self._said, self._yielded, self._told, self._around = "off", False, False, [], ""
         self._data, self._for, self._next, self._fails = None, None, 0.0, 0     # (nothing is kept while it is off)
+        self._key_refresh()
+
+    def _key_refresh(self) -> None:
+        keys = getattr(self.m, "signalkeys", None)
+        if keys is not None:
+            keys.refresh()          # (the key that shows it: signalkeys.py)
 
     def _settle(self) -> None:
+        self._settle_light()
+        self._key_refresh()
+
+    def _settle_light(self) -> None:
         """Make the light match what is known: the blue while rain is on the way, its own look otherwise."""
         if self._yielded and self._yielded_on != self.light_id():
             self._yielded = False                   # (another light was chosen: that one hasn't been changed by you)

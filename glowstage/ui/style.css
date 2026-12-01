@@ -427,6 +427,7 @@ body.cb .note-ringing { border-left-width: 9px; }
 .sched-lights { flex: 0 1 auto; min-width: 0; max-width: 100%; }      /* (which lights, next to what happens: it wraps to its own line when the window is narrow) */
 .sched-over, .sched-then { flex: 0 1 auto; min-width: 0; max-width: min(100%, 15em); }      /* (next to what happens, and on its own line when the window is narrow, like which lights) */
 .sched-kind { flex: 0 0 auto; }
+.sched-leeway { flex: 0 1 auto; min-width: 0; max-width: 100%; }      /* (next to the days or the date, and on its own line when the window is narrow) */
 .sched-date { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
 .sched-date .sched-year { width: 5.5em; }
 .sched-year-label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }

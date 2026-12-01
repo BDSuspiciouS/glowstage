@@ -942,11 +942,11 @@ class Remote:
                     minutes = busy_minutes(args[0])
             except ValueError as e:
                 return fail(400, str(e))
-            if not m.busy.light_id():
+            if not m.busy.wanted():
                 return fail(409, "Choose a light for busy first (Setup, Automatic)")
             m.busy.busy(minutes)
         elif action == "free" and not args:
-            if not m.busy.light_id():
+            if not m.busy.wanted():
                 return fail(409, "Choose a light for busy first (Setup, Automatic)")
             m.busy.free()
         elif action == "soundalerts" and len(args) == 1 and args[0] in ("on", "off"):

@@ -129,7 +129,7 @@ def tray_lines(m, ids=None) -> list[str]:
     if m.sleep.active:
         out.append(f"Sleep timer: lights off at {_clock(m.sleep.until)}")
     busy = getattr(m, "busy", None)
-    if busy is not None and busy.light_id() and busy.state()[0] == "busy":
+    if busy is not None and busy.wanted() and busy.state()[0] == "busy":
         out.append(busy.line())
     alerts = getattr(m, "soundalerts", None)
     if alerts is not None and alerts.enabled():
@@ -380,12 +380,12 @@ class Tray:
         """"I'm busy", for half an hour, for an hour, and "I'm free": the one light you chose for it (busy.py). Without a
         light the entries are greyed out, and the last one says where to choose it."""
         busy = self.app.manager.busy
-        has = lambda item: bool(busy.light_id())
+        has = lambda item: busy.wanted()
         yield self._item("I'm busy", self._busy_action(None), enabled=has)
         yield self._item("Busy for 30 minutes", self._busy_action(30), enabled=has)
         yield self._item("Busy for an hour", self._busy_action(60), enabled=has)
         yield self._item("I'm free", lambda: self._say_free(), enabled=has)
-        if not busy.light_id():
+        if not busy.wanted():
             yield Menu.SEPARATOR
             yield self._item("Choose a light in Setup, Automatic", lambda: self.app.show_window())
 

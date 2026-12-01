@@ -146,8 +146,17 @@ class NetWatch:
         light = clean_light(self.settings.get("net_watch_light"))
         return light if light in self.m.devices else ""
 
+    def key_option(self) -> bool:
+        """Does it show on a key of a keyboard (signalkeys.py)? With its switch on that counts as using it, with or without a light."""
+        keys = getattr(self.m, "signalkeys", None)
+        return bool(keys is not None and keys.uses("net"))
+
     def wanted(self) -> bool:
-        return self.enabled() and bool(self.light_id())
+        return self.enabled() and (bool(self.light_id()) or self.key_option())
+
+    def key_signal(self) -> bool:
+        """Is the internet down long enough to show on a key now? (The light's own yielding doesn't matter here.)"""
+        return self.wanted() and self._due(self._clock())
 
     def color(self) -> RGB:
         return signals.rgb("offline", self.m)      # (dim orange-red, or orange with "Color-blind friendly signals")
@@ -236,15 +245,26 @@ class NetWatch:
             log.info("Can't tell whether the internet is up on this PC (%s)", error)
         self.state, self._since, self._said, self._yielded, self._told = "unknown", None, False, False, []
         self._give_back()
+        self._key_refresh()
 
     def _reset(self) -> None:
         self._give_back()
         self.state, self._since, self._said, self._yielded, self._told = "off", None, False, False, []
+        self._key_refresh()
 
     def _due(self, now: float) -> bool:
         return self.state == "down" and self._since is not None and now - self._since >= DOWN_AFTER
 
+    def _key_refresh(self) -> None:
+        keys = getattr(self.m, "signalkeys", None)
+        if keys is not None:
+            keys.refresh()          # (the key that shows it: signalkeys.py)
+
     def _settle(self, now: float) -> None:
+        self._settle_light(now)
+        self._key_refresh()
+
+    def _settle_light(self, now: float) -> None:
         """Make the light match what is known: the warning when the internet has been down long enough,
         its own look otherwise."""
         if self._yielded and self._yielded_on != self.light_id():

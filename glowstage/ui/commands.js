@@ -456,6 +456,8 @@ const Commands = (() => {
       words: "mic mute muted microphone key keyboard light red call meeting teams zoom discord indicator" },
     { name: "Mute the microphone with a key", where: "Setup · App", go: "change-keys",
       words: "mic mute microphone hotkey shortcut key keyboard push to talk toggle" },
+    { name: "Show busy, internet down, rain and low battery on keys of my keyboard", where: "Setup · App", go: "signal-keys",
+      words: "signal signals busy internet offline rain battery low key keys keyboard indicator pause insert home page up print screen" },
     { name: "Show Caps Lock and Num Lock on my keyboard", where: "Setup · App", go: "lock-keys",
       words: "caps lock num lock scroll lock keyboard key indicator led" },
     { name: "Change keys", where: "Setup · App", go: "change-keys",

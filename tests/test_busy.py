@@ -439,6 +439,48 @@ class TheLight(Rig):
         self.assertEqual(self.last().color, OWN)
         self.assertEqual(self.notes(), ["Busy"])                    # (nobody needs "no longer busy" when the app ends)
 
+    def test_the_app_stopping_while_windows_shuts_down_lights_nothing(self):
+        # (the PC's lights were switched off for the shutdown: their own look sent back now would light them again)
+        self.b.busy()
+        self.sent.clear()
+        self.m.lights_off_for_shutdown = True
+        self.b.stop()
+        self.assertIsNone(self.b.painted)
+        self.assertEqual(self.sent, [])
+
+    def test_the_words_never_fail_when_the_time_ends_between_two_looks_at_it(self):
+        # (the tray asks for the words without our lock, while the watcher may end the time: it must read it once)
+        class Flipping(Busy):
+            reads = 0
+
+            @property
+            def _until(self):
+                self.reads += 1
+                return (1.0, WALL) if self.reads == 1 else None
+
+            @_until.setter
+            def _until(self, value):
+                pass
+
+        flip = Flipping(self.m, in_call=lambda: False, clock=lambda: self.now, wall=lambda: self.wall, threaded=False)
+        flip.said = "busy"
+        self.assertEqual(flip.line(), f"Busy until {at(WALL)}")
+        flip.stop()
+
+    def test_a_free_said_just_as_a_call_begins_holds_only_until_that_call_is_over(self):
+        self.settings(busy_call=True)
+        self.b.busy()
+        self.call = True                                            # (a call began since the last look: nobody asked yet)
+        self.assertFalse(self.b.on_call)
+        self.b.free()
+        self.assertEqual(self.b.state(), ("free", "you"))
+        self.call = False
+        self.tick(4)
+        self.assertEqual(self.b.state(), ("", ""))                  # (that call is over: nothing said any more)
+        self.call = True
+        self.tick(4)
+        self.assertEqual(self.b.state(), ("busy", "call"))          # (and the next call is busy again)
+
     def test_nothing_is_kept_for_a_restart(self):
         self.b.busy(30)
         self.assertNotIn("busy", self.config.data)

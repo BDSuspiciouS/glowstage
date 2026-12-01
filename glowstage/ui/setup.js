@@ -56,6 +56,7 @@ const SIG_PARTS = {
   attention: ["lights", "glowLight", "failed", "groups"],
   lockKeys: ["which", "keyboards"],
   micMute: ["keys", "keyboards"],
+  signalKeys: ["keys", "signals", "keyboards"],
   netWatch: ["on", "light", "text"],
   rainWatch: ["on", "light", "text"],
   busy: ["on", "light", "text", "call", "free"],
@@ -74,7 +75,7 @@ function settingsSignature() {
   return JSON.stringify([d.devices.map(x => [x.id, x.name, x.online, x.error, x.paired, x.hidden, x.zones, x.label, x.balance]), d.locked,
     d.hubs, d.openrgb, d.razer, d.steelseries, genre, d.settings,
     Object.keys(SIG_KEYS).filter(k => k !== "obs" && k !== "mqtt").map(k => sigPick(g[k], SIG_KEYS[k])),
-    sigPick(d.obs, SIG_KEYS.obs), sigPick(d.mqtt, SIG_KEYS.mqtt), (d.drivers || []).length, d.stage, d.schedules,
+    sigPick(d.obs, SIG_KEYS.obs), sigPick(d.mqtt, SIG_KEYS.mqtt), (d.drivers || []).length, d.stage, d.schedules, d.scheduleToday,
     (d.presets || []).map(p => p.name), d.hotkeysTaken, d.hotkeyKeys, d.remote, d.appLooks, d.groups, d.soundAlerts, d.clap, d.newYear,
     d.autoPaused, Object.keys(SIG_PARTS).map(k => sigPick(d[k], SIG_PARTS[k])), (d.about || {}).commandLine]);
 }
@@ -1448,6 +1449,14 @@ function scheduleSection() {
     const end = (+s.time.slice(0, 2) * 60 + +s.time.slice(3, 5) + s.over) % 1440;
     return `Starts changing at ${s.time}, and the lights show the preset at ${pad(Math.floor(end / 60))}:${pad(end % 60)}.`;
   };
+  // A leeway: the entry runs up to that many minutes after its time, a minute picked for each day (manager.schedule_shift: the
+  // same all day and after a restart). The server says today's time ("Today at 23:12"); only the choices are here. None is the default.
+  const leewayChoices = [[0, "Exactly"], [5, "Up to 5 min later"], [15, "Up to 15 min later"], [30, "Up to 30 min later"], [60, "Up to 60 min later"]];
+  const leewayStatus = (s, i) => {
+    if (!s.leeway) return "";
+    const today = (S.data.scheduleToday || [])[i] || "";
+    return (today ? `${today}. ` : "") + `The time changes a little each day: up to ${s.leeway} minutes after the time above.`;
+  };
   const sunNow = S.data.sun || {};
   const isSun =s => s.time === "sunrise" || s.time === "sunset";
   // Today's time for a sun schedule, with its offset, kept within the day; "" when the sun doesn't rise or set today.
@@ -1589,11 +1598,15 @@ function scheduleSection() {
       save();
     } }, [["days", "Days"], ["date", "Date"]].map(([v, t]) => h("option", { value: v, text: t, selected: v === (hasDate(s) ? "date" : "days") }))),
     hasDate(s) ? dateControls(s) : dayChips(s),
+    h("select", { class: "sched-leeway", "aria-label": "How exact the time is",
+      onchange: e => { if (+e.target.value) s.leeway = +e.target.value; else delete s.leeway; save(); } },
+      leewayChoices.map(([v, t]) => h("option", { value: String(v), text: t, selected: v === (s.leeway || 0) }))),
     canSkip(s) ? (skipWhen(s)
       ? h("button", { class: "btn btn-sm sched-skip", type: "button", text: "Undo skip", "aria-label": `Undo skip of ${s.time}`,
           onclick: () => skipCall(i, s, "unskip_schedule") })
       : h("button", { class: "btn btn-sm sched-skip", type: "button", text: "Skip the next one", "aria-label": `Skip the next ${s.time}`,
           onclick: () => skipNext(i, s) })) : null),
+    leewayStatus(s, i) ? h("p", { class: "muted sched-status sched-leeway-status", text: leewayStatus(s, i) }) : null,
     skipWhen(s) ? h("p", { class: "muted sched-status", text: `Skips ${skipWhen(s)}` }) : null,
     dateStatus(s) ? h("p", { class: "muted sched-status", text: dateStatus(s) }) : null,
     fadeStatus(s) ? h("p", { class: "muted sched-status", text: fadeStatus(s) }) : null,
@@ -2132,6 +2145,34 @@ function micMuteRows() {
   return out;
 }
 
+/* "Show signals on keys of my keyboard": busy, internet down, rain on the way and a low battery, one key each, in the
+   colors those signals have on a light (signalkeys.py). A key is one of a short list that nothing else lights, or none. */
+function signalKeysRows() {
+  const s = S.data.settings, sk = S.data.signalKeys || {}, boards = sk.keyboards || [];
+  const save = async (key, value) => {
+    const r = await callRaw("set_setting", key, value);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const out = [h("label", { class: "toggle-row", "data-find": "signal-keys" }, h("span", { text: "Show my signals on keys of my keyboard" }),
+    h("input", { type: "checkbox", checked: !!s.signal_keys, onchange: e => save("signal_keys", e.target.checked) }))];
+  if (!s.signal_keys) return out;
+  const keys = [["", "No key"], ...(sk.keys || []).map(k => [k.id, k.label])];
+  for (const sig of sk.signals || []) {
+    const now = s[sig.setting] === undefined ? sig.key : s[sig.setting];
+    out.push(h("label", { class: "toggle-row" }, h("span", { text: `${sig.label}:` }),
+      h("select", { "aria-label": `Key for ${sig.label.toLowerCase()}`, onchange: e => save(sig.setting, e.target.value) },
+        keys.map(([v, t]) => h("option", { value: v, text: t, selected: v === (now || "") })))));
+  }
+  out.push(h("p", { class: "hint", text: (boards.length
+    ? `Works on ${boards.map(b => b.name).join(", ")}. `
+    : "None of your lights is a keyboard Glowstage knows the keys of yet. It works on the MCHOSE GX87, on Razer keyboards through Synapse and on OpenRGB keyboards that name their keys. ")
+    + `Each key shows its signal steadily, in the same ${s.colorblind_signals ? "orange and blue" : "red and green"} as a light does, on top of any look. `
+    + "The signal still has to be switched on where you set it up (Setup → Automatic): the internet, rain and battery ones need no light for this, busy needs a light or a key." }));
+  return out;
+}
+
 /* "Show the volume on my keyboard": the number keys 1 to 0 fill up like a bar for a moment when the
    PC's volume changes, and turn red while the sound is muted (volume.py). Glowstage only reads it. */
 const VOLUME_COLORS = [["", "White"], ["#ffb400", "Amber"], ["#00ff64", "Green"], ["#2d9cff", "Blue"], ["#b45aff", "Purple"]];
@@ -2289,6 +2330,7 @@ function appSection() {
     h("p", { class: "hint", text: "Signals that tell red from green use orange and blue instead." }),
     ...lockKeysRows(),
     ...micMuteRows(),
+    ...signalKeysRows(),
     ...volumeRows(),
     ...timerKeysRows(),
     ...gameKeysRows(),

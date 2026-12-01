@@ -1011,6 +1011,57 @@ class TheWindow(unittest.TestCase):
             self.assertNotIn(word, (SRC / "battery.py").read_text(encoding="utf-8"))
 
 
+class BalanceWindowOnBattery(Rig):
+    """The white (or the test colors) the Balance window shows on a PC light is what you are matching by eye: a ceiling
+    would hide it, as with Find a light and as the dim for being idle already leaves it alone."""
+
+    def test_the_white_keeps_its_brightness_and_the_ceiling_comes_back_after_it(self):
+        self.go(on_battery())
+        self.assertEqual(self.keys.cap, 30)
+        self.b._wake.clear()
+        self.m.show_white("keys", True)
+        self.assertTrue(self.b._wake.is_set())              # (the thread that looks is woken at once: it doesn't wait for its next look)
+        self.b.check()
+        self.settle()
+        self.assertIsNone(self.keys.cap)
+        self.assertEqual(self.fan.cap, 30)                  # (the other lights keep theirs)
+        self.assertEqual(self.keys.shown[-1][1:], (60, "#ffffff"))      # (the white at the light's own brightness)
+        self.b._wake.clear()
+        self.m.show_white("keys", False)
+        self.assertTrue(self.b._wake.is_set())
+        self.b.check()
+        self.settle()
+        self.assertEqual(self.keys.cap, 30)
+
+    def test_the_test_colors_keep_their_brightness_too(self):
+        self.go(on_battery())
+        self.b._wake.clear()
+        self.m.color_test("keys", True)
+        try:
+            for _ in range(300):
+                if "keys" in self.m._white:
+                    break
+                threading.Event().wait(0.01)
+            self.assertIn("keys", self.m._white)
+            self.assertTrue(self.b._wake.is_set())
+            self.b.check()
+            self.assertIsNone(self.keys.cap)
+        finally:
+            self.b._wake.clear()
+            self.m.color_test("keys", False)
+        self.assertNotIn("keys", self.m._white)
+        self.assertTrue(self.b._wake.is_set())
+        self.b.check()
+        self.assertEqual(self.keys.cap, 30)
+
+    def test_a_light_that_shows_nothing_of_the_kind_keeps_its_ceiling(self):
+        self.go(on_battery())
+        self.m.show_white("fan", True)
+        self.b.check()
+        self.assertEqual(self.keys.cap, 30)
+        self.m.show_white("fan", False)
+
+
 class FindALightOnBattery(Rig):
     """Find a light flashes a PC light white: its ceiling (or being off) must not hide that flash."""
 
@@ -1049,6 +1100,28 @@ class ShuttingDown(Rig):
         self.settle()
         self.assertEqual({d.id: len(d.shown) for d in (self.keys, self.fan)}, seen)
         self.assertIsNone(self.b.applied)
+
+    def test_the_parts_that_hold_a_light_give_it_back_to_nobody_while_windows_shuts_down(self):
+        # (the muted microphone, busy, no internet, rain and a pulse each send "its own state again" as they stop: after the
+        # shutdown switched the PC's lights off, that would light them again while the PC closes)
+        self.m.micmute.painted = "keys"
+        self.m.lights_off_now(pc=True, room=False)
+        self.settle()
+        self.assertEqual(self.keys.shown[-1], ("off",))
+        seen = {d.id: len(d.shown) for d in (self.keys, self.fan)}
+        self.m.stop()
+        self.settle()
+        self.assertEqual({d.id: len(d.shown) for d in (self.keys, self.fan)}, seen)
+        self.assertEqual(self.keys.shown[-1], ("off",))
+
+    def test_a_worker_that_was_stopped_takes_nothing_more(self):
+        self.go(on_battery())
+        worker = self.m.workers["keys"]
+        worker.stop()
+        before = len(self.keys.shown)
+        worker.submit(self.m.states["keys"], instant=True)
+        self.settle()
+        self.assertEqual(len(self.keys.shown), before)
 
     def test_a_shutdown_that_was_called_off_lets_the_lights_come_back_as_before(self):
         self.go(on_battery())

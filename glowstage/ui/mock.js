@@ -87,6 +87,8 @@
       { time: "07:00", days: [0, 1, 2, 3, 4], action: "wake:30", then: "Focus", enabled: true },
       { time: "09:00", days: [5, 6], action: "wake:15", then: "Old sunrise", enabled: true },
       { time: "01:00", days: [0, 1, 2, 3, 6], action: "off", enabled: true },
+      // a leeway: up to 5, 15, 30 or 60 minutes later, a minute picked each day (the server says today's time, scheduleToday below)
+      { time: "22:00", days: [0, 1, 2, 3, 4, 5, 6], action: "on", lights: "room", leeway: 15, enabled: true },
       // a fade off (the sleep timer, started by a schedule) and on or off for some lights: "pc", "room" or "group:<name>" (shows "(group removed)" without ?groups)
       { time: "23:30", days: [0, 1, 2, 3, 4, 5, 6], action: "sleep:30", enabled: true },
       { time: "23:45", days: [4, 5], action: "off", lights: "room", enabled: true },
@@ -95,6 +97,7 @@
       { time: "08:00", days: [0, 1, 2, 3, 4, 5, 6], date: "03-14", action: "preset:Focus", enabled: true },
       { time: "sunset", offset: 0, days: [0, 1, 2, 3, 4, 5, 6], date: mockDay(10), action: "preset:Late night", enabled: true },
       { time: "20:00", days: [0, 1, 2, 3, 4, 5, 6], date: mockDay(-20), ran: mockDay(-20), action: "on", enabled: true }],
+    get scheduleToday() { return this.schedules.map(s => s.leeway && /^\d\d:\d\d$/.test(s.time) ? "Today at " + s.time.slice(0, 3) + String(7 % (s.leeway + 1) + 5).padStart(2, "0") : ""); },      // (the real app picks the minute with a hash)
     hotkeysTaken: [],
     update: /[?&]update\b/.test(location.search)
       ? { version: "0.9.13", url: "https://github.com/BDSuspiciouS/glowstage/releases/tag/v0.9.13" } : null,
@@ -265,6 +268,12 @@
     micMute: { key: /[?&]micmute/.test(location.search) ? "scroll" : "", light: "", call: false, color: "", muted: false, shown: false,   // (?nokeys: no keyboard it knows the keys of)
       keys: [{ id: "scroll", label: "Scroll Lock" }, { id: "pause", label: "Pause" }, { id: "esc", label: "Esc" }, { id: "caps", label: "Caps Lock" }, { id: "num", label: "Num Lock" }],
       keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard", keys: ["Scroll Lock", "Pause", "Esc", "Caps Lock"] }] },
+    signalKeys: { on: /[?&]signalkeys/.test(location.search),
+      keys: [{ id: "pause", label: "Pause" }, { id: "insert", label: "Insert" }, { id: "home", label: "Home" }, { id: "pageup", label: "Page Up" },
+        { id: "pagedown", label: "Page Down" }, { id: "delete", label: "Delete" }, { id: "end", label: "End" }, { id: "printscreen", label: "Print Screen" }, { id: "esc", label: "Esc" }],
+      signals: [{ id: "busy", label: "Busy", setting: "signal_keys_busy", key: "insert" }, { id: "net", label: "Internet down", setting: "signal_keys_net", key: "home" },
+        { id: "rain", label: "Rain on the way", setting: "signal_keys_rain", key: "pageup" }, { id: "battery", label: "Battery low", setting: "signal_keys_battery", key: "pagedown" }],
+      showing: [], keyboards: /[?&]nokeys/.test(location.search) ? [] : [{ id: "qmk:gx87", name: "Keyboard", keys: ["Pause", "Insert", "Home", "Page Up", "Page Down", "Delete", "End", "Print Screen", "Esc"] }] },
     battery: { present: /[?&]battery\b/.test(location.search), onBattery: /[?&]battery\b/.test(location.search), percent: /[?&]battery=low/.test(location.search) ? 12 : 64,
       text: "", active: false, shown: false },    // (?battery: a laptop on battery; ?battery=low: and the battery is low; filled in by batteryMock below)
     netWatch: { on: /[?&]netwatch/.test(location.search), light: /[?&]netwatch/.test(location.search) ? "wled:1" : "", shown: false, state: "", text: "" },    // (filled in by netWatchMock below)
@@ -303,6 +312,7 @@
     settings: { recent_colors: ["#ff8800", "#2d9cff", "#ffb46b", "#9b59ff", "#00e0a0"], close_to_tray: true, start_minimized: false, restore_on_launch: true, autostart: false, show_strobe: true, glide: "smooth", white_leds: true, theme: (location.search.match(/[?&]theme=(light|system|dark)/) || [])[1] || "dark", ui_zoom: Number((location.search.match(/[?&]zoom=(90|100|115|130|150)\b/) || [])[1]) || 100, show_colors: /[?&]mycolors/.test(location.search) ? ["#ff3ca0", "#00d9ff", "#ffd000"] : [], show_colors_source: /[?&]albumshow/.test(location.search) ? "album" : /[?&]mycolors/.test(location.search) ? "mine" : "music", soft_flashes: /[?&]soft/.test(location.search), colorblind_signals: /[?&]colorblind/.test(location.search), newyear_countdown: /[?&]newyear/.test(location.search), auto_show: /[?&]auto=music/.test(location.search), show_input: appAsked ? `app:${appAsked}` : micAsked === "usb" ? "mic-usb" : micAsked, auto_game: "preset:Gaming", auto_video: "", auto_call: /[?&]auto=call/.test(location.search) ? "preset:Gaming" : "", auto_live: /[?&](auto=live|obs)/.test(location.search) ? "preset:Focus" : "",
       obs_scenes: /[?&]obs/.test(location.search) ? { "Starting soon": "preset:Chill", "Gameplay": "preset:Gaming", "Old scene": "preset:Cozy" } : {},
       lock_keys: /[?&]lockkeys/.test(location.search), lock_keys_which: ["caps", "num", "scroll"], lock_keys_color: "",
+      signal_keys: /[?&]signalkeys/.test(location.search), signal_keys_busy: "insert", signal_keys_net: "home", signal_keys_rain: "pageup", signal_keys_battery: "pagedown",
       mic_mute_key: /[?&]micmute/.test(location.search) ? "scroll" : "", mic_mute_light: "", mic_mute_call: false, mic_mute_color: "",
       battery_ease: /[?&]battery\b/.test(location.search), battery_level: 30, battery_pause: true,
       battery_low: /[?&]battery=low/.test(location.search) ? 15 : 0, battery_low_light: "",
@@ -863,9 +873,14 @@
     set_weather_place: p => { data.settings.weather_place = { name: p.name, lat: p.lat, lon: p.lon };
       Object.assign(data.weather, { place: p.name, chosen: true }); data.revision++; return ok(data.weather); },
     set_setting: (k, v) => {
+      if (/^signal_keys_/.test(k) && v) {     // (the real call refuses a key another signal has)
+        const other = Object.keys(data.settings).find(o => o !== k && /^signal_keys_/.test(o) && data.settings[o] === v);
+        if (other) return Promise.resolve({ ok: false, error: "That key already shows another signal: choose another key or No key there first" });
+      }
       data.settings[k] = k === "idle_dim" || k === "idle_dim_level" || k === "battery_level" || k === "battery_low" ? Number(v) : v;   // (the lists give texts; the real call saves numbers)
       if (k === "auto_update" && v && data.update && !data.updating.ready)   // the quiet download
         setTimeout(() => { data.updating.ready = data.update.version; data.revision++; }, 1500);
+      if (k.startsWith("signal_keys")) data.signalKeys.on = !!data.settings.signal_keys;
       if (k.startsWith("lock_keys")) Object.assign(data.lockKeys, { on: !!data.settings.lock_keys, which: data.settings.lock_keys_which, color: data.settings.lock_keys_color });
       if (k === "timer_keys") data.timerKeys.on = !!v;
       if (k === "hotkey_keys_glow") data.hotkeyGlow.on = !!v;

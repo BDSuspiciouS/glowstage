@@ -521,8 +521,9 @@ class Calls(Base):
         self.assertTrue(answer["ok"], answer)
         self.assertEqual(answer["result"]["names"], ["Relax (Living room) 2"])
         self.assertEqual(json.dumps(self.preset("Relax (Living room)"), sort_keys=True), mine)
-        again = self.api.import_hue_scenes([self.row(shown, "Relax", "Living room")["id"]])
-        self.assertEqual(again["result"]["names"], ["Relax (Living room) 3"])
+        again = self.api.import_hue_scenes([self.row(shown, "Relax", "Living room")["id"]])     # (a second click on that list)
+        self.assertFalse(again["ok"])
+        self.assertNotIn("Relax (Living room) 3", [p["name"] for p in self.m.config["presets"]])
         self.assertEqual(len({p["name"] for p in self.m.config["presets"]}), len(self.m.config["presets"]))
 
     def test_the_new_presets_come_last_and_the_active_one_stays(self):
@@ -587,6 +588,17 @@ class Calls(Base):
         _, shown = self.listed()
         good = self.row(shown, "Red lamp")["id"]
         self.assertEqual(self.api.import_hue_scenes([good, good, good])["result"]["names"], ["Red lamp"])
+
+    def test_a_second_click_on_the_same_list_makes_nothing_twice(self):
+        _, shown = self.listed()
+        good = self.row(shown, "Red lamp")["id"]
+        self.assertEqual(self.api.import_hue_scenes([good])["result"]["names"], ["Red lamp"])
+        again = self.api.import_hue_scenes([good])
+        self.assertFalse(again["ok"])
+        self.assertIn("imported already", again["error"])
+        self.assertNotIn("Red lamp 2", [p["name"] for p in self.m.preset_previews()])
+        _, shown = self.listed()                                   # (a fresh list may import it once more, as "Red lamp 2")
+        self.assertEqual(self.api.import_hue_scenes([self.row(shown, "Red lamp")["id"]])["result"]["names"], ["Red lamp 2"])
 
     def test_before_a_list_there_is_nothing_to_import(self):
         self.connected()

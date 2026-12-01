@@ -176,7 +176,27 @@ _LMS = np.array([[0.4122214708, 0.5363325363, 0.0514459929],
 _LAB = np.array([[0.2104542553, 0.7936177850, -0.0040720468],
                  [1.9779984951, -2.4285922050, 0.4505937099],
                  [0.0259040371, 0.7827717662, -0.8086757660]])
-_LMS_INV, _LAB_INV = np.linalg.inv(_LMS), np.linalg.inv(_LAB)
+
+
+def _inverse3(m: np.ndarray) -> np.ndarray:
+    """The inverse of a 3x3 matrix, worked out by hand. np.linalg.inv would wake numpy's math library
+    (OpenBLAS) at import, which sets aside ~30 MB for good, long before any look needs it."""
+    a, b, c = m[0]
+    d, e, f = m[1]
+    g, h, i = m[2]
+    cofactors = np.array([[e * i - f * h, c * h - b * i, b * f - c * e],
+                          [f * g - d * i, a * i - c * g, c * d - a * f],
+                          [d * h - e * g, b * g - a * h, a * e - b * d]])
+    return cofactors / (a * cofactors[0, 0] + b * cofactors[1, 0] + c * cofactors[2, 0])
+
+
+_LMS_INV, _LAB_INV = _inverse3(_LMS), _inverse3(_LAB)
+
+
+def _matmul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """a @ b for two small matrices. The `@` of two matrices goes through OpenBLAS, which on its first
+    use sets aside ~30 MB for good; a few colors a frame don't need it."""
+    return np.einsum("ij,jk->ik", a, b)
 GREY = 0.02     # colorfulness below which a color (white, grey, black) has no hue of its own
 
 
@@ -203,7 +223,7 @@ def blend(a: RGB, b: RGB, u) -> np.ndarray:
     dh = (hb - ha + math.pi) % (2 * math.pi) - math.pi
     lum, chroma, hue = la + (lb - la) * u, ca + (cb - ca) * u, ha + dh * u
     lab = np.stack([lum, chroma * np.cos(hue), chroma * np.sin(hue)], axis=1)
-    lin = np.clip((lab @ _LAB_INV.T) ** 3 @ _LMS_INV.T, 0.0, 1.0)
+    lin = np.clip(_matmul(_matmul(lab, _LAB_INV.T) ** 3, _LMS_INV.T), 0.0, 1.0)
     return np.rint(np.where(lin <= 0.0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - 0.055) * 255)
 
 
@@ -2573,7 +2593,7 @@ class Matrix(Effect):
         shape = np.where(d < 0, tip, behind) * strength[None, :]
         tints = np.array([code[int(c) % len(code)] for c in k + seed + cycle.astype(np.int64)])        # (the color of each stream's pass)
         hot = tints + (MATRIX_HEAD - tints) * 0.75
-        add = shape @ tints + ((tip * strength[None, :]) ** 2) @ (hot - tints)       # (the head glows whiter than its tail)
+        add = _matmul(shape, tints) + _matmul((tip * strength[None, :]) ** 2, hot - tints)       # (the head glows whiter than its tail)
         return _rgb(bg + np.minimum(add, 255.0))
 
 
@@ -2710,7 +2730,7 @@ class DiscoBall(Effect):
         else:
             tints = np.tile(DISCO_SPOT, (count, 1))
             bg = DISCO_BG * wash[:, None]
-        return _rgb(bg + np.minimum(shape @ tints, 255.0))
+        return _rgb(bg + np.minimum(_matmul(shape, tints), 255.0))
 
 
 class MyKeyboard(Effect):

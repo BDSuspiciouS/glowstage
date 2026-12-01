@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import datetime
+import hashlib
 import logging
 import re
 import threading
@@ -21,6 +22,7 @@ from .battery import BatteryEase
 from .idledim import IdleDim
 from .drops import DropLog
 from .lockkeys import LockKeys
+from .signalkeys import SignalKeys
 from .micmute import MicMute
 from .busy import Busy
 from .netwatch import NetWatch
@@ -142,6 +144,8 @@ class DeviceWorker:
 
     def submit(self, state: LightState, instant: bool = False) -> None:
         with self._cv:
+            if self._stopped:
+                return                      # (the light is gone, or Windows is shutting down: nothing is sent to it any more)
             now = time.monotonic()
             self._instant = instant or now - self._last_submit < self.QUICK
             self._last_submit = now
@@ -216,6 +220,9 @@ def solid(state: LightState, cap: int | None = None, plain: bool = False) -> RGB
     return scale(hex_to_rgb(state.color), brightness / 100)
 
 
+_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
 class DeviceManager:
     def __init__(self, config: Config):
         self.config = config
@@ -252,6 +259,7 @@ class DeviceManager:
         self.discovery = Discovery(self._on_discovered)
         self.locks = LockKeys(self)        # Caps Lock and the like on per-key keyboards (lockkeys.py)
         self.micmute = MicMute(self)       # the muted microphone in a key or a light (micmute.py)
+        self.signalkeys = SignalKeys(self)   # busy, no internet, rain and a low battery on keys of a per-key keyboard (signalkeys.py)
         self.busy = Busy(self)             # one light that is red while you say you are busy, in front of the internet and rain lights (busy.py)
         self.netwatch = NetWatch(self)     # one light that is a dim warning color while the PC has no internet (netwatch.py)
         self.rainwatch = RainWatch(self)   # one light that is a soft blue while rain is on the way (rainwatch.py)
@@ -319,6 +327,12 @@ class DeviceManager:
 
     def stop(self) -> None:
         self._stop.set()
+        if self.lights_off_for_shutdown:
+            # Windows is shutting down and the lights were switched off for it. Every part below gives its light "its own state
+            # again" as it stops (the muted microphone, busy, no internet, rain, a pulse): sent now, that would light the PC's
+            # lights again while the PC closes. What's being applied now still finishes; nothing new is sent.
+            for worker in list(self.workers.values()):
+                getattr(worker, "stop", lambda: None)()
         self.locks.stop()
         self.micmute.stop()
         self.busy.stop()
@@ -363,6 +377,7 @@ class DeviceManager:
         self.engine.poke()      # (a flash that ended, a light you left alone: the engine sleeps while no light shows a look)
         self.locks.sync()
         self.micmute.sync()
+        self.signalkeys.sync()
         self.busy.sync()
         self.netwatch.sync()
         self.rainwatch.sync()
@@ -406,10 +421,18 @@ class DeviceManager:
         """The pixels to light on top of a look: the game keys while you play (gamekeys.py), over them the locks
         (lockkeys.py), the volume while it changes (volume.py), a running timer on the F-keys (timerkeys.py), over them the
         muted microphone (micmute.py), and on top the hotkey keys while you hold their modifiers (hotkeyglow.py). Later wins
-        on a key they share. None when there is nothing (nearly always)."""
-        parts = [p for p in (self.gamekeys.overlay(dev, level), self.locks.overlay(dev, level), self.volume.overlay(dev, level),
-                             self.timerkeys.overlay(dev, level), self.micmute.overlay(dev, level),
-                             self.hotkeyglow.overlay(dev, level)) if p]
+        on a key they share. The signals (busy, no internet, rain, a low battery: signalkeys.py) come in between: they win over
+        all of those, but not over the lock keys and the mute key. None when there is nothing (nearly always)."""
+        locks, mute = self.locks.overlay(dev, level), self.micmute.overlay(dev, level)
+        parts = [p for p in (self.gamekeys.overlay(dev, level), locks, self.volume.overlay(dev, level),
+                             self.timerkeys.overlay(dev, level), mute, self.hotkeyglow.overlay(dev, level)) if p]
+        sig = self.signalkeys.overlay(dev, level)
+        if sig:
+            out = {k: v for p in parts for k, v in p.items()}
+            for k, v in sig.items():
+                if k not in (locks or ()) and k not in (mute or ()):
+                    out[k] = v
+            return out
         if len(parts) > 1:
             return {k: v for p in parts for k, v in p.items()}
         return parts[0] if parts else None
@@ -1498,17 +1521,82 @@ class DeviceManager:
     # Where sunrise and sunset come from (tests swap it): day -> ("HH:MM", "HH:MM"), "" = none.
     sun_times = SUN.times
 
-    def schedule_minute(self, s: dict, day: datetime.datetime) -> int | None:
+    # How much later than its time an entry may run ("leeway", minutes; none = exactly, the default). Only later,
+    # never earlier: a sunset light isn't on before the sun is down and a wake-up is never ready before the
+    # time you set. The minute is picked once a day (schedule_shift), so lights don't switch at the exact same
+    # minute every evening.
+    LEEWAY_CHOICES = (5, 15, 30, 60)
+
+    @classmethod
+    def schedule_leeway(cls, s: dict) -> int:
+        """The leeway of an entry in minutes, 0 when it has none (or an unknown value, from a hand-edited file)."""
+        value = s.get("leeway", 0)
+        return value if isinstance(value, int) and not isinstance(value, bool) and value in cls.LEEWAY_CHOICES else 0
+
+    @classmethod
+    def schedule_shift(cls, s: dict, day: datetime.datetime) -> int:
+        """The minutes (0..leeway) an entry is later than its time on `day`. Worked out from the entry and the
+        day alone with a hash, not from random state: the same day gives the same minute, also after a restart,
+        and another day gives another. Changing the weekdays doesn't move today's minute; the time, the
+        action, the lights or the leeway do."""
+        leeway = cls.schedule_leeway(s)
+        if not leeway:
+            return 0
+        sun = s.get("time") in ("sunrise", "sunset")
+        seed = "|".join([str(s.get("time", "")), str(int(s.get("offset", 0)) if sun else 0), str(s.get("date") or ""),
+                         str(s.get("action", "")), str(s.get("lights", "all")), str(leeway), day.date().isoformat()])
+        return int.from_bytes(hashlib.sha256(seed.encode("utf-8")).digest()[:8], "big") % (leeway + 1)
+
+    def schedule_minute(self, s: dict, day: datetime.datetime, shifted: bool = True) -> int | None:
         """The minute of the day (0..1439) a schedule happens on `day`; None when it follows a
-        sun time that doesn't happen that day. Sun times with their offset stay within the day."""
+        sun time that doesn't happen that day. Sun times with their offset stay within the day. With a
+        leeway the minute is later by that day's shift (schedule_shift), at most 23:59: the entry still
+        happens on its own day. `shifted=False` is the minute you set."""
         kind = s.get("time", "")
         if kind in ("sunrise", "sunset"):
             at = self.sun_times(day)[0 if kind == "sunrise" else 1]
             if not at:
                 return None
-            minute = int(at[:2]) * 60 + int(at[3:5]) + int(s.get("offset", 0))
-            return min(1439, max(0, minute))
-        return int(kind[:2]) * 60 + int(kind[3:5])
+            minute = min(1439, max(0, int(at[:2]) * 60 + int(at[3:5]) + int(s.get("offset", 0))))
+        else:
+            minute = int(kind[:2]) * 60 + int(kind[3:5])
+        return min(1439, minute + self.schedule_shift(s, day)) if shifted else minute
+
+    def schedule_today_text(self, s: dict, now: datetime.datetime) -> str:
+        """For the window, an entry with a leeway: when it really happens next, "Today at 23:12", "Tomorrow at
+        23:07" or "Friday at 23:21" (a wake-up: "Today at 06:42, ready at 07:12"). "" without a leeway, or when
+        it has no day coming up."""
+        if not self.schedule_leeway(s):
+            return ""
+        date, wake = s.get("date"), wake_minutes(s)
+        days = s["days"] if isinstance(s.get("days"), list) else range(7)
+        for ahead in range(400 if date else 8):
+            day = now + datetime.timedelta(days=ahead)
+            if date:
+                if not schedule_dates.matches(str(date), day.date()):
+                    continue
+            elif day.weekday() not in days:
+                continue
+            minute = self.schedule_minute(s, day)
+            if minute is None:
+                continue
+            word = "Today" if ahead == 0 else "Tomorrow" if ahead == 1 else _WEEKDAYS[day.weekday()]
+            if wake:
+                start = max(0, minute - wake)
+                return f"{word} at {start // 60:02d}:{start % 60:02d}, ready at {minute // 60:02d}:{minute % 60:02d}"
+            return f"{word} at {minute // 60:02d}:{minute % 60:02d}"
+        return ""
+
+    def schedule_today_texts(self, now: datetime.datetime | None = None) -> list[str]:
+        """schedule_today_text for each entry in the list, in its order (what the window shows under each row)."""
+        now = now or datetime.datetime.now()
+        out = []
+        for s in self.config.data.get("schedules") or []:
+            try:
+                out.append(self.schedule_today_text(s, now))
+            except Exception:       # (one damaged entry: no text for it, the others still have theirs)
+                out.append("")
+        return out
 
     def set_schedules(self, items, now: datetime.datetime | None = None) -> None:
         clean = []
@@ -1537,8 +1625,15 @@ class DeviceManager:
             lights = self._schedule_lights_field(s.get("lights", "all")) if action in ("on", "off") else "all"
             over = self._schedule_over_field(s.get("over", 0), action)
             then = self._schedule_then_field(s.get("then", ""), action)
+            leeway = s.get("leeway", 0)
+            if leeway is None:
+                leeway = 0
+            if isinstance(leeway, bool) or not isinstance(leeway, int) or leeway not in (0, *self.LEEWAY_CHOICES):
+                raise ValueError("Choose exactly, or up to 5, 15, 30 or 60 minutes later")
             days = sorted({int(d) for d in s.get("days", range(7)) if 0 <= int(d) <= 6})
             item = {"time": t, "days": days, "action": action, "enabled": bool(s.get("enabled", True))}
+            if leeway:
+                item["leeway"] = leeway       # (exactly is the default: an entry for it keeps the old shape)
             if t in ("sunrise", "sunset"):
                 item["offset"] = offset
             if lights != "all":
@@ -1557,8 +1652,8 @@ class DeviceManager:
                     item["skip"] = skip       # (one in the past is dropped, and so is one for an entry whose time or days changed since)
             clean.append(item)
 
-        def when(s):    # in order of when they happen today; a sun time that doesn't happen today goes last
-            m = self.schedule_minute(s, today)
+        def when(s):    # in order of when they happen today (at the time you set, so the list doesn't reshuffle every day); a sun time that doesn't happen today goes last
+            m = self.schedule_minute(s, today, shifted=False)
             return (m is None, m or 0)
         self.config.data["schedules"] = sorted(clean, key=when)
         self.config.save_soon()
@@ -1582,11 +1677,11 @@ class DeviceManager:
 
     @staticmethod
     def _moment_key(s: dict) -> tuple:
-        """What decides when an entry happens: its time (with the sun offset), days or date, and how
-        early a wake-up starts. A skip belongs to this; the action or the lights can change under it."""
+        """What decides when an entry happens: its time (with the sun offset), days or date, how
+        early a wake-up starts and its leeway. A skip belongs to this; the action or the lights can change under it."""
         sun = s.get("time") in ("sunrise", "sunset")
         return (str(s.get("time")), int(s.get("offset", 0)) if sun else 0, tuple(sorted(s.get("days", range(7)))),
-                str(s.get("date") or ""), wake_minutes(s))
+                str(s.get("date") or ""), wake_minutes(s), DeviceManager.schedule_leeway(s))
 
     @classmethod
     def _identity(cls, s: dict) -> tuple:
@@ -2038,9 +2133,11 @@ class DeviceManager:
                     raise ValueError(f"{dev.name} isn't answering")
                 white = state.patched({"on": True, "mode": "color", "color": "#ffffff"})
                 self._white[dev_id] = white
+                self.battery.nudge()        # (on battery the white keeps its brightness while the Balance window shows it: battery.py looks again; takes no lock)
             else:
                 if self._white.pop(dev_id, None) is None:
                     return
+                self.battery.nudge()        # (and its ceiling comes back)
                 white = self.micmute.effective(dev_id, state)    # (back to its look, or the red or the glow it should show)
         if worker is not None and white is not None:
             worker.submit(white, instant=True)   # (a change made meanwhile is in self.states: that wins)
@@ -2080,6 +2177,8 @@ class DeviceManager:
                     state, worker = self.states.get(dev_id), self.workers.get(dev_id)
                     if stop.is_set() or state is None or worker is None or dev_id not in self.devices:
                         return
+                    if dev_id not in self._white:
+                        self.battery.nudge()    # (the test colors keep their brightness on battery, like the white: battery.py looks again; takes no lock)
                     shown = self._white[dev_id] = state.patched({"on": True, "mode": "color", "color": color})
                     self._test_step[dev_id] = name
                 worker.submit(shown, instant=True)
@@ -2100,7 +2199,8 @@ class DeviceManager:
                 return
             stop.set()
             self._test_step.pop(dev_id, None)
-            self._white.pop(dev_id, None)
+            if self._white.pop(dev_id, None) is not None:
+                self.battery.nudge()            # (its ceiling comes back: battery.py)
             worker, state = self.workers.get(dev_id), self.states.get(dev_id)
             state = self.micmute.effective(dev_id, state)    # (the red of the mute or the glow comes back after the test)
         if restore and worker is not None and state is not None:

@@ -128,8 +128,13 @@ class Busy:
     def free_option(self) -> bool:
         return bool(self.settings.get("busy_free"))
 
+    def key_option(self) -> bool:
+        """Does busy show on a key of a keyboard (signalkeys.py)? That counts as using it, with or without a light."""
+        keys = getattr(self.m, "signalkeys", None)
+        return bool(keys is not None and keys.uses("busy"))
+
     def wanted(self) -> bool:
-        return bool(self.light_id())
+        return bool(self.light_id()) or self.key_option()
 
     def color(self, kind: str) -> RGB:
         return signals.rgb(kind, self.m)        # (red or vermillion; green or blue)
@@ -185,8 +190,8 @@ class Busy:
     # ---- what you say ---------------------------------------------------------------------
 
     def _need_light(self) -> None:
-        if not self.light_id():
-            raise ValueError("Choose a light for busy first (Setup, Automatic)")
+        if not self.wanted():
+            raise ValueError("Choose a light for busy first (Setup, Automatic), or a key for it (Setup, App)")
 
     def busy(self, minutes=None) -> str:
         """I'm busy: until you say you're free, or for this many minutes (1 to 480). Returns the words for it."""
@@ -208,6 +213,8 @@ class Busy:
             self.said, self._until, self._ended = "free", None, ""
             self._free_for_call = self.on_call and self.call_option()
             self._look(force=True)
+            if self.said == "free" and self.on_call and self.call_option():
+                self._free_for_call = True      # (a call that began since the last look is the one you said it for)
             text = self.line()
         return text
 
@@ -241,7 +248,8 @@ class Busy:
         if kind == "busy":
             if source == "call":
                 return "Busy: on a call"
-            return f"Busy until {clock_text(self._until[1])}" if self._until else "Busy"
+            until = self._until            # (read once: the tray asks without our lock while the watcher may end the time)
+            return f"Busy until {clock_text(until[1])}" if until else "Busy"
         return ""
 
     # ---- the look -------------------------------------------------------------------------
@@ -302,6 +310,9 @@ class Busy:
                 self.painted, self.shown = target, kind
         self._blind = blind
         self._tell(was)
+        keys = getattr(m, "signalkeys", None)
+        if keys is not None:
+            keys.refresh()          # (and the key that shows it: signalkeys.py)
 
     def _tell(self, was: str) -> None:
         """"Why did my lights change?" hears what is said ("Busy until 15:30") and when it ends, as a signal with no Undo
@@ -341,6 +352,8 @@ class Busy:
                 return False
             if dev_id == m.micmute.painted:
                 return True                         # (the mute is red on this light: it keeps it, and gives back what's right itself)
+            if kind is None and getattr(m, "lights_off_for_shutdown", False):
+                return True                         # (Windows is shutting down and the PC's lights were switched off for it: their own look sent back now would light them again)
             if dev_id not in getattr(m, "_white", {}):      # (its Balance window is open: the color comes when it closes)
                 net = getattr(m, "netwatch", None)          # (its own state again, or the warning when this light shows "no internet")
                 back = net.effective(dev_id, st) if net is not None else st
@@ -377,8 +390,8 @@ class Busy:
                     "call": self.call_option(), "free": self.free_option(), "choices": list(CHOICES)}
 
     def summary(self) -> str:
-        if not self.light_id():
+        if not self.wanted():
             return "off"
         kind, source = self.state()
-        return f"on (light {self.light_id()}" + (f"; {kind}" + (f" ({source})" if source else "") if kind else "") \
+        return (f"on (light {self.light_id()}" if self.light_id() else "on (a key of the keyboard") + (f"; {kind}" + (f" ({source})" if source else "") if kind else "") \
             + ("; call option" if self.call_option() else "") + ("; shown" if self.painted else "") + ")"

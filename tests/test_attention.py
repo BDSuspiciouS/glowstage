@@ -287,6 +287,63 @@ class Pulsing(Setup):
         self.assertEqual({st.color for st, _ in self.rec["a"].sent[:-1]}, {"#ffb000"})
 
 
+class OnBattery(Setup):
+    """On battery the PC's lights have a ceiling, but a light that shows a pulse or a glow keeps its brightness (battery.py
+    looks at who shows what): so battery.py is told the moment a pulse or a glow starts or ends, not at its next look."""
+
+    def setUp(self):
+        super().setUp()
+        self.look = self.m.battery._wake
+        self.look.clear()
+
+    def test_a_pulse_that_starts_and_ends_wakes_the_battery_each_time(self):
+        self.assertTrue(self.flash(101, 100.0))
+        self.assertTrue(self.look.is_set())
+        self.assertGreater(self.m.battery._recheck, 0.0)           # (and again a moment later, when the light has really changed)
+        self.look.clear()
+        self.run_pulse()
+        self.assertEqual(self.att.painted, frozenset())
+        self.assertTrue(self.look.is_set())
+
+    def test_a_pulse_asked_for_by_a_command_does_too(self):
+        self.att.notify("#ff8a1f", None, 1, now=200.0)
+        self.assertTrue(self.look.is_set())
+        self.look.clear()
+        self.att.release()
+        self.assertTrue(self.look.is_set())
+
+    def test_a_glow_that_starts_and_ends_wakes_it_too(self):
+        self.settings(attention_lights="light:b", attention_glow=True, attention_glow_light="a")
+        self.flash(101, 100.0)
+        self.run_pulse()
+        self.assertEqual(self.att.painted, {"a"})
+        self.look.clear()
+        self.att.on_message(HSHELL_WINDOWACTIVATED, 101)           # (the program came to the front: the glow ends)
+        self.assertEqual(self.att.painted, frozenset())
+        self.assertTrue(self.look.is_set())
+
+    def test_nothing_changing_wakes_nothing(self):
+        self.att.tick(100.0)
+        self.assertFalse(self.look.is_set())
+
+    def test_a_pulse_on_a_light_shows_at_full_on_battery(self):
+        from glowstage.battery import BatteryEase, Power
+        low = Power(True, False, 64)
+        b = self.m.battery = BatteryEase(self.m, power=lambda: low, threaded=False)
+        self.settings(battery_ease=True, battery_level=0, battery_pause=True, battery_low=0)
+        for dev in self.devs.values():
+            dev.group = "pc"
+        b.check()
+        self.assertEqual(self.devs["a"].cap, 0)                    # (the ceiling: off, at level 0)
+        self.flash(101, 100.0)
+        b.check()                                                  # (what its thread does when it is woken)
+        self.assertEqual({d.cap for d in self.devs.values()}, {None})
+        self.run_pulse()
+        b.check()
+        self.assertEqual({d.cap for d in self.devs.values()}, {0})
+        b.stop()
+
+
 class Rules(Setup):
     def test_once_per_program_every_twenty_seconds(self):
         self.assertTrue(self.flash(101, 100.0))

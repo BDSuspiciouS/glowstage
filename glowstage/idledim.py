@@ -414,7 +414,16 @@ class IdleDim:
         self._wake.set()
         with self._lock:
             if self._lights:
-                self._restore("Glowstage is closing")
+                if getattr(self.manager, "lights_off_for_shutdown", False):
+                    # Windows is shutting down and the PC's lights were switched off for it: their looks sent back now
+                    # would light them again. Nothing is left to give back (the ceiling lives only in memory).
+                    ids, self._lights, self._step = list(self._lights), {}, 0
+                    for i in ids:
+                        dev = self.manager.devices.get(i)
+                        if dev is not None:
+                            dev.cap = self.manager.cap_for(i)
+                else:
+                    self._restore("Glowstage is closing")
             self._dirty = False
 
     def _run(self) -> None:

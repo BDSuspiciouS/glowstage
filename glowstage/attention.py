@@ -652,8 +652,17 @@ class Attention:
         ids = set(self._pulses)
         if self._glow is not None and self._glow.painted:
             ids.add(self._glow.dev_id)
-        self._painted = frozenset(ids)
+        was, self._painted = self._painted, frozenset(ids)
         self._shown = {k: v for k, v in self._shown.items() if k in ids}     # (only what is still ours)
+        if self._painted != was:
+            self._nudge_battery()
+
+    def _nudge_battery(self) -> None:
+        """A pulse or a glow began or ended on a light: on battery that light keeps its brightness while it shows one (or a
+        signal would show dim, or not at all), so battery.py looks at its ceilings again now and a moment later. Takes no lock."""
+        low = getattr(self.m, "battery", None)
+        if low is not None:
+            low.nudge()
 
     def active(self) -> bool:
         with self._lock:
@@ -751,10 +760,12 @@ class Attention:
                 ids.add(self._glow.dev_id)
             self._pulses.clear()
             self._glow = None
-            self._painted = frozenset()
+            was, self._painted = self._painted, frozenset()
             self._shown = {}
             for dev_id in ids:
                 self._send(dev_id, None)
+            if was:
+                self._nudge_battery()
 
     def _send(self, dev_id: str, color: str | None, brightness: int = 100, expected=None) -> bool:
         """A plain color on the light, or with None its real state again (nothing is saved). With

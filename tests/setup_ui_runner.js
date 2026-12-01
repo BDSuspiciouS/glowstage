@@ -55,7 +55,7 @@ if (input.case === "refusedSwitch") {
   let refreshed = 0;
   const ctx = { S, h, call: async () => undefined, callDone: async () => false, callRaw: async () => ({ ok: false, error: "no" }),
     refresh: async () => { refreshed++; }, toast: (t, bad) => toasts.push([t, !!bad]), installBlock: () => null, keySummary: () => "",
-    lockKeysRows: () => [], micMuteRows: () => [], volumeRows: () => [], timerKeysRows: () => [], gameKeysRows: () => [], hotkeyGlowRows: () => [],
+    lockKeysRows: () => [], micMuteRows: () => [], signalKeysRows: () => [], volumeRows: () => [], timerKeysRows: () => [], gameKeysRows: () => [], hotkeyGlowRows: () => [],
     commandLineRows: () => [], autoUpdateRows: () => [], openHotkeys: noop, closeSettings: noop, openWizard: noop, openCheck: noop,
     openReport: noop, openKeys: noop, JSON, Object, UI_ZOOMS: [90, 100, 115, 130, 150] };
   vm.createContext(ctx);

@@ -24,6 +24,7 @@ from .gamekeys import clean_more
 from .lockkeys import clean_color, clean_which
 from .micmute import clean_key as clean_mic_key, clean_light as clean_mic_light
 from .netwatch import clean_light as clean_net_light
+from . import signalkeys
 from .config import DEFAULTS
 from .state import MODES
 from .sun import SUN
@@ -204,6 +205,7 @@ class Api:
                  "lastChange": self._m.last_change(),     # (just the newest; the whole list is change_log, asked for when the dialog opens)
                  "automaticCount": len(overview.automatic_overview(self._m)),     # (only how many; the list is automatic_overview, asked for when the dialog opens)
                  "sun": SUN.describe(),
+                 "scheduleToday": self._m.schedule_today_texts(),     # (under each schedule with a leeway: "Today at 23:12")
                  "weather": self._m.engine.weather.describe(),
                  "appColor": self._m.engine.appcolor.describe(),
                  "album": self._m.engine.album.describe(),
@@ -221,6 +223,7 @@ class Api:
                  "presence": self._m.presence.describe(),
                  "lockKeys": self._m.locks.describe(),
                  "micMute": self._m.micmute.describe(),
+                 "signalKeys": self._m.signalkeys.describe(),
                  "busy": self._m.busy.describe(),
                  "netWatch": self._m.netwatch.describe(),
                  "rainWatch": self._m.rainwatch.describe(),
@@ -854,9 +857,13 @@ class Api:
             raise ValueError("Open the list of Hue scenes again first")
         known = seen[1]
         chosen = huescenes.check_ids(ids, known)
+        if any(known[i].get("imported") for i in chosen):     # (a second click, or a second window on the same list)
+            raise ValueError("Those scenes are imported already. Open the list again to import them once more")
         names = self._m.add_scene_presets([(known[i]["wanted"], known[i]["states"]) for i in chosen])
         if not names:
             raise ValueError("Those scenes have none of the lights Glowstage has now")
+        for i in chosen:
+            known[i]["imported"] = True
         return {"names": names}
 
     # ---- your own groups of lights (Setup → Lights → Your groups, Home) ------------------------
@@ -1110,7 +1117,7 @@ class Api:
             value = str(value or "").strip().lower()
             if not re.fullmatch(r"#[0-9a-f]{6}", value):
                 raise ValueError("Choose a color from the list")
-        if key in ("lock_keys", "auto_update", "mic_mute_call", "volume_keys", "timer_keys", "hotkey_keys_glow", "game_keys", "attention", "attention_glow", "attention_full_screen", "newyear_countdown"):
+        if key in ("lock_keys", "signal_keys", "auto_update", "mic_mute_call", "volume_keys", "timer_keys", "hotkey_keys_glow", "game_keys", "attention", "attention_glow", "attention_full_screen", "newyear_countdown"):
             value = bool(value)
         if key == "attention_lights":   # "" (all), "group:<name>" or "light:<id>"
             value = attention.clean_lights(value, [g["name"] for g in self._m.my_groups()], self._m.devices)
@@ -1120,6 +1127,8 @@ class Api:
             value = attention.clean_color_setting(value)
         if key == "mic_mute_key":   # "" or a key of micmute.KEYS
             value = clean_mic_key(value)
+        if key in signalkeys.DEFAULTS:   # "" or a key of signalkeys.KEYS that no other signal has
+            value = signalkeys.check(key, value, self._app.config["settings"])
         if key == "mic_mute_light":   # "" or the id of a light
             value = clean_mic_light(value)
             if value and value not in self._m.devices:
@@ -1152,6 +1161,8 @@ class Api:
             self._m.battery.changed()
         if key.startswith("lock_keys"):
             self._m.locks.changed()
+        if key.startswith("signal_keys") or key == "colorblind_signals":
+            self._m.signalkeys.changed()      # (and the color-blind setting recolors the keys)
         if key.startswith("mic_mute"):
             self._m.micmute.changed()
         if key.startswith("busy_") or key == "colorblind_signals":

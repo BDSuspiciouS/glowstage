@@ -229,10 +229,11 @@ class BatteryEase:
 
     def _exempt_ids(self) -> set[str]:
         """The lights that keep their own brightness: they show the muted microphone, busy, no internet, rain or the low battery
-        (or a program's glow, or are flashing for Find a light), and so a ceiling would hide what they say."""
+        (or a program's pulse or glow, or are flashing for Find a light, or show a white or test color while their Balance
+        window is open), and so a ceiling would hide what they say."""
         m = self.m
         out = {m.micmute.painted, m.busy.painted, m.netwatch.painted, m.rainwatch.painted, self.painted}
-        out |= set(m.attention.painted) | set(m._identifying)
+        out |= set(m.attention.painted) | set(m._identifying) | set(getattr(m, "_white", {}))
         out.discard(None)
         return out
 
@@ -339,6 +340,9 @@ class BatteryEase:
             elif self._exempt_ids() != self._exempt:
                 self._fit_lights()                  # (a light started or stopped showing a signal: its ceiling is lifted or put back)
             low = self._settle_light()
+            keys = getattr(self.m, "signalkeys", None)
+            if keys is not None:
+                keys.refresh()                      # (and the key that shows it: signalkeys.py)
             if changed or low or self.present() != bool(before and before.battery):
                 self.m._changed()
             return changed
@@ -356,6 +360,10 @@ class BatteryEase:
     def _low_now(self) -> bool:
         p, at = self.power, self.low_at()
         return bool(at and p and p.on_battery and p.percent is not None and p.percent < at)
+
+    def key_signal(self) -> bool:
+        """Is the battery low, for a key to show? (Its own switch is the "low" level; the light isn't needed.)"""
+        return self._low_now()
 
     def _settle_light(self) -> bool:
         """The amber on its light while the battery is low, its own look otherwise. True when something changed."""

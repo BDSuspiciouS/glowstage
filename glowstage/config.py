@@ -98,6 +98,7 @@ DEFAULTS = {
                           #   optional "lights" for "on" and "off": "all" (default) | "pc" | "room" | "group:<name>",
                           #   optional "over" for "preset:<name>": 0 (now, default) | 5 | 15 | 30 | 60 minutes to glide into it (glide.py),
                           #   optional "then" for "wake:<n>": the preset name the lights glide into after the wake-up (glide.py),
+                          #   optional "leeway": 5 | 15 | 30 | 60, minutes the entry may run later than its time, a minute picked per day (manager.schedule_shift),
                           #   optional "date": "12-24" (every year) | "2026-12-24" (once, then "ran": "2026-12-24") instead of the weekdays: schedule_dates.py}]
     "games": {"cs2": False, "lol": False, "dota": False, "rl": False, "elite": False, "port": 0, "token": "",   # game lighting (games.py): CS2, Dota 2 and Rocket League connected, League switched on, where CS2 and Dota send to
               "rl_port": 49123, "rl_original": None,
@@ -119,6 +120,11 @@ DEFAULTS = {
                  "lock_keys": False,     # Caps Lock, Num Lock and Scroll Lock shown on per-key keyboards (lockkeys.py)
                  "lock_keys_which": ["caps", "num", "scroll"],   # ... which of them
                  "lock_keys_color": "",  # ... in what color ("" = white)
+                 "signal_keys": False,   # busy, no internet, rain and a low battery shown on keys of a per-key keyboard (signalkeys.py)
+                 "signal_keys_busy": "insert",       # ... which key each one has: a key of signalkeys.KEYS, or "" (none)
+                 "signal_keys_net": "home",
+                 "signal_keys_rain": "pageup",
+                 "signal_keys_battery": "pagedown",
                  "mic_mute_key": "",     # a key of a per-key keyboard that turns red while the microphone is muted: "" (none), "scroll", "pause", "esc", "caps" or "num" (micmute.py)
                  "mic_mute_light": "",   # ... and/or a light (its id) that shows it
                  "mic_mute_call": False,  # ... only while a program uses the microphone

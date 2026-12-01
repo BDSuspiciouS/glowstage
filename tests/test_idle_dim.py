@@ -431,6 +431,32 @@ class WithAway(Rig):
         self.assertTrue(self.d.active)
 
 
+class Closing(Rig):
+    def test_closing_gives_the_dimmed_lights_their_own_look_back(self):
+        self.dim()
+        self.settle()
+        seen = {d.id: len(d.shown) for d in (self.fan, self.keys)}
+        self.d.stop()
+        self.settle()
+        self.assertFalse(self.d.active)
+        self.assertEqual(self.caps(), {"fan": None, "keys": None, "lamp": None})
+        self.assertGreater(len(self.keys.shown), seen["keys"])      # (sent again at its own brightness)
+        self.assertEqual(self.keys.shown[-1], 60)
+
+    def test_closing_while_windows_shuts_down_lights_nothing(self):
+        # (the PC's lights were switched off for the shutdown: their looks sent back now would light them again)
+        self.dim()
+        self.m.lights_off_now(pc=True, room=False)
+        self.settle()
+        self.assertEqual((self.fan.shown[-1], self.keys.shown[-1]), (0, 0))
+        seen = {d.id: len(d.shown) for d in (self.fan, self.keys)}
+        self.d.stop()
+        self.settle()
+        self.assertEqual({d.id: len(d.shown) for d in (self.fan, self.keys)}, seen)
+        self.assertFalse(self.d.active)
+        self.assertEqual(self.caps(), {"fan": None, "keys": None, "lamp": None})
+
+
 class ChangedMeanwhile(Rig):
     def test_a_change_by_hand_ends_the_dim_for_that_light_and_is_kept(self):
         self.dim()

@@ -428,7 +428,9 @@ def wake_up(c: Ctx):
         s = wakes[0]
         names = {p.get("name") for p in _list(c.data.get("presets")) if isinstance(p, dict)}
         then = _action_text(s, names)[len("Wake-up"):]        # (", then Focus", or nothing)
-        return item("wake_up", "Wake up slowly", f"Your lights come up over {str(s['action'])[5:]} minutes, ready at {s.get('time')}{then}"
+        late = c.m.schedule_leeway(s)     # (a leeway: ready at that time or up to that much later, a minute picked each day)
+        ready = f"{s.get('time')} or up to {late} minutes later" if late else f"{s.get('time')}"
+        return item("wake_up", "Wake up slowly", f"Your lights come up over {str(s['action'])[5:]} minutes, ready at {ready}{then}"
                     + (f" (and {len(wakes) - 1} more)" if len(wakes) > 1 else "") + ".", "schedules")
 
 
