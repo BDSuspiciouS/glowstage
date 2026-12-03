@@ -317,7 +317,27 @@ def _request(command: dict, timeout: float) -> dict | None:
 # ---- what the app asks ---------------------------------------------------------------------------
 
 def status() -> dict | None:
-    return _request({"cmd": "status"}, QUICK)
+    return _remember_lights(_request({"cmd": "status"}, QUICK))
+
+
+_lights_last: dict = {}
+
+
+def _remember_lights(reply: dict | None) -> dict | None:
+    """What the last boot and shutdown did with the lights, as the service says it in its answers (status, hello);
+    kept for the window, which never asks the service for it on its own."""
+    global _lights_last
+    if isinstance(reply, dict):
+        last = reply.get("lights")
+        with _lock:
+            _lights_last = last if isinstance(last, dict) else _lights_last
+    return reply
+
+
+def lights_last() -> dict:
+    """{"boot": {...}, "shutdown": {...}} as the service last told (service_lights.LastStore), or {}. Never asks."""
+    with _lock:
+        return dict(_lights_last)
 
 
 def openrgb_start(port: int) -> int | None:
@@ -350,7 +370,7 @@ def hello(beat: float | None = None) -> bool:
     """This process is Glowstage: start it again if it crashes. With `beat` (seconds between its hellos) the service
     also starts it again when the hellos stop while it still runs (a freeze)."""
     request = {"cmd": "hello"} if beat is None else {"cmd": "hello", "beat": beat}
-    return _request(request, QUICK) is not None
+    return _remember_lights(_request(request, QUICK)) is not None
 
 
 def bye() -> bool:

@@ -67,6 +67,20 @@ class Watch(unittest.TestCase):
         with self.assertLogs("glowstage.webfix", "ERROR"):
             run_watch(lambda: True, on_stuck=boom)
 
+    def test_hang_log_keeps_only_its_newest_dumps(self):
+        old = "".join(f"\n--- 2026-11-0{i % 9 + 1} 10:00:00: old {i}, 9 threads\n" + "x" * 2000 + "\n" for i in range(400))
+        (self.dir / "hang.log").write_text(old, encoding="utf-8")
+        with mock.patch.object(webfix, "HANG_LOG_MAX", 100_000), mock.patch.object(webfix, "HANG_LOG_KEEP", 30_000), \
+                self.assertLogs("glowstage.webfix", "WARNING"):
+            webfix._dump("a test")
+        text = (self.dir / "hang.log").read_text(encoding="utf-8")
+        kept = text[:text.index("--- ", text.index("old 399"))]   # (what is left of the old dumps; the new one is as long as there are threads)
+        self.assertLessEqual(len(kept.encode("utf-8")), 30_000)
+        self.assertTrue(text.startswith("--- "))                   # (cut at the start of a dump, not in its middle)
+        self.assertIn("old 399", text)                              # (the newest old one stays)
+        self.assertNotIn("old 0,", text)
+        self.assertIn("a test", text)
+
     def test_windows_says_no_window_of_these_tests_is_hung(self):
         self.assertFalse(webfix.our_window_hung())
 

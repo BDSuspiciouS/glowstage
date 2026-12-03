@@ -4,6 +4,9 @@
 - Find a look: a field at the top of Color & effects → Effects shows only the looks whose name matches what you type.
 - The connections on Setup's Lights tab (bridges and hubs, adding a light, PC lighting, Razer, SteelSeries) are one row each, like the games, and open by themselves when they need you.
 - Glowstage Service starts a frozen Glowstage again: the app tells the service every minute that it's alive, and after five minutes of silence the service ends that copy (and only that one) and starts it again, at most three times in ten minutes. Sleep, locking the PC and signing out never count as silence.
+- Lights before you sign in wait for the slow ones: OpenRGB finds the memory first and USB lights and the motherboard seconds later, and Glowstage Service now keeps looking for up to a minute instead of giving up after a few seconds. Setup → App → *Lights when Windows starts and shuts down* says how it went the last time ("Before you signed in on 3 Dec: 4 of 4 lights set").
+- The phone remote's *More* tab is a short list: one row per part with its state ("Off", "Running · 12:30"), and a tap opens it.
+- *Report a problem* includes what a freeze leaves behind: where Glowstage was stuck, a native crash, the times it started again by itself, and Glowstage Service's log.
 
 Glowstage 0.9.14: a real Windows app. A setup installs Glowstage into Program Files with Glowstage Service, which starts OpenRGB without a prompt, puts updates in place, starts Glowstage again after a crash and lights your PC before you sign in. Setup, the pages, the dialogs, the tray menu and the phone remote are far calmer: tabs, a line per thing and the rest under *How it works*, with a field to find any setting or preset. And Glowstage no longer freezes when you open its window from the tray.
 

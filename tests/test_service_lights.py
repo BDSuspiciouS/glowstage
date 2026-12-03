@@ -849,7 +849,7 @@ class AtShutdown(Tmp):
 
     def test_the_default_budget_is_three_seconds(self):
         self.assertEqual(service_lights.SHUTDOWN_BUDGET, 3.0)
-        self.assertEqual(service_lights.BOOT_WAIT, 20.0)
+        self.assertEqual(service_lights.BOOT_WAIT, 60.0)
 
     def test_only_the_local_machine_is_asked(self):
         self.assertEqual(service_lights.HOST, "127.0.0.1")
@@ -1003,6 +1003,8 @@ class AtBoot(Tmp):
         host.on_control(winsvc.SERVICE_CONTROL_STOP, 0, None)
         gate.set()
         t.join(10)
+        if svc._boot_thread is not None:            # (it may still be writing in the folder the test is about to remove)
+            svc._boot_thread.join(10)
 
     def test_a_controller_that_is_not_there_is_skipped_and_the_others_get_their_colors(self):
         self.plan["boot"].insert(0, {"key": "Ghost@nowhere", "colors": [[9, 9, 9]]})

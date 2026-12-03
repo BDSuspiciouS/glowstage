@@ -44,6 +44,10 @@ class Report(unittest.TestCase):
             + ["Traceback (most recent call last):", "2026-11-27 12:00:00,000 ERROR glowstage.api: broke"]), encoding="utf-8")
         self._old = diagnostics.LOG
         diagnostics.LOG = self.log
+        for patch in (mock.patch.object(diagnostics, "APP_DIR", Path(self.tmp.name)),        # (not this PC's own hang.log, crash.log and service.log)
+                      mock.patch.object(diagnostics, "SERVICE_DIR", Path(self.tmp.name) / "svc")):
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def tearDown(self):
         diagnostics.LOG = self._old

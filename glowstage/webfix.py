@@ -33,6 +33,8 @@ log = logging.getLogger(__name__)
 EVAL_TIMEOUT = 10.0    # seconds a call's answer may take to reach the page
 HANG_AFTER = 15.0      # seconds without an answer from the window before the black box writes
 STUCK_AFTER = 90.0     # seconds a window may stay frozen ("Not responding") before the app starts again
+HANG_LOG_MAX = 1_000_000    # bytes hang.log may grow to before its oldest dumps go
+HANG_LOG_KEEP = 300_000     # bytes of the newest dumps kept then (from the start of a dump)
 _busy: dict[int, tuple[str, float]] = {}   # thread id -> (page call, since when): see track()
 _busy_lock = threading.Lock()
 
@@ -237,8 +239,16 @@ def watch(window, stop: threading.Event, on_stuck=None, *, hung=our_window_hung,
 
 def _dump(reason: str) -> None:
     log.warning("App looks stuck (%s): writing hang.log", reason)
+    path = APP_DIR / "hang.log"
     try:
-        with open(APP_DIR / "hang.log", "a", encoding="utf-8") as f:
+        if path.exists() and path.stat().st_size > HANG_LOG_MAX:      # (it only grows: keep the last dumps)
+            keep = path.read_bytes()[-HANG_LOG_KEEP:]
+            cut = keep.find(b"\n--- ")
+            path.write_bytes(keep[cut + 1:] if cut >= 0 else keep)
+    except OSError as e:
+        log.debug("Could not shorten hang.log: %s", e)
+    try:
+        with open(path, "a", encoding="utf-8") as f:
             f.write(f"\n--- {time.strftime('%Y-%m-%d %H:%M:%S')}: {reason}, {threading.active_count()} threads\n")
             f.flush()
             faulthandler.dump_traceback(file=f, all_threads=True)

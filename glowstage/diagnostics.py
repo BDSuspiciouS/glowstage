@@ -8,17 +8,29 @@ key or a password: not the phone remote's, not CS2's, not a light's token.
 
 from __future__ import annotations
 
+import json
 import platform
 import re
 import sys
+import time
 from pathlib import Path
 from urllib.parse import urlencode
 
 from . import backups, hotkeys, servicelink
-from .paths import APP_DIR, FROZEN, REPO, VERSION
+from .paths import APP_DIR, FROZEN, REPO, SERVICE_DIR, VERSION
 
 LOG = APP_DIR / "glowstage.log"
 PROBLEM_LINES = 25
+HANG_LINES = 300             # the freezes and crashes part: how much of each file the report takes
+CRASH_LINES = 150
+SERVICE_LINES = 40
+TRACE_LINES = 60
+RESTART_TIMES = 10
+LINE_CHARS = 240
+READ_BYTES = 262144          # (only the end of a file that has grown: the newest is what matters)
+FREEZES_HEAD = "Freezes and crashes:"
+URL_FREEZE_CHARS = 1500      # (what the issue link keeps of that part)
+DUMP_START = re.compile(r"^--- \d{4}-\d\d-\d\d ")
 MAX_URL_TEXT = 5000          # GitHub refuses links much longer than ~8000 characters
 KEYED = re.compile(r"(?i)\b(k|key|token|password|passwd|pwd|secret|api_?key|access_token)=[^\s&\"')\]<>]+")     # the phone remote's link: ...?k=<key>
 API_KEY = re.compile(r"(?i)(/api/(?:v\d+/)?)[A-Za-z0-9_\-]{16,}")      # Hue and Nanoleaf put the key in the address
@@ -93,6 +105,92 @@ def service_summary() -> str:
     return "running" if state["running"] else "not running" if state["installed"] else "not installed"
 
 
+def _tail(path: Path) -> list[str]:
+    """The lines at the end of a file (the first may be cut); OSError when it can't be read."""
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        size = f.tell()
+        f.seek(max(0, size - READ_BYTES))
+        data = f.read(READ_BYTES)
+    return [ln[:LINE_CHARS] for ln in data.decode("utf-8", errors="replace").splitlines()]
+
+
+def _read(path: Path, what: str, find) -> list[str]:
+    """What find() takes out of the file's lines, or one line saying why not (never an exception)."""
+    try:
+        if not path.exists():
+            return [f"{what}: none"]
+        return find(_tail(path))
+    except Exception as e:      # (locked, a folder, a bad disk: the report goes on)
+        return [f"{what}: can't be read ({type(e).__name__})"]
+
+
+def _capped(head: str, lines: list[str], limit: int) -> list[str]:
+    more = len(lines) - limit
+    return [head] + lines[:limit] + ([f"... ({more} more lines left out)"] if more > 0 else [])
+
+
+def _last_hang(lines: list[str]) -> list[str]:
+    starts = [i for i, ln in enumerate(lines) if DUMP_START.match(ln)]
+    if not starts:
+        return ["hang.log: none"]
+    return _capped("hang.log, the last time the window froze:", lines[starts[-1]:], HANG_LINES)
+
+
+def _last_crash(lines: list[str]) -> list[str]:
+    blocks, now = [], []
+    for ln in lines:
+        if ln.startswith("--- started"):
+            blocks.append(now)
+            now = []
+        now.append(ln)
+    blocks.append(now)
+    real = [[ln for ln in b if ln.strip()] for b in blocks if any(ln.strip() and not ln.startswith("--- started") for ln in b)]
+    if not real:
+        return ["No crash recorded."]
+    return _capped("crash.log, the last native crash:", real[-1], CRASH_LINES)
+
+
+def _restarts(folder: Path) -> str:
+    path = folder / "frozen-restarts.json"
+    try:
+        if not path.exists():
+            return "Started again after a frozen window: never."
+        data = json.loads(path.read_text(encoding="utf-8"))
+        times = sorted(t for t in data if isinstance(t, (int, float)) and not isinstance(t, bool))
+        shown = [time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) for t in times[-RESTART_TIMES:]]
+    except Exception as e:
+        return f"Started again after a frozen window: can't be read ({type(e).__name__})."
+    return "Started again after a frozen window: " + (", ".join(shown) if shown else "never") + "."
+
+
+def freezes_and_crashes(folder=None, service_dir=None) -> list[str]:
+    """Where the window froze, a native crash, when Glowstage started itself again, what Glowstage Service says."""
+    folder = folder or APP_DIR
+    out = [FREEZES_HEAD]
+    out += _read(folder / "hang.log", "hang.log", _last_hang)
+    crash = _read(folder / "crash.log", "crash.log", _last_crash)
+    out += ["No crash recorded."] if crash == ["crash.log: none"] else crash
+    out.append(_restarts(folder))
+    installed = False
+    try:
+        installed = bool(servicelink.describe()["installed"])
+        out.append(f"Service: {service_summary()}")
+    except Exception as e:
+        out.append(f"Service: can't be read ({type(e).__name__})")
+    if installed:
+        out += ["service.log, the last lines:"] + _read(
+            (service_dir or SERVICE_DIR) / "service.log", "service.log", lambda lines: lines[-SERVICE_LINES:] or ["(empty)"])
+    trace = folder / "shutdown-trace.txt"
+    try:
+        lines = [ln for ln in _tail(trace) if ln.strip()] if trace.exists() else []
+    except Exception as e:
+        lines = [f"shutdown-trace.txt: can't be read ({type(e).__name__})"]
+    if lines:
+        out += ["shutdown-trace.txt, the last lines:"] + lines[-TRACE_LINES:]
+    return out
+
+
 def report(app) -> str:
     m = app.manager
     s = app.config["settings"]
@@ -147,6 +245,7 @@ def report(app) -> str:
         f"sound {m.engine.audio.device or 'not listening now'}"
         + (f" (one program: {m.engine.audio.app_exe}, {m.engine.audio.app_state or 'not yet'})" if getattr(m.engine.audio, "app_exe", "")
            else " (microphone" + (", not there" if m.engine.audio.missing else "") + ")" if m.engine.audio.source else " (PC's sound)")]))
+    out += freezes_and_crashes()
     problems = recent_problems()
     out.append("Last warnings in the log:" if problems else "No warnings in the log.")
     out += problems
@@ -155,6 +254,13 @@ def report(app) -> str:
 
 def issue_url(text: str) -> str:
     """A new "Something doesn't work" issue with the version, the lights and the summary filled in."""
+    if len(text) > MAX_URL_TEXT and FREEZES_HEAD in text:       # (the link keeps the start of the freeze part; the dialog has all of it)
+        before, _, rest = text.partition(FREEZES_HEAD)
+        part, found, after = rest.partition("Last warnings in the log:")
+        if not found:
+            part, found, after = rest.partition("No warnings in the log.")
+        if len(part) > URL_FREEZE_CHARS:
+            text = before + FREEZES_HEAD + part[:URL_FREEZE_CHARS].rsplit("\n", 1)[0] + "\n... (the rest is in the report)\n" + found + after
     if len(text) > MAX_URL_TEXT:
         head, _, tail = text.partition("Last warnings in the log:")
         keep = MAX_URL_TEXT - len(head) - 60

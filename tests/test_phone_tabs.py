@@ -41,7 +41,7 @@ class Markup(unittest.TestCase):
         self.assertEqual(titles("lights"), ["Lights"])
 
     def test_more_has_everything_else_in_the_order_people_use_it(self):
-        self.assertEqual(titles("more"), ["Looks", "Countdown", "Focus timer", "Sleep timer", "Breathe", "Busy", "Sound alerts",
+        self.assertEqual(titles("more"), ["Looks", "Light show", "Countdown", "Focus timer", "Sleep timer", "Breathe", "Busy", "Sound alerts",
                                           "From a photo", "Find my lights", "Automatic looks"])
         more = panel("more")
         for needle in ('id="looks"', 'id="show"', 'id="photo-btn"', 'id="find"', 'id="auto-box"', 'id="sleep"', 'id="busy"', 'id="sound"'):

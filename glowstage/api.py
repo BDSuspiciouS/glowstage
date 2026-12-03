@@ -200,7 +200,8 @@ class Api:
                            "donate": self._app.online.donate_links(), "commandLine": commandline.help_for_window()},
                  "update": self._app.online.update(),
                  "updating": self._app.updater.describe(),
-                 "service": {"setup": SETUP_INSTALLED, **servicelink.describe()},     # (Glowstage Service: Setup → App says whether it runs)
+                 "service": {"setup": SETUP_INSTALLED, **servicelink.describe(),
+                             **({"lights": servicelink.lights_last()} if servicelink.lights_last() else {})},     # (Glowstage Service: Setup → App says whether it runs, and what it did with the lights last)
                  "updateResult": self._app.update_result,
                  "recovered": self._app.config.recovered,
                  "canUndo": bool(history["steps"]),

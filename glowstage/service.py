@@ -686,8 +686,9 @@ class Client:
 class Requests:
     def __init__(self, keeper: OpenRgbKeeper, installer: UpdateInstaller, watchdog: Watchdog, own_exe: Path | None,
                  *, version: str = VERSION, image_path=winsvc.process_image_path, created=winsvc.process_created,
-                 lights: service_lights.PlanStore | None = None):
+                 lights: service_lights.PlanStore | None = None, last: service_lights.LastStore | None = None):
         self.keeper, self.installer, self.watchdog = keeper, installer, watchdog
+        self.last = last
         self.own_exe, self.version, self.image_path, self.created = own_exe, version, image_path, created
         self.lights = lights
 
@@ -710,8 +711,8 @@ class Requests:
     def handle(self, request: dict, client: Client) -> dict:
         cmd = request.get("cmd")
         if cmd == "status":
-            return {"ok": True, "version": self.version, "openrgb": self.keeper.status(),
-                    "watching": self.watchdog.is_watching(client.pid)}
+            return self._with_last({"ok": True, "version": self.version, "openrgb": self.keeper.status(),
+                                    "watching": self.watchdog.is_watching(client.pid)})
         if cmd == "openrgb_start":
             port = request.get("port")
             if isinstance(port, bool) or not isinstance(port, int) or not 1024 <= port <= 65535:
@@ -724,13 +725,21 @@ class Requests:
             self.installer.install(request, client)
             return {"ok": True}
         if cmd == "hello":
-            return {"ok": True, "watching": self._hello(client, self._beat(request))}
+            return self._with_last({"ok": True, "watching": self._hello(client, self._beat(request))})
         if cmd == "bye":
             self.watchdog.unwatch(client.pid)
             return {"ok": True}
         if cmd == "lights_plan":
             return self._lights_plan(request)
         raise ServiceError("The service doesn't know that request.")
+
+    def _with_last(self, reply: dict) -> dict:
+        """The answer, with what the last boot and shutdown did with the lights when there is a result (Setup → App
+        shows it; the app hears it with the status and with every hello)."""
+        last = self.last.load() if self.last else {}
+        if last:
+            reply["lights"] = last
+        return reply
 
     def _lights_plan(self, request: dict) -> dict:
         """Keep the plan (checked first, every part of it: it comes from any signed-in user)."""
@@ -969,6 +978,7 @@ class Service:
         self.watchdog: Watchdog | None = None
         self.keeper = None
         self.lights: service_lights.PlanStore | None = None
+        self.last: service_lights.LastStore | None = None
         self._shutdown = False              # (Windows is shutting down: stop() switches the planned lights off first)
         self._boot_stop = threading.Event()
         self._boot_thread: threading.Thread | None = None
@@ -984,7 +994,8 @@ class Service:
         keeper = self.keeper = self.parts.get("keeper") or OpenRgbKeeper(self.openrgb_dir, self.service_dir)
         installer = self.parts.get("installer") or UpdateInstaller(self.service_dir, self.install_dir)
         self.lights = self.parts.get("lights") or service_lights.PlanStore(self.service_dir)
-        requests = Requests(keeper, installer, self.watchdog, self.own_exe, lights=self.lights,
+        self.last = self.parts.get("last") or service_lights.LastStore(self.service_dir)
+        requests = Requests(keeper, installer, self.watchdog, self.own_exe, lights=self.lights, last=self.last,
                             created=getattr(self.win, "process_created", winsvc.process_created))
         self.pipe = PipeServer(self.pipe_name, requests.answer, win=self.win)
         self.pipe.start()
@@ -1033,9 +1044,12 @@ class Service:
             port = status.get("port") if status.get("running") else None
             port = port or service_lights.pick_port()
             self.keeper.start(port)
+            result: dict = {}
             n = service_lights.apply_boot(entries, port, stop=self._boot_stop, nobody_signed_in=self._nobody_signed_in,
-                                          **self.parts.get("lights_io", {}), **self.parts.get("lights_boot", {}))
-            log.info("Boot lights: %d of %d controllers set", n, len(entries))
+                                          result=result, **self.parts.get("lights_io", {}), **self.parts.get("lights_boot", {}))
+            log.info("Boot lights: %d of %d controllers set", result.get("done", n), len(entries))
+            if result.get("ended") != "stopped":        # (the service ending is not a result of the boot)
+                self._keep_last("boot", result)
         except Exception:
             log.exception("Boot lights failed")
 
@@ -1050,9 +1064,19 @@ class Service:
             if not port:
                 log.info("Shutdown: the service's OpenRGB isn't running, so it can't switch lights off")
                 return
-            service_lights.switch_off(keys, port, **self.parts.get("lights_io", {}), **self.parts.get("lights_off", {}))
+            result: dict = {}
+            service_lights.switch_off(keys, port, result=result, **self.parts.get("lights_io", {}), **self.parts.get("lights_off", {}))
+            self._keep_last("shutdown", result)
         except Exception:
             log.exception("Shutdown: switching the lights off failed")
+
+    def _keep_last(self, kind: str, result: dict) -> None:
+        """Remember what this boot or shutdown did (in memory and in the service's folder); never a reason to fail."""
+        try:
+            if self.last:
+                self.last.save(kind, {**result, "at": time.time()})
+        except Exception:
+            log.exception("The result of the %s lights couldn't be kept", kind)
 
     def _relaunch(self) -> None:
         """After an update the installer asked for Glowstage to be started again for the person who was using it."""

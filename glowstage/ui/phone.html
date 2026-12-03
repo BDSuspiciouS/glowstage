@@ -145,6 +145,19 @@
   .change-pulse .history-what, .change-signal .history-what { color: var(--muted); }
   #changes .btn { margin-top: 12px; }
   h2:focus { outline: none; }
+  /* More: each part is a row (name, state, chevron) of at least 56 px that opens its controls under it; a part that runs says so in words and is bold */
+  .part { padding: 0; margin-bottom: 8px; }
+  .part summary { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 16px; border-radius: 18px; cursor: pointer; list-style: none; }
+  .part summary::-webkit-details-marker { display: none; }
+  .part summary:focus-visible { outline-offset: -2px; }
+  .part summary h2 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 16px; color: var(--text); letter-spacing: 0; overflow-wrap: anywhere; }
+  .part summary h2:focus { outline: 2px solid var(--text); outline-offset: 2px; }
+  .part-state { flex: 0 1 auto; min-width: 0; max-width: 55%; color: var(--muted); font-size: 14px; text-align: right; overflow-wrap: anywhere; }
+  .part details.is-running .part-state { color: var(--text); font-weight: 600; }
+  .part summary::after { content: ""; flex: none; width: 8px; height: 8px; margin: -3px 4px 0 0; color: var(--muted); border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s; }
+  .part details[open] > summary::after { margin-top: 3px; transform: rotate(-135deg); }
+  .part-body { padding: 14px 16px 16px; border-top: 1px solid var(--line); }
+  .part-body > .hint:first-child { margin-top: 0; }
   /* The tab bar: fixed at the bottom, above the home indicator; each tab is at least 44 px, with an icon and a word */
   .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 12; background: var(--card); border-top: 1px solid var(--line-2);
     padding-bottom: env(safe-area-inset-bottom); }
@@ -232,100 +245,147 @@
   </section>
   </div>
 
-  <!-- More: ordered by how often people reach for them (looks and the show are one tap, then the timers, then what is set once) -->
+  <!-- More: a short list, ordered by how often people reach for them (looks and the show are one tap, then the timers, then what is set once).
+       Each part is a row (its name and its state) that opens its controls under it: a <details>, so it works by itself and a screen reader says
+       "Countdown, Running 3:00, collapsed". One part is open at a time (the script closes the others). -->
   <div id="panel-more" role="tabpanel" aria-labelledby="tab-more" hidden>
-  <section>
-    <h2>Looks</h2>
-    <div class="presets looks" id="looks"></div>
-  </section>
-  <section>
-    <button class="btn" id="show" type="button">Start the light show</button>
-  </section>
-  <section>
-    <h2 id="countdown-title" tabindex="-1">Countdown</h2>
-    <p class="hint" id="countdown-hint">Your lights pulse orange when the time is up.</p>
-    <div id="countdown-list"></div>
-    <div class="chips" id="countdown-choices" role="group" aria-label="Start a countdown"></div>
-  </section>
-  <section>
-    <h2>Focus timer</h2>
-    <div id="focus-off">
-      <p class="hint" id="focus-last"></p>
-      <button class="btn" id="focus-start" type="button">Start the focus timer</button>
-    </div>
-    <div id="focus-on" hidden>
-      <div class="focus-label" id="focus-label"></div>
-      <p class="hint" id="focus-text"></p>
-      <div class="chips">
-        <button class="chip" id="focus-skip" type="button">Skip</button>
-        <button class="chip" id="focus-stop" type="button">Stop</button>
+  <section class="part">
+    <details id="part-looks">
+      <summary><h2>Looks</h2><span class="sr-only">: </span><span class="part-state" id="state-looks">None</span></summary>
+      <div class="part-body">
+        <div class="presets looks" id="looks"></div>
       </div>
-    </div>
+    </details>
   </section>
-  <section>
-    <h2>Sleep timer</h2>
-    <div id="sleep"></div>
-  </section>
-  <section>
-    <h2>Breathe</h2>
-    <div id="breathe-off">
-      <p class="hint" id="breathe-last"></p>
-      <div class="sub-title" id="breathe-len-title">How long</div>
-      <div class="chips" id="breathe-lengths" role="group" aria-labelledby="breathe-len-title"></div>
-      <div class="sub-title">Start with</div>
-      <div class="chips" id="breathe-patterns"></div>
-    </div>
-    <div id="breathe-on" hidden>
-      <div class="focus-label" id="breathe-label"></div>
-      <p class="hint" id="breathe-text"></p>
-      <div class="chips">
-        <button class="chip" id="breathe-stop" type="button">Stop</button>
+  <section class="part">
+    <details id="part-show">
+      <summary><h2>Light show</h2><span class="sr-only">: </span><span class="part-state" id="state-show">Off</span></summary>
+      <div class="part-body">
+        <button class="btn" id="show" type="button">Start the light show</button>
       </div>
-    </div>
+    </details>
   </section>
-  <section>
-    <h2>Busy</h2>
-    <div class="sound-row">
-      <span class="name" id="busy-name">I'm busy</span>
-      <button class="switch" id="busy" type="button" role="switch" aria-checked="false" aria-labelledby="busy-name"></button>
-    </div>
-    <p class="hint" id="busy-note" aria-live="polite"></p>
-  </section>
-  <section>
-    <h2>Sound alerts</h2>
-    <div class="sound-row">
-      <span class="name" id="sound-name">Sound alerts</span>
-      <button class="switch" id="sound" type="button" role="switch" aria-checked="false" aria-labelledby="sound-name"></button>
-    </div>
-    <p class="hint" id="sound-note" aria-live="polite"></p>
-  </section>
-  <section>
-    <h2>From a photo</h2>
-    <p class="hint">Take or pick a photo and your lights take its colors.</p>
-    <button class="btn" id="photo-btn" type="button">Take or pick a photo</button>
-    <input type="file" id="photo" accept="image/*" hidden>
-    <div id="photo-done" hidden>
-      <div class="swatches" id="swatches" role="img" aria-label="The photo's colors"></div>
-      <div class="save-row">
-        <input type="text" id="photo-name" maxlength="40" aria-label="Preset name" autocomplete="off">
-        <button class="chip" id="photo-save" type="button">Save as preset</button>
-        <button class="chip" id="photo-undo" type="button">Undo</button>
+  <section class="part">
+    <details id="part-countdown">
+      <summary><h2 id="countdown-title" tabindex="-1">Countdown</h2><span class="sr-only">: </span><span class="part-state" id="state-countdown">Off</span></summary>
+      <div class="part-body">
+        <p class="hint" id="countdown-hint">Your lights pulse orange when the time is up.</p>
+        <div id="countdown-list"></div>
+        <div class="chips" id="countdown-choices" role="group" aria-label="Start a countdown"></div>
       </div>
-      <div class="done" id="photo-note" aria-live="polite"></div>
-    </div>
+    </details>
   </section>
-  <section>
-    <h2>Find my lights</h2>
-    <p class="hint">Pulses the lights warm, to spot your PC's from another room.</p>
-    <button class="btn" id="find" type="button">Find me</button>
+  <section class="part">
+    <details id="part-focus">
+      <summary><h2>Focus timer</h2><span class="sr-only">: </span><span class="part-state" id="state-focus">Off</span></summary>
+      <div class="part-body">
+        <div id="focus-off">
+          <p class="hint" id="focus-last"></p>
+          <button class="btn" id="focus-start" type="button">Start the focus timer</button>
+        </div>
+        <div id="focus-on" hidden>
+          <div class="focus-label" id="focus-label"></div>
+          <p class="hint" id="focus-text"></p>
+          <div class="chips">
+            <button class="chip" id="focus-skip" type="button">Skip</button>
+            <button class="chip" id="focus-stop" type="button">Stop</button>
+          </div>
+        </div>
+      </div>
+    </details>
   </section>
-  <section id="auto-box">
-    <h2>Automatic looks</h2>
-    <p class="hint">Pause what games, programs and your schedule switch on.</p>
-    <div class="chips">
-      <button class="chip" id="pause-hour" type="button">Pause for an hour</button>
-      <button class="chip" id="pause-tomorrow" type="button">Until tomorrow</button>
-    </div>
+  <section class="part">
+    <details id="part-sleep">
+      <summary><h2>Sleep timer</h2><span class="sr-only">: </span><span class="part-state" id="state-sleep">Off</span></summary>
+      <div class="part-body">
+        <div id="sleep"></div>
+      </div>
+    </details>
+  </section>
+  <section class="part">
+    <details id="part-breathe">
+      <summary><h2>Breathe</h2><span class="sr-only">: </span><span class="part-state" id="state-breathe">Off</span></summary>
+      <div class="part-body">
+        <div id="breathe-off">
+          <p class="hint" id="breathe-last"></p>
+          <div class="sub-title" id="breathe-len-title">How long</div>
+          <div class="chips" id="breathe-lengths" role="group" aria-labelledby="breathe-len-title"></div>
+          <div class="sub-title">Start with</div>
+          <div class="chips" id="breathe-patterns"></div>
+        </div>
+        <div id="breathe-on" hidden>
+          <div class="focus-label" id="breathe-label"></div>
+          <p class="hint" id="breathe-text"></p>
+          <div class="chips">
+            <button class="chip" id="breathe-stop" type="button">Stop</button>
+          </div>
+        </div>
+      </div>
+    </details>
+  </section>
+  <section class="part">
+    <details id="part-busy">
+      <summary><h2>Busy</h2><span class="sr-only">: </span><span class="part-state" id="state-busy">Off</span></summary>
+      <div class="part-body">
+        <div class="sound-row">
+          <span class="name" id="busy-name">I'm busy</span>
+          <button class="switch" id="busy" type="button" role="switch" aria-checked="false" aria-labelledby="busy-name"></button>
+        </div>
+        <p class="hint" id="busy-note" aria-live="polite"></p>
+      </div>
+    </details>
+  </section>
+  <section class="part">
+    <details id="part-sound">
+      <summary><h2>Sound alerts</h2><span class="sr-only">: </span><span class="part-state" id="state-sound">Off</span></summary>
+      <div class="part-body">
+        <div class="sound-row">
+          <span class="name" id="sound-name">Sound alerts</span>
+          <button class="switch" id="sound" type="button" role="switch" aria-checked="false" aria-labelledby="sound-name"></button>
+        </div>
+        <p class="hint" id="sound-note" aria-live="polite"></p>
+      </div>
+    </details>
+  </section>
+  <section class="part">
+    <details id="part-photo">
+      <summary><h2>From a photo</h2><span class="sr-only">: </span><span class="part-state" id="state-photo">Colors from a photo</span></summary>
+      <div class="part-body">
+        <p class="hint">Take or pick a photo and your lights take its colors.</p>
+        <button class="btn" id="photo-btn" type="button">Take or pick a photo</button>
+        <input type="file" id="photo" accept="image/*" hidden>
+        <div id="photo-done" hidden>
+          <div class="swatches" id="swatches" role="img" aria-label="The photo's colors"></div>
+          <div class="save-row">
+            <input type="text" id="photo-name" maxlength="40" aria-label="Preset name" autocomplete="off">
+            <button class="chip" id="photo-save" type="button">Save as preset</button>
+            <button class="chip" id="photo-undo" type="button">Undo</button>
+          </div>
+          <div class="done" id="photo-note" aria-live="polite"></div>
+        </div>
+      </div>
+    </details>
+  </section>
+  <section class="part">
+    <details id="part-find">
+      <summary><h2>Find my lights</h2><span class="sr-only">: </span><span class="part-state" id="state-find">Pulse your lights</span></summary>
+      <div class="part-body">
+        <p class="hint">Pulses the lights warm, to spot your PC's from another room.</p>
+        <button class="btn" id="find" type="button">Find me</button>
+      </div>
+    </details>
+  </section>
+  <section class="part" id="auto-box">
+    <details id="part-auto">
+      <summary><h2>Automatic looks</h2><span class="sr-only">: </span><span class="part-state" id="state-auto">On</span></summary>
+      <div class="part-body">
+        <p class="hint">Pause what games, programs and your schedule switch on.</p>
+        <div class="chips">
+          <button class="chip" id="pause-hour" type="button">Pause for an hour</button>
+          <button class="chip" id="pause-tomorrow" type="button">Until tomorrow</button>
+        </div>
+      </div>
+    </details>
   </section>
   </div>
 </main>
@@ -734,6 +794,7 @@ function render(s) {
     }
   }
   renderCountdown(s);
+  renderParts(s);
   renderRunning(s);
   const sleep = $("sleep");
   const sleepSig = s.sleep ? `on:${s.sleep.until}` : "off";    // (rebuilt only when it changes, so a tap on Cancel lands)
@@ -843,7 +904,60 @@ setInterval(() => {                             // (a second at a time, between 
     const c = state.countdown.items.find(i => String(i.id) === el.dataset.id);
     if (c && c.state === "running") el.textContent = clockText(c.left - (Date.now() - countdownSeen) / 1000);
   }
+  renderParts(state);
 }, 1000);
+
+// More is a list: each part is a row with its state in a few words ("Off", "Running · 4:59", "Listening"), and opening a row shows
+// its controls. The state is words, never color alone; a part that runs is also bold. A redraw only changes these words (the open
+// part, and what is typed in it, are left alone), and the countdown's clock is kept ticking by the one-second timer above.
+const PARTS = ["looks", "show", "countdown", "focus", "sleep", "breathe", "busy", "sound", "photo", "find", "auto"];
+const leftIn = text => { const m = /^(\d+(?::\d\d)+) left/.exec(text || ""); return m ? m[1] : ""; };
+function partStates(s) {
+  const out = {}, put = (id, text, running) => { out[id] = [text, !!running]; };
+  const look = (s.looks || []).find(l => l.id === (s.current || {}).effect);
+  put("looks", look ? look.name : "None");
+  put("show", s.show ? "Running" : "Off", s.show);
+  const items = (s.countdown && s.countdown.items) || [], ringing = items.filter(c => c.state === "ringing"), going = items.filter(c => c.state === "running");
+  const left = Math.min(...going.map(c => c.left - (Date.now() - countdownSeen) / 1000));
+  if (ringing.length) put("countdown", ringing.length === 1 ? `${ringing[0].name} is done` : `${ringing.length} are done`, true);
+  else if (going.length) put("countdown", `${going.length > 1 ? going.length + " running" : "Running"} · ${clockText(left)}`, true);
+  else put("countdown", "Off");
+  const f = s.focus || {}, b = s.breathe || {}, bd = s.busy || {}, sd = s.sound || {};
+  if (f.phase) put("focus", `Running · ${leftIn(f.text) || f.label}`, true); else put("focus", "Off");
+  if (s.sleep) put("sleep", `Running · off at ${clock(s.sleep.until)}`, true); else put("sleep", "Off");
+  if (b.phase === "done") put("breathe", "Done");
+  else if (b.phase) put("breathe", `Running · ${leftIn(b.text) || b.label}`, true);
+  else put("breathe", "Off");
+  if (!bd.on) put("busy", "Not set up");
+  else if (bd.state === "busy") put("busy", bd.text || "Busy", true);
+  else put("busy", bd.state === "free" ? "Free" : "Off");
+  put("sound", sd.problem ? "Problem" : sd.on ? "Listening" : sd.clap ? "Two claps on" : "Off");
+  return out;
+}
+function renderParts(s) {
+  const states = partStates(s);
+  for (const id of Object.keys(states)) {
+    setText($("state-" + id), states[id][0]);
+    $("part-" + id).classList.toggle("is-running", states[id][1]);
+  }
+}
+// One part is open at a time. It stays open while the page runs (a redraw never touches it, and a tab change only hides it).
+// The row you opened keeps its place on the screen when the one above it folds away.
+let openPart = "";
+function keepPlace(el, change) {
+  let top = null;
+  try { top = el.getBoundingClientRect().top; } catch (e) { /* (no layout) */ }
+  change();
+  try { if (top !== null) { const moved = el.getBoundingClientRect().top - top; if (moved) window.scrollBy(0, moved); } } catch (e) { /* (no layout) */ }
+}
+for (const id of PARTS) {
+  const d = $("part-" + id);
+  d.ontoggle = () => {
+    if (!d.open) { if (openPart === id) openPart = ""; return; }
+    openPart = id;
+    keepPlace(d.querySelector("summary") || d, () => { for (const other of PARTS) if (other !== id && $("part-" + other).open) $("part-" + other).open = false; });
+  };
+}
 
 // What runs, on every tab: a line per focus timer, countdown, breathe, busy, light show and sleep timer, each with its Stop. Built again only
 // when the set of them changes (so a tap on Stop lands); the words are updated in place.

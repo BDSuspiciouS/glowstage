@@ -2700,6 +2700,28 @@ function commandLineRows(info) {
   ];
 }
 
+/** Setup → App → "Lights when Windows starts and shuts down": a short line each for what the last boot and the last
+ *  shutdown did, from what Glowstage Service kept (service.lights: {boot, shutdown}, each {at, planned, done, missing}). */
+function lightsLastLines(last) {
+  const names = list => {
+    const short = list.slice(0, 3).map(n => (n.length > 28 ? n.slice(0, 27) + "…" : n));
+    return short.join(", ") + (list.length > 3 ? ` and ${list.length - 3} more` : "");
+  };
+  const lights = n => (n === 1 ? "1 light" : `${n} lights`);
+  const lines = [];
+  const b = last && last.boot, d = last && last.shutdown;
+  if (b && b.planned > 0) {
+    const day = new Date(b.at * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+    lines.push(`Before you signed in on ${day}: ${b.done} of ${b.planned} ${b.planned === 1 ? "light" : "lights"} set`
+      + ((b.missing || []).length ? `; not found: ${names(b.missing)}` : ""));
+  }
+  if (d && d.planned > 0) {
+    lines.push("At the last shutdown: " + (d.done === d.planned ? `${lights(d.done)} off` : `${d.done} of ${d.planned} ${d.planned === 1 ? "light" : "lights"} off`)
+      + ((d.missing || []).length ? `; not found: ${names(d.missing)}` : ""));
+  }
+  return lines;
+}
+
 function appSection() {
   const s = S.data.settings;
   const row = (key, label) => h("label", { class: "toggle-row", "data-find": key }, h("span", { text: label }),
@@ -2738,7 +2760,9 @@ function appSection() {
       row("pc_lights_off_at_shutdown", "Switch the PC's lights off when Windows shuts down"),
       row("room_lights_off_at_shutdown", "Switch the room lights off when Windows shuts down"),
       (S.data.service || {}).running ? h("p", { class: "hint", "data-service": "lights",
-        text: "With Glowstage Service the PC's lights come on before you sign in and go off reliably when Windows shuts down." }) : null),
+        text: "With Glowstage Service the PC's lights come on before you sign in and go off reliably when Windows shuts down." }) : null,
+      ...((S.data.service || {}).running ? lightsLastLines((S.data.service || {}).lights) : [])
+        .map(t => h("p", { class: "hint", "data-service": "lights-last", text: t }))),
     h("h4", { class: "set-sub", text: "Updates" }),
     row("check_updates", "Check once a day for a new version (asks GitHub; sends nothing about you)"),
     ...autoUpdateRows(s),

@@ -33,8 +33,13 @@ HOST = "127.0.0.1"
 CLIENT_NAME = "Glowstage Service"
 PROTOCOL_VERSION = 3        # (as devices/openrgb_dev.py: version 3 skips the plugin list OpenRGB 1.x never answers)
 SHUTDOWN_BUDGET = 3.0       # seconds in all for switching lights off when Windows shuts down
-BOOT_WAIT = 20.0            # seconds OpenRGB gets to start and show its lights
+BOOT_WAIT = 60.0            # seconds OpenRGB gets to show its lights, from when it first answers (it finds the RAM first, the
+                            # USB devices and the motherboard seconds later); it gets as long again to start answering
 BOOT_EVERY = 1.0            # seconds between two looks at OpenRGB while it starts
+BOOT_EVERY_LATE = 2.0       # ... and after the first 15 seconds
+LAST_FILE = "lights-last.json"
+MAX_LAST_FILE = 16 * 1024
+MAX_NAMES = 8               # (controllers named in the result of one boot or shutdown)
 SOCKET_TIMEOUT = 1.0
 
 
@@ -70,6 +75,79 @@ class PlanStore:
                 tmp.write_text(json.dumps(plan, separators=(",", ":")), encoding="utf-8")
                 os.replace(tmp, self.path)
             return plan
+
+
+def clean_result(value) -> dict | None:
+    """The result of one boot or shutdown as plain numbers and short strings, or None when it isn't one."""
+    if not isinstance(value, dict):
+        return None
+
+    def count(name):
+        n = value.get(name)
+        return n if isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= 100000 else None
+    at, planned, done = value.get("at"), count("planned"), count("done")
+    if isinstance(at, bool) or not isinstance(at, (int, float)) or planned is None or done is None:
+        return None
+    names = value.get("missing")
+    names = [str(n)[:80] for n in names[:MAX_NAMES] if isinstance(n, str)] if isinstance(names, list) else []
+    out = {"at": int(at), "planned": planned, "done": done, "missing": names}
+    if isinstance(value.get("ended"), str):
+        out["ended"] = value["ended"][:20]
+    return out
+
+
+def names_of(keys) -> list[str]:
+    """What the user knows a controller by: the name part of its plan key (before the "@" of its location)."""
+    return [k.split("@", 1)[0][:80] for k in sorted(keys)][:MAX_NAMES]
+
+
+class LastStore:
+    """What the last boot and the last shutdown did with the lights, kept in memory and in the service's folder
+    (written whole and renamed into place), for Setup → App. {"boot": {...}, "shutdown": {...}}, each:
+    {"at": seconds since 1970, "planned": n, "done": n (set or switched off), "missing": [names of controllers that
+    weren't found], "ended": why a boot stopped}. Nothing here may fail the service: a file that can't be written is logged."""
+
+    def __init__(self, directory: Path):
+        self.path = Path(directory) / LAST_FILE
+        self._lock = threading.Lock()
+        self._data: dict | None = None
+
+    def _read(self) -> dict:
+        try:
+            with open(self.path, "rb") as f:
+                raw = f.read(MAX_LAST_FILE + 1)
+            if len(raw) > MAX_LAST_FILE:
+                return {}
+            data = json.loads(raw.decode("utf-8"))
+        except (OSError, ValueError):
+            return {}
+        out = {}
+        for kind in ("boot", "shutdown"):
+            one = clean_result(data.get(kind)) if isinstance(data, dict) else None
+            if one:
+                out[kind] = one
+        return out
+
+    def load(self) -> dict:
+        with self._lock:
+            if self._data is None:
+                self._data = self._read()
+            return json.loads(json.dumps(self._data))
+
+    def save(self, kind: str, result: dict) -> None:
+        one = clean_result(result)
+        if kind not in ("boot", "shutdown") or not one:
+            return
+        with self._lock:
+            if self._data is None:
+                self._data = self._read()
+            self._data[kind] = one
+            try:
+                tmp = self.path.with_name(self.path.name + ".tmp")
+                tmp.write_text(json.dumps(self._data, separators=(",", ":")), encoding="utf-8")
+                os.replace(tmp, self.path)
+            except OSError as e:
+                log.warning("%s can't be written (%s); the result stays in memory", LAST_FILE, e)
 
 
 # ---- OpenRGB ------------------------------------------------------------------------------------------
@@ -153,10 +231,15 @@ def bounded(work: Callable[[dict], None], seconds: float, name: str, level: int 
     return True
 
 
-def switch_off(keys: list[str], port: int, *, budget: float = SHUTDOWN_BUDGET, connect=connect, color=make_color) -> bool:
-    """The controllers in `keys` (plan keys) to black, in `budget` seconds at most. False when it didn't all work out."""
+def switch_off(keys: list[str], port: int, *, budget: float = SHUTDOWN_BUDGET, connect=connect, color=make_color,
+               result: dict | None = None) -> bool:
+    """The controllers in `keys` (plan keys) to black, in `budget` seconds at most. False when it didn't all work out.
+    `result` (when given) gets "planned", "done" and "missing" (names of the controllers that weren't there)."""
+    result = result if result is not None else {}
+    result.update(planned=len(keys), done=0, missing=[])
     if not keys:
         return True
+    gone: list[str] = []
 
     def work(box: dict) -> None:
         client = box["client"] = connect(port)
@@ -167,10 +250,13 @@ def switch_off(keys: list[str], port: int, *, budget: float = SHUTDOWN_BUDGET, c
                 dev = found.get(key)
                 if dev is None:
                     log.info("Shutdown: no controller %s any more", key[:60])
+                    gone.append(key)
+                    result["missing"] = names_of(gone)
                     continue
                 try:
                     dev.set_custom_mode()
                     dev.set_colors([black] * len(dev.leds), fast=True)
+                    result["done"] += 1
                     log.info("Shutdown: switched off %s", getattr(dev, "name", key[:60]))
                 except Exception as e:
                     log.warning("Shutdown: switching %s off failed: %s", key[:60], e)
@@ -194,26 +280,47 @@ def boot_colors(dev, colors: list) -> list | None:
 
 def apply_boot(entries: list[dict], port: int, *, wait: float = BOOT_WAIT, every: float = BOOT_EVERY,
                connect=connect, color=make_color, stop: threading.Event | None = None,
-               nobody_signed_in: Callable[[], bool] = lambda: True, clock=time.monotonic) -> int:
-    """Put the planned colors on the controllers as OpenRGB shows them (it opens its server before it has found
-    every light, so this looks again until the list of controllers stops growing), for `wait` seconds at most.
-    Stops at once when `stop` is set or somebody signs in (the app takes over then). Returns how many controllers got colors."""
+               nobody_signed_in: Callable[[], bool] = lambda: True, clock=time.monotonic,
+               result: dict | None = None) -> int:
+    """Put the planned colors on the controllers as OpenRGB shows them. OpenRGB opens its server before it has found
+    every light (the RAM comes first, the USB devices and the motherboard seconds later, with pauses in between), so
+    this keeps looking, and gives each controller its colors as soon as it shows up, until every planned controller is
+    set or `wait` seconds have passed since OpenRGB first answered (a count of controllers that stays the same
+    means nothing while a planned one is missing). Stops at once when `stop` is set or somebody signs in (the app takes
+    over then). Returns how many controllers were dealt with. `result` (when given) gets "planned", "done" (how many
+    got colors), "missing" (names of the planned controllers never found, when the time ran out) and "ended" ("done",
+    "deadline", "signed_in" or "stopped")."""
     stop = stop or threading.Event()
+    result = result if result is not None else {}
     todo = {e["key"]: e["colors"] for e in entries}
-    done: set[str] = set()
-    end = clock() + wait
-    seen = -1
-    stable = 0
-    while todo.keys() - done and not stop.is_set() and clock() < end:
+    done: set[str] = set()          # (dealt with: set, or left alone because its LEDs changed)
+    applied: set[str] = set()
+    start = clock()
+    end = start + wait              # (until OpenRGB answers: as long again as it gets to show its lights)
+    answered = False
+    ended = "deadline"
+    while True:
+        if not todo.keys() - done:
+            ended = "done"
+            break
+        if stop.is_set():
+            ended = "stopped"
+            break
+        if clock() >= end:
+            break
         if not nobody_signed_in():
             log.info("Boot lights: somebody signed in, so the app takes over")
+            ended = "signed_in"
             break
         left = max(0.5, min(5.0, end - clock()))
 
         def work(box: dict) -> None:
-            nonlocal seen, stable
+            nonlocal answered, end
             client = box["client"] = connect(port)
             try:
+                if not answered:
+                    answered = True
+                    end = clock() + wait        # (the time to show its lights counts from the first answer)
                 found = controllers(client)
                 for key in sorted(todo.keys() - done):
                     dev = found.get(key)
@@ -227,20 +334,17 @@ def apply_boot(entries: list[dict], port: int, *, wait: float = BOOT_WAIT, every
                     dev.set_custom_mode()
                     dev.set_colors([color(*c) for c in colors], fast=True)
                     done.add(key)
+                    applied.add(key)
                     log.info("Boot lights: %s set", getattr(dev, "name", key[:60]))
-                stable = stable + 1 if len(found) == seen else 0
-                seen = len(found)
             finally:
                 close(client)
 
-        if not bounded(work, left, "lights-boot", logging.DEBUG):      # (a refused connection is what OpenRGB sounds like while it starts)
-            stable = 0
-        elif stable >= 2 and seen > 0:
-            break               # (the same controllers twice: OpenRGB is done looking; the rest aren't here)
+        bounded(work, left, "lights-boot", logging.DEBUG)       # (a refused connection is what OpenRGB sounds like while it starts)
         if not todo.keys() - done:
-            break
-        stop.wait(every)
+            continue
+        stop.wait(every if clock() - start < 15.0 else max(every, BOOT_EVERY_LATE))
     missing = todo.keys() - done
     if missing:
         log.info("Boot lights: %d of %d controllers weren't there", len(missing), len(todo))
+    result.update(planned=len(todo), done=len(applied), missing=names_of(missing) if ended == "deadline" else [], ended=ended)
     return len(done)

@@ -42,7 +42,7 @@ const ctx = { S, h, call: async () => undefined, callDone: async () => false, ca
   closeSettings: noop, openWizard: noop, openCheck: noop, openReport: noop, openKeys: noop, JSON, Object,
   UI_ZOOMS: [90, 100, 115, 130, 150] };
 vm.createContext(ctx);
-vm.runInContext(cut(src, "function foldable(", "}") + "\n" + cut(src, "function appSection(", "}") + "\nthis.f = appSection;", ctx);
+vm.runInContext(cut(src, "function foldable(", "}") + "\n" + cut(src, "function lightsLastLines(", "}") + "\n" + cut(src, "function appSection(", "}") + "\nthis.f = appSection;", ctx);
 const fold = all(ctx.f(), n => n.attrs["data-fold"] === "app-windows-lights")[0];
 const body = fold.kids.find(k => k.attrs.class === "fold-body");
 console.log(JSON.stringify({
