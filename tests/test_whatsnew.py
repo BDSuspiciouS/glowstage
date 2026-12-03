@@ -68,7 +68,8 @@ class WhatsNew(unittest.TestCase):
         app = (Path(__file__).parent.parent / "glowstage" / "ui" / "app.js").read_text(encoding="utf-8")
         for go in whatsnew.GOES:
             if go.startswith("presets:"):
-                self.assertIn(f'{go[8:]}: "#', app, go)
+                # (a button, or the id of one in the More menu on Presets)
+                self.assertTrue(f'{go[8:]}: "#' in app or f'{go[8:]}: "{ {"picture": "from-picture", "turns": "take-turns"}[go[8:]] }"' in app, go)
         for button in ("from-picture", "take-turns"):
             self.assertIn(f'id="{button}"', page)
 

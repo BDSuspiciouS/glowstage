@@ -86,9 +86,14 @@ if (input.case === "refusedSwitch") {
   const ctx = { S, h, callDone: async () => false, refresh: noop, toast: noop, JSON, Object };
   vm.createContext(ctx);
   vm.runInContext(cut(src, "function autoUpdateRows(", "}") + "\nthis.f = autoUpdateRows;", ctx);
-  const hints = ctx.f({ auto_update: input.auto, check_updates: false }).filter(n => n && n.tag === "p");
-  done({ service: hints.filter(n => n.attrs["data-service"]).map(n => n.textContent),
-         hints: hints.filter(n => !n.attrs["data-service"]).map(n => n.textContent) });
+  const rows = ctx.f({ auto_update: input.auto, check_updates: false }).filter(n => n);
+  const hints = rows.filter(n => n.tag === "p");
+  const lines = rows.filter(n => n.attrs["data-service"]);
+  const texts = n => (n.attrs.text ? [n.attrs.text] : []).concat((n.kids || []).flatMap(k => (typeof k === "object" ? texts(k) : [])));
+  done({ service: lines.map(n => texts(n.kids.find(k => k.tag === "span")).join(" ")),     // (the title and the short line under it)
+         buttons: lines.flatMap(n => all(n, k => k.tag === "button").map(k => k.attrs.text)),
+         kinds: lines.map(n => n.attrs["data-service"]),
+         hints: hints.map(n => n.textContent) });
 } else if (input.case === "focus") {
   // After a redraw the focus goes back to the same control, also when many controls share a name or have none.
   const body = { id: "settings-body" };

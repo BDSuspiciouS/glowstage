@@ -14,7 +14,7 @@ from logging.handlers import RotatingFileHandler
 
 import webview
 
-from . import commandline, servicelink, webfix, whatsnew, winutil
+from . import commandline, restarted, servicelink, webfix, whatsnew, winutil
 from .api import Api
 from .config import Config
 from .hotkeys import Hotkeys
@@ -47,6 +47,8 @@ class App:
         self.remote = Remote(self.manager, self.config, self.manager._changed)
         # ("--updated" / "--update-failed": the update that just ran, for a word in the window)
         self.update_result = next((a[2:] for a in sys.argv if a in ("--updated", "--update-failed")), "")
+        # ("--restarted=frozen@<time>" or "=crash@<time>": Glowstage started this copy again by itself; Home says so once)
+        self.restarted_after = restarted.parse(sys.argv[1:])
         settings = self.config["settings"]
         if not settings.get("first_run"):
             settings["first_run"] = datetime.date.today().isoformat()
@@ -341,7 +343,7 @@ class App:
         saver.start()
         saver.join(3)                   # (a stuck save must not keep the frozen copy alive)
         try:
-            subprocess.Popen(launch_command("--after", str(os.getpid())), cwd=str(INSTALL_DIR),
+            subprocess.Popen(launch_command("--after", str(os.getpid()), restarted.argument("frozen")), cwd=str(INSTALL_DIR),
                              creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
         except OSError:
             log.exception("Couldn't start a new copy after the window froze")

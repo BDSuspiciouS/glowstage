@@ -146,11 +146,11 @@ class PhonePage(unittest.TestCase):
         for selector in (".preset", ".btn", ".chip", ".note-line .chip", ".done-big", ".last-change", ".save-row input"):
             with self.subTest(selector=selector):
                 self.assertGreaterEqual(size(selector, "min-height"), 44)
-        for selector in (".dot-btn", ".switch", ".color"):
+        for selector in (".switch", ".color"):
             with self.subTest(selector=selector):
                 self.assertGreaterEqual(size(selector, "height"), 44)
+        self.assertGreaterEqual(size(".item-main", "min-height"), 44)                # (a light's row: its color, name and state)
         self.assertGreaterEqual(size(".switch", "width"), 44)
-        self.assertGreaterEqual(size(".dot-btn", "width"), 44)
         self.assertGreaterEqual(size(".power", "width"), 44)
 
     def test_every_slider_says_what_its_number_is(self):
@@ -178,7 +178,7 @@ class PhonePage(unittest.TestCase):
     def test_icon_only_buttons_and_switches_have_names(self):
         self.assertRegex(PHONE, r'<button class="power" id="power" type="button" aria-label="[^"]+"')
         self.assertIn('dotBtn.setAttribute("aria-label", `Color of ${label}`)', PHONE_SCRIPT)
-        self.assertIn('sw.setAttribute("aria-label", label)', PHONE_SCRIPT)
+        self.assertIn('sw.setAttribute("aria-label", `${label} on`)', PHONE_SCRIPT)
         self.assertIn('b.setAttribute("aria-label", name)', PHONE_SCRIPT)                     # the quick colors
         self.assertRegex(PHONE, r'id="sound"[^>]*role="switch" aria-checked="false" aria-labelledby="sound-name"')
 

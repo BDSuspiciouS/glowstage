@@ -132,7 +132,7 @@ class JumpsLandSomewhere(unittest.TestCase):
                 self.assertIn(f'"{go}"', SETUP)       # (as data-find, or as the key of a row that marks itself)
 
     def test_the_rows_that_mark_themselves_by_key_do(self):
-        self.assertRegex(SETUP, r'const row = \(key, label\) => h\("label", \{ class: "toggle-row", "data-find": key \}')
+        self.assertRegex(SETUP, r'const row = \(key, label, sub\) => h\("label", \{ class: "toggle-row", "data-find": key \}')
         self.assertRegex(SETUP, r'const pick = \(key, label, options, value\) => h\("label", \{ class: "toggle-row", "data-find": key \}')
 
     def test_the_controls_a_jump_goes_to_exist(self):

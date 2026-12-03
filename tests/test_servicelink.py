@@ -294,7 +294,7 @@ class IsTheServiceThere(unittest.TestCase):
         adv = self.fake(exists=False)
         with mock.patch.object(servicelink, "_exchange", side_effect=AssertionError("the pipe was touched")):
             self.assertFalse(servicelink.available())
-            self.assertEqual(servicelink.describe(), {"installed": False, "running": False})
+            self.assertEqual(servicelink.describe(), {"installed": False, "running": False, "reachable": True})
             self.assertIsNone(servicelink.status())
         self.assertNotIn("query", [c[0] for c in adv.calls])
         self.assertEqual([c for c in adv.calls if c[0] == "service"][0][2], servicelink.SERVICE_QUERY_STATUS)
@@ -307,13 +307,13 @@ class IsTheServiceThere(unittest.TestCase):
 
     def test_no_manager_is_the_same_as_no_service(self):
         self.fake(manager=False)
-        self.assertEqual(servicelink.describe(), {"installed": False, "running": False})
+        self.assertEqual(servicelink.describe(), {"installed": False, "running": False, "reachable": True})
 
     def test_running(self):
         self.fake(state=4, pid=777)
         self.assertEqual(servicelink._query(), ServiceState(True, True, 777))
         self.assertTrue(servicelink.available())
-        self.assertEqual(servicelink.describe(), {"installed": True, "running": True})
+        self.assertEqual(servicelink.describe(), {"installed": True, "running": True, "reachable": True})
 
     def test_installed_but_stopped(self):
         for state in (1, 2, 3, 5, 7):            # (stopped, starting, stopping, continuing, paused)

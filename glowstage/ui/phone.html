@@ -81,17 +81,23 @@
   /* "Color-blind friendly signals" (Setup > App): the phone's red turns orange. Its messages are words, never color alone. */
   body.cb { --danger: #ff8a4d; }
   body.cb .banner { background: #2b1f12; color: #ffc58f; border-color: rgba(255,138,77,.35); }
-  .item { padding: 10px 0; border-top: 1px solid var(--line); }
-  .item:first-child { border-top: 0; padding-top: 0; }
-  .item:last-child { padding-bottom: 0; }
-  .item-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 48px; }
+  /* Lights and groups: each is a row of at least 56 px (its color, name and state; the switch beside it) that opens its other controls under it */
+  .item { border-top: 1px solid var(--line); }
+  .item:first-child { border-top: 0; }
+  .item-top { display: flex; align-items: center; gap: 4px 12px; min-height: 56px; }
+  .item-main { flex: 1 1 auto; min-width: 0; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none;
+    color: var(--text); font: inherit; text-align: left; cursor: pointer; border-radius: 12px; }
+  .item-main:focus-visible, .item-top .switch:focus-visible { outline-offset: -2px; }
+  .item-main::after { content: ""; flex: none; width: 8px; height: 8px; margin: -3px 4px 0 0; color: var(--muted); border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s; }
+  .item-main[aria-expanded=true]::after { margin-top: 3px; transform: rotate(-135deg); }
   .item-top .switch { margin-left: auto; }
+  .item-body { padding: 4px 0 14px; display: flex; flex-direction: column; gap: 10px; }
+  .item-body[hidden] { display: none; }
+  .item-body .chip { flex: none; padding: 0 16px; align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; }
   .dot { flex: none; width: 18px; height: 18px; border-radius: 50%; background: #3a3b44; border: 1px solid var(--line-2); }
-  .dot-btn { flex: none; width: 44px; height: 44px; margin: 0 -13px; border: 0; padding: 0; background: none; display: grid; place-items: center; cursor: pointer; }
-  .dot-btn:disabled { cursor: default; }
   .name { flex: 1 1 6em; min-width: 6em; font-weight: 600; font-size: 16px; overflow-wrap: anywhere; }
-  .note { color: var(--danger); font-size: 13.5px; font-weight: 500; }
-  .keep { color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
+  .state { flex: 0 1 auto; min-width: 0; max-width: 50%; color: var(--muted); font-size: 14px; text-align: right; overflow-wrap: anywhere; }
+  .state.problem { color: var(--danger); }
   .switch {
     flex: none; position: relative; width: 56px; height: 44px; border: 0; padding: 0; background: none; cursor: pointer;
   }
@@ -106,7 +112,7 @@
   .switch[aria-checked=true]::before { background: var(--primary); border-color: transparent; }
   .switch[aria-checked=true]::after { background: var(--primary-ink); transform: translateX(26px); }
   .switch:disabled, input[type=range]:disabled { opacity: .4; cursor: default; }
-  .item .row { gap: 12px; }
+  .item-body .row { gap: 12px; }
   .hint { color: var(--muted); font-size: 14px; margin: -4px 0 12px; }
   .note-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--card);
     border-radius: 14px; padding: 10px 14px; margin-bottom: 10px; font-size: 14px; }
@@ -505,12 +511,25 @@ async function poll() {
   } finally { pollBusy = false; pollCtl = null; schedule(); }
 }
 
-// One row: a name, a switch and a brightness slider. Built once, then only updated, so a slider
+// One row per light or group: its color, name and state ("On · 80%", "Off", "Not answering", "Left alone") and its switch.
+// A tap on the row opens the rest under it (brightness, color); one row is open at a time. Built once, then only updated, so a slider
 // you are dragging never jumps.
 // A slider you are holding is never rewritten (the focus alone isn't reliable on a touch screen).
 function trackDrag(range) {
   for (const ev of ["pointerdown", "touchstart"]) range.addEventListener(ev, () => { range.dataset.drag = "1"; }, { passive: true });
   for (const ev of ["pointerup", "pointercancel", "touchend", "touchcancel", "change", "blur"]) range.addEventListener(ev, () => { delete range.dataset.drag; });
+}
+let openRow = "";                                 // (the row that is open: kept through every redraw, even when the rows are built again)
+function applyOpenRow() {
+  if (openRow && !rows[openRow]) openRow = "";
+  for (const r of Object.values(rows)) {
+    const open = r.id === openRow;
+    r.main.setAttribute("aria-expanded", String(open));
+    r.body.hidden = !open;
+  }
+}
+function toggleRow(r) {
+  keepPlace(r.main, () => { openRow = openRow === r.id ? "" : r.id; applyOpenRow(); });
 }
 function makeRow(kind, item, label, dot) {
   const id = `${kind}:${item.id}`;
@@ -518,37 +537,28 @@ function makeRow(kind, item, label, dot) {
   el.className = "item";
   const top = document.createElement("div");
   top.className = "item-top";
-  const parts = [];
-  let dotEl = null;
-  let dotBtn = null;
-  if (dot) {
-    // (the dot is the light's color: tap it to pick another one, with the phone's own color picker)
-    dotEl = document.createElement("span"); dotEl.className = "dot"; dotEl.setAttribute("aria-hidden", "true");
-    dotBtn = document.createElement("button");
-    dotBtn.type = "button"; dotBtn.className = "dot-btn"; dotBtn.setAttribute("aria-label", `Color of ${label}`);
-    const pick = document.createElement("input");
-    pick.type = "color"; pick.className = "pick"; pick.tabIndex = -1; pick.setAttribute("aria-hidden", "true");
-    pick.onchange = () => act({ do: "light_color", id: item.id, color: pick.value });
-    dotBtn.onclick = () => { const r = rows[`${kind}:${item.id}`]; if (r && /^#[0-9a-f]{6}$/i.test(r.color || "")) pick.value = r.color; pick.click(); };
-    dotBtn.append(dotEl);
-    parts.push(dotBtn, pick);
-  }
+  const main = document.createElement("button");
+  main.type = "button"; main.className = "item-main";
+  main.setAttribute("aria-expanded", "false");
+  const bodyId = `body-${kind}-${String(item.id).replace(/[^\w-]/g, "_")}`;
+  main.setAttribute("aria-controls", bodyId);
   const name = document.createElement("span");
   name.className = "name";
   name.textContent = item.name;
-  const note = document.createElement("span");
-  note.className = "note";
-  note.textContent = "Not answering";
-  note.hidden = true;
-  // (a light you leave alone: all lights and groups skip it, this row still changes it)
-  const keep = document.createElement("span");
-  keep.className = "keep";
-  keep.textContent = "Left alone";
-  keep.hidden = true;
+  const sep = document.createElement("span");
+  sep.className = "sr-only"; sep.textContent = ": ";
+  const state = document.createElement("span");
+  state.className = "state";
+  let dotEl = null;
+  if (dot) { dotEl = document.createElement("span"); dotEl.className = "dot"; dotEl.setAttribute("aria-hidden", "true"); main.append(dotEl); }   // (the light's color now)
+  main.append(name, sep, state);
   const sw = document.createElement("button");
   sw.type = "button"; sw.className = "switch"; sw.setAttribute("role", "switch");
-  sw.setAttribute("aria-label", label);
-  top.append(...parts, name, keep, note, sw);
+  sw.setAttribute("aria-label", `${label} on`);
+  top.append(main, sw);
+  // (what opens under the row: brightness, and for a light its color, picked with the phone's own color picker)
+  const body = document.createElement("div");
+  body.className = "item-body"; body.id = bodyId; body.hidden = true;
   const line = document.createElement("div");
   line.className = "row";
   const range = document.createElement("input");
@@ -557,8 +567,23 @@ function makeRow(kind, item, label, dot) {
   const val = document.createElement("span");
   val.className = "num";
   line.append(range, val);
-  el.append(top, line);
-  const r = { id, el, dotEl, dotBtn, note, keep, sw, range, val, kind, label, key: item.id, color: item.color };
+  body.append(line);
+  let dotBtn = null, swatch = null;
+  if (dot) {
+    dotBtn = document.createElement("button");
+    dotBtn.type = "button"; dotBtn.className = "chip"; dotBtn.setAttribute("aria-label", `Color of ${label}`);
+    swatch = document.createElement("span"); swatch.className = "dot"; swatch.setAttribute("aria-hidden", "true");
+    const word = document.createElement("span"); word.textContent = "Color";
+    dotBtn.append(swatch, word);
+    const pick = document.createElement("input");
+    pick.type = "color"; pick.className = "pick"; pick.tabIndex = -1; pick.setAttribute("aria-hidden", "true");
+    pick.onchange = () => act({ do: "light_color", id: item.id, color: pick.value });
+    dotBtn.onclick = () => { const r = rows[id]; if (r && /^#[0-9a-f]{6}$/i.test(r.color || "")) pick.value = r.color; pick.click(); };
+    body.append(dotBtn, pick);
+  }
+  el.append(top, body);
+  const r = { id, el, dotEl, swatch, dotBtn, main, body, state, sw, range, val, kind, label, key: item.id, color: item.color };
+  main.onclick = () => toggleRow(r);
   sw.onclick = () => {
     const on = sw.getAttribute("aria-checked") !== "true";
     act(kind === "group" ? { do: "group", group: item.id, on } : { do: "light", id: item.id, on });
@@ -576,14 +601,22 @@ function makeRow(kind, item, label, dot) {
   rows[id] = r;
   return r;
 }
+// The state in a few words: "On · 80%", "Off", "Not answering"; a light you leave alone says so first ("Left alone · Off").
+function rowState(item) {
+  if (item.online === false) return "Not answering";
+  const base = item.on ? `On · ${Math.round(item.brightness || 1)}%` : "Off";
+  return item.locked ? `Left alone · ${base}` : base;     // (all lights and groups skip it; this row still changes it)
+}
 function updateRow(r, item) {
   const online = item.online !== false;
   r.sw.setAttribute("aria-checked", String(!!item.on));
   r.sw.disabled = !online;
   r.range.disabled = !online || !item.on;
-  r.note.hidden = online;
-  if (r.keep) r.keep.hidden = !item.locked;
-  if (r.dotEl) r.dotEl.style.background = online && item.on ? item.color : "";
+  setText(r.state, rowState(item));
+  r.state.classList.toggle("problem", !online);
+  const shown = online && item.on ? item.color : "";
+  if (r.dotEl) r.dotEl.style.background = shown;
+  if (r.swatch) r.swatch.style.background = shown;
   if (r.dotBtn) r.dotBtn.disabled = !online;
   r.color = item.color;
   if (!r.range.dataset.drag) {
@@ -596,10 +629,18 @@ function syncRows(box, kind, items, labelOf, dot) {
   const sig = JSON.stringify(items.map(i => [i.id, i.name]));
   if (box.dataset.sig !== sig) {
     box.dataset.sig = sig;
-    for (const k of Object.keys(rows)) if (k.startsWith(kind + ":")) delete rows[k];
+    // (rows built again: the control that had the focus gets it back)
+    let held = null;
+    for (const k of Object.keys(rows)) {
+      if (!k.startsWith(kind + ":")) continue;
+      for (const part of ["main", "sw", "range", "dotBtn"]) if (rows[k][part] && rows[k][part] === document.activeElement) held = [k, part];
+      delete rows[k];
+    }
     box.replaceChildren(...items.map(i => makeRow(kind, i, labelOf(i), dot).el));
+    if (held && rows[held[0]] && rows[held[0]][held[1]]) rows[held[0]][held[1]].focus({ preventScroll: true });
   }
   for (const i of items) updateRow(rows[`${kind}:${i.id}`], i);
+  applyOpenRow();
 }
 
 function renderNotes(notes) {

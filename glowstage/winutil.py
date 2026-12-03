@@ -17,7 +17,7 @@ from ctypes import wintypes as wt
 from pathlib import Path
 from xml.sax.saxutils import unescape
 
-from .paths import APP_DIR, APP_ID, APP_NAME, FROZEN, INSTALL_DIR, LEGACY_APP_DIR, RES_DIR, SETUP_INSTALLED, launch_command
+from .paths import APP_DIR, APP_ID, APP_NAME, FROZEN, INSTALL_DIR, LEGACY_APP_DIR, RES_DIR, SERVICE_NAME, SETUP_INSTALLED, launch_command
 
 log = logging.getLogger(__name__)
 
@@ -516,6 +516,38 @@ def run_openrgb_task(port: int | None = None) -> bool:
     except (OSError, subprocess.TimeoutExpired):
         return False
     return r.returncode == 0
+
+
+def service_restart_params(name: str = SERVICE_NAME) -> str:
+    """The PowerShell arguments that restart a service (the name is checked: it goes into a command that runs as administrator)."""
+    if not name or not all(c.isalnum() or c in "_.-" for c in name):
+        raise ValueError(f"not a service name: {name!r}")
+    return f'-NoProfile -WindowStyle Hidden -Command "Restart-Service -Name {name} -Force"'
+
+
+def system_program(relative: str) -> str:
+    """A program in Windows' own System32 folder, by its full path: something run as administrator is never looked up
+    on PATH, where another program of that name could stand first."""
+    folder = ""
+    try:
+        buf = ctypes.create_unicode_buffer(260)
+        n = int(ctypes.WinDLL("kernel32").GetSystemDirectoryW(buf, 260))
+        folder = buf.value if 0 < n < 260 else ""
+    except Exception:
+        pass
+    return str(Path(folder or r"C:\Windows\System32") / relative)
+
+
+def restart_service(name: str = SERVICE_NAME, timeout: float = 60.0) -> bool | None:
+    """Restart Glowstage Service as administrator: one Windows approval, and nothing else runs elevated. True when it
+    went through; None when the prompt got a No; False when it didn't work (or took longer than `timeout`)."""
+    code = _run_elevated(system_program(r"WindowsPowerShell\v1.0\powershell.exe"), service_restart_params(name), timeout)
+    if code is None:
+        return None
+    if code != 0:
+        log.warning("Restarting %s as administrator didn't work (code %s)", name, code)
+        return False
+    return True
 
 
 def end_openrgb_task() -> bool:

@@ -173,10 +173,14 @@
             <input id="preset-find-input" class="text-input setup-find-input" type="search" placeholder="Find a preset" aria-label="Find a preset" aria-controls="preset-list" autocomplete="off" spellcheck="false">
             <p id="preset-find-status" class="sr-only" role="status" aria-live="polite"></p>
           </div>
-          <button id="take-turns" class="btn" type="button" title="Switch between a few presets by itself, every few minutes"><svg aria-hidden="true" focusable="false"><use href="#i-presets"/></svg>Take turns</button>
-          <button id="from-picture" class="btn" type="button" title="Your lights take the main colors of a photo, left to right as they stand"><svg aria-hidden="true" focusable="false"><use href="#i-palette"/></svg>From a picture</button>
-          <button id="hue-scenes" class="btn" type="button" hidden title="Your Hue scenes from the Hue app, as presets that set just their lights"><svg aria-hidden="true" focusable="false"><use href="#i-bulb"/></svg>Import Hue scenes</button>
-          <button id="from-code" class="btn" type="button" title="Someone shared a preset as a code: paste it here"><svg aria-hidden="true" focusable="false"><use href="#i-plus"/></svg>Add from a code</button>
+          <button id="presets-more" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" title="Take turns, From a picture, Import Hue scenes and Add from a code"><svg aria-hidden="true" focusable="false"><use href="#i-more"/></svg>More</button>
+          <!-- (the four other ways to make a preset stay as buttons nobody sees: the More menu, Ctrl+K, the What's new card, the tour and the jumps press these, so each has one handler) -->
+          <div id="preset-more-buttons" hidden>
+            <button id="take-turns" class="btn" type="button" title="Switch between a few presets by itself, every few minutes"><svg aria-hidden="true" focusable="false"><use href="#i-presets"/></svg>Take turns</button>
+            <button id="from-picture" class="btn" type="button" title="Your lights take the main colors of a photo, left to right as they stand"><svg aria-hidden="true" focusable="false"><use href="#i-palette"/></svg>From a picture</button>
+            <button id="hue-scenes" class="btn" type="button" hidden title="Your Hue scenes from the Hue app, as presets that set just their lights"><svg aria-hidden="true" focusable="false"><use href="#i-bulb"/></svg>Import Hue scenes</button>
+            <button id="from-code" class="btn" type="button" title="Someone shared a preset as a code: paste it here"><svg aria-hidden="true" focusable="false"><use href="#i-plus"/></svg>Add from a code</button>
+          </div>
           <button id="save-preset" class="btn" type="button"><svg aria-hidden="true" focusable="false"><use href="#i-plus"/></svg>Save current as preset</button>
         </div>
       </header>

@@ -102,7 +102,7 @@ const SIG_PARTS = {
   timerKeys: ["keyboards"],
   hotkeyGlow: ["mods", "keyboards"],
   updating: ["canInstall"],
-  service: ["setup", "running"],
+  service: ["setup", "installed", "running", "reachable"],
   sun: ["sunrise", "sunset"],
 };
 
@@ -2664,6 +2664,8 @@ function hotkeyGlowRows() {
 function autoUpdateRows(s) {
   const can = !!(S.data.updating || {}).canInstall;
   const service = S.data.service || {};     // Glowstage Service: only the app the setup installed has a line about it
+  const stuck = !!service.running && service.reachable === false;      // (it runs, but the last call to it got no answer)
+  const restartable = !!service.setup && service.installed !== false && (!service.running || stuck);
   return [
     h("label", { class: "toggle-row", "data-find": "auto-update" }, h("span", { text: "Install updates by themselves" }),
       h("input", { type: "checkbox", checked: !!s.auto_update && can, disabled: !can,
@@ -2677,11 +2679,28 @@ function autoUpdateRows(s) {
         } })),
     !can ? h("p", { class: "hint", text: "This copy of Glowstage can't update itself (it isn't the installed app, or its folder can't be written to)." })
       : null,
-    service.setup ? h("p", { class: "hint", "data-service": service.running ? "running" : "stopped",
-      text: service.running
-        ? "Glowstage Service is running: it starts OpenRGB as administrator, installs updates and restarts Glowstage if it stops."
-        : "Glowstage Service isn't running: updates can't install by themselves and OpenRGB can't start as administrator without asking. Start it in Windows' Services app, or run the setup again." }) : null,
-    can && s.auto_update ? h("p", { class: "hint", text: "A new version goes in when you quit, or after 20 idle minutes with nothing running if “Restore my lights when the app starts” is on. Never while you use the window." }) : null,
+    // (one row: what the service does or what is missing, and a button when a restart can help; Windows asks once)
+    service.setup ? h("div", { class: "toggle-row", style: "cursor:default",
+      "data-service": !service.running ? "stopped" : stuck ? "unreachable" : "running" },
+      h("span", {}, h("span", { text: !service.running ? "Glowstage Service isn't running"
+          : stuck ? "Glowstage Service is running but doesn't answer" : "Glowstage Service is running" }),
+        h("small", { class: "row-sub", text: !service.running
+          ? "Updates can't install by themselves and OpenRGB can't start as administrator without asking." + (service.installed === false ? " Run the setup again." : "")
+          : stuck ? "Updates and OpenRGB as administrator may not work until it is restarted."
+          : "It starts OpenRGB as administrator, installs updates and restarts Glowstage if it stops." })),
+      restartable ? h("button", { class: "btn", type: "button", text: "Restart Glowstage Service", onclick: async e => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        toast("Windows asks for permission to restart it…");
+        const r = await callRaw("restart_service");
+        btn.disabled = false;
+        const res = r && r.ok !== false && r.result;
+        if (res) toast(res.text, res.state === "failed");       // (a No at the prompt is said quietly: res.state "cancelled")
+        else toast((r && r.error) || "Couldn't restart Glowstage Service", true);
+        S.settingsSig = "";
+        refresh(true);
+      } }) : null) : null,
+    can && s.auto_update ? h("p", { class: "hint", text: "A new version goes in when you quit, or after 20 idle minutes with nothing running if “Restore my lights when the app starts” is on; never while you use the window." }) : null,
   ];
 }
 
@@ -2724,7 +2743,9 @@ function lightsLastLines(last) {
 
 function appSection() {
   const s = S.data.settings;
-  const row = (key, label) => h("label", { class: "toggle-row", "data-find": key }, h("span", { text: label }),
+  // (a row is its title with the switch on the right; a short line under the title sits inside the row, not below it)
+  const row = (key, label, sub) => h("label", { class: "toggle-row", "data-find": key },
+    sub ? h("span", {}, h("span", { text: label }), h("small", { class: "row-sub", text: sub })) : h("span", { text: label }),
     h("input", { type: "checkbox", checked: !!s[key],
       onchange: async e => { await call("set_setting", key, e.target.checked); S.settingsSig = ""; refresh(true); } }));   // (a refused one: the switch goes back)
   const about = S.data.about || {};
@@ -2738,18 +2759,16 @@ function appSection() {
           S.settingsSig = ""; refresh(true); } },
         [["dark", "Dark"], ["light", "Light"], ["system", "Like Windows"]]
           .map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.theme || "dark") })))),
-    h("label", { class: "toggle-row", "data-find": "ui_zoom" }, h("span", { text: "Text and control size" }),
+    h("label", { class: "toggle-row", "data-find": "ui_zoom" },
+      h("span", {}, h("span", { text: "Text and control size" }), h("small", { class: "row-sub", text: "Ctrl+= and Ctrl+- step through the sizes, Ctrl+0 resets." })),
       h("select", { "aria-label": "Text and control size", onchange: async e => {
           const r = await callRaw("set_setting", "ui_zoom", Number(e.target.value));
           if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
           S.settingsSig = ""; refresh(true); } },
         UI_ZOOMS.map(v => h("option", { value: String(v), text: v === 100 ? "100% (default)" : v + "%", selected: v === (Number(s.ui_zoom) || 100) })))),
-    h("p", { class: "hint", text: "Ctrl+= and Ctrl+- step through the sizes, Ctrl+0 goes back to 100%." }),
     row("show_strobe", "Strobe flashes in the light show"),
-    row("soft_flashes", "Soften flashes: no look flashes, every light brightens and dims softly"),
-    s.soft_flashes ? h("p", { class: "hint", text: "For people who are sensitive to flashing light: flashes swell softly and the light show leaves out its strobes." }) : null,
-    row("colorblind_signals", "Color-blind friendly signals"),
-    h("p", { class: "hint", text: "Signals that tell red from green use orange and blue instead." }),
+    row("soft_flashes", "Soften flashes", "For people sensitive to flashing light: no look flashes, no strobes, lights swell and dim softly."),
+    row("colorblind_signals", "Color-blind friendly signals", "Signals that tell red from green use orange and blue instead."),
     h("h4", { class: "set-sub", text: "Starting and closing" }),
     row("close_to_tray", "Keep running in the tray when I close the window"),
     row("autostart", "Start with Windows"),
@@ -2764,14 +2783,14 @@ function appSection() {
       ...((S.data.service || {}).running ? lightsLastLines((S.data.service || {}).lights) : [])
         .map(t => h("p", { class: "hint", "data-service": "lights-last", text: t }))),
     h("h4", { class: "set-sub", text: "Updates" }),
-    row("check_updates", "Check once a day for a new version (asks GitHub; sends nothing about you)"),
+    row("check_updates", "Check once a day for a new version", "Asks GitHub; sends nothing about you."),
     ...autoUpdateRows(s),
     h("h4", { class: "set-sub", text: "Hotkeys" }),
-    row("hotkeys", "Hotkeys from any program: your lights, presets and timers from a key, also in a game"),
-    h("p", { class: "hint", text: keySummary() }),
+    row("hotkeys", "Hotkeys from any program", "Your lights, presets and timers from a key, also in a game."),
     s.hotkeys && (S.data.hotkeysTaken || []).length
       ? h("p", { class: "hint", text: `Another program already uses ${S.data.hotkeysTaken.map(t => `${t.key} (${t.label})`).join(", ")}: that doesn't work here. Choose another key under Change keys.` }) : null,
-    h("div", { class: "form-actions", "data-find": "change-keys" },
+    h("div", { class: "toggle-row", style: "cursor:default", "data-find": "change-keys" },
+      h("span", {}, h("span", { text: "Your hotkeys" }), h("small", { class: "row-sub", text: keySummary() })),
       h("button", { class: "btn", type: "button", text: "Change keys", onclick: openHotkeys })),
     foldable("app-keyboard-keys", "Keyboard keys",
       ...lockKeysRows(),
@@ -2782,16 +2801,18 @@ function appSection() {
       ...gameKeysRows(),
       ...(s.hotkeys ? hotkeyGlowRows() : [])),
     h("h4", { class: "set-sub", text: "Help and about" }),
-    h("div", { class: "form-actions", style: "margin-top:14px" },
-      h("button", { class: "btn", type: "button", text: "Show the welcome tour", onclick: () => { closeSettings(); openWizard(); } }),
-      h("button", { class: "btn", type: "button", text: "Keyboard shortcuts", onclick: openKeys })),
-    h("p", { class: "hint", style: "margin-top:16px", text: `${about.name || "Glowstage"} ${about.version || ""} · free and open source (GPL-3.0)` }),
-    h("div", { class: "form-actions" },
-      ...(about.donate || []).map(d => h("button", { class: "btn btn-support", type: "button",
-        text: `♥ Support on ${d.name}`, onclick: () => call("open_link", d.url) })),
-      about.repo ? h("button", { class: "btn", type: "button", text: "Project page", onclick: () => call("open_link", about.repo) }) : null,
-      about.repo ? h("button", { class: "btn btn-quiet", type: "button", text: "Check for updates",
-        onclick: () => call("open_link", about.repo + "/releases") }) : null),
+    h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Help" }),
+      h("div", { class: "form-actions", style: "margin:0" },
+        h("button", { class: "btn", type: "button", text: "Show the welcome tour", onclick: () => { closeSettings(); openWizard(); } }),
+        h("button", { class: "btn", type: "button", text: "Keyboard shortcuts", onclick: openKeys }))),
+    h("div", { class: "toggle-row", style: "cursor:default" },
+      h("span", { class: "hint", text: `${about.name || "Glowstage"} ${about.version || ""} · free and open source (GPL-3.0)` }),
+      h("div", { class: "form-actions", style: "margin:0" },
+        ...(about.donate || []).map(d => h("button", { class: "btn btn-support", type: "button",
+          text: `♥ Support on ${d.name}`, onclick: () => call("open_link", d.url) })),
+        about.repo ? h("button", { class: "btn", type: "button", text: "Project page", onclick: () => call("open_link", about.repo) }) : null,
+        about.repo ? h("button", { class: "btn btn-quiet", type: "button", text: "Check for updates",
+          onclick: () => call("open_link", about.repo + "/releases") }) : null)),
     foldable("app-advanced", "Advanced",
       h("div", { class: "form-actions" },
         h("button", { class: "btn", type: "button", text: "Check my setup", onclick: openCheck }),

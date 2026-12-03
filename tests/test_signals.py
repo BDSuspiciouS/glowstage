@@ -118,7 +118,7 @@ class TheWindowAndThePhone(unittest.TestCase):
 
     def test_the_setting_sits_next_to_soften_flashes_with_one_plain_line(self):
         js = self.read("setup.js")
-        soft, blind = js.index('row("soft_flashes"'), js.index('row("colorblind_signals", "Color-blind friendly signals")')
+        soft, blind = js.index('row("soft_flashes"'), js.index('row("colorblind_signals", "Color-blind friendly signals"')
         self.assertLess(soft, blind)
         self.assertLess(blind - soft, 1000)
         self.assertIn("Signals that tell red from green use orange and blue instead.", js)

@@ -126,6 +126,7 @@ _clock = time.monotonic
 _lock = threading.Lock()
 _cached: tuple[float, ServiceState] | None = None
 _last_error = ""
+_unreachable = False        # the last call found the service running but got no answer from it
 
 
 def _state(fresh: bool = False) -> ServiceState:
@@ -141,9 +142,10 @@ def _state(fresh: bool = False) -> ServiceState:
 
 def forget() -> None:
     """Look at the service again at the next question (it was started or stopped just now)."""
-    global _cached
+    global _cached, _unreachable
     with _lock:
         _cached = None
+        _unreachable = False
 
 
 def available() -> bool:
@@ -152,9 +154,11 @@ def available() -> bool:
 
 
 def describe() -> dict:
-    """For the window: {"installed", "running"}."""
+    """For the window: {"installed", "running", "reachable"} (reachable: the last call got an answer, or none was made yet)."""
     state = _state()
-    return {"installed": state.installed, "running": state.running}
+    with _lock:
+        stuck = _unreachable
+    return {"installed": state.installed, "running": state.running, "reachable": not (state.running and stuck)}
 
 
 def last_error() -> str:
@@ -277,7 +281,7 @@ def _exchange(request: bytes, service_pid: int, timeout: float) -> bytes:
 
 def _request(command: dict, timeout: float) -> dict | None:
     """The service's answer when it said ok, else None (with the reason in last_error() and the log)."""
-    global _last_error
+    global _last_error, _unreachable
     state = _state(fresh=True)
     if not state.running:
         _fail("Glowstage Service isn't running.", logging.DEBUG)
@@ -290,6 +294,7 @@ def _request(command: dict, timeout: float) -> dict | None:
         raw = _exchange(payload, state.pid, timeout)
     except TimeoutError:
         _fail(f"Glowstage Service didn't answer {command.get('cmd')} within {timeout:g} seconds.")
+        _unreachable = True
         return None
     except NotTheService as e:
         _fail("The pipe isn't served by Glowstage Service, so nothing was sent.")
@@ -298,6 +303,7 @@ def _request(command: dict, timeout: float) -> dict | None:
     except OSError as e:
         forget()                      # (maybe it just stopped: look again next time)
         _fail(f"Glowstage Service can't be reached ({e}).")
+        _unreachable = True
         return None
     try:
         reply = json.loads(raw.decode("utf-8"))
@@ -311,6 +317,7 @@ def _request(command: dict, timeout: float) -> dict | None:
         return None
     with _lock:
         _last_error = ""
+        _unreachable = False
     return reply
 
 

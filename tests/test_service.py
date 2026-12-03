@@ -664,7 +664,7 @@ class WatchdogTests(unittest.TestCase):
         self.exit = {}
         self.wd = Watchdog(lambda s, a: self.started.append((s, a)) or 77, wait=lambda pid, cancel: self.exit.get(pid),
                            session_active=lambda s: self.active, shutting_down=lambda: self.shutting,
-                           now=lambda: self.clock[0], delay=0)
+                           now=lambda: self.clock[0], delay=0, clock=lambda: 1_800_000_000.9)
 
     def end(self, code, pid=10, session=1):
         """The watched process ends with `code`: what the watch thread does, run here."""
@@ -686,7 +686,7 @@ class WatchdogTests(unittest.TestCase):
         for code in (0xC0000005, CRASH_EXIT_CODE):
             self.started.clear()
             self.end(code, session=5)
-            self.assertEqual(self.started, [(5, ["--minimized", "--restarted"])], hex(code))
+            self.assertEqual(self.started, [(5, ["--minimized", "--restarted=crash@1800000000"])], hex(code))
 
     def test_quitting_on_purpose_is_left_alone(self):
         for code in (0, 1, 2, None):
@@ -772,21 +772,21 @@ class WatchdogTests(unittest.TestCase):
         gate = threading.Event()
         done = threading.Event()
         wd = Watchdog(lambda s, a: self.started.append((s, a)) or done.set() or 1,
-                      wait=lambda pid, cancel: (gate.wait(5), 0xC0000005)[1], session_active=lambda s: True, delay=0)
+                      wait=lambda pid, cancel: (gate.wait(5), 0xC0000005)[1], session_active=lambda s: True, delay=0, clock=lambda: 1_800_000_000.9)
         self.assertTrue(wd.watch(10, 3))
         self.assertTrue(wd.watch(10, 3))                # (once more for the same pid: still one watch)
         self.assertTrue(wd.is_watching(10))
         self.assertEqual(len(wd._threads), 1)
         gate.set()
         self.assertTrue(done.wait(5))
-        self.assertEqual(self.started, [(3, ["--minimized", "--restarted"])])
+        self.assertEqual(self.started, [(3, ["--minimized", "--restarted=crash@1800000000"])])
 
     def test_a_client_without_a_session_is_not_watched(self):
         self.assertFalse(self.wd.watch(10, None))
 
     def test_stop_ends_the_waits(self):
         wd = Watchdog(lambda s, a: self.started.append(1), wait=lambda pid, cancel: cancel.wait(10) and None,
-                      session_active=lambda s: True, delay=0)
+                      session_active=lambda s: True, delay=0, clock=lambda: 1_800_000_000.9)
         wd.watch(10, 1)
         wd.watch(11, 1)
         t0 = time.monotonic()

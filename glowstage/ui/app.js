@@ -87,7 +87,8 @@ function throttle(fn, ms) {
    the light itself, so they get longer. */
 const CALL_TIMEOUT = 15000;
 const SLOW_CALLS = { pair: 60000, pair_nanoleaf: 60000, add_device: 45000, search: 45000,
-  export_settings: 3600000, pick_settings_file: 3600000, pick_picture: 3600000 };   // (these wait for you in a file dialog)
+  export_settings: 3600000, pick_settings_file: 3600000, pick_picture: 3600000,
+  restart_service: 120000 };      // (waits for Windows' approval and for the restart)   // (these wait for you in a file dialog)
 async function callRaw(method, ...args) {
   let timer;
   try {
@@ -502,6 +503,25 @@ function dropsNote(lights) {
         onclick: () => { S.dropsClosed = lights.map(d => d.id).join("|"); renderHomeNotes(); } })));
 }
 
+/* Glowstage started again by itself (its window froze, or it crashed): one quiet note on Home, until it is dismissed. */
+const STARTED_AGAIN = { frozen: "stopped responding", crash: "closed unexpectedly" };
+function startedAgainText(info) {
+  const what = STARTED_AGAIN[info && info.kind];
+  if (!what) return "";
+  return `Glowstage ${what}${info.at ? " at " + clockTime(info.at) : ""} and started again.`;
+}
+function startedAgainNote(info) {
+  const text = startedAgainText(info);
+  if (!text) return null;
+  return h("div", { class: "note card", role: "status" },
+    h("span", { class: "note-icon" }, icon("spark")),
+    h("div", { class: "note-text" }, h("strong", { text })),
+    h("div", { class: "note-actions" },
+      h("button", { class: "btn", type: "button", text: "Report a problem", onclick: openReport }),
+      h("button", { class: "btn btn-quiet", type: "button", text: "Dismiss", onclick: () => {
+        S.restartedClosed = true; call("restarted_seen"); renderHomeNotes(); } })));
+}
+
 function renderHomeNotes() {
   const host = $("#home-notes");
   const gone = offlineLights();
@@ -541,9 +561,10 @@ function renderHomeNotes() {
   const night = S.data.night && S.data.night.active ? S.data.night : null;
   const home = S.data.presence && S.data.presence.on ? S.data.presence : null;
   const news = !S.newsClosed && S.data.whatsNew;
+  const again = !S.restartedClosed && S.data.restartedAfter;
   const asking = (S.data.openrgb || {}).status === "asking";   // a Windows prompt for OpenRGB waits for an answer
   const sig = JSON.stringify([asking, home && [home.plan, home.going], showUpdate && up, showSupport, S.data.auto, upd.state, upd.ready, Math.round((upd.progress || 0) * 50), upd.message,
-    sleep && sleep.until, busyNow && [busyNow.text, busyNow.until], wake && wake.until, cycle && [cycle.now, cycle.next, cycle.at], focus && [focus.phase, focus.label, focus.text], countdowns.map(c => [c.id, c.state, c.name, c.state === "running" ? Math.round(c.at / 20) : 0]), breathe && [breathe.phase, breathe.label, breathe.text], !!S.data.wallpaper, paused, night && [night.max, night.until], news && news.version, showOff && gone.map(d => [d.id, d.name, d.error]), S.offChecking, showDrops && dropping.map(d => [d.id, d.name, d.drops.count, d.drops.last, d.drops.today])]);
+    sleep && sleep.until, busyNow && [busyNow.text, busyNow.until], wake && wake.until, cycle && [cycle.now, cycle.next, cycle.at], focus && [focus.phase, focus.label, focus.text], countdowns.map(c => [c.id, c.state, c.name, c.state === "running" ? Math.round(c.at / 20) : 0]), breathe && [breathe.phase, breathe.label, breathe.text], !!S.data.wallpaper, paused, night && [night.max, night.until], news && news.version, again && [again.kind, again.at], showOff && gone.map(d => [d.id, d.name, d.error]), S.offChecking, showDrops && dropping.map(d => [d.id, d.name, d.drops.count, d.drops.last, d.drops.today])]);
   if (host.dataset.sig === sig) return;
   host.dataset.sig = sig;
   // (the notes are rebuilt when what they say changes, every minute for the focus timer: a button
@@ -556,6 +577,7 @@ function renderHomeNotes() {
       h("div", { class: "note-text" },
         h("strong", { role: "heading", "aria-level": "2", text: "Windows is asking about OpenRGB" }),
         h("span", { class: "muted", text: "Choose Yes on the Windows prompt. Can't see it? Look for the blinking shield on the taskbar." }))) : null,
+    startedAgainNote(again || null),
     home ? h("div", { class: "note card", role: "status" },
       h("span", { class: "note-icon" }, icon("bulb")),
       h("div", { class: "note-text" },
@@ -721,6 +743,29 @@ function toggleTimersMenu() {
   else openActionMenu(btn, timerItems(), "Timers");
 }
 
+/* ---- the More button on Presets: one button and a small menu for the four other ways to make a preset ---- */
+
+/** The four other ways to make a preset: the id of the (unseen) button that does each, its icon and its short line. */
+const PRESET_WAYS = [
+  { id: "take-turns", name: "Take turns", icon: "presets", hint: "Switch between a few presets by itself" },
+  { id: "from-picture", name: "From a picture", icon: "palette", hint: "Take the main colors of a photo" },
+  { id: "hue-scenes", name: "Import Hue scenes", icon: "bulb", hint: "Your Hue scenes, as presets" },
+  { id: "from-code", name: "Add from a code", icon: "plus", hint: "Paste a preset someone shared" },
+];
+
+/** The menu items of the More button: each presses the button of its way, so the menu and every other way in do the same.
+    Import Hue scenes is only there with a Hue bridge (the unseen button is hidden without one). */
+function presetMoreItems() {
+  return PRESET_WAYS.filter(w => !$("#" + w.id).hidden).map(w => ({ text: w.name, icon: w.icon, label: w.name, hint: w.hint,
+    run: () => $("#" + w.id).click() }));
+}
+
+function togglePresetsMenu() {
+  const btn = $("#presets-more");
+  if (actionMenu && actionMenu.anchor === btn) closeActionMenu(true);
+  else openActionMenu(btn, presetMoreItems(), "More ways to add a preset");
+}
+
 /** "Show me" on the what's-new card: open the new thing. */
 function showNew(where) {
   if (where === "sleep") return openSleepTimer();
@@ -753,8 +798,19 @@ function showNew(where) {
   }
   if (where.startsWith("presets:")) {     // the Presets page, at the button that does the new thing
     go("presets");
-    const button = $({ picture: "#from-picture", turns: "#take-turns" }[where.slice(8)] || "#save-preset");
-    setTimeout(() => { button.focus(); button.classList.add("btn-pulse"); setTimeout(() => button.classList.remove("btn-pulse"), 1600); }, 80);
+    // (Take turns and From a picture are in the More menu: it opens with the focus on that item)
+    const way = { picture: "from-picture", turns: "take-turns" }[where.slice(8)];
+    setTimeout(() => {
+      const button = $(way ? "#presets-more" : "#save-preset");
+      button.focus();
+      if (way) {
+        if (!(actionMenu && actionMenu.anchor === button)) togglePresetsMenu();
+        const name = PRESET_WAYS.find(w => w.id === way).name;
+        const item = [...document.querySelectorAll(".pop-menu [role=menuitem]")].find(b => b.textContent.startsWith(name));
+        if (item) item.focus();
+      }
+      button.classList.add("btn-pulse"); setTimeout(() => button.classList.remove("btn-pulse"), 1600);
+    }, 80);
     return;
   }
   if (where.startsWith("effect:")) {
@@ -2170,10 +2226,13 @@ function fromPicture() {
 /** Run a read of colors with the button showing it is busy (the same for a file and the wallpaper). */
 async function readingColors(busyText, work) {
   const btn = $("#from-picture"), label = btn.lastChild;
-  const idle = label.textContent;
+  const more = $("#presets-more"), moreLabel = more.lastChild;       // (that button is not seen: the More button shows it)
+  const idle = label.textContent, moreIdle = moreLabel.textContent;
   btn.disabled = true; btn.setAttribute("aria-busy", "true"); label.textContent = busyText;
+  more.setAttribute("aria-busy", "true"); moreLabel.textContent = busyText;
   const r = await work();
   btn.disabled = false; btn.removeAttribute("aria-busy"); label.textContent = idle;
+  more.removeAttribute("aria-busy"); moreLabel.textContent = moreIdle;
   if (!r || r.ok === false) { toast((r && r.error) || "That didn't work", true); return; }
   S.quietUntil = 0; refresh(true);
   return r.result;
@@ -4485,8 +4544,8 @@ function jumpToAutomatic(where) {
   const on = where.match(/^(home|presets):(#.+)$/);
   if (!on) return findSetting(where);
   go(on[1]);
-  // (a timer's own button is not seen: its place is the Timers button)
-  setTimeout(() => { let el = $(on[2]); if (el && el.closest("#timer-buttons")) el = $("#timers"); if (el && !el.closest("[hidden]") && !el.hidden) landOn(el); }, 120);
+  // (a timer's own button is not seen: its place is the Timers button; the same for the ways in the More menu on Presets)
+  setTimeout(() => { let el = $(on[2]); if (el && el.closest("#timer-buttons")) el = $("#timers"); else if (el && el.closest("#preset-more-buttons")) el = $("#presets-more"); if (el && !el.closest("[hidden]") && !el.hidden) landOn(el); }, 120);
 }
 
 async function openAutomatic() {
@@ -4749,6 +4808,8 @@ function bindStatic() {
     if (d) send([d.id], { palette: e.target.value === "" ? null : Number(e.target.value) }, "npal", true);
   });
 
+  $("#presets-more").addEventListener("click", togglePresetsMenu);
+  $("#presets-more").addEventListener("keydown", e => { if (e.key === "ArrowDown") { e.preventDefault(); if (!(actionMenu && actionMenu.anchor === $("#presets-more"))) togglePresetsMenu(); } });
   $("#save-preset").addEventListener("click", openSavePreset);
   $("#from-code").addEventListener("click", openFromCode);
   $("#take-turns").addEventListener("click", openCycle);

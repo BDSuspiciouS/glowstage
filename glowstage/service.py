@@ -51,7 +51,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path, PurePosixPath
 from typing import Callable
 
-from . import lightsplan, service_lights, signing, updater, winsvc
+from . import lightsplan, restarted, service_lights, signing, updater, winsvc
 from .devices import openrgb_install
 from .paths import CRASH_EXIT_CODE, FROZEN, INSTALL_DIR, SERVICE_DIR, SERVICE_NAME, SERVICE_PIPE, VERSION
 from .winutil import SECURE_OPENRGB_DIR
@@ -81,7 +81,7 @@ RELAUNCH_MAX_AGE = 10 * 60
 RELAUNCH_ARGS = ("--minimized", "--updated", "--update-failed")
 RESTART_DELAY = 5.0             # seconds between a crash and the new start
 RESTART_LIMIT, RESTART_WINDOW = 3, 10 * 60.0      # at most this many restarts per session in this many seconds
-APP_RESTART_ARGS = ["--minimized", "--restarted"]
+APP_RESTART_ARGS = ["--minimized"]          # (and --restarted=<why>@<time>: restarted.py)
 SILENT_AFTER = 5 * 60.0         # a copy that promised a heartbeat and has said no hello for this long is frozen
 CHECK_EVERY, CLOCK_GAP = 15.0, 45.0     # the heartbeat check runs this often; a gap this long in its own clock is a sleep
 MAX_BEAT = 600                  # the longest heartbeat interval (seconds) an app may promise
@@ -471,9 +471,10 @@ class Watchdog:
 
     def __init__(self, start_app, *, wait=winsvc.wait_process, session_active=winsvc.session_signed_in,
                  shutting_down: Callable[[], bool] = lambda: False, now=time.monotonic, delay: float = RESTART_DELAY,
-                 end=winsvc.end_process_if):
+                 end=winsvc.end_process_if, clock=time.time):
         self.start_app, self.wait, self.session_active = start_app, wait, session_active
         self.shutting_down, self.now, self.delay, self.end = shutting_down, now, delay, end
+        self.clock = clock              # (wall time for the new copy's "started again at"; `now` only measures)
         self._lock = threading.Lock()
         self._watched: dict[int, tuple[int, threading.Event]] = {}      # pid -> (session, cancel)
         self._beats: dict[int, Beat] = {}                              # pid -> its heartbeat (only copies that promised one)
@@ -626,7 +627,7 @@ class Watchdog:
                          "nothing ended, nothing started", pid)
             return False
         log.warning("Ended the frozen Glowstage (pid %s)", pid)
-        self._restart(session, self._stopped)
+        self._restart(session, self._stopped, "frozen")
         return True
 
     def _run(self, pid: int, session: int, cancel: threading.Event) -> None:
@@ -645,11 +646,11 @@ class Watchdog:
                 log.info("Glowstage (pid %s) ended with code %s: not a crash", pid, code)
             else:
                 log.warning("Glowstage (pid %s) crashed (exit code 0x%X)", pid, code)
-                self._restart(session, cancel)
+                self._restart(session, cancel, "crash")
         except Exception:
             log.exception("Watching Glowstage (pid %s) failed", pid)
 
-    def _restart(self, session: int, cancel: threading.Event) -> None:
+    def _restart(self, session: int, cancel: threading.Event, why: str) -> None:
         if cancel.wait(self.delay):
             return          # (the service is stopping)
         if self.shutdown or self.shutting_down():
@@ -668,7 +669,7 @@ class Watchdog:
                 return
             times.append(self.now())
         try:
-            new = self.start_app(session, list(APP_RESTART_ARGS))
+            new = self.start_app(session, [*APP_RESTART_ARGS, restarted.argument(why, self.clock())])
             log.info("Started Glowstage again in session %s (pid %s)", session, new)
         except OSError as e:
             log.error("Couldn't start Glowstage again in session %s: %s", session, e)

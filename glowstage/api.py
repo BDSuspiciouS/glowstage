@@ -244,6 +244,7 @@ class Api:
                  "wallpaper": self._m.wallpaper.describe(),
                  "askSupport": self._ask_support(),
                  "whatsNew": whatsnew.card(self._app.config["settings"]),
+                 "restartedAfter": getattr(self._app, "restarted_after", None),
                  "remote": self._app.remote.describe()}
         if since is not None and since == self._m.revision:
             return {**self._m.live_status(), **extra, "same": True}
@@ -668,6 +669,11 @@ class Api:
         """The "what's new" card was read: not again for this version."""
         self._app.config["settings"]["seen_version"] = VERSION
         self._app.config.save_soon()
+
+    @_safe
+    def restarted_seen(self):
+        """The "started again" note on Home was read or dismissed: not again (a page that loads again gets none)."""
+        self._app.restarted_after = None
 
     @_safe
     def remember_color(self, hex):
@@ -1419,6 +1425,20 @@ class Api:
     def stop_automation(self):
         """"Put my lights back": undo the automatic look (game, video, music) now."""
         self._app.manager.automations.release()
+
+    @_safe
+    def restart_service(self):
+        """Setup → App → "Restart Glowstage Service": one Windows approval, then the service is restarted. {state, text}
+        with state "done", "cancelled" (the prompt got a No) or "failed"; the page reads the service's state at its next poll."""
+        if not SETUP_INSTALLED:
+            raise ValueError("Glowstage Service comes with the installed app.")
+        done = winutil.restart_service()
+        servicelink.forget()          # (look at the service again at the next poll)
+        if done is None:
+            return {"state": "cancelled", "text": "Cancelled: Glowstage Service wasn't restarted."}
+        if not done:
+            return {"state": "failed", "text": "Glowstage Service didn't restart. Try again, or restart it in Windows' Services app."}
+        return {"state": "done", "text": "Glowstage Service restarted."}
 
     @_safe
     def restart_app(self):

@@ -47,7 +47,7 @@ class Heartbeat(unittest.TestCase):
         self.started, self.active, self.shutting = [], True, False
         self.wd = Watchdog(lambda s, a: self.started.append((s, a)) or 99, wait=lambda pid, cancel: cancel.wait(30) and None,
                            session_active=lambda s: self.active, shutting_down=lambda: self.shutting,
-                           now=lambda: self.clock[0], delay=0, end=self.world.end)
+                           now=lambda: self.clock[0], delay=0, end=self.world.end, clock=lambda: 1_800_000_000.9)
         self.addCleanup(self.wd.stop)
 
     def run_app(self, pid=10, created=555, image=IMAGE, beat=60, session=SESSION):
@@ -81,7 +81,7 @@ class Heartbeat(unittest.TestCase):
             self.assertEqual(self.advance(30), [10])
         self.assertTrue(any("frozen" in line and "pid 10" in line for line in logs.output))
         self.assertEqual(self.world.ended, [10])
-        self.assertEqual(self.started, [(SESSION, ["--minimized", "--restarted"])])
+        self.assertEqual(self.started, [(SESSION, ["--minimized", "--restarted=frozen@1800000000"])])
         self.assertEqual(self.advance(900), [])                       # (nothing watched any more: no second end)
         self.assertEqual(self.world.ended, [10])
         self.assertEqual(len(self.started), 1)
@@ -109,12 +109,12 @@ class Heartbeat(unittest.TestCase):
 
     def test_a_process_that_ends_by_itself_is_handled_as_before(self):
         wd = Watchdog(lambda s, a: self.started.append((s, a)) or 99, wait=lambda pid, cancel: 0xC0000005,
-                      session_active=lambda s: True, now=lambda: self.clock[0], delay=0, end=self.world.end)
+                      session_active=lambda s: True, now=lambda: self.clock[0], delay=0, end=self.world.end, clock=lambda: 1_800_000_000.9)
         cancel = threading.Event()
         wd._watched[10] = (SESSION, cancel)
         wd._beats[10] = service.Beat(60.0, self.clock[0], IMAGE, 555)
         wd._run(10, SESSION, cancel)
-        self.assertEqual(self.started, [(SESSION, ["--minimized", "--restarted"])])
+        self.assertEqual(self.started, [(SESSION, ["--minimized", "--restarted=crash@1800000000"])])
         self.assertEqual(wd._beats, {})
         self.clock[0] += 1000
         self.assertEqual(wd.check(), [])

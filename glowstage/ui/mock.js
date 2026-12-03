@@ -12,7 +12,7 @@
    Calmer light show at night: ?nightshow quiet hours are on and inside their hours: the Light show page says "Calmer now: quiet hours until 07:00"; without it quiet hours are off.
    Coming up (Home): ?upcoming four sample rows (a schedule's next time is skipped, the others can be skipped), ?upcoming=none nothing planned (the empty state);
    without it the list is worked out from the sample schedules, the night limit (?night) and the sleep timer (?sleep).
-   Glowstage Service (Setup → App, under Updates): ?service the setup installed this app and the service runs, ?service=stopped it is installed but not running, ?service=partial two lights weren't found at the last boot;
+   Glowstage Service (Setup → App, under Updates): ?service the setup installed this app and the service runs, ?service=stopped it is installed but not running, ?service=stuck it runs but does not answer, ?service=partial two lights weren't found at the last boot;
    without it this is the zip version and the page says nothing about a service.
    Touch actions of a Nanoleaf (Setup → Lights): ?nanotouch the Shapes has them on (double tap, swipes); without it they are off.
    The countdown (a kitchen timer in light): ?countdown two that run (Tea and Pizza), ?countdownring one that rings and one that runs.
@@ -25,6 +25,7 @@
    Import Hue scenes (Presets page): ?huescenes the Hue bridge is paired and has six scenes (one with lights Glowstage doesn't have, one whose name is taken),
    ?huescenes=none it has no scenes, ?huescenes=down it doesn't answer. Without it the bridge is not paired. */
 (() => {
+  const RESTARTED = (location.search.match(/[?&]restarted=(frozen|crash)(?=&|$)/) || [])[1] || "";   // ?restarted=frozen or ?restarted=crash: Home says Glowstage started again by itself
   const OFFLINE = /[?&]offline\b/.test(location.search);   // ?offline: two lights stop answering
   const NIGHTSHOW = /[?&]nightshow\b/.test(location.search);   // ?nightshow: quiet hours are on and it is inside them: the light show is calmer ("Calmer now: quiet hours until 07:00")
   const NANOTOUCH =/[?&]nanotouch\b/.test(location.search);   // ?nanotouch: the Nanoleaf has its touch actions on (a double tap, swipes)
@@ -252,13 +253,14 @@
       ready: /[?&]update=ready/.test(location.search) ? "0.9.15" : "" },
     // ?service: the setup installed this app and Glowstage Service runs; ?service=stopped: installed, but not running (Setup → App)
     service: /[?&]service(&|=|$)/.test(location.search)
-      ? { setup: true, installed: true, running: !/[?&]service=stopped(&|$)/.test(location.search),
+      ? { setup: true, installed: true, running: !/[?&]service=stopped(&|$)/.test(location.search), reachable: !/[?&]service=stuck(&|$)/.test(location.search),
           // what the last boot (before sign-in) and shutdown did with the lights; ?service=partial: two controllers weren't found
           lights: { boot: /[?&]service=partial(&|$)/.test(location.search)
               ? { at: 1796288860, planned: 4, done: 2, missing: ["SteelSeries QCK Prism Cloth XL", "X870E AORUS ELITE WIFI7"], ended: "deadline" }
               : { at: 1796288860, planned: 4, done: 4, missing: [], ended: "done" },
             shutdown: { at: 1796234460, planned: 4, done: 4, missing: [] } } }
       : { setup: false, installed: false, running: false },
+    restartedAfter: RESTARTED ? { kind: RESTARTED, at: Math.floor(Date.now() / 1000) - 600 } : null,   // (?restarted=frozen or =crash)
     whatsNew: /[?&]new/.test(location.search) ? { version: "0.9.14", items: [
       { title: "A real Windows app", go: "setup:app", text: "Install Glowstage with its setup: Program Files, the Start menu, Windows' list of apps and an uninstaller." },
       { title: "Glowstage Service", go: "setup:app", text: "Starts OpenRGB without a prompt, puts updates in place and starts Glowstage again after a crash." },
@@ -1101,6 +1103,7 @@
     stop_newyear: () => { data.newYear.phase = ""; data.newYear.trial = false; data.revision++; return ok(); },
     cancel_wake: () => { data.wake = null; return ok(); },
     whats_new_seen: () => { data.whatsNew = null; return ok(); },
+    restarted_seen: () => { data.restartedAfter = null; return ok(); },
     change_log: () => ok(CHANGES()),
     automatic_overview: () => ok(AUTOMATIC()),
     upcoming: () => ok(UPCOMING()),
@@ -1345,6 +1348,7 @@
       return ok();
     },
     reset_stage: () => ok(), search: () => ok(), open_link: () => ok(), restart_app: () => ok(),
+    restart_service: () => { data.service = { ...data.service, running: true, reachable: true }; return ok({ state: "done", text: "Glowstage Service restarted." }); },
     pair: () => Promise.resolve({ ok: false, error: "The bridge's link button wasn't pressed." }),
     set_dmx_fixtures: (id, fixtures) => { data.hubs[1].fixtures = fixtures; return ok(); },
     genre_ai_install: () => {

@@ -45,7 +45,7 @@ GROUPS = [
                               'row("lights_on_at_startup"', 'row("pc_lights_off_at_shutdown"', 'row("room_lights_off_at_shutdown"']),
     ("Updates", ['row("check_updates"', "autoUpdateRows(s)"]),
     # (the keyboard's key rows are one fold, "Keyboard keys", at the end of Hotkeys)
-    ("Hotkeys", ['row("hotkeys"', "keySummary()", '"data-find": "change-keys"', 'foldable("app-keyboard-keys"', "lockKeysRows()", "micMuteRows()",
+    ("Hotkeys", ['row("hotkeys"', '"data-find": "change-keys"', "keySummary()", 'foldable("app-keyboard-keys"', "lockKeysRows()", "micMuteRows()",
                  "signalKeysRows()", "volumeRows()", "timerKeysRows()", "gameKeysRows()", "hotkeyGlowRows()"]),
     # (the command line and the checks that look into problems are one fold, "Advanced", at the end)
     ("Help and about", ['text: "Show the welcome tour"', 'text: "Keyboard shortcuts"', "free and open source", "btn-support",

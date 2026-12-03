@@ -155,9 +155,10 @@ class OtherSections(unittest.TestCase):
 
     def test_the_service_line_still_says_what_does_not_work_and_how_to_fix_it(self):
         texts = draw("appSection", "off", dump=True)["texts"]
-        line = [t for t in texts if t.startswith("Glowstage Service")]
-        self.assertEqual(len(line), 1)
-        for needle in ("isn't running", "updates can't install", "OpenRGB can't start as administrator", "Services app", "run the setup again"):
+        at = [i for i, t in enumerate(texts) if t.startswith("Glowstage Service")]
+        self.assertEqual(len(at), 1)
+        line = [" ".join(texts[at[0]:at[0] + 3])]      # (its title, the short line under it and its button)
+        for needle in ("isn't running", "Updates can't install", "OpenRGB can't start as administrator", "Restart Glowstage Service"):
             self.assertIn(needle, line[0])
 
 
