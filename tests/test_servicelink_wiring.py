@@ -62,7 +62,7 @@ class FakeService:
         self.calls.append(("install_update", Path(zip_path), Path(sig_path), then))
         return not self.refuse
 
-    def hello(self):
+    def hello(self, beat=None):
         self.calls.append(("hello",))
         self.threads["hello"] = threading.current_thread()
         self.helloed.set()

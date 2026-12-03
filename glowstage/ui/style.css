@@ -838,6 +838,9 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
   transition: background .15s, border-color .15s;
 }
 .fx-card[hidden] { display: none; }
+.fx-card[data-fx-off], .fx-group[data-fx-off] { display: none; }      /* (not matching "Find a look") */
+.preset-find-empty[hidden] { display: none; }
+.fx-find { flex: none; min-width: 0; margin: 0 0 12px; }              /* (find a look, top of the Effects tab: full width) */
 .fx-card:hover { background: var(--card-2); }
 .fx-card[aria-pressed="true"] { border-color: var(--line-2); background: var(--hover); }
 .fx-card canvas { width: 100%; height: 14px; display: block; }
@@ -920,6 +923,12 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .game-note { margin-top: 6px; font-size: 12.5px; }
 .game-extra { margin-top: 6px; }
 .game-card > .fold { margin-top: 4px; }
+/* Setup → Lights → Connections: one row per connection, drawn like a game row (the .game-* parts), its folds under it */
+.conn-row { padding: 12px 0; border-top: 1px solid var(--line); }
+.set-section > h3 + .conn-row, .set-section > .hint + .conn-row, .set-section > .hint + .conn-group > .conn-row:first-child { border-top: 0; }
+.conn-row > .fold { margin-top: 4px; }
+.conn-row > .fold > .fold-body > .toggle-row:first-child { border-top: 0; }
+.conn-row .fold-body > .install { margin-bottom: 4px; }
 @media (prefers-reduced-motion: reduce) { .fold > summary::before { transition: none; } }
 .zone-grid { display: grid; grid-template-columns: 1fr 90px; gap: 6px 10px; align-items: center; font-size: 13px; }
 .zone-grid .text-input { width: 90px; }
@@ -1126,6 +1135,13 @@ input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; margin: 0; flex
 .pop-item.is-quiet { color: var(--muted); }
 .pop-item.has-rule { margin-top: 4px; box-shadow: 0 -3px 0 -2px var(--line); }
 .pop-hint { color: var(--muted); font-size: 12px; }
+.pop-item.has-icon { display: grid; grid-template-columns: 16px 1fr; column-gap: 10px; align-items: center; }
+.pop-item.has-icon svg { width: 16px; height: 16px; grid-row: span 2; align-self: start; margin-top: 2px; }
+.pop-item.has-icon .pop-hint { grid-column: 2; }
+/* The Timers button on Home: when a timer runs, its name and a dot show on the button. */
+.timers-state { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; }
+.timers-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--primary); }
+.timers-state[hidden] { display: none; }
 
 /* ---------- Check my setup ---------- */
 .check-list { list-style: none; margin: 8px 0 0; padding: 0; }

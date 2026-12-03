@@ -709,7 +709,9 @@ class Reviewed(Base):
 
     def test_every_place_a_tip_names_is_in_setup(self):
         setup = (UI / "setup.js").read_text(encoding="utf-8")
-        headings = [h.split(" (")[0] for h in re.findall(r'h\("h3", \{ text: "([^"]+)" \}\)', setup)] + ["Lights", "App", "Schedule", "Phone remote"]
+        # (a heading, or the name of a row in Connections: PC lighting, Razer devices, ...)
+        titles = re.findall(r'h\("h3", \{ text: "([^"]+)" \}\)', setup) + re.findall(r'connRow\("[\w-]+", "([^"]+)"', setup)
+        headings = [h.split(" (")[0] for h in titles] + ["Lights", "App", "Schedule", "Phone remote"]
         source = Path(setup_check.__file__).read_text(encoding="utf-8")
         for run in re.findall(r"Setup((?: → [^→\".,:;{}]+)+)", source):
             first, *deeper = [part.strip() for part in run.split(" → ") if part.strip()]

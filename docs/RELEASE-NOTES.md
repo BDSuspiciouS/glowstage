@@ -1,3 +1,10 @@
+**Coming in the next version**
+
+- One *Timers* button on Home instead of four: Focus timer, Countdown, Breathe and Sleep timer are in its menu, and a timer that runs shows on the button.
+- Find a look: a field at the top of Color & effects → Effects shows only the looks whose name matches what you type.
+- The connections on Setup's Lights tab (bridges and hubs, adding a light, PC lighting, Razer, SteelSeries) are one row each, like the games, and open by themselves when they need you.
+- Glowstage Service starts a frozen Glowstage again: the app tells the service every minute that it's alive, and after five minutes of silence the service ends that copy (and only that one) and starts it again, at most three times in ten minutes. Sleep, locking the PC and signing out never count as silence.
+
 Glowstage 0.9.14: a real Windows app. A setup installs Glowstage into Program Files with Glowstage Service, which starts OpenRGB without a prompt, puts updates in place, starts Glowstage again after a crash and lights your PC before you sign in. Setup, the pages, the dialogs, the tray menu and the phone remote are far calmer: tabs, a line per thing and the rest under *How it works*, with a field to find any setting or preset. And Glowstage no longer freezes when you open its window from the tray.
 
 **Install:** download `GlowstageSetup-0.9.14.exe` and run it: one Windows prompt, and Glowstage is in Program Files, the Start menu and Windows' list of apps. Windows may say the publisher is unknown: choose *More info → Run anyway*. For a portable copy, download `Glowstage-0.9.14-windows.zip` instead, unzip it anywhere and run `Glowstage.exe`. **Updating?** From 0.9.4, click *Update now* on Home. To move a copy from the zip to the installed app, run the setup: your lights and settings stay.

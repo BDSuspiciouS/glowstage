@@ -153,7 +153,7 @@ class App:
             with App._service_order:
                 if self._said_bye:
                     return
-                ok = servicelink.available() and servicelink.hello()
+                ok = servicelink.available() and servicelink.hello(beat=self.HELLO_EVERY)
             if ok and not told:
                 log.info("Glowstage Service watches this copy")
             told = told or bool(ok)

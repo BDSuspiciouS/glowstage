@@ -106,10 +106,14 @@
         </div>
         <div id="home-actions" class="head-actions">
           <button id="all-color" class="btn" type="button"><svg aria-hidden="true" focusable="false"><use href="#i-palette"/></svg>Color &amp; effects</button>
-          <button id="focus-timer" class="btn" type="button" title="Work and break rounds: your lights show the break"><svg aria-hidden="true" focusable="false"><use href="#i-timer"/></svg>Focus timer</button>
-          <button id="countdown" class="btn" type="button" title="A kitchen timer in light: your lights pulse orange when the time is up"><svg aria-hidden="true" focusable="false"><use href="#i-timer"/></svg>Countdown</button>
-          <button id="breathe" class="btn" type="button" title="A calm minute of breathing in light: your lights brighten as you breathe in and dim as you breathe out"><svg aria-hidden="true" focusable="false"><use href="#i-breath"/></svg>Breathe</button>
-          <button id="sleep-timer" class="btn" type="button" title="Fade out and switch off after a while"><svg aria-hidden="true" focusable="false"><use href="#i-moon"/></svg>Sleep timer</button>
+          <button id="timers" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" title="Focus timer, Countdown, Breathe and Sleep timer"><svg aria-hidden="true" focusable="false"><use href="#i-timer"/></svg>Timers<span id="timers-state" class="timers-state" hidden></span></button>
+          <!-- (the four timers stay as buttons nobody sees: the Timers menu, Ctrl+K, the What's new card and the tour press these, so each has one handler) -->
+          <div id="timer-buttons" hidden>
+            <button id="focus-timer" class="btn" type="button" title="Work and break rounds: your lights show the break"><svg aria-hidden="true" focusable="false"><use href="#i-timer"/></svg>Focus timer</button>
+            <button id="countdown" class="btn" type="button" title="A kitchen timer in light: your lights pulse orange when the time is up"><svg aria-hidden="true" focusable="false"><use href="#i-timer"/></svg>Countdown</button>
+            <button id="breathe" class="btn" type="button" title="A calm minute of breathing: your lights brighten as you breathe in and dim as you breathe out"><svg aria-hidden="true" focusable="false"><use href="#i-breath"/></svg>Breathe</button>
+            <button id="sleep-timer" class="btn" type="button" title="Fade out and switch off after a while"><svg aria-hidden="true" focusable="false"><use href="#i-moon"/></svg>Sleep timer</button>
+          </div>
           <button id="all-power" class="btn btn-power" type="button"><svg aria-hidden="true" focusable="false"><use href="#i-power"/></svg><span>All off</span></button>
         </div>
       </header>
@@ -379,6 +383,10 @@
     </section>
 
     <section id="tab-effects" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-effects" hidden>
+      <div class="setup-find fx-find">
+        <input id="fx-find-input" class="text-input setup-find-input" type="search" placeholder="Find a look" aria-label="Find a look" aria-controls="fx-grid" autocomplete="off" spellcheck="false">
+        <p id="fx-find-status" class="sr-only" role="status" aria-live="polite"></p>
+      </div>
       <div class="field-row">
         <span class="field-label">Speed</span>
         <input type="range" id="fx-speed" min="1" max="100" aria-label="Speed">
@@ -479,6 +487,7 @@
         <p class="hint fx-note">Click or drag over the keys to paint them. The rest show one color you choose.</p>
       </div>
       <div id="fx-grid" class="fx-grid"></div>
+      <p id="fx-find-empty" class="hint preset-find-empty" hidden>No look is called that<button id="fx-find-clear" class="btn btn-quiet" type="button" aria-label="Clear the filter">Clear</button></p>
     </section>
 
     <section id="tab-native" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-native" hidden>

@@ -135,6 +135,7 @@ const S = {
   targetName: "",          // the panel's title when it shows one of your groups
   settingsSig: "",
   fxBuilt: "",
+  fxQuery: "",            // the Effects tab's "Find a look" text
   upcoming: null,          // "Coming up" on Home: the list (upcoming.py), null until it was asked for
   upcomingRev: -1,         // the revision it was asked for at
   upcomingBusy: null,
@@ -680,6 +681,46 @@ function renderHomeNotes() {
   }
 }
 
+/* ---- the Timers button on Home: one button and a small menu for the four timers; what runs shows on the button ---- */
+
+/** The four timers: the id of the (unseen) button that opens each, its icon, and whether it runs now (from the state the notes use). */
+const TIMERS = [
+  { id: "focus-timer", name: "Focus timer", short: "Focus", icon: "timer", running: d => !!d.focus },
+  { id: "countdown", name: "Countdown", short: "Countdown", icon: "timer", running: d => !!(d.countdown && d.countdown.items && d.countdown.items.length) },
+  { id: "breathe", name: "Breathe", short: "Breathe", icon: "breath", running: d => !!(d.breathe && d.breathe.phase !== "done") },
+  { id: "sleep-timer", name: "Sleep timer", short: "Sleep", icon: "moon", running: d => !!d.sleep },
+];
+
+/** The timers that run now, in menu order. */
+function timersRunning(d) { return d ? TIMERS.filter(t => t.running(d)) : []; }
+
+/** What the Timers button says: nothing extra when none runs, the name of the one that does, else how many. */
+function renderTimersButton() {
+  const btn = $("#timers"), on = timersRunning(S.data);
+  const text = on.length === 0 ? "" : on.length === 1 ? on[0].short : `${on.length} running`;
+  const state = $("#timers-state");
+  state.textContent = text;
+  state.hidden = !text;
+  btn.classList.toggle("is-running", on.length > 0);
+  btn.setAttribute("aria-label", on.length ? `Timers, ${on.map(t => t.name).join(" and ")} running` : "Timers");
+}
+
+/** The menu items of the Timers button: each presses the button of its timer, so the menu and every other way in do the same. */
+function timerItems() {
+  const running = new Set(timersRunning(S.data).map(t => t.id));
+  return TIMERS.map(t => {
+    const was = $("#" + t.id), on = running.has(t.id);
+    return { text: t.name, icon: t.icon, label: on ? `${t.name}, running` : t.name, hint: (on ? "Running. " : "") + (was.title || ""),
+      run: () => was.click() };
+  });
+}
+
+function toggleTimersMenu() {
+  const btn = $("#timers");
+  if (actionMenu && actionMenu.anchor === btn) closeActionMenu(true);
+  else openActionMenu(btn, timerItems(), "Timers");
+}
+
 /** "Show me" on the what's-new card: open the new thing. */
 function showNew(where) {
   if (where === "sleep") return openSleepTimer();
@@ -1218,6 +1259,7 @@ function renderHome() {
   renderLastChange();
   renderAutomaticLine();
   renderHomeNotes();
+  renderTimersButton();
   renderUpcoming();
   upcomingMaybeStale();
   $("#master").hidden = !devs.length;
@@ -2228,7 +2270,7 @@ let sheetFrom = null;      // what had the focus before the panel opened: it get
 function openSheet() {
   if (!S.selected && !visible().length) return noLights();
   const opening = !S.sheetOpen;
-  if (opening) sheetFrom = document.activeElement;
+  if (opening) { sheetFrom = document.activeElement; S.fxQuery = ""; $("#fx-find-input").value = ""; }    // (a panel opened anew starts with every look: a left-over filter would hide what you came for)
   S.sheetOpen = true;
   $("#sheet").hidden = false;
   render();
@@ -3093,7 +3135,7 @@ function buildEffects() {
   if (S.fxBuilt === sig) return;
   S.fxBuilt = sig;
   const card = e => h("button", {
-    class: "fx-card" + (e.group === "music" ? " fx-music" : ""), type: "button", "data-fx": e.id,
+    class: "fx-card" + (e.group === "music" ? " fx-music" : ""), type: "button", "data-fx": e.id, "data-fxgroup": e.group === "music" ? "music" : "anim",
     onclick: () => e.id === PAINT_ID      // (My keyboard goes to the keyboards only)
       ? send(paintKeyboards().map(d => d.id), { mode: "effect", on: true, effect: e.id }, "fx", !!S.selected)
       : e.id === FOLLOW_ID ? startFollow()      // ("Same as another light" starts with a light to follow)
@@ -3102,12 +3144,68 @@ function buildEffects() {
   const anim = S.data.effects.filter(e => e.group !== "music" && e.group !== "game" && e.group !== "timer");
   const music = S.data.effects.filter(e => e.group === "music");
   fill($("#fx-grid"), 
-    h("div", { class: "fx-group" }, icon("spark"), "Animations"),
+    h("div", { class: "fx-group", "data-fxgroup": "anim" }, icon("spark"), "Animations"),
     ...anim.map(card),
-    music.length ? h("div", { class: "fx-group" }, icon("music"), "Moves to the music",
+    music.length ? h("div", { class: "fx-group", "data-fxgroup": "music" }, icon("music"), "Moves to the music",
       h("span", { class: "fx-group-hint", text: "Follows what your PC plays" })) : null,
     ...music.map(card));
 }
+
+/* ===== find a look (the Effects tab of the panel) ===== */
+/* A look shows when every word typed is in its name or in its group's name ("music" finds the music looks): the
+   backend's looks have no other words. The cards are only marked (data-fx-off), never rebuilt, so the clicks, the
+   ids, the cards that hide for the target (card.hidden) and the keyboard stay as they are. */
+const FX_GROUP_WORDS = { anim: "animations", music: "moves to the music" };
+function lookMatches(card, query) {
+  const fx = S.data.effects.find(e => e.id === card.dataset.fx);
+  return presetNameMatches(`${fx ? fx.name : ""} ${FX_GROUP_WORDS[card.dataset.fxgroup] || ""}`, query);
+}
+/** The cards a person can pick now: not hidden for the target, not filtered away. */
+function looksShown() {
+  return [...document.querySelectorAll("#fx-grid .fx-card")].filter(c => !c.hidden && !c.hasAttribute("data-fx-off"));
+}
+/** The field's text, the cards and group titles it hides, the empty line, and the count for screen readers. */
+function syncLookFind() {
+  const input = $("#fx-find-input"), status = $("#fx-find-status"), empty = $("#fx-find-empty");
+  const q = String(S.fxQuery || "").trim();
+  if (input.value !== (S.fxQuery || "") && document.activeElement !== input) input.value = S.fxQuery || "";
+  const cards = [...document.querySelectorAll("#fx-grid .fx-card")];
+  for (const c of cards) {
+    const off = !!q && !lookMatches(c, q);
+    if (c.hasAttribute("data-fx-off") !== off) c.toggleAttribute("data-fx-off", off);
+  }
+  for (const g of document.querySelectorAll("#fx-grid .fx-group")) {
+    const off = !!q && !cards.some(c => c.dataset.fxgroup === g.dataset.fxgroup && !c.hidden && !c.hasAttribute("data-fx-off"));
+    if (g.hasAttribute("data-fx-off") !== off) g.toggleAttribute("data-fx-off", off);
+  }
+  const n = looksShown().length;
+  if (empty.hidden !== !(q && !n)) empty.hidden = !(q && !n);
+  const text = q ? `${n} look${n === 1 ? "" : "s"}` : "";
+  if (status.textContent !== text) status.textContent = text;
+}
+function setLookQuery(v) {
+  S.fxQuery = v;
+  syncLookFind();                           // (the field itself is not redrawn, so the focus and the caret stay)
+}
+function bindLookFind() {
+  const input = $("#fx-find-input");
+  input.addEventListener("input", () => setLookQuery(input.value));
+  input.addEventListener("keydown", e => {
+    if (e.isComposing) return;
+    if (e.key === "Escape" && (input.value || S.fxQuery)) {
+      e.preventDefault(); e.stopPropagation();
+      input.value = ""; setLookQuery("");
+    } else if (e.key === "ArrowDown") {
+      const first = looksShown()[0];
+      if (first) { e.preventDefault(); first.focus(); }
+    } else if (e.key === "Enter") {
+      const shown = looksShown();
+      if (String(S.fxQuery || "").trim() && shown.length === 1) { e.preventDefault(); shown[0].click(); }
+    }
+  });
+  $("#fx-find-clear").addEventListener("click", () => { input.value = ""; setLookQuery(""); input.focus(); });
+}
+/* ===== end of find a look ===== */
 
 function currentFxState() {
   const p = primary();
@@ -3347,6 +3445,7 @@ function renderEffects() {
   renderFollowCard();
   renderFollowPick(fx);
   renderPaintCard();
+  syncLookFind();                          // (after the cards that hide for the target: those stay hidden whatever is typed)
   renderPaintRow();
 }
 
@@ -4386,7 +4485,8 @@ function jumpToAutomatic(where) {
   const on = where.match(/^(home|presets):(#.+)$/);
   if (!on) return findSetting(where);
   go(on[1]);
-  setTimeout(() => { const el = $(on[2]); if (el && !el.closest("[hidden]") && !el.hidden) landOn(el); }, 120);
+  // (a timer's own button is not seen: its place is the Timers button)
+  setTimeout(() => { let el = $(on[2]); if (el && el.closest("#timer-buttons")) el = $("#timers"); if (el && !el.closest("[hidden]") && !el.hidden) landOn(el); }, 120);
 }
 
 async function openAutomatic() {
@@ -4564,6 +4664,8 @@ function bindStatic() {
   $("#home-pc").addEventListener("click", () => showNew("setup:pc"));
   $("#all-color").addEventListener("click", () => { S.selected = null; openSheet(); });
   $("#all-power").addEventListener("click", () => toggleStrip("__all"));
+  $("#timers").addEventListener("click", toggleTimersMenu);
+  $("#timers").addEventListener("keydown", e => { if (e.key === "ArrowDown") { e.preventDefault(); if (!(actionMenu && actionMenu.anchor === $("#timers"))) toggleTimersMenu(); } });
   $("#sleep-timer").addEventListener("click", openSleepTimer);
   $("#focus-timer").addEventListener("click", openFocus);
   $("#countdown").addEventListener("click", openCountdown);
@@ -4714,6 +4816,7 @@ function bindStatic() {
   bindSearch();
   bindSetupFind();
   bindPresetFind();
+  bindLookFind();
   bindKeys();
   $("#modal-cancel").addEventListener("click", closeModal);
   $("#modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });
@@ -5051,6 +5154,7 @@ function landOn(el, control) {
 const FX_SETTING = { weather: "#fx-weather-town", screen: "#fx-screen-bars", app_color: "#fx-appcolor-other", follow: "#fx-follow-pick" };
 function jumpToEffect(id) {
   $("#all-color").click();
+  S.fxQuery = ""; $("#fx-find-input").value = ""; if (S.data) syncLookFind();       // (a filter that hides the look goes)
   switchTab("effects");
   setTimeout(() => {
     const own = FX_SETTING[id] && $(FX_SETTING[id]);

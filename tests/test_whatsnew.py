@@ -76,7 +76,8 @@ class WhatsNew(unittest.TestCase):
         setup = (Path(__file__).parent.parent / "glowstage" / "ui" / "setup.js").read_text(encoding="utf-8")
         for go in whatsnew.GOES:
             if go.startswith("setup:"):
-                self.assertIn(f'id: "set-{go[6:]}"', setup, go)
+                # (a section, or a row of Connections that keeps its own id)
+                self.assertTrue(f'id: "set-{go[6:]}"' in setup or f'connRow("set-{go[6:]}"' in setup, go)
 
 
 if __name__ == "__main__":

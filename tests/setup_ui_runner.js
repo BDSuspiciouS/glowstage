@@ -46,7 +46,8 @@ const noop = () => {};
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
 const src = read("setup.js");
 /** foldable() and moreInfo(): run them into a case's context when the section it draws folds things away. */
-const FOLDS = cut(src, "function foldable(", "}") + "\n" + cut(src, "function moreInfo(", "}");
+const FOLDS = cut(src, "function foldable(", "}") + "\n" + cut(src, "function moreInfo(", "}") + "\n" + cut(src, "function foldableIf(", "}")
+  + "\n" + cut(src, "function connRow(", "}") + "\n" + cut(src, "function installNeeded(", "}") + "\n" + cut(src, "function installButton(", "}");
 const done = out => console.log(JSON.stringify(out));
 
 if (input.case === "refusedSwitch") {

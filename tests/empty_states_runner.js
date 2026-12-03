@@ -48,7 +48,8 @@ const all = (root, pred) => {
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
 const app = read("app.js"), setup = read("setup.js");
 /** foldable() and moreInfo(): run them into a case's context when the section it draws folds things away. */
-const FOLDS = cut(setup, "function foldable(", "}") + "\n" + cut(setup, "function moreInfo(", "}");
+const FOLDS = cut(setup, "function foldable(", "}") + "\n" + cut(setup, "function moreInfo(", "}") + "\n" + cut(setup, "function foldableIf(", "}")
+  + "\n" + cut(setup, "function connRow(", "}") + "\n" + cut(setup, "function installNeeded(", "}") + "\n" + cut(setup, "function installButton(", "}");
 const done = out => console.log(JSON.stringify(out));
 const dev = (id, o = {}) => ({ id, name: id, online: true, hidden: false, group: "room", state: { on: true, brightness: 100, mode: "color" }, ...o });
 

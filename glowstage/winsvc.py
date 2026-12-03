@@ -48,6 +48,7 @@ NO_ERROR, ERROR_CALL_NOT_IMPLEMENTED = 0, 120
 
 PROCESS_QUERY_LIMITED_INFORMATION, SYNCHRONIZE, PROCESS_TERMINATE = 0x1000, 0x00100000, 0x1
 STILL_ACTIVE = 259
+ERROR_INVALID_PARAMETER = 87
 WAIT_OBJECT_0, WAIT_TIMEOUT = 0, 0x102
 CREATE_UNICODE_ENVIRONMENT = 0x400
 WTS_CONNECTSTATE_CLASS_ACTIVE, WTS_CONNECTSTATE_CLASS_DISCONNECTED, WTSConnectState = 0, 4, 8
@@ -404,6 +405,32 @@ def terminate_process(pid: int, wait_seconds: float = 5.0) -> bool:
     try:
         k.TerminateProcess(h, 1)
         return k.WaitForSingleObject(h, int(wait_seconds * 1000)) == WAIT_OBJECT_0
+    finally:
+        k.CloseHandle(h)
+
+
+def end_process_if(pid: int, same, wait_seconds: float = 5.0) -> str:
+    """End process `pid`, and only when `same(image_path, created)` says it is still the process that was seen: both are
+    read from the very handle that then ends it, so a pid that was reused in between is never ended.
+    "ended", "other" (gone, or another process now), or "failed" (couldn't be ended)."""
+    k = dlls().kernel32
+    h = open_process(pid, PROCESS_TERMINATE | SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION)
+    if h is None:
+        return "other" if _last_error() == ERROR_INVALID_PARAMETER else "failed"      # (no such pid, or no right to it)
+    try:
+        size = wt.DWORD(32768)
+        buf = ctypes.create_unicode_buffer(size.value)
+        image = buf.value if k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else None
+        times = (ctypes.c_ulonglong * 4)()
+        created = int(times[0]) if k.GetProcessTimes(h, ctypes.byref(times, 0), ctypes.byref(times, 8),
+                                                     ctypes.byref(times, 16), ctypes.byref(times, 24)) else None
+        if k.WaitForSingleObject(h, 0) == WAIT_OBJECT_0:
+            return "other"                          # (it ended already)
+        if not same(image, created):
+            return "other"
+        if not k.TerminateProcess(h, 1):
+            return "failed"
+        return "ended" if k.WaitForSingleObject(h, int(wait_seconds * 1000)) == WAIT_OBJECT_0 else "failed"
     finally:
         k.CloseHandle(h)
 

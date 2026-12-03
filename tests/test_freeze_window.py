@@ -99,7 +99,7 @@ class Service:
         test.addCleanup(p.stop)
         return self
 
-    def hello(self):
+    def hello(self, beat=None):
         with self.lock:
             self.calls.append(("hello", time.monotonic()))
         return True

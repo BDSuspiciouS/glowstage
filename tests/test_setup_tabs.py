@@ -16,7 +16,7 @@ APP = (UI / "app.js").read_text(encoding="utf-8")
 CSS = (UI / "style.css").read_text(encoding="utf-8")
 
 GROUPS = {
-    "lights": ["set-lights", "set-hubs", "add-section", "set-pc", "set-razer", "set-steelseries"],
+    "lights": ["set-lights", "set-connections"],
     "games": ["set-games", "set-genre"],
     "automatic": ["set-automatic"],
     "schedule": ["set-schedule"],
@@ -52,14 +52,14 @@ class Grouping(unittest.TestCase):
         fill = SETUP[SETUP.index("  fill(body, lightsSection()"):]
         fill = fill[:fill.index(");")]
         names = re.findall(r"(\w+)Section\(\)", fill)
-        self.assertEqual(names, ["lights", "hubs", "add", "openrgb", "razer", "steelseries", "games", "genre", "automatic",
+        self.assertEqual(names, ["lights", "connections", "games", "genre", "automatic",
                                  "schedule", "phone", "mqtt", "app", "backup"])
 
     def test_the_first_tab_shows_by_default_and_the_others_are_hidden_not_removed(self):
         r = run({"case": "draw"})
         self.assertEqual(r["tab"], "lights")
         self.assertEqual(shown(r), GROUPS["lights"])
-        self.assertEqual(len(r["hidden"]), 14)                          # (all drawn: Ctrl+K and the code look them up)
+        self.assertEqual(len(r["hidden"]), 10)                          # (all drawn: Ctrl+K and the code look them up)
         self.assertEqual(r["order"][0], "set-tabbar")                   # (the bar on top, the sections direct children under it)
         self.assertEqual(r["order"][1:], sum(GROUPS.values(), []))
 
@@ -74,7 +74,7 @@ class Grouping(unittest.TestCase):
         # (no Razer, no Genre AI, no Home Assistant on this PC: those sections draw nothing; the others stay)
         r = run({"case": "draw", "sections": ["set-lights", "set-games", "set-automatic", "set-app"]})
         self.assertEqual([b["id"] for b in r["tabs"]], ["lights", "games", "automatic", "app"])
-        r = run({"case": "draw", "sections": ["set-lights", "set-hubs", "set-schedule"]})
+        r = run({"case": "draw", "sections": ["set-lights", "set-connections", "set-schedule"]})
         self.assertEqual([b["id"] for b in r["tabs"]], ["lights", "schedule"])
 
     def test_the_chosen_tab_that_is_missing_falls_back_to_the_first_there_is(self):
@@ -190,8 +190,8 @@ class Accessibility(unittest.TestCase):
             self.assertEqual(b["elementId"], "set-tab-" + b["id"])
 
     def test_aria_controls_only_names_sections_that_are_drawn(self):
-        r = run({"case": "draw", "sections": ["set-lights", "set-pc", "set-games", "set-app"]})
-        self.assertEqual({b["id"]: b["controls"] for b in r["tabs"]}, {"lights": "set-lights set-pc", "games": "set-games", "app": "set-app"})
+        r = run({"case": "draw", "sections": ["set-lights", "set-connections", "set-games", "set-app"]})
+        self.assertEqual({b["id"]: b["controls"] for b in r["tabs"]}, {"lights": "set-lights set-connections", "games": "set-games", "app": "set-app"})
 
     def test_the_sections_are_panels_labelled_by_their_tab(self):
         r = run({"case": "sections"})

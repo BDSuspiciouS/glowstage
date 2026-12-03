@@ -11,6 +11,8 @@ false an "error" for the user:
   {"cmd":"openrgb_stop"}                -> {"ok":true}
   {"cmd":"install_update","zip","sig","then":"minimized"|"window"|"closed"} -> {"ok":true} (then this app quits)
   {"cmd":"hello"} / {"cmd":"bye"}       -> the service starts / stops watching this process for a crash
+  {"cmd":"hello","beat":60}             -> also for a freeze: the app promises a hello every 60 s (1 to 600), and
+                                           the service ends and restarts a copy that goes silent for 5 minutes
   {"cmd":"lights_plan","shutdown_off":[...],"boot":[...]}   -> {"ok":true}   (lightsplan.py: which PC lights to switch
                                            off when Windows shuts down, and the colors for the start before sign-in)
 
@@ -344,9 +346,11 @@ def install_update(zip_path, sig_path, then: str) -> bool:
                     INSTALL_UPDATE) is not None
 
 
-def hello() -> bool:
-    """This process is Glowstage: start it again if it crashes."""
-    return _request({"cmd": "hello"}, QUICK) is not None
+def hello(beat: float | None = None) -> bool:
+    """This process is Glowstage: start it again if it crashes. With `beat` (seconds between its hellos) the service
+    also starts it again when the hellos stop while it still runs (a freeze)."""
+    request = {"cmd": "hello"} if beat is None else {"cmd": "hello", "beat": beat}
+    return _request(request, QUICK) is not None
 
 
 def bye() -> bool:

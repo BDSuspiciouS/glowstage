@@ -131,7 +131,7 @@ CHECKS = r"""
   out.lights = S.data.devices.length;
   out.lightCards = document.querySelectorAll('#page-home .tile').length;
   out.presets = document.querySelectorAll('#page-home .preset').length;
-  out.homeButtons = ['#all-color', '#sleep-timer', '#all-power'].filter(s => !q(s));
+  out.homeButtons = ['#all-color', '#timers', '#all-power'].filter(s => !q(s));
   out.whatsNewCard = !!q('.note-new');
   out.pipette = 'EyeDropper' in window && !q('#eyedropper').hidden;
   openSearch(); await wait(150);

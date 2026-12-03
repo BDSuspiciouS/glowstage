@@ -82,6 +82,9 @@ RELAUNCH_ARGS = ("--minimized", "--updated", "--update-failed")
 RESTART_DELAY = 5.0             # seconds between a crash and the new start
 RESTART_LIMIT, RESTART_WINDOW = 3, 10 * 60.0      # at most this many restarts per session in this many seconds
 APP_RESTART_ARGS = ["--minimized", "--restarted"]
+SILENT_AFTER = 5 * 60.0         # a copy that promised a heartbeat and has said no hello for this long is frozen
+CHECK_EVERY, CLOCK_GAP = 15.0, 45.0     # the heartbeat check runs this often; a gap this long in its own clock is a sleep
+MAX_BEAT = 600                  # the longest heartbeat interval (seconds) an app may promise
 TRUSTED_OWNERS = (winsvc.SID_SYSTEM, winsvc.SID_ADMINISTRATORS)
 
 
@@ -450,24 +453,51 @@ def is_crash(code: int | None) -> bool:
     return code is not None and (code == CRASH_EXIT_CODE or (0xC0000000 <= code <= 0xCFFFFFFF and code != 0xC000013A))
 
 
+@dataclass
+class Beat:
+    """What a copy that promised a heartbeat said: how often, when it last said hello (the service's own clock), and
+    which process it was then (image and start time: a later process with the same pid is another one)."""
+    beat: float
+    last: float
+    image: str
+    created: int
+
+
 class Watchdog:
     """Starts Glowstage again after it crashed. Only a process that said hello is watched, and only a
-    crash counts: an exit code of 0, or 1 (Task Manager's End task), or a bye, is somebody quitting it."""
+    crash counts: an exit code of 0, or 1 (Task Manager's End task), or a bye, is somebody quitting it.
+    A copy that promised a heartbeat (hello with "beat") and goes silent while it still runs is frozen: it is ended
+    and started again as after a crash."""
 
     def __init__(self, start_app, *, wait=winsvc.wait_process, session_active=winsvc.session_signed_in,
-                 shutting_down: Callable[[], bool] = lambda: False, now=time.monotonic, delay: float = RESTART_DELAY):
+                 shutting_down: Callable[[], bool] = lambda: False, now=time.monotonic, delay: float = RESTART_DELAY,
+                 end=winsvc.end_process_if):
         self.start_app, self.wait, self.session_active = start_app, wait, session_active
-        self.shutting_down, self.now, self.delay = shutting_down, now, delay
+        self.shutting_down, self.now, self.delay, self.end = shutting_down, now, delay, end
         self._lock = threading.Lock()
         self._watched: dict[int, tuple[int, threading.Event]] = {}      # pid -> (session, cancel)
+        self._beats: dict[int, Beat] = {}                              # pid -> its heartbeat (only copies that promised one)
+        self._last_check: float | None = None
+        self._stopped = threading.Event()
+        self._beat_thread: threading.Thread | None = None
         self._restarts: dict[int, deque] = {}                          # session -> when it was restarted
         self._threads: list[threading.Thread] = []
         self.shutdown = False           # (Windows is shutting down: nothing is started again)
 
-    def watch(self, pid: int, session: int | None) -> bool:
+    def watch(self, pid: int, session: int | None, beat: float | None = None, image: str | None = None,
+              created: int | None = None) -> bool:
+        """`beat` (seconds between hellos), with the process's `image` and `created` as seen now, only for a copy that
+        promises a heartbeat; without them the process is watched for a crash only, never ended for silence."""
         if session is None:
             return False
         with self._lock:
+            if beat is not None and image and created is not None:
+                old = self._beats.get(pid)
+                if old is not None and old.created != created:      # (not the process it was: starts over)
+                    stale = self._watched.pop(pid, None)
+                    if stale:
+                        stale[1].set()
+                self._beats[pid] = Beat(float(beat), self.now(), image, created)
             if pid in self._watched:
                 return True
             cancel = threading.Event()
@@ -484,6 +514,7 @@ class Watchdog:
     def unwatch(self, pid: int | None) -> None:
         with self._lock:
             entry = self._watched.pop(pid, None)
+            self._beats.pop(pid, None)
         if entry:
             entry[1].set()
 
@@ -492,19 +523,111 @@ class Watchdog:
         with self._lock:
             gone = [pid for pid, (s, _) in self._watched.items() if s == session]
             cancels = [self._watched.pop(pid)[1] for pid in gone]
+            for pid in gone:
+                self._beats.pop(pid, None)
             self._restarts.pop(session, None)
         for c in cancels:
             c.set()
 
     def stop(self) -> None:
+        self._stopped.set()
         with self._lock:
             cancels = [c for _, c in self._watched.values()]
             self._watched.clear()
-            threads = list(self._threads)
+            self._beats.clear()
+            threads = list(self._threads) + ([self._beat_thread] if self._beat_thread else [])
         for c in cancels:
             c.set()
         for t in threads:
-            t.join(2)
+            if t is not threading.current_thread():
+                t.join(2)
+
+    # -- the heartbeat -------------------------------------------------------------------------------------
+
+    def start_heartbeat(self, every: float = CHECK_EVERY) -> None:
+        with self._lock:
+            if self._beat_thread is not None:
+                return
+            self._beat_thread = t = threading.Thread(target=self._heartbeat_loop, args=(every,), name="heartbeat", daemon=True)
+        t.start()
+
+    def _heartbeat_loop(self, every: float) -> None:
+        while not self._stopped.wait(every):
+            try:
+                self.check()
+            except Exception:
+                log.exception("The heartbeat check failed")
+
+    def timers_start_over(self, why: str = "") -> None:
+        """Every silence timer starts at zero now (the PC slept, or a session changed state)."""
+        with self._lock:
+            t = self.now()
+            for b in self._beats.values():
+                b.last = t
+        if why:
+            log.info("Heartbeat timers start over: %s", why)
+
+    def check(self) -> list[int]:
+        """One look at the heartbeats; the pids it ended (and started Glowstage again for)."""
+        t = self.now()
+        with self._lock:
+            before, self._last_check = self._last_check, t
+            gap = 0.0 if before is None else t - before
+            if gap > CLOCK_GAP:
+                for b in self._beats.values():
+                    b.last = t
+                due = None
+            else:
+                due = [(pid, self._watched[pid][0], b) for pid, b in self._beats.items()
+                       if pid in self._watched and t - b.last >= max(SILENT_AFTER, 3 * b.beat)]
+        if due is None:
+            log.info("The service's own clock jumped %.0f seconds (the PC slept?): heartbeat timers start over", gap)
+            return []
+        return [pid for pid, session, b in due if self._end_frozen(pid, session, b)]
+
+    def _end_frozen(self, pid: int, session: int, b: Beat) -> bool:
+        if self.shutdown or self.shutting_down():
+            return False
+        if not self.session_active(session):
+            log.info("Glowstage (pid %s) is silent, but nobody is signed in to session %s: leaving it", pid, session)
+            b.last = self.now()
+            return False
+        with self._lock:
+            times = self._restarts.setdefault(session, deque())
+            while times and self.now() - times[0] >= RESTART_WINDOW:
+                times.popleft()
+            if len(times) >= RESTART_LIMIT:
+                log.error("Glowstage (pid %s) is frozen, but it was started again %s times in %.0f minutes in session %s: "
+                          "leaving it", pid, RESTART_LIMIT, RESTART_WINDOW / 60, session)
+                b.last = self.now()
+                return False
+            entry = self._watched.get(pid)
+            if entry is None or self._beats.get(pid) is not b:
+                return False                # (a bye, or a newer hello, came first)
+            del self._watched[pid]
+            del self._beats[pid]
+            silent = self.now() - b.last
+        entry[1].set()                      # (the watch of this pid ends: its end is no crash)
+        log.error("Glowstage (pid %s) is frozen: no hello for %.0f seconds although it runs; ending it", pid, silent)
+
+        def same(image: str | None, created: int | None) -> bool:
+            return bool(image) and _norm(image) == _norm(b.image) and created == b.created
+        try:
+            result = self.end(pid, same)
+        except Exception:
+            log.exception("Ending the frozen Glowstage (pid %s) failed", pid)
+            result = "failed"
+        if result != "ended":
+            if result == "failed":
+                log.error("The frozen Glowstage (pid %s) could not be ended: watching it again", pid)
+                self.watch(pid, session, b.beat, b.image, b.created)
+            else:
+                log.info("Pid %s is no longer that Glowstage process (it ended, or the pid is another program's): "
+                         "nothing ended, nothing started", pid)
+            return False
+        log.warning("Ended the frozen Glowstage (pid %s)", pid)
+        self._restart(session, self._stopped)
+        return True
 
     def _run(self, pid: int, session: int, cancel: threading.Event) -> None:
         try:
@@ -515,6 +638,7 @@ class Watchdog:
                 if self._watched.get(pid, (None, None))[1] is not cancel:
                     return
                 del self._watched[pid]
+                self._beats.pop(pid, None)
             if code is None:
                 log.info("Glowstage (pid %s) ended and its exit code can't be read; not starting it again", pid)
             elif not is_crash(code):
@@ -561,10 +685,10 @@ class Client:
 
 class Requests:
     def __init__(self, keeper: OpenRgbKeeper, installer: UpdateInstaller, watchdog: Watchdog, own_exe: Path | None,
-                 *, version: str = VERSION, image_path=winsvc.process_image_path,
+                 *, version: str = VERSION, image_path=winsvc.process_image_path, created=winsvc.process_created,
                  lights: service_lights.PlanStore | None = None):
         self.keeper, self.installer, self.watchdog = keeper, installer, watchdog
-        self.own_exe, self.version, self.image_path = own_exe, version, image_path
+        self.own_exe, self.version, self.image_path, self.created = own_exe, version, image_path, created
         self.lights = lights
 
     def answer(self, line: bytes, client: Client) -> bytes:
@@ -600,7 +724,7 @@ class Requests:
             self.installer.install(request, client)
             return {"ok": True}
         if cmd == "hello":
-            return {"ok": True, "watching": self._hello(client)}
+            return {"ok": True, "watching": self._hello(client, self._beat(request))}
         if cmd == "bye":
             self.watchdog.unwatch(client.pid)
             return {"ok": True}
@@ -621,14 +745,30 @@ class Requests:
             raise ServiceError("The service couldn't keep the lights plan. Its log has the details.") from None
         return {"ok": True}
 
-    def _hello(self, client: Client) -> bool:
+    @staticmethod
+    def _beat(request: dict) -> float | None:
+        """The seconds between hellos an app promises ("beat"), None for an older app that promises none."""
+        if "beat" not in request:
+            return None
+        beat = request["beat"]
+        if isinstance(beat, bool) or not isinstance(beat, (int, float)) or not 0 < beat <= MAX_BEAT:
+            raise ServiceError(f"The beat must be a number of seconds above 0, at most {MAX_BEAT}.")
+        return float(beat)
+
+    def _hello(self, client: Client, beat: float | None = None) -> bool:
         """Watched only when the client is the Glowstage.exe installed next to this service (a source checkout is never)."""
         if self.own_exe is None or client.pid is None:
             return False
         path = self.image_path(client.pid)
         if not path or _norm(path) != _norm(self.own_exe):
             return False
-        return self.watchdog.watch(client.pid, client.session)
+        if beat is None:
+            return self.watchdog.watch(client.pid, client.session)
+        created = self.created(client.pid)
+        if created is None:         # (can't tell this process from a later one: watched for a crash only, never ended)
+            log.warning("The start time of pid %s can't be read: it is not watched for a heartbeat", client.pid)
+            return self.watchdog.watch(client.pid, client.session)
+        return self.watchdog.watch(client.pid, client.session, beat=beat, image=path, created=created)
 
 
 # ---- the pipe -----------------------------------------------------------------------------------------
@@ -839,13 +979,18 @@ class Service:
     def start(self) -> None:
         self.watchdog = self.parts.get("watchdog") or Watchdog(
             lambda session, args: start_glowstage(session, args, self.install_dir, self.win.start_in_session),
-            wait=self.win.wait_process, session_active=self.win.session_signed_in, shutting_down=_windows_shutting_down)
+            wait=self.win.wait_process, session_active=self.win.session_signed_in, shutting_down=_windows_shutting_down,
+            end=getattr(self.win, "end_process_if", winsvc.end_process_if))
         keeper = self.keeper = self.parts.get("keeper") or OpenRgbKeeper(self.openrgb_dir, self.service_dir)
         installer = self.parts.get("installer") or UpdateInstaller(self.service_dir, self.install_dir)
         self.lights = self.parts.get("lights") or service_lights.PlanStore(self.service_dir)
-        requests = Requests(keeper, installer, self.watchdog, self.own_exe, lights=self.lights)
+        requests = Requests(keeper, installer, self.watchdog, self.own_exe, lights=self.lights,
+                            created=getattr(self.win, "process_created", winsvc.process_created))
         self.pipe = PipeServer(self.pipe_name, requests.answer, win=self.win)
         self.pipe.start()
+        beating = getattr(self.watchdog, "start_heartbeat", None)
+        if beating:
+            beating()
         self._relaunch()
         self._start_boot_lights()
         shutil.rmtree(self.service_dir / "update", ignore_errors=True)      # (an installer still running from there keeps its files)
@@ -927,6 +1072,12 @@ class Service:
         if self.watchdog:
             self.watchdog.forget_session(session)
 
+    def session_changed(self) -> None:
+        """A session locked, unlocked, connected or disconnected: whatever was quiet meanwhile gets its time again."""
+        restart = getattr(self.watchdog, "timers_start_over", None)
+        if restart:
+            restart("a session changed state")
+
     def windows_shutting_down(self) -> None:
         self._shutdown = True
         self._boot_stop.set()
@@ -972,6 +1123,8 @@ class Host:
         if control == winsvc.SERVICE_CONTROL_SESSIONCHANGE:
             if event_type == winsvc.WTS_SESSION_LOGOFF and session is not None:
                 self.service.session_logged_off(session)
+            else:
+                self.service.session_changed()
             return winsvc.NO_ERROR
         if control == winsvc.SERVICE_CONTROL_INTERROGATE:
             return winsvc.NO_ERROR

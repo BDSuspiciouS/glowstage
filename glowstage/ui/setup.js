@@ -22,6 +22,16 @@ function foldable(key, summary, ...body) {
     h("summary", {}, summary), h("div", { class: "fold-body" }, ...body));
 }
 
+/** A fold that starts open when the row needs you (`needed`: an error, a hub to pair, something to get), until you close it; else like foldable(). */
+function foldableIf(key, summary, needed, ...body) {
+  S.unfolded = S.unfolded || new Set();
+  S.foldedShut = S.foldedShut || new Set();
+  const open = S.unfolded.has(key) || (needed && !S.foldedShut.has(key));
+  return h("details", { class: "fold", "data-fold": key, open: open ? "" : null,
+    ontoggle: e => { if (e.target.open) { S.unfolded.add(key); S.foldedShut.delete(key); } else { S.unfolded.delete(key); S.foldedShut.add(key); } } },
+    h("summary", {}, summary), h("div", { class: "fold-body" }, ...body));
+}
+
 /** The longer explanation of a section or a row, out of the way under "How it works" (a string is one paragraph). */
 function moreInfo(key, ...body) {
   return foldable("info:" + key, "How it works", ...body.map(b => typeof b === "string" ? h("p", { class: "hint", text: b }) : b));
@@ -118,7 +128,7 @@ function renderSettings(force = false) {
   const scroll = body.scrollTop;
   const back = body.contains(active) && active !== body ? focusLocator(active) : null;
   // (in the order of the tabs: SETUP_TABS)
-  fill(body, lightsSection(), hubsSection(), addSection(), openrgbSection(), razerSection(), steelseriesSection(), gamesSection(), genreSection(), automaticSection(), scheduleSection(), phoneSection(), mqttSection(), appSection(), backupSection());
+  fill(body, lightsSection(), connectionsSection(), gamesSection(), genreSection(), automaticSection(), scheduleSection(), phoneSection(), mqttSection(), appSection(), backupSection());
   // (the page title is a level 1: the sections are level 2 and what's inside them level 3, whatever their size)
   for (const hd of body.querySelectorAll("h3")) hd.setAttribute("aria-level", "2");
   for (const hd of body.querySelectorAll("h4")) hd.setAttribute("aria-level", "3");
@@ -174,13 +184,16 @@ function refocus(body, loc) {
 
 /** The tabs of Setup and the sections (ids) each one shows, in order. A section that is in no tab stays shown on every tab. */
 const SETUP_TABS = [
-  { id: "lights", title: "Lights", sections: ["set-lights", "set-hubs", "add-section", "set-pc", "set-razer", "set-steelseries"] },
+  { id: "lights", title: "Lights", sections: ["set-lights", "set-connections"] },
   { id: "games", title: "Games", sections: ["set-games", "set-genre"] },
   { id: "automatic", title: "Automatic", sections: ["set-automatic"] },
   { id: "schedule", title: "Schedule", sections: ["set-schedule"] },
   { id: "phone", title: "Phone & home", sections: ["set-phone", "set-mqtt"] },
   { id: "app", title: "App", sections: ["set-app", "set-backups"] },
 ];
+/* The parts of Connections keep their own ids on their rows (Ctrl+K, the menu and the code look them up): the section each one sits in. */
+const SETUP_ROWS = { "set-hubs": "set-connections", "add-section": "set-connections", "set-pc": "set-connections",
+  "set-razer": "set-connections", "set-steelseries": "set-connections" };
 const SETUP_TAB_KEY = "glowstage.setupTab";
 
 /** The sections drawn on the page, and the tabs that have at least one of them (a tab of sections this PC doesn't show is left out). */
@@ -231,7 +244,7 @@ function showSetupTab(id, top = false) {
 
 /** Switches to the tab that holds a section and gives the section (null when this PC doesn't draw it). */
 function showSetupSection(id) {
-  const own = SETUP_TABS.find(t => t.sections.includes(id));
+  const own = SETUP_TABS.find(t => t.sections.includes(SETUP_ROWS[id] || id));
   if (own) showSetupTab(own.id);
   return document.getElementById(id);
 }
@@ -285,17 +298,17 @@ function closeActionMenu(back = true) {
   if (back && m.anchor.isConnected) m.anchor.focus();
 }
 
-/** Opens a menu of `items` under `anchor`. An item is { text, label, title, hint, disabled, quiet, rule, run }; one with
+/** Opens a menu of `items` under `anchor`. An item is { text, icon, label, title, hint, disabled, quiet, rule, run }; one with
     `rule: true` has a line above it. Choosing one closes the menu, puts the focus back on `anchor`, then runs it. */
 function openActionMenu(anchor, items, name) {
   closeActionMenu(false);
   const menu = h("div", { class: "pop-menu", role: "menu", "aria-label": name, tabindex: "-1" });
   for (const it of items) {
     menu.append(h("button", {
-      class: "pop-item" + (it.quiet ? " is-quiet" : "") + (it.rule ? " has-rule" : ""), type: "button", role: "menuitem", tabindex: "-1",
+      class: "pop-item" + (it.quiet ? " is-quiet" : "") + (it.rule ? " has-rule" : "") + (it.icon ? " has-icon" : ""), type: "button", role: "menuitem", tabindex: "-1",
       disabled: !!it.disabled, title: it.title, "aria-label": it.label,
       onclick: () => { closeActionMenu(true); it.run(); },
-    }, h("span", { text: it.text }), it.hint ? h("span", { class: "pop-hint", text: it.hint }) : null));
+    }, it.icon ? icon(it.icon) : null, h("span", { text: it.text }), it.hint ? h("span", { class: "pop-hint", text: it.hint }) : null));
   }
   const live = () => [...menu.querySelectorAll("[role=menuitem]")].filter(b => !b.disabled);
   const go = (list, at) => { if (list.length) list[(at + list.length) % list.length].focus(); };
@@ -744,28 +757,44 @@ function openBalanceDialog(d) {
   });
 }
 
+/* Setup → Lights → Connections: one section, one row per connection (a bridge or hub, adding a light by address, OpenRGB, Razer, SteelSeries),
+   the way Games has one row per game: name and status, at most one short line, the main control on the right. Ports, device ticks, the
+   install steps and the longer explanations are folded under the row; the fold is open from the start only when that connection needs
+   you (a hub to pair, OpenRGB to get, a device that isn't answering). Each part keeps its own id (set-hubs, add-section, set-pc, set-razer,
+   set-steelseries) on its row, and SETUP_ROWS says which section it sits in. */
+function connectionsSection() {
+  return h("section", { class: "set-section", id: "set-connections" },
+    h("h3", { text: "Connections" }),
+    h("p", { class: "hint", text: "Bridges, hubs and the apps that light your PC." }),
+    hubsSection(), addSection(), openrgbSection(), razerSection(), steelseriesSection());
+}
+
+/** One connection: `status` after the name, `line` (short) under it, `control` on the right; `extra` and `info` (folds) under the row. */
+function connRow(id, name, lit, status, line, control, extra, ...info) {
+  return h("div", { class: "conn-row", id },
+    h("div", { class: "game-row" },
+      h("div", { class: "game-main" },
+        h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (lit ? " is-on" : "") }), h("strong", { text: name }), h("span", { class: "muted", text: " · " + status })),
+        line ? h("p", { class: "hint game-line", text: line }) : null),
+      h("div", { class: "game-control" }, control)),
+    extra,
+    info.length ? moreInfo(id, ...info) : null);
+}
+
 function hubsSection() {
   const hubs = S.data.hubs || [];
   if (!hubs.length) return null;
   const rows = hubs.map(hb => {
     const dr = driverOf(hb.kind);
-    const dot = "dev-dot" + (hb.online ? " is-on" : " is-warn");
     const hubName = hb.name || (dr ? dr.title : hb.kind);
-    const status = hb.paired === false ? "Not paired" : hb.online ? `${hb.lights} light${hb.lights === 1 ? "" : "s"}` : (hb.error || "Offline");
-    return h("div", { class: "dev-row" },
-      h("div", { class: "dev-line" }, h("span", { class: dot, role: "img", "aria-label": hb.online ? "Connected" : "Needs attention", title: hb.online ? "Connected" : "Needs attention" }),
-        h("span", { style: "flex:1; font-weight:600", text: hubName })),
-      h("div", { class: "dev-sub", text: [dr ? dr.title : hb.kind, hb.host, status].filter(Boolean).join(" · ") }),
-      h("div", { class: "dev-actions" },
-        hb.paired === false ? h("button", { class: "btn btn-primary", type: "button", text: "Pair", "aria-label": `Pair ${hubName}`, onclick: () => openPairDialog(hb) }) : null,
+    const status = hb.paired === false ? "Not paired" : hb.online ? `Connected · ${hb.lights} light${hb.lights === 1 ? "" : "s"}` : (hb.error || "Offline");
+    return connRow(null, hubName, hb.online, status, [dr ? dr.title : hb.kind, hb.host].filter(Boolean).join(" · "),
+      [hb.paired === false ? h("button", { class: "btn btn-primary", type: "button", text: "Pair", "aria-label": `Pair ${hubName}`, onclick: () => openPairDialog(hb) }) : null,
         hb.kind === "dmx" ? h("button", { class: "btn", type: "button", text: "Edit fixtures", "aria-label": `Edit fixtures of ${hubName}`, onclick: () => openDmxEditor(hb) }) : null,
         h("button", { class: "btn btn-quiet", type: "button", text: "Forget", "aria-label": `Forget ${hubName}`,
-          onclick: async () => { await call("forget", hb.id); refresh(true); } })));
+          onclick: async () => { await call("forget", hb.id); refresh(true); } })]);
   });
-  return h("section", { class: "set-section", id: "set-hubs" },
-    h("h3", { text: "Bridges and hubs" }),
-    h("p", { class: "hint", text: "Each bridge or hub runs several lights." }),
-    rows);
+  return h("div", { class: "conn-group", id: "set-hubs" }, rows);
 }
 
 function addSection() {
@@ -802,19 +831,21 @@ function addSection() {
       renderSettings(true);
     },
   });
-  return h("section", { class: "set-section", id: "add-section" },
-    h("h3", { text: "Add a light" }),
-    h("p", { class: "hint", text: "Most lights show up on their own. If yours doesn't, pick its brand and say where it is." }),
+  const form = foldable("conn:add", "Brand and address",
     h("div", { class: "form-grid" }, h("span", { text: "Brand" }), kind, inputs.flat()),
     dr && dr.beta ? h("p", { class: "hint", style: "margin-top:8px; font-size:12px",
       text: `${dr.title} support is new: if something doesn't work, open an issue on the project page.` }) : null,
     dr && dr.pairing ? h("div", { class: "pairing", text: dr.pairing }) : null,
     h("div", { class: "form-actions" }, add));
+  // (the button opens the form that was always there: the brand, where it is, and Add light)
+  const open = h("button", { class: "btn", type: "button", text: "Add by address", onclick: () => { form.open = true; kind.focus(); } });
+  return connRow("add-section", "Add a light", false, "By address", "Most lights show up on their own. If yours doesn't, add it here.", open, form);
 }
 
 function openrgbSection() {
   const o = S.data.openrgb;
   const ok = o.status === "connected";
+  const getting = installNeeded(o).needed;                  // (installBlock draws itself only then)
   const pcCount = S.data.devices.filter(d => d.kind === "openrgb" && d.online).length;
   const restart = elevated => async () => {
     if (await callDone("openrgb_restart", elevated)) toast(elevated ? "Restarting OpenRGB as administrator. Approve the Windows prompt." : "Restarting OpenRGB");
@@ -822,26 +853,29 @@ function openrgbSection() {
   };
   const auto = h("input", { type: "checkbox", checked: o.autoLaunch,
     onchange: async e => { await call("set_openrgb_option", "auto_launch", e.target.checked); S.settingsSig = ""; refresh(true); } });   // (a refused one: the switch goes back)
-  return h("section", { class: "set-section", id: "set-pc" },
-    h("h3", { text: "PC lighting (OpenRGB)" }),
-    h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (ok ? " is-on" : " is-warn") }),
-      ok ? `Connected · ${pcCount ? `${pcCount} PC device${pcCount === 1 ? "" : "s"}` : "no PC devices found yet"}` : (o.message || o.status)),
+  const status = ok ? `Connected · ${pcCount ? `${pcCount} PC device${pcCount === 1 ? "" : "s"}` : "no PC devices found yet"}`
+    : !o.path ? "Not installed" : "Not connected";
+  const line = ok ? "Lights the RGB inside your PC." : (o.message || o.status);
+  // (the one button on the row: Get OpenRGB while it isn't here, else Stop, or Start when it isn't running)
+  const control = getting ? installButton(o)
+    : ok ? h("button", { class: "btn btn-quiet", type: "button", text: "Stop OpenRGB", onclick: async () => { await call("openrgb_stop"); refresh(true); } })
+    : h("button", { class: "btn btn-primary", type: "button", text: "Start OpenRGB", onclick: restart(false) });
+  const details = foldableIf("conn:pc", getting ? "Get OpenRGB" : "Restart and startup", getting || !ok,
     o.portNote ? h("p", { class: "hint", text: o.portNote }) : null,
-    installBlock(o),
+    installBlock(o, false),
     o.path ? h("p", { class: "hint", style: "margin-bottom:12px",
       text: o.pawnio
         ? "Memory (RAM) and some motherboard lighting need OpenRGB as administrator."
         : "Memory (RAM) lighting needs the PawnIO driver (pawnio.eu) and OpenRGB as administrator." }) : null,
     o.path ? h("div", { class: "dev-actions", style: "padding-left:0" },
       h("button", { class: "btn btn-primary", type: "button", text: "Restart as administrator", onclick: restart(true) }),
-      h("button", { class: "btn", type: "button", text: "Restart normally", onclick: restart(false) }),
-      h("button", { class: "btn btn-quiet", type: "button", text: "Stop OpenRGB",
-        onclick: async () => { await call("openrgb_stop"); refresh(true); } })) : null,
+      h("button", { class: "btn", type: "button", text: "Restart normally", onclick: restart(false) })) : null,
     o.path ? h("label", { class: "toggle-row" }, h("span", { text: "Start OpenRGB automatically" }), auto) : null,
     o.path ? h("p", { class: "path mono", text: o.path }) : null);
+  return connRow("set-pc", "PC lighting (OpenRGB)", ok, status, line, control, details);
 }
 
-/* Razer devices through Razer Synapse's Chroma SDK (devices/razer_chroma.py): its own small card under OpenRGB. */
+/* Razer devices through Razer Synapse's Chroma SDK (devices/razer_chroma.py): its own row under OpenRGB. */
 function razerSection() {
   const r = S.data.razer || { types: [], kinds: [] };
   const save = async (on, types) => {
@@ -852,22 +886,19 @@ function razerSection() {
   };
   const toggleType = (id, yes) => save(!!r.on, r.kinds.map(k => k.id).filter(k => k === id ? yes : (r.types || []).includes(k)));
   const ok = r.status === "connected";
-  return h("section", { class: "set-section", id: "set-razer" },
-    h("h3", { text: "Razer devices (Synapse, beta)" }),
-    h("p", { class: "hint", text: "Lights your Razer devices through Synapse's Chroma SDK. Synapse's own lighting for them pauses while this is on." }),
-    h("label", { class: "toggle-row" }, h("span", { text: "Light my Razer devices through Synapse" }),
-      h("input", { type: "checkbox", checked: !!r.on, "aria-label": "Light my Razer devices through Synapse",
-        onchange: e => save(e.target.checked, r.types || []) })),
-    r.on ? h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (ok ? " is-on" : " is-warn") }),
-      h("span", { class: "muted", text: ok ? `${r.text} · ${r.lights} of ${(r.types || []).length} answering` : (r.text || "Starting...") })) : null,
-    r.on ? h("p", { class: "hint", style: "margin-top:10px", text: "Tick the devices you have." }) : null,
-    r.on ? h("div", { class: "check-list", role: "group", "aria-label": "Razer devices you have" },
+  const status = !r.on ? "Off" : ok ? `${r.text} · ${r.lights} of ${(r.types || []).length} answering` : (r.text || "Starting...");
+  const ticks = r.on ? foldableIf("conn:razer", "Devices you have", !ok,
+    h("p", { class: "hint", text: "Tick the devices you have." }),
+    h("div", { class: "check-list", role: "group", "aria-label": "Razer devices you have" },
       (r.kinds || []).map(k => h("label", { class: "check-row" }, h("span", { text: k.name.replace(/^Razer /, "") }),
         h("input", { type: "checkbox", checked: (r.types || []).includes(k.id), "aria-label": k.name,
-          onchange: e => toggleType(k.id, e.target.checked) })))) : null,
-    moreInfo("razer",
-      "Razer Synapse holds Razer keyboards, mice, headsets and mouse mats, so OpenRGB can't reach them. Glowstage lights them through Synapse's Chroma SDK instead, which needs Razer Synapse running with its Chroma Connect module.",
-      "Switch it off, or quit Glowstage, and Synapse takes the devices back. Synapse can't say which devices are connected, so you tick the ones you have."));
+          onchange: e => toggleType(k.id, e.target.checked) }))))) : null;
+  return connRow("set-razer", "Razer devices (beta)", r.on && ok, status, "Lights them through Synapse. Synapse's own lighting for them pauses while this is on.",
+    h("input", { type: "checkbox", checked: !!r.on, "aria-label": "Light my Razer devices through Synapse",
+      onchange: e => save(e.target.checked, r.types || []) }),
+    ticks,
+    "Razer Synapse holds Razer keyboards, mice, headsets and mouse mats, so OpenRGB can't reach them. Glowstage lights them through Synapse's Chroma SDK instead, which needs Razer Synapse running with its Chroma Connect module.",
+    "Switch it off, or quit Glowstage, and Synapse takes the devices back. Synapse can't say which devices are connected, so you tick the ones you have.");
 }
 
 /* SteelSeries keyboards, mice and headsets through SteelSeries GG (devices/steelseries.py). Off until
@@ -884,33 +915,39 @@ function steelseriesSection() {
   const ticks = (s.available || []).map(t => h("label", { class: "toggle-row" }, h("span", { text: t.title }),
     h("input", { type: "checkbox", checked: s.types.includes(t.id), "aria-label": t.title,
       onchange: e => save(true, ids.filter(id => id === t.id ? e.target.checked : s.types.includes(id))) })));
-  return h("section", { class: "set-section", id: "set-steelseries" },
-    h("h3", { text: "SteelSeries devices (beta)" }),
-    s.on ? h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (s.status === "connected" ? " is-on" : " is-warn") }), s.message || s.status) : null,
-    h("p", { class: "hint", style: "margin-bottom:12px",
-      text: "Lights your SteelSeries devices through GG. Glowstage's colors replace GG's own on the devices you tick." }),
-    h("label", { class: "toggle-row" }, h("span", { text: "Light my SteelSeries devices through GG" }),
-      h("input", { type: "checkbox", checked: !!s.on, "aria-label": "Light my SteelSeries devices through GG",
-        onchange: e => save(e.target.checked, s.types) })),
-    s.on ? h("div", {}, ticks) : null,
-    moreInfo("steelseries",
-      "When SteelSeries GG is running it holds your SteelSeries keyboard, mouse and headset, and OpenRGB can't reach them. Glowstage talks to GG instead, through the lighting connection SteelSeries made for apps like this. It only talks to GG on this PC.",
-      "Switch it off and GG's lighting comes back. Mice and headsets with two zones can't be told apart, so with the headset ticked it gets them. SteelSeries support is new: if something doesn't work, open an issue on the project page."));
+  const ok = s.status === "connected";
+  return connRow("set-steelseries", "SteelSeries devices (beta)", s.on && ok, !s.on ? "Off" : (s.message || s.status),
+    "Lights them through GG. Glowstage's colors replace GG's own on the devices you tick.",
+    h("input", { type: "checkbox", checked: !!s.on, "aria-label": "Light my SteelSeries devices through GG",
+      onchange: e => save(e.target.checked, s.types) }),
+    s.on ? foldableIf("conn:steelseries", "Devices you have", !ok, h("div", {}, ticks)) : null,
+    "When SteelSeries GG is running it holds your SteelSeries keyboard, mouse and headset, and OpenRGB can't reach them. Glowstage talks to GG instead, through the lighting connection SteelSeries made for apps like this. It only talks to GG on this PC.",
+    "Switch it off and GG's lighting comes back. Mice and headsets with two zones can't be told apart, so with the headset ticked it gets them. SteelSeries support is new: if something doesn't work, open an issue on the project page.");
 }
 
 /* "Get OpenRGB": only when it isn't on this PC yet, or while it's being fetched. */
-function installBlock(o) {
+function installNeeded(o) {
   const inst = o.install || { state: "idle" };
   const busy = inst.state === "downloading" || inst.state === "unpacking";
-  if (o.path && !busy && inst.state !== "failed") return null;
+  return { inst, busy, needed: !(o.path && !busy && inst.state !== "failed") };
+}
+
+function installButton(o) {
+  const { inst, busy } = installNeeded(o);
+  return busy ? null : h("button", { class: "btn btn-primary", type: "button", text: inst.state === "failed" ? "Try again" : `Get OpenRGB ${inst.version || ""}`.trim(),
+    onclick: async () => { await call("openrgb_install"); refresh(true); } });
+}
+
+/** The words, the bar and the message of the install; `button` false when the row draws the button itself (the welcome tour keeps its own). */
+function installBlock(o, button = true) {
+  const { inst, busy, needed } = installNeeded(o);
+  if (!needed) return null;
   return h("div", { class: "install" },
     h("p", { class: "hint", style: "margin-bottom:10px",
       text: "OpenRGB runs the RGB inside your PC. Glowstage gets the official portable version (codeberg.org/OpenRGB, free and open source) and keeps it in its own folder." }),
     busy ? h("div", { class: "progress" }, h("span", { style: `width:${Math.round((inst.progress || 0) * 100)}%` })) : null,
     inst.message && inst.state !== "idle" ? h("p", { class: "hint", style: "font-size:12px", text: inst.message }) : null,
-    busy ? null : h("div", { class: "form-actions", style: "margin:0 0 10px" },
-      h("button", { class: "btn btn-primary", type: "button", text: inst.state === "failed" ? "Try again" : `Get OpenRGB ${inst.version || ""}`.trim(),
-        onclick: async () => { await call("openrgb_install"); refresh(true); } })));
+    busy || !button ? null : h("div", { class: "form-actions", style: "margin:0 0 10px" }, installButton(o)));
 }
 
 /* The enhanced genre AI: MTG's Discogs-EffNet, fetched from its makers when the user asks. It isn't

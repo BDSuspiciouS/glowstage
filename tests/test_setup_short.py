@@ -142,7 +142,11 @@ class OtherSections(unittest.TestCase):
 
     def test_razer_lists_its_devices_only_while_it_is_on(self):
         self.assertEqual(draw("razerSection", "off")["controls"], 1)
-        self.assertGreater(draw("razerSection", "on")["controls"], 1)
+        on = draw("razerSection", "on")
+        self.assertEqual(on["controls"], 1)                      # (the switch is the row's control; the ticks are in its fold, "Devices you have")
+        self.assertGreater(on["foldedControls"], 1)
+        self.assertIn("Devices you have", on["folds"])
+        self.assertEqual(draw("razerSection", "off")["foldedControls"], 0)
 
     def test_lights_keep_their_buttons(self):
         # (a light is one row now: Find and More on it, the rest of its buttons in its More menu (tests/test_setup_lights.py):

@@ -80,7 +80,7 @@ this.sections = { automaticSection, appSection, lightsSection, hubsSection, addS
 const tree = ctx.sections[input.which]();
 
 const words = s => (String(s).match(/\S+/g) || []).length;
-const out = { words: 0, controls: 0, folds: [], visible: [], folded: [] };
+const out = { words: 0, controls: 0, foldedControls: 0, folds: [], visible: [], folded: [] };
 const walk = (n, folded) => {
   if (typeof n === "string") { if (!folded) { out.words += words(n); if (input.dump) (out.texts = out.texts || []).push(n); } return; }
   if (!n || typeof n !== "object") return;
@@ -92,7 +92,7 @@ const walk = (n, folded) => {
     for (const k of n.kids) if (k !== summary) walk(k, true);
     return;
   }
-  if (!folded && (n.tag === "input" || n.tag === "select" || n.tag === "button")) out.controls++;
+  if (n.tag === "input" || n.tag === "select" || n.tag === "button") { if (folded) out.foldedControls++; else out.controls++; }
   if (!folded && n.attrs.text) { out.words += words(n.attrs.text); if (input.dump) (out.texts = out.texts || []).push(n.attrs.text); }
   for (const k of n.kids) walk(k, folded);
 };
