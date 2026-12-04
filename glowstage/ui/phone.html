@@ -186,6 +186,27 @@
     .switch[aria-checked=true]::after { background: HighlightText; }
     .toast { border: 2px solid CanvasText; }
     .tab[aria-selected=true] { box-shadow: none; border-top: 3px solid Highlight; }
+
+    /* --- more of the same, one part at a time (all inside this one block; an edge or a state that only a background or shadow showed gets a border, an outline or a system color) --- */
+    /* focus: a real outline in Highlight, whatever the control draws for itself */
+    :focus-visible { outline: 2px solid Highlight !important; }
+    /* sections, rows and cards were only a background: they get an edge */
+    section, .note-line, .part { border: 1px solid CanvasText; }
+    .part-body { border-top: 1px solid CanvasText; }
+    /* pressed and selected: Highlight */
+    .tab[aria-selected=true] { background: Highlight; color: HighlightText; }
+    .btn.is-on, .chip[aria-pressed=true], .power.is-on { background: Highlight; color: HighlightText; border-color: ButtonText; }
+    .power, .btn, .chip { border: 1px solid ButtonText; }
+    button.done-big { border: 2px solid ButtonText; }      /* (a different selector from the base rule on purpose: tests read that rule by name) */
+    .btn:disabled, .chip:disabled, .switch:disabled { color: GrayText; }
+    .switch:disabled::before { border-color: GrayText; }
+    .switch::after { background: ButtonText; }
+    .switch[aria-checked=true]::after { background: HighlightText; }
+    .preset.is-active { outline: 3px solid Highlight; outline-offset: 2px; }
+    .color[aria-pressed=true] { outline: 3px solid Highlight; outline-offset: 2px; }
+    /* color IS the content here: a cover, a light's dot, a color button, the photo's strip keep their own colors, each with an edge */
+    .preset, .dot, .color, .swatches { forced-color-adjust: none; }
+    .preset, .dot, .color, .swatches { border: 1px solid CanvasText; }
   }
   /* Motion: the page's own (a pressed button shrinking, a switch sliding) stops when the phone asks for less of it */
   @media (prefers-reduced-motion: reduce) {

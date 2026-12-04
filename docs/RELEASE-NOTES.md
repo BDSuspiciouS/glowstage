@@ -10,6 +10,10 @@
 - Glowstage Service that isn't running, or runs but doesn't answer, can be restarted from Setup → App: one Windows prompt, no hunting in Services.
 - The Presets page keeps *Save current as preset* in view and puts Take turns, From a picture, Import Hue scenes and Add from a code under *More*. Setup → App reads like the other tabs: one row per setting with its short line.
 - The phone remote's Lights tab is one row per light and group (its color, name, state and switch); a tap opens brightness and color.
+- Add a time to the schedule from a few ready picks: wake up at 7:00 on weekdays, lights off at midnight, fade off at bedtime, warm light at sunset, lights off when you leave for work (or something else); it opens so you can adjust it.
+- The tray's Presets menu starts with the presets you used last, then Lighting and Moves to the music, instead of one long list.
+- The Light show page shows what runs first (the stage, what the AI hears, Intensity, Sync) and its settings as one card of rows below.
+- Windows' contrast themes: every control keeps its edge and shows its state (selected tabs, pressed buttons, switches, focus) in the theme's colors; color swatches and presets keep their own colors.
 - *Report a problem* includes what a freeze leaves behind: where Glowstage was stuck, a native crash, the times it started again by itself, and Glowstage Service's log.
 
 Glowstage 0.9.14: a real Windows app. A setup installs Glowstage into Program Files with Glowstage Service, which starts OpenRGB without a prompt, puts updates in place, starts Glowstage again after a crash and lights your PC before you sign in. Setup, the pages, the dialogs, the tray menu and the phone remote are far calmer: tabs, a line per thing and the rest under *How it works*, with a field to find any setting or preset. And Glowstage no longer freezes when you open its window from the tray.

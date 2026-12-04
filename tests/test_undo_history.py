@@ -301,7 +301,8 @@ class EveryWayBackIsOneStep(Base):
         tray = Tray.__new__(Tray)           # (without starting the icon)
         tray.app = SimpleNamespace(manager=self.m)
         items = {getattr(i, "text", None): i for i in tray._items()}
-        presets = {i.text: i for i in items["Presets"].submenu.items}
+        # (a long list is grouped: the presets are in the submenus of their groups)
+        presets = {x.text: x for i in items["Presets"].submenu.items for x in (i.submenu.items if i.submenu else [i])}
         presets["Warm white"](None)
         self.assertEqual(self.words()[0], "Preset Warm white")
         items["All lights off"](None)

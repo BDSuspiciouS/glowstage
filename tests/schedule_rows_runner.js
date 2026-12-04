@@ -46,12 +46,14 @@ const ctx = {
   S, h, JSON, Object, Math, Date, Set, String, Number,
   icon: () => h("svg"), mark: (el, key) => { el.attrs["data-find"] = key; return el; }, toast: () => {}, refresh: async () => {},
   callRaw: async (...a) => { log.calls.push(a); return { ok: true }; }, call: async () => undefined,
+  actionMenu: null, closeActionMenu: () => {}, openActionMenu: (anchor, items) => { log.menu = items; },     // (the quick-pick menu: the "add" case picks Something else)
 };
 vm.createContext(ctx);
 vm.runInContext([
   cut("function foldable(", "}"), cut("function moreInfo(", "}"),
   src.split("\n").filter(l => /^const DAY_(LETTERS|NAMES) = /.test(l)).join("\n"),
-  cut("function scheduleKeys(", "}"), cut("function scheduleSection(", "}"),
+  cut("function scheduleKeys(", "}"), cut("function schedulePresetLike(", "}"), cut("function scheduleBlankAction(", "}"),
+  cut("function schedulePicks(", "}"), cut("function scheduleSection(", "}"),
   cut("function partHead(", "}"), cut("function partSwitch(", "}"),
   ...["newYearPart", "awayPart", "nightPart", "quietPart", "okToWakePart", "breakRemindersPart"].map(f => cut("function " + f + "(", "}")),
   "this.scheduleSection = scheduleSection; this.nightPart = nightPart; this.quietPart = quietPart; this.okToWakePart = okToWakePart;",
@@ -99,7 +101,8 @@ if (input.case === "rows") {
 } else if (input.case === "add") {
   const tree = ctx.scheduleSection();
   const btn = all(tree, n => n.tag === "button" && /^Add (a|another) time$/.test(n.textContent))[0];
-  btn.on.click();
+  btn.on.click({ currentTarget: btn });
+  log.menu[log.menu.length - 1].run();        // ("Something else": the empty time the button added before the quick picks)
   await_();
 } else if (input.case === "part") {
   const tree = ctx[input.part]();

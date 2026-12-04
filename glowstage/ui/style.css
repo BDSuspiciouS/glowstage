@@ -674,15 +674,23 @@ body.cb .note-ringing { border-left-width: 9px; }
 .readout-value { font-family: var(--f-display); font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .readout-value.is-hot { color: var(--warn); }
 .readout-sub { color: var(--faint); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.show-controls { display: grid; grid-template-columns: 1fr 1.15fr 0.85fr 1.2fr; gap: 12px; margin-top: 12px; }
+.show-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }      /* (Intensity and Sync side by side; Settings and How it works under them) */
 .control { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .control-head { display: flex; justify-content: space-between; }
 .control-title { font-weight: 600; display: block; }
 .control-text { display: flex; flex-direction: column; }
 .control.control-switch { flex-direction: row; align-items: center; justify-content: space-between; cursor: pointer; }
-.control.control-switches { justify-content: center; gap: 14px; }
-.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; }
-.switch-row .muted { font-size: 12.5px; }
+/* The Light show's Settings card: one row per setting like the rows of Setup (the .game-* parts), the details folded under the row */
+.control-settings, .control-note { grid-column: 1 / -1; }
+.control-settings { gap: 2px; }
+.show-row { padding: 10px 0; border-top: 1px solid var(--line); }
+.show-rows > .show-row:first-child { border-top: 0; }
+.show-row > label.game-row { cursor: pointer; }
+.show-row > .fold > summary { display: flex; width: auto; min-height: 28px; color: var(--text); font-size: 14px; }      /* (the one line of the row: name and value) */
+.show-row > .fold > summary .muted { font-size: 14px; }
+.show-row .game-main .muted { font-size: 14px; }
+.show-row > .fold > .fold-body { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.show-row .control-hint { margin-top: 2px; }
 .control-note .muted { font-size: 12.5px; }
 /* The rest of a short note, folded under "How it works" (the Effects tab, the Light show cards, Presets); no gap while it is empty */
 .note-more[hidden] { display: none; }
@@ -691,7 +699,6 @@ body.cb .note-ringing { border-left-width: 9px; }
 .control .note-more { margin-top: -4px; }
 .page-fold { margin-top: 2px; }
 .control-note .fold > summary { color: var(--text); }
-.control-colors, .control-listen { grid-column: 1 / -1; }
 .control-listen .muted { font-size: 12.5px; }
 .listen-box { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .listen-box select { width: min(420px, 100%); }
@@ -1097,6 +1104,63 @@ input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; margin: 0; flex
   .dev-dot.is-on { background: Highlight; }
   .dev-dot.is-warn { background: Mark; border: 0; }      /* (a triangle, not a circle: the shape says it too) */
   .day.is-on { background: Highlight; color: HighlightText; border-color: Highlight; }
+
+  /* --- more of the same, one part at a time (every rule here is inside this one block; Windows draws no backgrounds or shadows, so an edge or a state that only they showed gets a border, an outline or a system color) --- */
+  /* focus: a real outline in Highlight (never only a box-shadow), whatever the control draws for itself */
+  :focus-visible { outline: 2px solid Highlight !important; }
+  .qs-input:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }      /* (its own mark is a shadow under the text, which Windows drops) */
+  /* hover shows by an edge, not a background */
+  .btn:hover, .icon-btn:hover, .nav-item:hover, .upcoming-open:hover, .history-row:hover, .app-pick:hover, .hk-key:hover, .chip-add:hover,
+  .preset-add:hover, .native-item:hover, .fx-card:hover, .tile-power:hover, .tile-lock:hover, .pop-item:hover, .tile:hover, .set-tabs button:hover, .toast-action:hover { outline: 1px solid Highlight; }
+  /* disabled looks disabled without the faded background */
+  .btn:disabled, .pop-item:disabled { color: GrayText; border-color: GrayText; }
+  /* buttons that were only a background get an edge */
+  .icon-btn, .tile-power, .tile-lock, .tile-pair, .chip-x, .preset-x, .swatch, .chip, .pic-swatch { border: 1px solid ButtonText; }
+  .tile-lock.is-on, .icon-btn.icon-btn-power.is-on { background: Highlight; color: HighlightText; }
+  .readout-cell, .sched-row, .pairing, .phone-url, .found-list, .paint-board, .color-well, .tape, .note-icon, .tile-icon { border: 1px solid CanvasText; }
+  .preset-x { background: ButtonFace; color: ButtonText; }
+  .chip-x { background: ButtonFace; color: ButtonText; }
+  .sched-tag.is-warn { border: 1px solid CanvasText; box-shadow: none; }
+  /* pressed and selected: Highlight */
+  .tabs button[aria-selected="true"], .seg button[aria-checked="true"], .native-item[aria-pressed="true"], #arrange[aria-pressed="true"],
+  .nav-item[aria-current="page"] { background: Highlight; color: HighlightText; }
+  .fx-card[aria-pressed="true"], .native-item[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .nav-item[aria-current="page"]::before { background: Highlight; }
+  .qs-row[aria-selected="true"] { background: Highlight; color: HighlightText; }
+  .qs-row[aria-selected="true"] * { color: HighlightText; }
+  .tile.is-selected { outline: 2px solid Highlight; outline-offset: -2px; }
+  .tile.is-offline { border-style: dashed; }      /* (offline says so in its words too) */
+  .tile-power.is-on { background: Highlight; color: HighlightText; }
+  .preset.is-active { outline: 3px solid Highlight; outline-offset: -3px; }
+  .preset.drop-before { box-shadow: none; border-left: 4px solid Highlight; }
+  .preset.drop-after { box-shadow: none; border-right: 4px solid Highlight; }
+  .hk-key.is-capturing { border: 2px solid Highlight; }
+  .paint-key { border-color: CanvasText; }
+  .paint-key:hover { outline: 2px solid Highlight; box-shadow: none; }
+  .plot-floor { border: 1px solid CanvasText; }
+  .plot-floor.is-arranging { border-style: dashed; }
+  /* switches and sliders show their state */
+  .switch:checked::after { background: HighlightText; }
+  .slider-zero::before { background: CanvasText; }
+  .progress { border: 1px solid CanvasText; }
+  .progress > span { background: Highlight; }
+  .wizard-steps li::before { background: GrayText; }
+  .wizard-steps li.is-done::before, .wizard-steps li.is-current::before { background: Highlight; }
+  .wizard-steps li.is-current::before { height: 5px; }
+  /* dots that mean something draw as a Highlight disc with an edge */
+  .live-dot, .nav-badge, .timers-state::before, .scanning::before { background: Highlight; border: 1px solid CanvasText; }
+  .nav-badge { background: Mark; }
+  /* the messages */
+  .toast { border: 2px solid CanvasText; }
+  /* the menus and cards keep their border (Windows keeps borders); the separator inside a menu was a shadow */
+  .pop-item.has-rule { box-shadow: none; border-top: 1px solid CanvasText; border-radius: 0; }
+  /* color IS the content here: Windows would repaint all of these in one color, so they keep their own (each with an edge so it doesn't vanish into the background) */
+  .swatch, .chip, .pic-swatch, .preset, .preset-art, .paint-key, .kelvin-track, .wheel-handle, .brand-lamp, .phone-qr, input[type="color"] { forced-color-adjust: none; }
+  .swatch, .chip, .pic-swatch, .paint-key, .kelvin-track, .brand-lamp, input[type="color"] { border: 1px solid CanvasText; }
+  .paint-key { border-width: 2px; }
+  .swatch[aria-pressed="true"] { box-shadow: none; outline: 3px solid Highlight; outline-offset: 2px; }
+  .preset { border: 1px solid CanvasText; }      /* (the cover's colors stay; its name keeps the white-on-dark of the cover) */
+  .preset-x { forced-color-adjust: auto; }      /* (the small remove button on a cover is a control, not content: it keeps the system look) */
 }
 
 /* Setup → Schedule → Night limit */

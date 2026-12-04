@@ -3931,6 +3931,11 @@ function toggleShow() {
   if (problem) return toast(problem);      // (an empty list would mean every light to the app, also the ones that sit the show out)
   send(showLights().map(d => d.id), { mode: "effect", on: true, effect: "music_show" }, "fx:show");
 }
+/** What the "Lights in the show" row says: how many of your lights join ("6 of 8"). */
+function showLightsValue() {
+  const total = visible().length;
+  return total ? `${visible().filter(inShow).length} of ${total}` : "No lights yet";
+}
 /** The line under "Light show": what the show uses (or runs on). */
 function showCount(running, all, out, total, answering = running) {
   if (running && !answering) return "Set to run, but no light is answering right now";
@@ -3997,13 +4002,14 @@ function renderShow() {
   $("#show-strobe").checked = S.data.settings.show_strobe !== false && !soft;
   $("#show-strobe").disabled = soft;
   const calm = S.data.showCalm || { on: true, quietOn: false, active: false, until: "" };      // (Calmer at night: it follows quiet hours, showcalm.py)
-  $("#show-strobe").closest(".switch-row").querySelector(".muted").textContent = soft ? "Off: flashes are softened (Setup → App)"
+  $("#show-strobe-sub").textContent = soft ? "Off: flashes are softened (Setup → App)"
     : calm.active && $("#show-strobe").checked ? "Off tonight: the show is calmer in quiet hours" : "On the big moments";
   $("#show-calm").checked = S.data.settings.show_calmer_night !== false;
   $("#show-calm-sub").textContent = calm.quietOn ? "In quiet hours" : "Needs quiet hours (Setup)";      // (Setup → Schedule is in the row's tooltip)
   $("#show-calm-note").hidden = !calm.active;
   $("#show-calm-note").textContent = calm.active ? `Calmer now: quiet hours until ${calm.until}` : "";
   $("#show-auto").checked = !!S.data.settings.auto_show;
+  $("#show-lights-val").textContent = showLightsValue();
   renderShowColors();
   const g = S.data.genreAi;
   const hears = audio.app ? `Listens to the sound of ${audio.app.name} only (the sound is analyzed on this PC as it plays and thrown away: nothing is recorded, saved or sent)`
@@ -4073,6 +4079,7 @@ function renderListen(audio) {
   $("#show-listen-mic").setAttribute("aria-checked", String(mic));
   $("#show-listen-app").hidden = audio.appsOk === false && !app;      // (not on a Windows without it)
   rovingRadios($("#show-listen-pc").parentElement);
+  $("#show-listen-val").textContent = app ? (audio.app ? audio.app.name : "One program") : mic ? "A microphone" : "What this PC plays";      // (the row's value; the choices are in its fold)
   $("#show-listen-sub").textContent = app
     ? (audio.app ? `Only ${audio.app.name}: other sounds don't move the lights` : "Only the program you pick: other sounds don't move the lights")
     : mic ? "Hears the room: for a record player, a party or a band."
@@ -4119,6 +4126,7 @@ function renderShowColors() {
   $("#show-colors-album").setAttribute("aria-checked", String(album));
   rovingRadios($("#show-colors-music").parentElement);
   const a = (S.data && S.data.album) || {}, covers = (a.colors || []).filter(c => hexToRgb(c));
+  $("#show-colors-val").textContent = album ? "From the album cover" : mine ? `My colors (${list.length})` : "Follow the music";      // (the row's value; the choices are in its fold)
   $("#show-colors-sub").textContent = album
     ? (covers.length ? "The cover's colors, changing with each song." : "No cover yet: the music's own colors until one plays.")
     : mine ? "Every color comes from yours; the moves stay the same."
@@ -4817,6 +4825,7 @@ function bindStatic() {
   $("#hue-scenes").addEventListener("click", openHueScenes);
   $("#show-start").addEventListener("click", toggleShow);
   $("#show-lights").addEventListener("click", openShowLights);
+  $("#show-lights-pick").addEventListener("click", openShowLights);
   bindSlider($("#show-intensity"), "__intensity", v => {
     $("#show-int-val").textContent = `${v}%`;
     const running = runningShow();
@@ -5252,7 +5261,7 @@ function findSetting(where) {
     go("show");
     setTimeout(() => {
       const list = [...document.querySelectorAll(where.slice(5))].filter(el => !el.closest("[hidden]") && !el.hidden);
-      if (list[0]) landOn(list[0].closest(".control") || list[0], list[0]);
+      if (list[0]) { if (typeof unfoldTo === "function") unfoldTo(list[0]); landOn(list[0].closest(".show-row, .control") || list[0], list[0]); }      // (a setting folded away in the Settings card opens first)
     }, 120);
     return;
   }

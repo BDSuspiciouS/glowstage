@@ -112,7 +112,8 @@ class TrayNames(unittest.TestCase):
             tray.app = SimpleNamespace(manager=m, config=m.config, show_window=lambda: None, show_window_soon=lambda: None)
             items = list(tray._items())
             presets = next(i for i in items if str(i.text) == "Presets")
-            names = [str(i.text) for i in presets.submenu.items]
+            # (a long list is grouped: look in the submenus of the groups too)
+            names = [str(x.text) for i in presets.submenu.items for x in (i.submenu.items if i.submenu else [i])]
             self.assertIn("Rock && Roll", names)
             m._stop.set()
         finally:

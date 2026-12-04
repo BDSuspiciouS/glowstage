@@ -236,61 +236,86 @@
           <div class="control-hint"><span id="show-sync-hint"></span> <button id="show-sync-auto" class="link-btn" type="button" hidden>Auto</button></div>
           <div id="show-sync-more" class="note-more" hidden></div>
         </div>
-        <div class="card control control-switches">
-          <label class="switch-row">
-            <span class="control-text"><span class="control-title">Strobe</span><span class="muted">On the big moments</span></span>
-            <input type="checkbox" id="show-strobe" class="switch" role="switch">
-          </label>
-          <label class="switch-row" data-find="show_calmer_night" title="While quiet hours are on and it is inside them, the show leaves out its strobes, swells instead of flashing and plays softer. Set quiet hours in Setup → Schedule.">
-            <span class="control-text"><span class="control-title">Calmer at night</span><span class="muted" id="show-calm-sub">In quiet hours</span></span>
-            <input type="checkbox" id="show-calm" class="switch" role="switch">
-          </label>
-          <p id="show-calm-note" class="control-hint" role="status" hidden></p>
-          <label class="switch-row" title="Starts the show when music with a beat plays, and puts your lights back after 30 seconds of quiet">
-            <span class="control-text"><span class="control-title">Start by itself</span><span class="muted">When music plays</span></span>
-            <input type="checkbox" id="show-auto" class="switch" role="switch">
-          </label>
-        </div>
-        <div class="card control control-listen">
-          <div class="colors-head">
-            <span class="control-text"><span class="control-title" role="heading" aria-level="2">Listen to</span><span id="show-listen-sub" class="muted"></span></span>
-            <div class="seg" role="radiogroup" aria-label="What the show listens to">
-              <button id="show-listen-pc" type="button" role="radio" aria-checked="true">What this PC plays</button>
-              <button id="show-listen-app" type="button" role="radio" aria-checked="false" hidden>One program</button>
-              <button id="show-listen-mic" type="button" role="radio" aria-checked="false">A microphone</button>
+        <div class="card control control-settings" id="show-settings">
+          <span class="control-title" role="heading" aria-level="2">Settings</span>
+          <div class="show-rows">
+            <div class="show-row">
+              <label class="game-row">
+                <span class="game-main"><strong>Strobe</strong><span class="muted"> · <span id="show-strobe-sub">On the big moments</span></span></span>
+                <span class="game-control"><input type="checkbox" id="show-strobe" class="switch" role="switch" aria-label="Strobe"></span>
+              </label>
             </div>
-          </div>
-          <div id="show-app-box" class="listen-box" hidden>
-            <select id="show-app-pick" aria-label="Program"></select>
-            <span id="show-app-note" class="muted"></span>
-          </div>
-          <div id="show-mic-box" class="listen-box" hidden>
-            <select id="show-mic-pick" aria-label="Microphone"></select>
-            <span id="show-mic-note" class="muted"></span>
-          </div>
-          <div id="show-listen-more" class="note-more" hidden></div>
-        </div>
-        <div class="card control control-colors">
-          <div class="colors-head">
-            <span class="control-text"><span class="control-title" role="heading" aria-level="2">Colors</span><span id="show-colors-sub" class="muted"></span></span>
-            <div class="colors-tools">
-              <div class="seg" role="radiogroup" aria-label="Colors of the show">
-                <button id="show-colors-music" type="button" role="radio" aria-checked="true">Follow the music</button>
-                <button id="show-colors-mine" type="button" role="radio" aria-checked="false">My colors</button>
-                <button id="show-colors-album" type="button" role="radio" aria-checked="false">From the album cover</button>
+            <div class="show-row" data-find="show_calmer_night" title="While quiet hours are on and it is inside them, the show leaves out its strobes, swells instead of flashing and plays softer. Set quiet hours in Setup → Schedule.">
+              <label class="game-row">
+                <span class="game-main"><strong>Calmer at night</strong><span class="muted"> · <span id="show-calm-sub">In quiet hours</span></span></span>
+                <span class="game-control"><input type="checkbox" id="show-calm" class="switch" role="switch" aria-label="Calmer at night"></span>
+              </label>
+              <p id="show-calm-note" class="control-hint" role="status" hidden></p>
+            </div>
+            <div class="show-row" title="Starts the show when music with a beat plays, and puts your lights back after 30 seconds of quiet">
+              <label class="game-row">
+                <span class="game-main"><strong>Start by itself</strong><span class="muted"> · When music plays</span></span>
+                <span class="game-control"><input type="checkbox" id="show-auto" class="switch" role="switch" aria-label="Start by itself"></span>
+              </label>
+            </div>
+            <div class="show-row control-listen">
+              <details class="fold" data-fold="show:listen">
+                <summary><strong>Listen to</strong><span class="muted"> · <span id="show-listen-val">What this PC plays</span></span></summary>
+                <div class="fold-body">
+                  <div class="colors-head">
+                    <span class="control-text"><span id="show-listen-sub" class="muted"></span></span>
+                    <div class="seg" role="radiogroup" aria-label="What the show listens to">
+                      <button id="show-listen-pc" type="button" role="radio" aria-checked="true">What this PC plays</button>
+                      <button id="show-listen-app" type="button" role="radio" aria-checked="false" hidden>One program</button>
+                      <button id="show-listen-mic" type="button" role="radio" aria-checked="false">A microphone</button>
+                    </div>
+                  </div>
+                  <div id="show-app-box" class="listen-box" hidden>
+                    <select id="show-app-pick" aria-label="Program"></select>
+                    <span id="show-app-note" class="muted"></span>
+                  </div>
+                  <div id="show-mic-box" class="listen-box" hidden>
+                    <select id="show-mic-pick" aria-label="Microphone"></select>
+                    <span id="show-mic-note" class="muted"></span>
+                  </div>
+                  <div id="show-listen-more" class="note-more" hidden></div>
+                </div>
+              </details>
+            </div>
+            <div class="show-row control-colors">
+              <details class="fold" data-fold="show:colors">
+                <summary><strong>Colors</strong><span class="muted"> · <span id="show-colors-val">Follow the music</span></span></summary>
+                <div class="fold-body">
+                  <div class="colors-head">
+                    <span class="control-text"><span id="show-colors-sub" class="muted"></span></span>
+                    <div class="colors-tools">
+                      <div class="seg" role="radiogroup" aria-label="Colors of the show">
+                        <button id="show-colors-music" type="button" role="radio" aria-checked="true">Follow the music</button>
+                        <button id="show-colors-mine" type="button" role="radio" aria-checked="false">My colors</button>
+                        <button id="show-colors-album" type="button" role="radio" aria-checked="false">From the album cover</button>
+                      </div>
+                      <button id="show-colors-paste" class="link-btn" type="button">Paste colors</button>
+                    </div>
+                  </div>
+                  <div id="show-colors-more" class="note-more" hidden></div>
+                  <div id="show-colors-album-box" class="colors-box" hidden>
+                    <p class="hint"><span id="show-album-now" role="status">Nothing playing right now</span> <span id="show-album-dots"></span></p>
+                  </div>
+                  <div id="show-colors-box" class="colors-box" hidden>
+                    <div id="show-colors" class="chips"></div>
+                    <div id="show-colors-tray" class="colors-tray" hidden>
+                      <div id="show-colors-recent" class="swatches"></div>
+                      <label class="color-well"><input type="color" id="show-colors-pick" value="#ff8800" aria-label="Pick another color for the show"><span>Pick another</span></label>
+                    </div>
+                  </div>
+                </div>
+              </details>
+            </div>
+            <div class="show-row">
+              <div class="game-row">
+                <span class="game-main"><strong>Lights in the show</strong><span class="muted"> · <span id="show-lights-val"></span></span></span>
+                <span class="game-control"><button id="show-lights-pick" class="btn" type="button">Choose</button></span>
               </div>
-              <button id="show-colors-paste" class="link-btn" type="button">Paste colors</button>
-            </div>
-          </div>
-          <div id="show-colors-more" class="note-more" hidden></div>
-          <div id="show-colors-album-box" class="colors-box" hidden>
-            <p class="hint"><span id="show-album-now" role="status">Nothing playing right now</span> <span id="show-album-dots"></span></p>
-          </div>
-          <div id="show-colors-box" class="colors-box" hidden>
-            <div id="show-colors" class="chips"></div>
-            <div id="show-colors-tray" class="colors-tray" hidden>
-              <div id="show-colors-recent" class="swatches"></div>
-              <label class="color-well"><input type="color" id="show-colors-pick" value="#ff8800" aria-label="Pick another color for the show"><span>Pick another</span></label>
             </div>
           </div>
         </div>

@@ -1726,6 +1726,34 @@ function scheduleKeys(items, added) {
   return cur.map(c => c.key);
 }
 
+/* The first preset whose name matches (a warm one for sunset and the end of a wake-up), or "" when there is none. */
+function schedulePresetLike(presets, re) {
+  const p = (presets || []).find(x => re.test(x.name));
+  return p ? p.name : "";
+}
+
+/* What "Something else" adds: a time with a Late night preset if there is one, else lights off. */
+function scheduleBlankAction(presets) {
+  const late = schedulePresetLike(presets, /late night/i);
+  return late ? "preset:" + late : "off";
+}
+
+/* The quick picks of "Add a time": a name, an icon and the entry set_schedules takes (only presets that exist: a wake-up ends in
+   a warm preset when there is one, and warm light at sunset is the lights on without one). */
+function schedulePicks(presets) {
+  const warm = schedulePresetLike(presets, /warm/i);
+  const weekdays = [0, 1, 2, 3, 4], every = [0, 1, 2, 3, 4, 5, 6];
+  return [
+    { name: "Wake up at 7:00 on weekdays", icon: "timer",
+      entry: { time: "07:00", days: weekdays, action: "wake:30", ...(warm ? { then: warm } : {}), enabled: true } },
+    { name: "Lights off at midnight", icon: "power", entry: { time: "00:00", days: every, action: "off", enabled: true } },
+    { name: "Fade off at bedtime", icon: "moon", entry: { time: "23:00", days: every, action: "sleep:30", enabled: true } },
+    { name: "Warm light at sunset", icon: "bulb",
+      entry: { time: "sunset", offset: 0, days: every, action: warm ? "preset:" + warm : "on", enabled: true } },
+    { name: "Lights off when I leave for work", icon: "home", entry: { time: "08:30", days: weekdays, action: "off", enabled: true } },
+  ];
+}
+
 function scheduleSection() {
   const items = (S.data.schedules || []).map(s => ({ ...s, days: [...s.days] }));
   const keys = scheduleKeys(items, !!S.schedAdded);
@@ -1985,11 +2013,20 @@ function scheduleSection() {
     items.length ? h("div", { class: "sched-list" }, items.map(row)) : null,
     h("div", { class: "form-actions" },
       h("button", { class: "btn", type: "button", text: items.length ? "Add another time" : "Add a time",
-        onclick: () => {
-          const late = (S.data.presets || []).find(p => /late night/i.test(p.name));
-          items.push({ time: "23:00", days: [0, 1, 2, 3, 4, 5, 6], action: late ? "preset:" + late.name : "off", enabled: true });
-          S.schedAdded = true;        // (the new time opens its editor when Schedule is drawn again)
-          save();
+        "aria-haspopup": "menu",
+        onclick: e => {
+          const btn = e.currentTarget;
+          if (actionMenu && actionMenu.anchor === btn) { closeActionMenu(true); return; }
+          const add = entry => {
+            items.push(entry);
+            S.schedAdded = true;        // (the new time opens its editor when Schedule is drawn again)
+            save();
+          };
+          openActionMenu(btn, [
+            ...schedulePicks(S.data.presets || []).map(p => ({ text: p.name, icon: p.icon, label: p.name, run: () => add(p.entry) })),
+            { text: "Something else", icon: "plus", label: "Something else", hint: "An empty time to fill in", rule: true,
+              run: () => add({ time: "23:00", days: [0, 1, 2, 3, 4, 5, 6], action: scheduleBlankAction(S.data.presets || []), enabled: true }) },
+          ], "Add a time");
         } })),
     h("div", { class: "sched-parts" },
       nightPart(),

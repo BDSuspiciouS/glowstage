@@ -101,7 +101,9 @@ class Short(Groups):
         self.assertTrue(self.m.can_undo())
         self.find("Undo")(None)
         self.assertTrue(self.on("desk"))
-        next(s for s in self.find("Presets").submenu.items if s.text == "Night")(None)
+        # (a long list is grouped: the preset is in its group's submenu)
+        flat = [x for s in self.find("Presets").submenu.items for x in (s.submenu.items if s.submenu else [s])]
+        next(s for s in flat if s.text == "Night")(None)
         self.assertEqual(self.m.config["settings"]["active_preset"], "Night")
 
     def test_the_light_show_entry_flips_with_the_show(self):

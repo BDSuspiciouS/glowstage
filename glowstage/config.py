@@ -162,6 +162,7 @@ DEFAULTS = {
                  "ui_zoom": 100,         # the size of text and controls in the window, in percent: 90, 100, 115, 130 or 150 (winutil.UI_ZOOMS)
                  "setup_done": False,    # the welcome tour ran (or was skipped)
                  "active_preset": "",    # the preset the lights show now ("" once changed by hand)
+                 "recent_presets": [],   # the presets you used last, newest first (the tray's Presets menu; manager.note_preset_used)
                  "hotkeys": False,       # Ctrl+Alt+Shift+L/S/1-9 from any program (see hotkeys.py)
                  "hotkey_keys": {},      # the keys changed from those defaults: {action: "Ctrl+Alt+L", "" = none}
                  "check_updates": True,  # ask GitHub once a day for a new version and the support links

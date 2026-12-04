@@ -589,7 +589,7 @@ class LeftoversFixed(unittest.TestCase):
     def test_the_light_show_page_has_headings(self):
         html = (ROOT_UI / "index.html").read_text(encoding="utf-8")
         show = html[html.index('id="page-show"'):html.index("</section>", html.index('id="page-show"'))]
-        self.assertGreaterEqual(show.count('role="heading" aria-level="2"'), 5)
+        self.assertGreaterEqual(show.count('role="heading" aria-level="2"'), 4)      # (Intensity, Sync, Settings, How it works: the settings are rows of one card)
 
     def test_home_notes_give_focus_back(self):
         js = (ROOT_UI / "app.js").read_text(encoding="utf-8")

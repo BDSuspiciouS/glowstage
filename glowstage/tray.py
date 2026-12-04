@@ -31,6 +31,15 @@ QUICK_LOOKS = (("Rainbow", "rainbow"), ("Candle", "candle"), ("Ocean", "ocean"),
                ("Screen sync", "screen"))
 
 
+MUSIC_GROUP, LIGHTING_GROUP = "Moves to the music", "Lighting"
+FLAT_PRESETS = 8        # this many presets or fewer: one flat list, no groups
+
+
+def preset_group(preview: dict) -> str:
+    """The group the Presets page puts a preset in (app.js isMusicPreset): music when any of its effects is a music one."""
+    return MUSIC_GROUP if any(e.startswith("music_") for e in preview.get("effects") or []) else LIGHTING_GROUP
+
+
 def _quantize(rgb) -> tuple:
     return tuple(min(255, int(round(v / ICON_STEP)) * ICON_STEP) for v in rgb)
 
@@ -297,10 +306,7 @@ class Tray:
         yield self._item("All lights off", lambda: (m.remember("All off"), m.set_power_all(False)))
         presets = m.preset_names()
         if presets:
-            active = m.config["settings"].get("active_preset", "")
-            yield self._item("Presets", Menu(*(self._item(name.replace("&", "&&"), self._preset_action(name), radio=True,
-                                                          checked=lambda item, n=name: n == active)
-                                               for name in presets)))
+            yield self._item("Presets", Menu(*self._preset_items(presets)))
         if not m.show_running():
             yield self._item("Start the light show", self._toggle_show)
         yield self._item("Brightness", Menu(*self._brightness_items()), enabled=lambda item: bool(m.brightness_on()))
@@ -309,6 +315,32 @@ class Tray:
         yield self._item("Redo", lambda: m.redo(), visible=lambda item: m.can_redo())
         yield Menu.SEPARATOR
         yield self._item("Quit", lambda: self.app.quit())
+
+    def _preset_items(self, names: list[str]):
+        """The Presets submenu: the (up to 6) presets you used last, then the rest by group (Lighting, Moves to the
+        music) as submenus. Up to 8 presets, or all in one group: one flat list. The active one is checked wherever it shows."""
+        m = self.app.manager
+        active = m.config["settings"].get("active_preset", "")
+
+        def entry(name):
+            return self._item(name.replace("&", "&&"), self._preset_action(name), radio=True,
+                              checked=lambda item, n=name: n == active)
+        previews = {p["name"]: p for p in m.preset_previews()}
+        groups: dict[str, list[str]] = {}
+        for name in names:
+            groups.setdefault(preset_group(previews.get(name, {})), []).append(name)
+        if len(names) <= FLAT_PRESETS or len(groups) < 2:
+            yield from (entry(n) for n in names)
+            return
+        known = set(names)
+        recent = list(dict.fromkeys(n for n in (m.config["settings"].get("recent_presets") or []) if n in known))
+        recent = recent[:m.RECENT_PRESETS]
+        if recent:
+            yield from (entry(n) for n in recent)
+            yield Menu.SEPARATOR
+        for title in (LIGHTING_GROUP, MUSIC_GROUP):
+            if groups.get(title):
+                yield self._item(f"{title} ({len(groups[title])})", Menu(*(entry(n) for n in groups[title])))
 
     def _toggle_show(self) -> None:
         m = self.app.manager

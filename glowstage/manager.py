@@ -2789,6 +2789,21 @@ class DeviceManager:
         self.glide.cancel()             # (a preset now ends a slow change into another one)
         with self.saying(f"Preset {name}"):
             self._apply(self.preset_patches(preset), preset=name, save=save)
+        self.note_preset_used(name)
+
+    # (the tray, the window, a hotkey, the phone and the command line are you; schedules, automatic looks,
+    # presets in turn, timers and Home Assistant are not, so "recent" shows what you picked yourself)
+    USED_BY = ("Tray", "You, in the window", "Hotkey", "Phone", "Command line")
+    RECENT_PRESETS = 6
+
+    def note_preset_used(self, name: str) -> None:
+        """Put a preset you applied at the front of the recent list (the tray's Presets menu)."""
+        if getattr(self._cause, "text", "") not in self.USED_BY:
+            return
+        s = self.config["settings"]
+        old = [n for n in (s.get("recent_presets") or []) if n != name]
+        s["recent_presets"] = ([name] + old)[:self.RECENT_PRESETS]
+        self.config.save_soon()
 
     def light_from_colors(self, colors: list[str], what: str = "Colors from a picture") -> int:
         """Spread the colors of a picture over the lights that are on, left to right as they stand
@@ -2882,6 +2897,7 @@ class DeviceManager:
             s = self.config["settings"]
             if s.get("active_preset") == old:
                 s["active_preset"] = new
+            s["recent_presets"] = [new if n == old else n for n in (s.get("recent_presets") or [])]
             for key in ("auto_game", "auto_video", "auto_call", "auto_live"):
                 if s.get(key) == f"preset:{old}":
                     s[key] = f"preset:{new}"
@@ -3053,6 +3069,8 @@ class DeviceManager:
         self.focus.forget(name)
         self.nanotouch.forget_preset(name)
         hotkeys.forget_preset_key(self.config["settings"], name)
+        s = self.config["settings"]
+        s["recent_presets"] = [n for n in (s.get("recent_presets") or []) if n != name]
         self.config.save_soon()
         self._changed()
 

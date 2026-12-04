@@ -60,7 +60,7 @@ NOT_UNDERSTOOD = "Glowstage couldn't use what the window sent. Reload the window
 # quiet hours, Someone's home, the colors and the pause have calls of their own, and the rest Glowstage keeps itself.
 OWN_CALLS = ("hotkey_keys", "show_input", "obs_scenes", "weather_place", "sound_alerts", "clap", "night_limit", "quiet_hours", "ok_to_wake", "break_reminders", "presence",
              "presence_before", "show_colors", "show_colors_source", "recent_colors", "auto_paused_until", "night_skip_until", "active_preset", "first_run",
-             "support_asked", "seen_version", "presets_version")
+             "support_asked", "seen_version", "presets_version", "recent_presets")   # (recent_presets: kept by the app as you use presets, for the tray)
 
 NAME_MOST = 40      # the window's name fields (a preset, a light) stop at 40 letters
 HUE_LIST_LIFE = 1800   # seconds the list of Hue scenes the window was shown can still be imported from (a window left open for a while asks again)
