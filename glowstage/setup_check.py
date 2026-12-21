@@ -44,7 +44,7 @@ ACTIONS = ("start_openrgb", "admin_openrgb", "search", "check_updates", "open_re
 
 # The same words as Home's notes for lights that don't answer (OFFLINE_TIPS in app.js; a test keeps them equal).
 OFFLINE_TIPS = {
-    "wled": "Check it has power and is on the same Wi-Fi. If its address changed, Search now in Setup finds it again.",
+    "wled": "Check it has power and is on the same Wi-Fi. If its address changed, Find new lights in Setup finds it again.",
     "nanoleaf": "Check it has power. If it was reset, pair it again in Setup.",
     "openrgb": "OpenRGB may have stopped: restart it in Setup → PC lighting.",
     "steelseries": "Check that SteelSeries GG is running. Glowstage connects to it by itself.",
@@ -179,7 +179,7 @@ def check_lights(app, p: Probes) -> Result:
     gone = [d for d in devices if not d["online"] and d.get("paired") is not False]
     answering = len(devices) - len(gone) - len(waiting)
     if not devices:
-        return Result("lights", "Lights", WARN, "No lights found yet.", action=act("search", "Search now"),
+        return Result("lights", "Lights", WARN, "No lights found yet.", action=act("search", "Find new lights"),
                       tip="Most lights show up on their own. If yours doesn't, add it by its address in Setup.")
     details = [f"{d['name']}: {d['error'] + '. ' if d['error'] else ''}{offline_tip(d['kind'])}" for d in gone]
     details += [f"{d['name']}: it's waiting to be paired. Press Pair on its tile or in Setup." for d in waiting]
@@ -188,7 +188,7 @@ def check_lights(app, p: Probes) -> Result:
         return Result("lights", "Lights", OK, f"{found}, {'all answering' if len(devices) > 1 else 'answering'}.")
     level = BAD if answering == 0 and gone else WARN
     return Result("lights", "Lights", level, f"{found}, {answering} answering.", details,
-                  act("search", "Search now") if any(d["kind"] in drivers() for d in gone) else None)
+                  act("search", "Find new lights") if any(d["kind"] in drivers() for d in gone) else None)
 
 
 def check_drops(app, p: Probes) -> list[Result] | None:
@@ -242,14 +242,14 @@ def check_network(app, p: Probes) -> Result:
     ip = p.lan_ip()
     if not ip:
         return Result("network", title, BAD, "This PC isn't on a network, so Glowstage can't find lights on it.",
-                      tip="Connect to your Wi-Fi or a network cable, then press Search now.", action=act("search", "Search now"))
+                      tip="Connect to your Wi-Fi or a network cable, then press Find new lights.", action=act("search", "Find new lights"))
     try:
         link_local = ipaddress.ip_address(ip).is_link_local
     except ValueError:
         link_local = False
     if link_local:          # (169.254.x.x: Windows made it up because the router gave none, so no light on the network can be reached)
         return Result("network", title, BAD, f"This PC has no real network address ({ip}): Windows made one up because it got none from your router.",
-                      tip="Check the cable or the Wi-Fi and that your router is on, then press Search now.", action=act("search", "Search now"))
+                      tip="Check the cable or the Wi-Fi and that your router is on, then press Find new lights.", action=act("search", "Find new lights"))
     d = app.manager.discovery
     now = p.now()
     net = sum(1 for dev in list(app.manager.devices.values()) if dev.kind in drivers())
@@ -258,12 +258,12 @@ def check_network(app, p: Probes) -> Result:
         return Result("network", title, OK, f"This PC is on your network ({ip}) and Glowstage is looking for lights right now.")
     last = getattr(d, "last_scan", 0.0)
     if not last:
-        return Result("network", title, WARN, "Glowstage hasn't looked for network lights yet.", action=act("search", "Search now"))
+        return Result("network", title, WARN, "Glowstage hasn't looked for network lights yet.", action=act("search", "Find new lights"))
     if now - last > 5 * 60:
         return Result("network", title, WARN, f"The last search for network lights was {ago(last, now)}.",
-                      action=act("search", "Search now"))
+                      action=act("search", "Find new lights"))
     return Result("network", title, OK, f"This PC is on your network ({ip}); {lights}, last looked {ago(last, now)}.",
-                  action=act("search", "Search now") if not net else None)
+                  action=act("search", "Find new lights") if not net else None)
 
 
 def check_remote(app, p: Probes) -> Result | None:

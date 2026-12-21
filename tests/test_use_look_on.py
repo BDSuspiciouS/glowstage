@@ -244,11 +244,12 @@ class TheWindow(unittest.TestCase):
         html = (UI / "index.html").read_text(encoding="utf-8")
         mock_js = (UI / "mock.js").read_text(encoding="utf-8")
         self.assertIn('id="use-look"', html)
-        self.assertIn("Use this look on", html)
+        self.assertIn("Copy to other lights", html)
         self.assertIn('"use_look_on"', app)
         self.assertIn("function openUseLook", app)
         self.assertIn("use_look_on", mock_js)
-        self.assertIn("Use this look on other lights", app)       # (Ctrl+K finds it)
+        self.assertIn("Copy this look to other lights", app)       # (Ctrl+K finds it, also by the old words)
+        self.assertIn("use this look on other lights", app)
 
 
 if __name__ == "__main__":

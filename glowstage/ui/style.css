@@ -289,10 +289,12 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .slider.is-off .slider-fill { background: rgba(var(--ink), .14); }
 
 /* ---------- home: Coming up (what the lights will still do in the next 24 hours) ---------- */
-.upcoming { margin-top: 12px; padding: 14px 16px 10px; }
-.upcoming-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 14px; margin-bottom: 6px; }
-.upcoming-head h2 { margin: 0; font-family: var(--f-display); font-size: 15px; font-weight: 600; }
-.upcoming-more { color: var(--muted); font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
+.upcoming { margin-top: 8px; padding: 0 6px; }
+.upcoming-lead-label { color: var(--muted); font-weight: 400; }
+.upcoming-fold { margin: 0; }
+.upcoming-fold > summary { margin-left: 10px; }
+.upcoming-fold > .fold-body { margin-top: 2px; padding: 0 0 4px; }
+.upcoming-more { min-width: 0; overflow-wrap: anywhere; }
 .upcoming-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .upcoming-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 4px 0; border-top: 1px solid var(--line); }
 .upcoming-row:first-child { border-top: 0; }
@@ -310,8 +312,6 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .upcoming-tail { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
 .upcoming-skipped { color: var(--muted); font-size: 13px; }
 .upcoming-row.is-skipped .upcoming-what, .upcoming-row.is-skipped .upcoming-time { text-decoration: line-through; color: var(--muted); }
-.upcoming-empty { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 6px 0 4px; color: var(--muted); }
-.upcoming-empty .link { min-height: 32px; color: var(--text); text-decoration: underline; }
 
 /* ---------- home ---------- */
 .master { display: flex; align-items: center; gap: 22px; padding: 16px 18px 16px 22px; }
@@ -515,6 +515,10 @@ body.cb .note-ringing { border-left-width: 9px; }
   font: inherit; font-size: 12.5px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
 }
 .last-change:hover { color: var(--text); text-decoration: underline; }
+/* Home's one status line: the count and the parts that lead somewhere, a dot between them (when there is a count) */
+.home-status { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.home-status .last-change { display: inline-block; width: auto; max-width: 100%; margin: 0; min-height: 28px; padding: 0 2px; }
+.home-status.has-count .last-change:not([hidden])::before { content: "\00b7"; display: inline-block; margin-right: 8px; text-decoration: none; }
 .last-change:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 3px; }
 .automatic-list { display: flex; flex-direction: column; gap: 6px; max-height: calc(60 * var(--vh, 1vh)); overflow-y: auto; }
 .automatic-row {
@@ -899,9 +903,10 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .dev-side .btn-more { padding: 0 9px; }
 .dev-side .btn-more svg { width: 16px; height: 16px; fill: currentColor; stroke: none; }
 .dev-row > .fold, .dev-row > .zones { padding-left: 18px; }
-.your-groups { margin-bottom: 18px; }
-.your-groups h4 { margin: 14px 0 4px; font-size: 14px; }
-.your-groups h4 .count { color: var(--faint); font-weight: 400; margin-left: 6px; }
+.your-groups { margin: 18px 0; }                  /* (below the lights now: one head row, then the groups) */
+.your-groups .groups-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.your-groups h4 { margin: 0; font-size: 14px; }
+.your-groups h4 .count { color: var(--faint); font-weight: 400; }
 .group-row-name { flex: 1; min-width: 0; font-weight: 600; padding-left: 18px; overflow-wrap: anywhere; }
 .dev-actions { display: flex; gap: 6px; padding-left: 18px; flex-wrap: wrap; }
 .dev-actions .btn { height: 30px; font-size: 12.5px; padding: 0 11px; }
@@ -942,6 +947,8 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .zone-found { display: block; color: var(--muted); font-size: 11.5px; }
 .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
 .set-section h3 + .toggle-row { border-top: 0; margin-top: 6px; }
+/* a switch ends its row, at the same right edge as every other row's control, also when the title wraps */
+.toggle-row > .switch { margin-left: auto; }
 /* a short line under a row's title, inside the row (Setup → App) */
 .toggle-row .row-sub { display: block; margin-top: 2px; color: var(--muted); font-size: 12.5px; font-weight: 400; }
 .touch-block { margin-top: 4px; }

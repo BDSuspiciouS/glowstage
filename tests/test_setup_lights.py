@@ -42,7 +42,12 @@ def run(case, **extra):
 class Rows(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.r = run({"case": "rows", "locked": ["wled:desk"]})["rows"]
+        rows = run({"case": "rows", "locked": ["wled:desk"]})["rows"]
+        cls.listed = [r["name"] for r in rows]
+        cls.r = [next(r for r in rows if r["name"] == d["name"]) for d in DEVICES]   # (back in the fixture's order: the page lists lights that need you first)
+
+    def test_lights_that_need_you_are_listed_first(self):
+        self.assertEqual(self.listed[:2], ["Lamp", "Shelf"])
 
     def test_one_row_per_light(self):
         self.assertEqual([r["name"] for r in self.r], [d["name"] for d in DEVICES])

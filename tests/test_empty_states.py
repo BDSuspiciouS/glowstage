@@ -120,7 +120,7 @@ class EmptyLists(unittest.TestCase):
     def test_setup_says_what_to_check_when_no_light_is_found(self):
         r = run({"case": "setupSections", "devices": [], "openrgb": {"status": "connected", "path": "x", "autoLaunch": True}})
         self.assertIn("same Wi-Fi or network", r["lights"])
-        self.assertIn("Search now", r["lights"])
+        self.assertIn("Find new lights", r["lights"])
         self.assertIn("no PC devices found yet", r["pc"])
         self.assertNotIn("0 PC devices", r["pc"])
 

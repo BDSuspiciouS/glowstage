@@ -781,7 +781,7 @@
     const R = (id, title, level, text, extra = {}) => ({ id, title, level, word: { ok: "OK", warn: "Look at", bad: "Problem", unknown: "Couldn't check" }[level], text, details: [], action: null, tip: "", ...extra });
     const f = this.fixed;
     return [
-      R("lights", "Lights", "warn", "8 lights found, 7 answering.", { details: ["Shapes: Not responding. Check it has power. If it was reset, pair it again in Setup."], action: { do: "search", label: "Search now" } }),
+      R("lights", "Lights", "warn", "8 lights found, 7 answering.", { details: ["Shapes: Not responding. Check it has power. If it was reset, pair it again in Setup."], action: { do: "search", label: "Find new lights" } }),
       ...(/[?&]drops\b/.test(location.search) ? [R("drops_wled:1", "Connection: Desk strip", "warn", `Desk strip lost its connection 7 times today (last at ${new Date(Date.now() - 40 * 60e3).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}).`,
         { tip: "Switch off WiFi sleep in its WiFi settings, keep it on 2.4 GHz and near the router, and give it a fixed address in your router (a DHCP reservation)." })] : []),
       f.has("start_openrgb") ? R("openrgb", "OpenRGB", "ok", "OpenRGB is running and found 2 devices in your PC.")

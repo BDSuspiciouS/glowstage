@@ -401,7 +401,7 @@ const AUTO_NOTES = {
 
 /* Home: lights that haven't answered for a minute, with what to try. Counted from when this window last saw them answer. */
 const OFFLINE_TIPS = {
-  wled: "Check it has power and is on the same Wi-Fi. If its address changed, Search now in Setup finds it again.",
+  wled: "Check it has power and is on the same Wi-Fi. If its address changed, Find new lights in Setup finds it again.",
   nanoleaf: "Check it has power. If it was reset, pair it again in Setup.",
   openrgb: "OpenRGB may have stopped: restart it in Setup \u2192 PC lighting.",
   steelseries: "Check that SteelSeries GG is running. Glowstage connects to it by itself.",
@@ -1144,8 +1144,48 @@ function renderChrome() {
   $("#support").hidden = !about.repo;
   $("#version").textContent = about.version ? `Version ${about.version}` : "";
   $("#nav-live").hidden = !S.data.show;
+  $("#nav-live").parentElement.setAttribute("aria-label", S.data.show ? "Light show, playing now" : "Light show");
   $("#hue-scenes").hidden = !(S.data.hubs || []).some(x => x.kind === "hue");     // (only with a Hue bridge: Import Hue scenes)
-  $("#nav-badge").hidden = !(S.data.devices.some(d => d.paired === false && !d.hidden) || (S.data.hubs || []).some(x => x.paired === false));
+  const need = setupNeeds();
+  $("#nav-badge").hidden = !need;
+  for (const el of [$("#nav-badge"), $("#nav-badge").parentElement]) {     // (the dot and the Setup button both say what needs you)
+    if (el.id === "nav-badge") { el.setAttribute("aria-label", need ? need.text : "Needs attention"); el.title = need ? need.text : "Needs attention"; }
+    else el.setAttribute("aria-label", need ? `Setup, ${need.text}` : "Setup");
+  }
+}
+
+/** What needs you in Setup, for the orange dot: its words ("Floor lamp isn't paired yet", "2 lights need pairing"), and where a click on
+ *  Setup lands (the first light that isn't paired, else the first hub, else Glowstage Service). null when nothing does. */
+function setupNeeds() {
+  const d = S.data;
+  const lights = (d.devices || []).filter(x => x.paired === false && !x.hidden);
+  const hubs = (d.hubs || []).filter(x => x.paired === false);
+  const sv = d.service || {};
+  const service = !!sv.installed && (sv.running === false || sv.reachable === false);
+  const hubName = hb => hb.name || ((typeof driverOf === "function" && driverOf(hb.kind)) || {}).title || hb.kind;
+  const pairing = lights.length + hubs.length;
+  if (!pairing && !service) return null;
+  let text;
+  if (!pairing) text = sv.running === false ? "Glowstage Service isn't running" : "Glowstage Service doesn't answer";
+  else if (service) text = `${pairing + 1} things need you in Setup`;
+  else if (pairing === 1) text = `${lights.length ? lights[0].name : hubName(hubs[0])} isn't paired yet`;
+  else if (pairing === 2) text = `${[...lights.map(x => x.name), ...hubs.map(hubName)].join(" and ")} need pairing`;   // ("Floor lamp and Hue bridge need pairing")
+  else text = `${pairing} ${hubs.length && !lights.length ? "bridges" : hubs.length ? "lights and bridges" : "lights"} need pairing`;
+  const target = lights.length ? { tab: "lights", label: `Pair ${lights[0].name}` }
+    : hubs.length ? { tab: "lights", label: `Pair ${hubName(hubs[0])}` }
+    : { tab: "app", find: "[data-service]" };
+  return { text, target };
+}
+
+/** A click on Setup while the orange dot shows: the Lights tab at the first thing that needs you (the app tab's service row for the service). */
+function landOnSetupNeed(need) {
+  if (!need || typeof showSetupTab !== "function") return false;
+  showSetupTab(need.target.tab);
+  const body = $("#settings-body");
+  const el = need.target.label ? [...body.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === need.target.label)
+    : body.querySelector(need.target.find);
+  if (!el) return false;
+  return landOn(el.closest(".dev-row, .conn-row, .toggle-row") || el, el.matches("button") ? el : null);
 }
 
 /* ============================== how a light looks ============================== */
@@ -1307,7 +1347,11 @@ function renderHome() {
   const freeOn = free.filter(d => d.online && d.state.on);
   const anyOn = freeOn.length > 0;
   const left = devs.length - free.length;
-  $("#home-sub").textContent = homeCount(on.length, devs.length, left, S.data.show);
+  // (one status line: the count, then the parts that lead somewhere; the light show part is its own button)
+  const count = homeCount(on.length, devs.length, left, false);
+  setText($("#home-count"), count);
+  $("#home-sub").classList.toggle("has-count", !!count);
+  $("#show-line").hidden = !(devs.length && S.data.show);
   $("#home-empty").hidden = devs.length > 0;
   if (!devs.length) renderNoLights($("#home-empty"));
   // (with no lights these would do nothing: only the empty state and what it points to is left)
@@ -2146,13 +2190,13 @@ function openUseLook(srcId) {
   const src = byId(srcId);
   if (!src) return;
   const others = visible().filter(d => d.id !== srcId);
-  if (!others.length) return toast("There are no other lights to use this look on yet. Find lights in Setup.", false, { label: "Setup", run: () => go("setup") });
+  if (!others.length) return toast("There are no other lights to copy this look to yet. Find lights in Setup.", false, { label: "Setup", run: () => go("setup") });
   const options = [["all", "All lights"]];
   if (others.some(d => d.group === "pc")) options.push(["pc", "The lights in your PC"]);
   if (others.some(d => d.group !== "pc")) options.push(["room", "The lights in your room"]);
   for (const g of (S.data.groups || [])) if (myGroupIds(g).some(id => id !== srcId)) options.push(["group:" + g.name, g.name]);
   options.push(["lights", "Pick lights…"]);
-  const where = h("select", { id: "use-where", "aria-label": "Where to use this look" }, options.map(([v, t]) => h("option", { value: v, text: t })));
+  const where = h("select", { id: "use-where", "aria-label": "Where to copy this look" }, options.map(([v, t]) => h("option", { value: v, text: t })));
   const boxes = new Map();
   const rows = others.map(d => {
     const box = h("input", { type: "checkbox", class: "switch", "aria-label": d.name });
@@ -2170,13 +2214,13 @@ function openUseLook(srcId) {
   where.addEventListener("change", () => { list.hidden = where.value !== "lights"; });
   const bright = h("input", { type: "checkbox", class: "switch", id: "use-brightness", "aria-label": `Brightness too, ${src.state.brightness}%` });
   openModal({
-    title: `Use the look of ${src.name}`,
+    title: `Copy the look of ${src.name}`,
     body: h("div", {},
-      h("p", { class: "hint", style: "margin-bottom:12px", text: "Puts this light's look on other lights. Offline lights and lights you leave alone are skipped." }),
-      h("label", { class: "field-label", for: "use-where", text: "Use it on" }), where, list,
+      h("p", { class: "hint", style: "margin-bottom:12px", text: "Copies this light's look to other lights. Offline lights and lights you leave alone are skipped." }),
+      h("label", { class: "field-label", for: "use-where", text: "Copy it to" }), where, list,
       h("label", { class: "check-row" }, h("span", { class: "check-text" }, h("span", { class: "check-name", text: "Brightness too" }),
         h("span", { class: "muted", text: `Also set them to ${src.state.brightness}%.` })), bright)),
-    ok: "Use this look",
+    ok: "Copy look",
     onOk: async () => {
       const v = where.value;
       const target = v === "lights" ? { kind: "lights", ids: [...boxes].filter(([, b]) => b.checked).map(([id]) => id) }
@@ -2357,7 +2401,7 @@ function renderTarget() {
     ? `${nLights(devs.length)}${offline ? ` · ${offline} offline` : ""}`
     : one ? [kindTitle(one), stripMeta(one).text].filter(Boolean).join(" · ")
     : named ? nLights(devs.length) : devs.map(d => d.name).join(", ");
-  $("#sheet-use").hidden = !(one && visible().length > 1);      // ("Use this look on…": one light's look on others)
+  $("#sheet-use").hidden = !(one && visible().length > 1);      // ("Copy to other lights…": one light's look on others)
   const box = $("#target-icon"), ic = one ? typeIcon(one) : "presets";
   if (box.dataset.icon !== ic) { box.dataset.icon = ic; fill(box, icon(ic)); }
   $(".sheet-target").style.setProperty("--c", one ? glowColor(one) : "var(--text)");
@@ -4507,14 +4551,15 @@ const changeLine = c => `${c.what} · ${c.by} · ${stepTime(c.at)}`;
 /** A pulse or a signal (a program's flash, a countdown ringing, no internet) is told in the list but is no change you can undo. */
 const kindWord = c => c.kind === "signal" ? "Signal" : c.kind === "pulse" ? "Pulse" : "";
 
-/** Home's quiet line: the newest change, or a pulse or signal when that is newer and just happened (the state
- *  carries only that one; the list is asked for when it opens). */
+/** The last part of Home's status line: the newest change, or a pulse or signal when that is newer and just happened
+ *  (the state carries only that one; the list is asked for when it opens). The words of it are its title and the top
+ *  of What's switched on; it opens the whole list. */
 function renderLastChange() {
   const b = $("#last-change"), c = S.data && S.data.lastChange;
   const head = c ? `Last ${kindWord(c).toLowerCase() || "change"}` : "";
   b.hidden = !c;
-  b.textContent = c ? `${head}: ${changeLine(c)}` : "";
-  b.title = c ? `${head}: ${changeLine(c)}. Why did my lights change?` : "";     // (a narrow window cuts the line short)
+  setText(b, head);
+  b.title = c ? `${head}: ${changeLine(c)}. Why did my lights change?` : "";
 }
 
 async function openChanges() {
@@ -4537,13 +4582,14 @@ async function openChanges() {
 
 /* ===== What's switched on: everything automatic that is on, each with a link to its setting (overview.py) ===== */
 
-/** Home's quiet line under "Last change": how many automatic things are on (it opens the list). */
+/** A part of Home's status line: how many automatic things are on (it opens the list). */
 function renderAutomaticLine() {
   const b = $("#automatic-line"), n = S.data && S.data.automaticCount;
   b.hidden = typeof n !== "number";
   if (b.hidden) return;
-  b.textContent = n ? `Automatic: ${n} ${n === 1 ? "thing" : "things"} on` : "Automatic: nothing on";
+  setText(b, n ? `${n} automatic` : "Nothing automatic");
   b.title = "What's switched on";
+  b.setAttribute("aria-label", n ? `${n} automatic ${n === 1 ? "thing" : "things"} on. What's switched on` : "Nothing automatic is on. What's switched on");
 }
 
 /** Where a "Change" link goes: a Setup row (the key of its data-find, as in Ctrl+K), or a button on Home or Presets, or the Light show page. */
@@ -4554,6 +4600,14 @@ function jumpToAutomatic(where) {
   go(on[1]);
   // (a timer's own button is not seen: its place is the Timers button; the same for the ways in the More menu on Presets)
   setTimeout(() => { let el = $(on[2]); if (el && el.closest("#timer-buttons")) el = $("#timers"); else if (el && el.closest("#preset-more-buttons")) el = $("#presets-more"); if (el && !el.closest("[hidden]") && !el.hidden) landOn(el); }, 120);
+}
+
+/** The last change, with a button to the whole list (the status line on Home only says "Last change"). */
+function lastChangeLink() {
+  const c = S.data && S.data.lastChange;
+  if (!c) return null;
+  return h("p", { class: "hint" }, `Last ${kindWord(c).toLowerCase() || "change"}: ${changeLine(c)}. `,
+    h("button", { class: "link", type: "button", text: "Why did my lights change?", onclick: () => { closeModal(); openChanges(); } }));
 }
 
 async function openAutomatic() {
@@ -4581,6 +4635,7 @@ async function openAutomatic() {
     ? h("p", { class: "hint", text: "Nothing automatic is on. Your lights change only when you change them." })
     : h("div", {},
       h("p", { class: "hint", text: "Everything automatic that is on, each with a link to its setting." }),
+      lastChangeLink(),
       h("div", { class: "automatic-list", role: "list", "aria-label": "Everything automatic that is on" }, ...list.map(row)));
   openModal({ title: "What's switched on", body, ok: "Close", cancel: false, onOk: () => true, wide: true });
 }
@@ -4588,19 +4643,20 @@ async function openAutomatic() {
 
 /* ===== Coming up: what the lights will still do in the next 24 hours, the first few on Home (upcoming.py) ===== */
 
-const UPCOMING_MAX = 4;
-
 /** One row of the card, as a list item: a button that opens its setting (when, what, where it comes from) and, for a
     schedule, "Skip" (its next time doesn't run) or "Skipped" with "Undo". `on` has open, skip and undo, each given the item. */
-function upcomingRow(it, on = {}) {
+function upcomingRow(it, on = {}, lead = false) {
   const key = `${it.kind}|${it.at}|${it.what}`, said = `${it.what}, ${it.when}`;
   const open = h("button", { class: "upcoming-open", type: "button", "data-row": key, "data-act": "open",
     "aria-label": `${said}${it.skipped ? ", skipped" : ""}, ${it.source}. Open its setting`, title: `${it.source}. Open its setting`,
     onclick: () => on.open && on.open(it) },
-    h("span", { class: "upcoming-time num", text: it.when }),
-    h("span", { class: "upcoming-text" },
-      h("span", { class: "upcoming-what", text: it.what }),
-      h("span", { class: "upcoming-source", text: it.source })));
+    // (the lead is the one line on Home: "Next: Today 17:00 · Focus preset"; where it comes from is in its title)
+    ...(lead ? [h("span", { class: "upcoming-text" },
+      h("span", { class: "upcoming-what" }, h("span", { class: "upcoming-lead-label", text: "Next: " }), `${it.when} · ${it.what}`))] : [
+      h("span", { class: "upcoming-time num", text: it.when }),
+      h("span", { class: "upcoming-text" },
+        h("span", { class: "upcoming-what", text: it.what }),
+        h("span", { class: "upcoming-source", text: it.source }))]));
   const tail = it.skipped
     ? h("span", { class: "upcoming-tail" },
       h("span", { class: "upcoming-skipped", text: "Skipped" }),
@@ -4611,28 +4667,31 @@ function upcomingRow(it, on = {}) {
         h("button", { class: "btn btn-sm", type: "button", text: "Skip", "data-row": key, "data-act": "skip", "aria-label": `Skip: ${said}`,
           title: "This time doesn't run, the next one does", onclick: () => on.skip && on.skip(it) }))
       : null;
-  return h("li", { class: "upcoming-row" + (it.skipped ? " is-skipped" : "") }, open, tail);
+  return h("li", { class: "upcoming-row" + (lead ? " upcoming-lead" : "") + (it.skipped ? " is-skipped" : "") }, open, tail);
 }
 
-/** The card: the first four, "N more" when there are more, or the empty state. Drawn again only when what it shows changed
-    (Home is drawn every second; a row you are on keeps its focus). */
+/** The card: the next one in a line (with its Skip) and "N more" for the rest, or nothing when nothing is coming up.
+    Drawn again only when what it shows changed (Home is drawn every second; a row you are on keeps its focus). */
 function renderUpcoming() {
   const card = $("#home-upcoming"), list = S.upcoming;
-  card.hidden = !Array.isArray(list) || !visible().length;
+  card.hidden = !Array.isArray(list) || !list.length || !visible().length;
   if (card.hidden) return;
-  const shown = list.slice(0, UPCOMING_MAX), more = list.length - shown.length, box = $("#upcoming-list");
-  setText($("#upcoming-more"), more > 0 ? `${more} more in the next 24 hours` : "");
-  $("#upcoming-empty").hidden = list.length > 0;
-  box.hidden = !list.length;
-  const sig = JSON.stringify(shown);
-  if (box.dataset.sig === sig) return;
-  box.dataset.sig = sig;
-  const was = box.contains(document.activeElement) ? document.activeElement : null;
+  const rest = list.slice(1), lead = $("#upcoming-next"), box = $("#upcoming-list"), fold = $("#upcoming-fold");
+  fold.hidden = !rest.length;
+  setText($("#upcoming-more"), rest.length ? `${rest.length} more` : "");
+  $("#upcoming-more").title = rest.length ? `${rest.length} more in the next 24 hours` : "";
+  const sig = JSON.stringify(list);
+  if (lead.dataset.sig === sig) return;
+  lead.dataset.sig = sig;
+  const was = [lead, box].some(b => b.contains(document.activeElement)) ? document.activeElement : null;
   const wasRow = was && was.getAttribute("data-row"), wasAct = was && was.getAttribute("data-act");
-  fill(box, shown.map(it => upcomingRow(it, { open: it => jumpToAutomatic(it.ref), skip: skipUpcoming, undo: unskipUpcoming })));
+  const on = { open: it => jumpToAutomatic(it.ref), skip: skipUpcoming, undo: unskipUpcoming };
+  fill(lead, upcomingRow(list[0], on, true));
+  fill(box, rest.map(it => upcomingRow(it, on)));
   if (wasRow) {       // (the button you were on is gone or changed into another: its row's, or the first)
-    const mine = [...box.querySelectorAll("button")].filter(b => b.getAttribute("data-row") === wasRow);
-    const again = mine.find(b => b.getAttribute("data-act") === wasAct) || mine[0] || box.querySelector("button");
+    const all = [...lead.querySelectorAll("button"), ...box.querySelectorAll("button")];
+    const mine = all.filter(b => b.getAttribute("data-row") === wasRow);
+    const again = mine.find(b => b.getAttribute("data-act") === wasAct) || mine[0] || all[0];
     if (again) again.focus({ preventScroll: true });
   }
 }
@@ -4721,12 +4780,16 @@ function switchTab(tab) {
 }
 
 function bindStatic() {
-  for (const b of document.querySelectorAll(".nav-item[data-page]")) b.addEventListener("click", () => go(b.dataset.page));
+  for (const b of document.querySelectorAll(".nav-item[data-page]")) b.addEventListener("click", () => {
+    const need = b.dataset.page === "setup" && !$("#nav-badge").hidden ? setupNeeds() : null;
+    go(b.dataset.page);
+    if (need) landOnSetupNeed(need);
+  });
   $("#support").addEventListener("click", openSupport);
   $("#see-presets").addEventListener("click", () => go("presets"));
   $("#last-change").addEventListener("click", openChanges);
   $("#automatic-line").addEventListener("click", openAutomatic);
-  $("#upcoming-add").addEventListener("click", () => jumpToAutomatic("schedules"));
+  $("#show-line").addEventListener("click", () => go("show"));
   $("#home-setup").addEventListener("click", () => go("setup"));
   $("#home-pc").addEventListener("click", () => showNew("setup:pc"));
   $("#all-color").addEventListener("click", () => { S.selected = null; openSheet(); });
@@ -4972,8 +5035,8 @@ function searchItems() {
   }
   if (visible().length > 1) {
     const here = S.sheetOpen && S.selected && S.selected.length === 1 ? byId(S.selected[0]) : null;
-    if (here) add(0, "Use this look on other lights", () => openUseLook(here.id), "copy same look apply other lights color effect");
-    for (const l of visible()) add(0, `Use the look of ${l.name} on other lights`, () => openUseLook(l.id), "copy same apply").quiet = true;   // (found when you type)
+    if (here) add(0, "Copy this look to other lights", () => openUseLook(here.id), "use this look on other lights copy same look apply color effect");
+    for (const l of visible()) add(0, `Copy the look of ${l.name} to other lights`, () => openUseLook(l.id), "use the look of on other lights copy same apply").quiet = true;   // (found when you type)
   }
   add(0, "Why did my lights change?", openChanges, "last changes log history what changed by itself automatic schedule who did it cause");
   add(0, "What's switched on", openAutomatic, "automatic things on list by itself schedules looks timers pulses hotkeys what is on why forgot overview");

@@ -432,11 +432,12 @@ class TheCard(unittest.TestCase):
 
     def test_the_markup_is_a_labelled_section_with_a_list_and_an_empty_state(self):
         html = page("index.html")
-        self.assertRegex(html, r'<section id="home-upcoming" class="upcoming card" aria-labelledby="upcoming-title" hidden>')
-        self.assertIn('<h2 id="upcoming-title">Coming up</h2>', html)
+        self.assertRegex(html, r'<section id="home-upcoming" class="upcoming" aria-labelledby="upcoming-title" hidden>')
+        self.assertIn('<h2 id="upcoming-title" class="sr-only">Coming up</h2>', html)       # (the line has no heading you see, the section keeps its name)
+        self.assertIn('<ul id="upcoming-next" class="upcoming-list upcoming-next" aria-label="Next up"></ul>', html)
         self.assertIn('<ul id="upcoming-list" class="upcoming-list" aria-label="Next 24 hours"></ul>', html)
-        self.assertIn("Nothing planned for the next 24 hours.", html)
-        self.assertRegex(html, r'<button id="upcoming-add" class="link" type="button">Add a schedule')
+        self.assertRegex(html, r'<details id="upcoming-fold"[^>]*>\s*<summary id="upcoming-more"')       # (the rest is a fold under "N more")
+        self.assertNotIn("Nothing planned for the next 24 hours.", html)        # (with nothing coming up the line is not there)
         self.assertLess(html.index('id="master"'), html.index('id="home-upcoming"'))
         self.assertLess(html.index('id="home-upcoming"'), html.index('id="home-presets-head"'))
 
@@ -457,7 +458,6 @@ class TheCard(unittest.TestCase):
         self.assertIn("S.data.revision === S.upcomingRev", js)
         self.assertIn('callRaw("skip_next_schedule", it.index, it.entry)', js)
         self.assertIn('callRaw("unskip_schedule", it.index, it.entry)', js)
-        self.assertIn('jumpToAutomatic("schedules")', js)
 
     def test_the_style_ellipsises_and_wraps_and_has_a_focus_ring(self):
         css = page("style.css")
@@ -480,19 +480,23 @@ class TheCard(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")
 class TheCardDrawn(unittest.TestCase):
-    def test_at_most_four_rows_and_how_many_more(self):
+    def test_one_line_for_the_next_one_and_the_rest_under_n_more(self):
         got = card({"case": "card", "upcoming": [row(n) for n in range(6)]})
-        self.assertEqual((got["hidden"], got["rows"], got["more"], got["emptyHidden"], got["listHidden"]),
-                         (False, 4, "2 more in the next 24 hours", True, False))
+        self.assertEqual((got["hidden"], got["lead"], got["rows"], got["more"], got["foldHidden"]), (False, 1, 5, "5 more", False))
         self.assertEqual(set(got["rowTags"]), {"li"})
-        self.assertIn("Today 10:00", got["text"][0])
-        self.assertIn("Lights off 0", got["text"][0])
-        self.assertIn("Schedule: 10:00", got["text"][0])
+        self.assertIn("upcoming-lead", got["leadClass"][0])
+        self.assertEqual(got["text"][0], "Next:  Today 10:00 · Lights off 0 Skip")
+        self.assertIn("Schedule: 11:00", got["text"][1])                  # (the opened list keeps the "Schedule: ..." details)
+        self.assertIn("Lights off 5", got["text"][5])
+
+    def test_one_item_has_no_fold(self):
+        got = card({"case": "card", "upcoming": [row(1)]})
+        self.assertEqual((got["hidden"], got["lead"], got["rows"], got["foldHidden"], got["more"]), (False, 1, 0, True, ""))
 
     def test_a_row_says_what_a_screen_reader_needs(self):
         got = card({"case": "card", "upcoming": [row(1), row(2, skipped=True, canSkip=False), row(3, canSkip=False, kind="night_limit")]})
         first, skipped, plain = got["buttons"]
-        self.assertEqual([b["text"] for b in first], ["Today 11:00 Lights off 1 Schedule: 11:00", "Skip"])
+        self.assertEqual([b["text"] for b in first], ["Next:  Today 11:00 · Lights off 1", "Skip"])
         self.assertEqual(first[0]["label"], "Lights off 1, Today 11:00, Schedule: 11:00. Open its setting")
         self.assertEqual(first[1]["label"], "Skip: Lights off 1, Today 11:00")
         self.assertEqual([b["text"] for b in skipped], ["Today 12:00 Lights off 2 Schedule: 12:00", "Undo"])
@@ -501,9 +505,9 @@ class TheCardDrawn(unittest.TestCase):
         self.assertIn("Skipped", got["text"][1])
         self.assertEqual(len(plain), 1)                          # (a row that can't be skipped has just the one button)
 
-    def test_the_empty_state_says_so_and_offers_a_schedule(self):
+    def test_nothing_coming_up_has_no_line(self):
         got = card({"case": "card", "upcoming": []})
-        self.assertEqual((got["hidden"], got["emptyHidden"], got["listHidden"], got["rows"], got["more"]), (False, False, True, 0, ""))
+        self.assertTrue(got["hidden"])
 
     def test_it_waits_for_the_list_and_for_lights(self):
         self.assertTrue(card({"case": "card", "upcoming": None})["hidden"])

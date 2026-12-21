@@ -399,7 +399,16 @@ function openRenameDialog(d) {
 }
 
 function lightsSection() {
-  const rows = S.data.devices.map(d => {
+  // (a light that needs you comes first: not paired, or offline with an error; the rest keep their order)
+  const needsYou = d => d.paired === false || (!d.online && !!d.error);
+  const all = S.data.devices;
+  const sorted = all.filter(needsYou).concat(all.filter(d => !needsYou(d)));
+  const unpaired = all.filter(d => d.paired === false).length;
+  const silent = all.filter(d => d.paired !== false && !d.online && d.error).length;
+  const countLine = all.length
+    ? [`${all.length} light${all.length === 1 ? "" : "s"}`, unpaired ? `${unpaired} needs pairing` : "", silent ? `${silent} not answering` : ""].filter(Boolean).join(" · ")
+    : "";
+  const rows = sorted.map(d => {
     const meta = stripMeta(d);
     const dotClass = "dev-dot" + (d.online ? " is-on" : meta.warn ? " is-warn" : "");
     const dotWord = d.online ? "Connected" : meta.warn ? "Needs attention" : "Not connected";
@@ -441,7 +450,7 @@ function lightsSection() {
     const firstOfWled = d.controller && S.data.devices.find(x => x.controller === d.controller) === d;
     const segToggle = firstOfWled ? h("label", { class: "toggle-row", "data-find": "wled_segments" },
       h("span", { text: "Use its segments as separate lights" }),
-      h("input", { type: "checkbox", checked: !!d.segments, "aria-label": `Use the segments of ${d.name} as separate lights`,
+      h("input", { type: "checkbox", class: "switch", checked: !!d.segments, "aria-label": `Use the segments of ${d.name} as separate lights`,
         onchange: async e => {
           const r = await callRaw("set_wled_segments", d.controller, e.target.checked);
           if (!r || r.ok === false) toast((r && r.error) || "Couldn't change that", true);
@@ -460,11 +469,13 @@ function lightsSection() {
   });
   return h("section", { class: "set-section", id: "set-lights" },
     h("h3", {}, "Lights", h("span", { class: "section-tools" },
-      h("button", { class: "btn", type: "button", text: "Search now",
+      h("button", { class: "btn", type: "button", id: "find-lights", text: "Find new lights",
+        title: "Look for lights on your network again",
         onclick: async () => { if (await callDone("search")) toast("Looking for lights on your network…"); } }))),
     h("p", { class: "hint", text: "Everything Glowstage found, in your PC and on your network." }),
+    countLine ? h("p", { class: "hint light-count", text: countLine }) : null,
+    rows.length ? rows : h("p", { class: "hint", text: "No lights found yet. Check that they are on and on the same Wi-Fi or network as this PC, then press Find new lights." }),
     rows.length ? groupsPart() : null,
-    rows.length ? rows : h("p", { class: "hint", text: "No lights found yet. Check that they are on and on the same Wi-Fi or network as this PC, then press Search now." }),
     h("label", { class: "toggle-row", style: "margin-top:12px" }, h("span", { text: "When a light changes to a new color or preset" }),
       h("select", { "aria-label": "How lights change", onchange: async e => {
           const r = await callRaw("set_setting", "glide", e.target.value);
@@ -473,7 +484,7 @@ function lightsSection() {
         [["instant", "Change at once"], ["smooth", "Glide (a third of a second)"], ["slow", "Fade slowly (two seconds)"]]
           .map(([v, t]) => h("option", { value: v, text: t, selected: v === (S.data.settings.glide || "smooth") })))),
     h("label", { class: "toggle-row", "data-find": "white_leds" }, h("span", { text: "Use the white LEDs of lights that have them" }),
-      h("input", { type: "checkbox", checked: S.data.settings.white_leds !== false,
+      h("input", { type: "checkbox", class: "switch", checked: S.data.settings.white_leds !== false,
         onchange: async e => { await call("set_setting", "white_leds", e.target.checked); S.settingsSig = ""; refresh(true); } })),
     moreInfo("lights",
       "Rename a light, balance it, leave it alone or hide it under More in its row, and set the LED count of a fan channel under LEDs per channel. A light that doesn't show up can be added by its IP address under Add a light.",
@@ -505,14 +516,12 @@ function groupsPart() {
           ]))));
   });
   return h("section", { class: "your-groups" },
-    h("h4", {}, "Your groups", h("span", { class: "count", text: groups.length || "" })),
-    h("p", { class: "hint", text: groups.length
-      ? "Each group has a card on Home, a row on your phone and a place in the tray menu."
-      : "Put lights together under a name like Desk or Bed to switch them with one button." }),
-    rows,
-    h("div", { class: "form-actions" },
-      h("button", { class: "btn", type: "button", text: "Make a group", disabled: groups.length >= MAX_GROUPS, onclick: () => openGroupDialog(null) }),
-      groups.length >= MAX_GROUPS ? h("span", { class: "hint", text: `You can have ${MAX_GROUPS} groups at most.` }) : null));
+    h("div", { class: "groups-head" },
+      h("h4", {}, "Your groups", h("span", { class: "count", text: groups.length ? ` · ${groups.length} group${groups.length === 1 ? "" : "s"}` : " · No groups yet" })),
+      h("button", { class: "btn", type: "button", text: "Make a group", disabled: groups.length >= MAX_GROUPS, onclick: () => openGroupDialog(null) })),
+    groups.length >= MAX_GROUPS ? h("p", { class: "hint", text: `You can have ${MAX_GROUPS} groups at most.` }) : null,
+    groups.length ? null : h("p", { class: "hint", text: "Put lights together under a name like Desk or Bed to switch them with one button." }),
+    rows);
 }
 
 function confirmDeleteGroup(name) {
@@ -588,7 +597,7 @@ function touchBlock(d) {
     if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
     S.settingsSig = ""; refresh(true);
   };
-  const toggle = h("input", { type: "checkbox", checked: !!t.on, "aria-label": `Touch actions on ${d.name}`, onchange: save });
+  const toggle = h("input", { type: "checkbox", class: "switch", checked: !!t.on, "aria-label": `Touch actions on ${d.name}`, onchange: save });
   const rows = TOUCH_GESTURES.map(([g, label]) => {
     const current = (t.actions || {})[g] || "none";
     selects[g] = h("select", { "aria-label": `${label} on ${d.name}`, onchange: save },
@@ -851,7 +860,7 @@ function openrgbSection() {
     if (await callDone("openrgb_restart", elevated)) toast(elevated ? "Restarting OpenRGB as administrator. Approve the Windows prompt." : "Restarting OpenRGB");
     setTimeout(() => refresh(true), 1500);
   };
-  const auto = h("input", { type: "checkbox", checked: o.autoLaunch,
+  const auto = h("input", { type: "checkbox", class: "switch", checked: o.autoLaunch,
     onchange: async e => { await call("set_openrgb_option", "auto_launch", e.target.checked); S.settingsSig = ""; refresh(true); } });   // (a refused one: the switch goes back)
   const status = ok ? `Connected · ${pcCount ? `${pcCount} PC device${pcCount === 1 ? "" : "s"}` : "no PC devices found yet"}`
     : !o.path ? "Not installed" : "Not connected";
@@ -894,7 +903,7 @@ function razerSection() {
         h("input", { type: "checkbox", checked: (r.types || []).includes(k.id), "aria-label": k.name,
           onchange: e => toggleType(k.id, e.target.checked) }))))) : null;
   return connRow("set-razer", "Razer devices (beta)", r.on && ok, status, "Lights them through Synapse. Synapse's own lighting for them pauses while this is on.",
-    h("input", { type: "checkbox", checked: !!r.on, "aria-label": "Light my Razer devices through Synapse",
+    h("input", { type: "checkbox", class: "switch", checked: !!r.on, "aria-label": "Light my Razer devices through Synapse",
       onchange: e => save(e.target.checked, r.types || []) }),
     ticks,
     "Razer Synapse holds Razer keyboards, mice, headsets and mouse mats, so OpenRGB can't reach them. Glowstage lights them through Synapse's Chroma SDK instead, which needs Razer Synapse running with its Chroma Connect module.",
@@ -918,7 +927,7 @@ function steelseriesSection() {
   const ok = s.status === "connected";
   return connRow("set-steelseries", "SteelSeries devices (beta)", s.on && ok, !s.on ? "Off" : (s.message || s.status),
     "Lights them through GG. Glowstage's colors replace GG's own on the devices you tick.",
-    h("input", { type: "checkbox", checked: !!s.on, "aria-label": "Light my SteelSeries devices through GG",
+    h("input", { type: "checkbox", class: "switch", checked: !!s.on, "aria-label": "Light my SteelSeries devices through GG",
       onchange: e => save(e.target.checked, s.types) }),
     s.on ? foldableIf("conn:steelseries", "Devices you have", !ok, h("div", {}, ticks)) : null,
     "When SteelSeries GG is running it holds your SteelSeries keyboard, mouse and headset, and OpenRGB can't reach them. Glowstage talks to GG instead, through the lighting connection SteelSeries made for apps like this. It only talks to GG on this PC.",
@@ -1002,7 +1011,7 @@ function gameCard(find, name, lit, status, line, control, extra, ...info) {
 
 /** The switch of a game that needs nothing on the PC (League, Elite, racing, War Thunder). */
 function gameSwitch(label, on, onchange) {
-  return h("input", { type: "checkbox", checked: !!on, "aria-label": label, onchange });
+  return h("input", { type: "checkbox", class: "switch", checked: !!on, "aria-label": label, onchange });
 }
 
 /** Connect or Disconnect, for the games that put a file on the PC (CS2, Dota 2, Rocket League). */
@@ -1270,12 +1279,12 @@ function batteryRows() {
       options.map(([v, t]) => h("option", { value: v, text: t, selected: v === value }))));
   const out = [mark(h("label", { class: "toggle-row" },
     h("span", {}, "On battery: go easy on the PC's lights", b.text ? h("span", { class: "hint", text: ` · ${b.text}` }) : null),
-    h("input", { type: "checkbox", checked: !!s.battery_ease, onchange: e => save("battery_ease", e.target.checked) })), "battery")];
+    h("input", { type: "checkbox", class: "switch", checked: !!s.battery_ease, onchange: e => save("battery_ease", e.target.checked) })), "battery")];
   if (s.battery_ease) {
     out.push(
       row("Dim the PC's lights to", "battery_level", [[ "0", "Off" ], ...[10, 30, 50].map(n => [String(n), `${n}%`])], String(s.battery_level === 0 ? 0 : s.battery_level || 30)),
       h("label", { class: "toggle-row" }, h("span", { text: "Moving looks hold still as their plain color" }),
-        h("input", { type: "checkbox", checked: s.battery_pause !== false, onchange: e => save("battery_pause", e.target.checked) })));
+        h("input", { type: "checkbox", class: "switch", checked: s.battery_pause !== false, onchange: e => save("battery_pause", e.target.checked) })));
   }
   const low = Number(s.battery_low) || 0;
   out.push(row("Warn when the battery is low", "battery_low", [["0", "Don't warn"], ...[10, 15, 20].map(n => [String(n), `Below ${n}%`])], String(low)));
@@ -1299,7 +1308,7 @@ function attentionRows() {
     refresh(true);
   };
   const check = (label, key, on) => h("label", { class: "toggle-row" }, h("span", { text: label }),
-    h("input", { type: "checkbox", checked: !!on, onchange: e => save(key, e.target.checked) }));
+    h("input", { type: "checkbox", class: "switch", checked: !!on, onchange: e => save(key, e.target.checked) }));
   const pick = (label, key, options, current) => h("label", { class: "toggle-row" }, h("span", { text: label }),
     h("select", { class: "auto-look", onchange: e => save(key, e.target.value) },
       options.map(([v, t]) => h("option", { value: v, text: t, selected: v === current }))));
@@ -1335,7 +1344,7 @@ function netWatchRows() {
   const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
   const out = [h("label", { class: "toggle-row", "data-find": "net-watch" },
     h("span", {}, "Show when the internet is down", nw.text ? h("span", { class: "hint", text: ` · ${nw.text}` }) : null),
-    h("input", { type: "checkbox", checked: !!s.net_watch, onchange: e => save("net_watch", e.target.checked) }))];
+    h("input", { type: "checkbox", class: "switch", checked: !!s.net_watch, onchange: e => save("net_watch", e.target.checked) }))];
   if (!s.net_watch) return out;
   out.push(h("label", { class: "toggle-row" }, h("span", { text: "Show it on this light" }),
     h("select", { class: "auto-look", onchange: e => save("net_watch_light", e.target.value) },
@@ -1357,7 +1366,7 @@ function rainWatchRows() {
   const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
   const out = [h("label", { class: "toggle-row", "data-find": "rain-watch" },
     h("span", {}, "Show when rain is on the way", rw.text ? h("span", { class: "hint", text: ` · ${rw.text}` }) : null),
-    h("input", { type: "checkbox", checked: !!s.rain_watch, onchange: e => save("rain_watch", e.target.checked) }))];
+    h("input", { type: "checkbox", class: "switch", checked: !!s.rain_watch, onchange: e => save("rain_watch", e.target.checked) }))];
   if (s.rain_watch) {
     out.push(h("label", { class: "toggle-row" }, h("span", { text: "Show it on this light" }),
       h("select", { class: "auto-look", onchange: e => save("rain_watch_light", e.target.value) },
@@ -1381,7 +1390,7 @@ function airWatchRows() {
   const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
   const out = [h("label", { class: "toggle-row", "data-find": "air-watch" },
     h("span", {}, "Show poor air outside on a light", aw.text ? h("span", { class: "hint", text: ` · ${aw.text}` }) : null),
-    h("input", { type: "checkbox", checked: !!s.air_watch, onchange: e => save("air_watch", e.target.checked) }))];
+    h("input", { type: "checkbox", class: "switch", checked: !!s.air_watch, onchange: e => save("air_watch", e.target.checked) }))];
   if (s.air_watch) {
     out.push(h("label", { class: "toggle-row" }, h("span", { text: "Show it on this light" }),
       h("select", { class: "auto-look", onchange: e => save("air_watch_light", e.target.value) },
@@ -1421,9 +1430,9 @@ function busyRows() {
     return out;
   }
   out.push(h("label", { class: "toggle-row" }, h("span", { text: "Show a soft green when I'm free" }),
-    h("input", { type: "checkbox", checked: !!s.busy_free, onchange: e => save("busy_free", e.target.checked) })));
+    h("input", { type: "checkbox", class: "switch", checked: !!s.busy_free, onchange: e => save("busy_free", e.target.checked) })));
   out.push(h("label", { class: "toggle-row" }, h("span", { text: "Show busy while I'm on a call" }),
-    h("input", { type: "checkbox", checked: !!s.busy_call, onchange: e => save("busy_call", e.target.checked) })));
+    h("input", { type: "checkbox", class: "switch", checked: !!s.busy_call, onchange: e => save("busy_call", e.target.checked) })));
   out.push(h("div", { class: "toggle-row" }, h("span", { text: "Say it now" }),
     h("div", { class: "form-actions", style: "margin:0", role: "group", "aria-label": "Say it now" },
       h("button", { class: "btn", type: "button", text: "I'm busy", onclick: () => say("set_busy", null) }),
@@ -1461,7 +1470,7 @@ function soundAlertRows() {
     refresh(true);
   };
   const out = [mark(h("label", { class: "toggle-row" }, h("span", { text: "Show sounds as light (doorbell, smoke alarm, baby…)" }),
-    h("input", { type: "checkbox", checked: !!sa.on, onchange: e => save({ on: e.target.checked }) })), "sound-alerts")];
+    h("input", { type: "checkbox", class: "switch", checked: !!sa.on, onchange: e => save({ on: e.target.checked }) })), "sound-alerts")];
   if (!sa.on) return out;
   if (!S.alertMics && !alertMicsLoading) loadAlertMics();
   const mics = S.alertMics || [];
@@ -1522,7 +1531,7 @@ function clapRows() {
     refresh(true);
   };
   const out = [mark(h("label", { class: "toggle-row" }, h("span", { text: "Clap twice to switch the lights" }),
-    h("input", { type: "checkbox", checked: !!c.on, onchange: e => save({ on: e.target.checked }) })), "clap")];
+    h("input", { type: "checkbox", class: "switch", checked: !!c.on, onchange: e => save({ on: e.target.checked }) })), "clap")];
   if (!c.on) return out;
   if (!S.alertMics && !alertMicsLoading) loadAlertMics();
   const mics = S.alertMics || [];
@@ -1611,7 +1620,7 @@ function obsLooks(pick) {
   return h("div", { class: "obs-looks" },
     mark(h("h4", { class: "set-sub", text: "When you stream or record in OBS" }), "obs"),
     h("label", { class: "toggle-row" }, h("span", { text: "Connect to OBS Studio on this PC" }),
-      h("input", { type: "checkbox", checked: !!o.on, "aria-label": "Connect to OBS Studio",
+      h("input", { type: "checkbox", class: "switch", checked: !!o.on, "aria-label": "Connect to OBS Studio",
         onchange: e => apply(e.target.checked, port.value, st.when) })),
     o.on ? h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (lines ? " is-on" : "") }), h("span", { class: "muted", text: o.text || "" })) : null,
     o.on ? h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Port of OBS's WebSocket server" }), port) : null,
@@ -1883,7 +1892,7 @@ function scheduleSection() {
       p.year ? h("select", { class: "sched-year", "aria-label": "Year", onchange: e => setDate(s, { ...p, year: +e.target.value }) },
         years.map(y => h("option", { value: String(y), text: String(y), selected: y === p.year }))) : null,
       h("label", { class: "sched-year-label" },
-        h("input", { type: "checkbox", checked: !p.year, "aria-label": "Every year",
+        h("input", { type: "checkbox", class: "switch", checked: !p.year, "aria-label": "Every year",
           onchange: e => {
             if (e.target.checked) return setDate(s, { ...p, year: 0 });
             const year = makeDate({ ...p, year: now.getFullYear() }) < todayIso ? now.getFullYear() + 1 : now.getFullYear();
@@ -2162,7 +2171,7 @@ function quietPart() {
     disabled: same, "aria-label": key === "from" ? "Quiet from" : "Quiet until",
     onchange: e => { if (e.target.value) { fields[key] = e.target.value; save(); } } });
   const check = (label, key, on) => h("label", { class: "toggle-row" }, h("span", { text: label }),
-    h("input", { type: "checkbox", checked: !!on, onchange: e => { fields[key] = e.target.checked; save(); } }));
+    h("input", { type: "checkbox", class: "switch", checked: !!on, onchange: e => { fields[key] = e.target.checked; save(); } }));
   return h("div", { class: "night-part quiet-part" },
     partHead(mark(h("h4", { text: "Quiet hours" }), "quiet-hours"), "No flashes by themselves at night.",
       q.on ? `On · ${hours[0]}–${hours[1]}` : "Off",
@@ -2314,7 +2323,7 @@ function phoneSection() {
     h("h3", { text: "Phone remote" }),
     h("p", { class: "hint", text: "Control your lights from your phone on the same Wi-Fi." }),
     h("label", { class: "toggle-row", "data-find": "phone" }, h("span", { text: "Control Glowstage from my phone" }),
-      h("input", { type: "checkbox", checked: !!r.on, onchange: e => set(e.target.checked) })),
+      h("input", { type: "checkbox", class: "switch", checked: !!r.on, onchange: e => set(e.target.checked) })),
     !r.on ? null : !r.url ? h("p", { class: "hint", text: r.error || "Starting…" })
       : h("div", { class: "phone-box" }, qr,
         h("div", { class: "phone-text" },
@@ -2345,7 +2354,7 @@ function mqttSection() {
     style: "width:200px", "aria-label": "MQTT broker address", onchange: () => apply(st.on) });
   const port = h("input", { class: "text-input mono", type: "number", min: 1, max: 65535, value: q.port || 1883,
     style: "width:90px", "aria-label": "MQTT broker port", onchange: () => apply(st.on) });
-  const tls = h("input", { type: "checkbox", checked: !!q.tls, "aria-label": "Use TLS",
+  const tls = h("input", { type: "checkbox", class: "switch", checked: !!q.tls, "aria-label": "Use TLS",
     onchange: () => { if (tls.checked && +port.value === 1883) port.value = 8883; else if (!tls.checked && +port.value === 8883) port.value = 1883; apply(st.on); } });
   const user = h("input", { class: "text-input", type: "text", autocomplete: "off", value: q.user || "", placeholder: "Username (if the broker has one)",
     style: "width:240px", "aria-label": "MQTT username", onchange: () => apply(st.on) });
@@ -2396,7 +2405,7 @@ function mqttSection() {
     h("h3", { text: "Home Assistant (MQTT)" }),
     h("p", { class: "hint", text: "Show your lights in Home Assistant through its MQTT broker." }),
     h("label", { class: "toggle-row", "data-find": "mqtt" }, h("span", { text: "Show my lights in Home Assistant" }),
-      h("input", { type: "checkbox", checked: !!q.on, "aria-label": "Show my lights in Home Assistant", onchange: e => apply(e.target.checked) })),
+      h("input", { type: "checkbox", class: "switch", checked: !!q.on, "aria-label": "Show my lights in Home Assistant", onchange: e => apply(e.target.checked) })),
     q.on ? h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (q.status === "connected" ? " is-on" : "") }), h("span", { class: "muted", text: q.text || "" })) : null,
     q.on ? h("div", {}, ...broker) : foldable("mqtt-broker-fields", "Broker settings", ...broker),
     moreInfo("mqtt",
@@ -2530,7 +2539,7 @@ function lockKeysRows() {
   };
   const which = lk.which || LOCK_CHOICES.map(c => c[0]);
   const out = [h("label", { class: "toggle-row", "data-find": "lock-keys" }, h("span", { text: "Show Caps Lock and Num Lock on my keyboard, on top of any look" }),
-    h("input", { type: "checkbox", checked: !!s.lock_keys, onchange: e => save("lock_keys", e.target.checked) }))];
+    h("input", { type: "checkbox", class: "switch", checked: !!s.lock_keys, onchange: e => save("lock_keys", e.target.checked) }))];
   if (!s.lock_keys) return out;
   for (const [id, label] of LOCK_CHOICES) {
     out.push(h("label", { class: "toggle-row" }, h("span", { text: label }),
@@ -2573,7 +2582,7 @@ function micMuteRows() {
     return out;
   }
   out.push(h("label", { class: "toggle-row" }, h("span", { text: "Only during a call (while a program uses the microphone)" }),
-    h("input", { type: "checkbox", checked: !!s.mic_mute_call, onchange: e => save("mic_mute_call", e.target.checked) })));
+    h("input", { type: "checkbox", class: "switch", checked: !!s.mic_mute_call, onchange: e => save("mic_mute_call", e.target.checked) })));
   out.push(pick("Color", "mic_mute_color", [["", s.colorblind_signals ? "Orange" : "Red"], ...MIC_COLORS.slice(1)], s.mic_mute_color || ""));
   out.push(h("p", { class: "hint", text: (boards.length
     ? `The key works on ${boards.map(b => `${b.name} (${b.keys.join(", ")})`).join("; ")}.`
@@ -2593,7 +2602,7 @@ function signalKeysRows() {
     refresh(true);
   };
   const out = [h("label", { class: "toggle-row", "data-find": "signal-keys" }, h("span", { text: "Show my signals on keys of my keyboard" }),
-    h("input", { type: "checkbox", checked: !!s.signal_keys, onchange: e => save("signal_keys", e.target.checked) }))];
+    h("input", { type: "checkbox", class: "switch", checked: !!s.signal_keys, onchange: e => save("signal_keys", e.target.checked) }))];
   if (!s.signal_keys) return out;
   const keys = [["", "No key"], ...(sk.keys || []).map(k => [k.id, k.label])];
   for (const sig of sk.signals || []) {
@@ -2623,7 +2632,7 @@ function volumeRows() {
     refresh(true);
   };
   const out = [h("label", { class: "toggle-row", "data-find": "volume-keys" }, h("span", { text: "Show the volume on my keyboard's number keys when it changes" }),
-    h("input", { type: "checkbox", checked: !!s.volume_keys, onchange: e => save("volume_keys", e.target.checked) }))];
+    h("input", { type: "checkbox", class: "switch", checked: !!s.volume_keys, onchange: e => save("volume_keys", e.target.checked) }))];
   if (!s.volume_keys) return out;
   out.push(h("label", { class: "toggle-row" }, h("span", { text: "Color of the keys" }),
     h("select", { onchange: e => save("volume_color", e.target.value) },
@@ -2638,7 +2647,7 @@ function volumeRows() {
 function timerKeysRows() {
   const s = S.data.settings, tk = S.data.timerKeys || {}, boards = tk.keyboards || [];
   const out = [h("label", { class: "toggle-row", "data-find": "timer-keys" }, h("span", { text: "Show my focus and sleep timers on F1 to F12" }),
-    h("input", { type: "checkbox", checked: !!s.timer_keys, onchange: async e => {
+    h("input", { type: "checkbox", class: "switch", checked: !!s.timer_keys, onchange: async e => {
       const r = await callRaw("set_setting", "timer_keys", e.target.checked);
       if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
       S.settingsSig = "";
@@ -2665,7 +2674,7 @@ function gameKeysRows() {
   };
   const more = Array.isArray(s.game_keys_more) ? s.game_keys_more : [];
   const out = [h("label", { class: "toggle-row", "data-find": "game-keys" }, h("span", { text: "Light up W, A, S and D on my keyboard while I play a game" }),
-    h("input", { type: "checkbox", checked: !!s.game_keys, onchange: e => save("game_keys", e.target.checked) }))];
+    h("input", { type: "checkbox", class: "switch", checked: !!s.game_keys, onchange: e => save("game_keys", e.target.checked) }))];
   if (!s.game_keys) return out;
   for (const [id, label] of GAME_KEY_MORE) {
     out.push(h("label", { class: "toggle-row" }, h("span", { text: `Also ${label}` }),
@@ -2685,7 +2694,7 @@ function gameKeysRows() {
 function hotkeyGlowRows() {
   const s = S.data.settings, hg = S.data.hotkeyGlow || {}, boards = hg.keyboards || [], mods = hg.mods || "Ctrl+Alt+Shift";
   const out = [h("label", { class: "toggle-row", "data-find": "hotkey-glow" }, h("span", { text: `Show my Glowstage keys on the keyboard while I hold ${mods}` }),
-    h("input", { type: "checkbox", checked: !!s.hotkey_keys_glow, onchange: async e => {
+    h("input", { type: "checkbox", class: "switch", checked: !!s.hotkey_keys_glow, onchange: async e => {
       const r = await callRaw("set_setting", "hotkey_keys_glow", e.target.checked);
       if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
       S.settingsSig = "";
@@ -2705,7 +2714,7 @@ function autoUpdateRows(s) {
   const restartable = !!service.setup && service.installed !== false && (!service.running || stuck);
   return [
     h("label", { class: "toggle-row", "data-find": "auto-update" }, h("span", { text: "Install updates by themselves" }),
-      h("input", { type: "checkbox", checked: !!s.auto_update && can, disabled: !can,
+      h("input", { type: "checkbox", class: "switch", checked: !!s.auto_update && can, disabled: !can,
         onchange: async e => {
           const done = await callDone("set_setting", "auto_update", e.target.checked);
           if (done && e.target.checked && !s.check_updates) {     // (it only hears of a new version through that check)
@@ -2783,7 +2792,7 @@ function appSection() {
   // (a row is its title with the switch on the right; a short line under the title sits inside the row, not below it)
   const row = (key, label, sub) => h("label", { class: "toggle-row", "data-find": key },
     sub ? h("span", {}, h("span", { text: label }), h("small", { class: "row-sub", text: sub })) : h("span", { text: label }),
-    h("input", { type: "checkbox", checked: !!s[key],
+    h("input", { type: "checkbox", class: "switch", checked: !!s[key],
       onchange: async e => { await call("set_setting", key, e.target.checked); S.settingsSig = ""; refresh(true); } }));   // (a refused one: the switch goes back)
   const about = S.data.about || {};
   return h("section", { class: "set-section", id: "set-app" },

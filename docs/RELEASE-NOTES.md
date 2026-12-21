@@ -10,6 +10,10 @@
 - Glowstage Service that isn't running, or runs but doesn't answer, can be restarted from Setup → App: one Windows prompt, no hunting in Services.
 - The Presets page keeps *Save current as preset* in view and puts Take turns, From a picture, Import Hue scenes and Add from a code under *More*. Setup → App reads like the other tabs: one row per setting with its short line.
 - The phone remote's Lights tab is one row per light and group (its color, name, state and switch); a tap opens brightness and color.
+- Home shows your lights without scrolling: one status line (lights on, the light show, what's automatic, the last change), the next scheduled change as one line with *Skip* and the rest under *N more*, then your lights, then the presets.
+- Every on/off setting is the same switch; ticks are left only for choosing items from a list (which keys, which kinds of device).
+- Setup → Lights starts with your lights, what needs you first, and a count ("9 lights · 1 needs pairing"); *Search now* is *Find new lights*, and your groups come after the lights.
+- The dot on Setup in the sidebar says what needs you ("Floor lamp isn't paired yet", "Glowstage Service doesn't answer") and a click takes you there. In Color & effects, *Built-in* is *On the light* and *Use this look on…* is *Copy to other lights…*.
 - Add a time to the schedule from a few ready picks: wake up at 7:00 on weekdays, lights off at midnight, fade off at bedtime, warm light at sunset, lights off when you leave for work (or something else); it opens so you can adjust it.
 - The tray's Presets menu starts with the presets you used last, then Lighting and Moves to the music, instead of one long list.
 - The Light show page shows what runs first (the stage, what the AI hears, Intensity, Sync) and its settings as one card of rows below.

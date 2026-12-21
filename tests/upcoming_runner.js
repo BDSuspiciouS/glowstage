@@ -39,7 +39,7 @@ const words = n => (typeof n === "string" ? n : [n.textContent, ...n.kids.map(wo
 const find = (n, pred, out = []) => { if (pred(n)) out.push(n); n.kids.forEach(k => typeof k === "object" && find(k, pred, out)); return out; };
 
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
-const nodes = { "#home-upcoming": new Node("section"), "#upcoming-more": new Node("span"), "#upcoming-list": new Node("ul"), "#upcoming-empty": new Node("p") };
+const nodes = { "#home-upcoming": new Node("section"), "#upcoming-more": new Node("summary"), "#upcoming-next": new Node("ul"), "#upcoming-fold": new Node("details"), "#upcoming-list": new Node("ul") };
 const log = { opened: [], skipped: [], undone: [] };
 const ctx = {
   S: { upcoming: input.upcoming, data: {} }, Array, JSON, Object, document: { createElement: tag => new Node(tag), activeElement: null },
@@ -48,18 +48,18 @@ const ctx = {
 };
 vm.createContext(ctx);
 vm.runInContext([cut(app, "function h(tag, attrs = {}, ...kids) {", "}"), line(app, "function setText("), line(app, "const fill = "),
-  line(app, "const UPCOMING_MAX = "), cut(app, "function upcomingRow(", "}"), cut(app, "function renderUpcoming() {", "}"),
+  cut(app, "function upcomingRow(", "}"), cut(app, "function renderUpcoming() {", "}"),
   "this.api = { upcomingRow, renderUpcoming };"].join("\n"), ctx);
 
 const node = n => ({ tag: n.tag, class: n.attrs.class || "", text: words(n) });
 if (input.case === "card") {
   ctx.api.renderUpcoming();
-  const rows = nodes["#upcoming-list"].kids;
+  const lead = nodes["#upcoming-next"].kids, rows = nodes["#upcoming-list"].kids, all = [...lead, ...rows];
   console.log(JSON.stringify({
-    hidden: nodes["#home-upcoming"].hidden, listHidden: nodes["#upcoming-list"].hidden, emptyHidden: nodes["#upcoming-empty"].hidden,
-    more: nodes["#upcoming-more"].textContent, rows: rows.length, rowTags: rows.map(r => r.tag),
-    buttons: rows.map(r => find(r, n => n.tag === "button").map(b => ({ text: words(b), label: b.attrs["aria-label"] || "" }))),
-    text: rows.map(words),
+    hidden: nodes["#home-upcoming"].hidden, foldHidden: nodes["#upcoming-fold"].hidden,
+    more: nodes["#upcoming-more"].textContent, lead: lead.length, rows: rows.length, rowTags: all.map(r => r.tag), leadClass: lead.map(r => r.attrs.class),
+    buttons: all.map(r => find(r, n => n.tag === "button").map(b => ({ text: words(b), label: b.attrs["aria-label"] || "" }))),
+    text: all.map(words),
   }));
 } else if (input.case === "click") {
   const row = ctx.api.upcomingRow(input.item, { open: it => log.opened.push(it.ref), skip: it => log.skipped.push(it.what), undo: it => log.undone.push(it.what) });

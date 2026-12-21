@@ -192,7 +192,7 @@ class Lights(Base):
     def test_no_lights_offers_a_search(self):
         self.app.manager.devices = {}
         r = self.run_check(setup_check.check_lights)
-        self.assertEqual((r.level, r.action["label"]), (WARN, "Search now"))
+        self.assertEqual((r.level, r.action["label"]), (WARN, "Find new lights"))
 
     def test_the_tips_are_the_ones_home_shows(self):
         """OFFLINE_TIPS in app.js and the ones here are one text."""
@@ -254,7 +254,7 @@ class Network(Base):
 
     def test_no_network(self):
         r = self.run_check(setup_check.check_network, lan_ip=lambda: "")
-        self.assertEqual((r.level, r.action["label"]), (BAD, "Search now"))
+        self.assertEqual((r.level, r.action["label"]), (BAD, "Find new lights"))
         self.assertIn("isn't on a network", r.text)
 
     def test_never_looked(self):

@@ -84,7 +84,7 @@
     <div class="nav">
       <button class="nav-item" data-page="home" data-tip="Home" type="button"><svg aria-hidden="true" focusable="false"><use href="#i-home"/></svg><span>Home</span></button>
       <button class="nav-item" data-page="presets" data-tip="Presets" type="button"><svg aria-hidden="true" focusable="false"><use href="#i-presets"/></svg><span>Presets</span></button>
-      <button class="nav-item" data-page="show" data-tip="Light show" type="button"><svg aria-hidden="true" focusable="false"><use href="#i-show"/></svg><span>Light show</span><i id="nav-live" class="live-dot" role="img" aria-label="Playing now" title="Playing now" hidden></i></button>
+      <button class="nav-item" data-page="show" data-tip="Light show" type="button"><svg aria-hidden="true" focusable="false"><use href="#i-show"/></svg><span>Light show</span><i id="nav-live" class="live-dot" role="img" aria-label="Light show is playing" title="Light show is playing" hidden></i></button>
       <button class="nav-item" data-page="setup" data-tip="Setup" type="button"><svg aria-hidden="true" focusable="false"><use href="#i-setup"/></svg><span>Setup</span><i id="nav-badge" class="nav-badge" role="img" aria-label="Needs attention" title="Needs attention" hidden></i></button>
       <button id="search-open" class="nav-item" data-tip="Search (Ctrl+K)" type="button"><svg aria-hidden="true" focusable="false"><use href="#i-search"/></svg><span>Search</span></button>
     </div>
@@ -100,9 +100,13 @@
       <header class="page-head">
         <div>
           <h1 id="home-title">Your lights</h1>
-          <p id="home-sub" class="page-sub"></p>
-          <button id="last-change" class="last-change" type="button" aria-haspopup="dialog" title="Why did my lights change?" hidden>Last change</button>
-          <button id="automatic-line" class="last-change" type="button" aria-haspopup="dialog" title="What's switched on" hidden>Automatic</button>
+          <!-- (one status line: the count, and the parts that lead somewhere; drawn only when it changes, so it is no live region that speaks every poll) -->
+          <p id="home-sub" class="page-sub home-status">
+            <span id="home-count" class="home-count"></span>
+            <button id="show-line" class="last-change" type="button" title="Open the light show" hidden>Light show running</button>
+            <button id="automatic-line" class="last-change" type="button" aria-haspopup="dialog" title="What's switched on" hidden>Automatic</button>
+            <button id="last-change" class="last-change" type="button" aria-haspopup="dialog" title="Why did my lights change?" hidden>Last change</button>
+          </p>
         </div>
         <div id="home-actions" class="head-actions">
           <button id="all-color" class="btn" type="button"><svg aria-hidden="true" focusable="false"><use href="#i-palette"/></svg>Color &amp; effects</button>
@@ -130,24 +134,17 @@
         </div>
       </div>
 
-      <!-- Coming up: what the lights will still do in the next 24 hours (upcoming.py), the first four -->
-      <section id="home-upcoming" class="upcoming card" aria-labelledby="upcoming-title" hidden>
-        <div class="upcoming-head">
-          <h2 id="upcoming-title">Coming up</h2>
-          <span id="upcoming-more" class="upcoming-more"></span>
-        </div>
-        <ul id="upcoming-list" class="upcoming-list" aria-label="Next 24 hours"></ul>
-        <p id="upcoming-empty" class="upcoming-empty" hidden>
-          <span>Nothing planned for the next 24 hours.</span>
-          <button id="upcoming-add" class="link" type="button">Add a schedule<svg aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></button>
-        </p>
+      <!-- Coming up: what the lights will still do in the next 24 hours (upcoming.py): the next one in a line with its Skip, the rest under "N more" -->
+      <section id="home-upcoming" class="upcoming" aria-labelledby="upcoming-title" hidden>
+        <h2 id="upcoming-title" class="sr-only">Coming up</h2>
+        <ul id="upcoming-next" class="upcoming-list upcoming-next" aria-label="Next up"></ul>
+        <details id="upcoming-fold" class="fold upcoming-fold" data-fold="home:upcoming" hidden>
+          <summary id="upcoming-more" class="upcoming-more"></summary>
+          <div class="fold-body">
+            <ul id="upcoming-list" class="upcoming-list" aria-label="Next 24 hours"></ul>
+          </div>
+        </details>
       </section>
-
-      <div id="home-presets-head" class="section-head">
-        <h2>Presets</h2>
-        <button id="see-presets" class="link" type="button">All presets<svg aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></button>
-      </div>
-      <div id="quick-presets" class="preset-grid preset-grid-quick"></div>
 
       <div id="light-groups"></div>
       <div id="home-empty" class="empty-state" hidden>
@@ -158,6 +155,12 @@
           <button id="home-pc" class="btn empty-pc" type="button">Set up PC lighting</button>
         </div>
       </div>
+
+      <div id="home-presets-head" class="section-head">
+        <h2>Presets</h2>
+        <button id="see-presets" class="link" type="button">All presets<svg aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></button>
+      </div>
+      <div id="quick-presets" class="preset-grid preset-grid-quick"></div>
     </section>
 
     <!-- Presets -->
@@ -366,12 +369,12 @@
       <button id="sheet-power" class="icon-btn icon-btn-power" type="button" aria-label="On or off"><svg aria-hidden="true" focusable="false"><use href="#i-power"/></svg></button>
     </div>
     <div id="sheet-use" class="sheet-use" hidden>
-      <button id="use-look" class="btn btn-sm" type="button">Use this look on…</button>
+      <button id="use-look" class="btn btn-sm" type="button" title="Put this light's look on other lights">Copy to other lights…</button>
     </div>
     <div class="tabs" role="tablist" aria-label="What the lights do">
       <button role="tab" type="button" id="tabbtn-color" data-tab="color" aria-controls="tab-color" aria-selected="true">Color</button>
       <button role="tab" type="button" id="tabbtn-effects" data-tab="effects" aria-controls="tab-effects" aria-selected="false" tabindex="-1">Effects</button>
-      <button role="tab" type="button" id="tabbtn-native" data-tab="native" aria-controls="tab-native" aria-selected="false" tabindex="-1">Built-in</button>
+      <button role="tab" type="button" id="tabbtn-native" data-tab="native" aria-controls="tab-native" aria-selected="false" tabindex="-1" title="Effects the light itself has">On the light</button>
     </div>
 
     <section id="tab-color" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-color">
@@ -522,7 +525,7 @@
     <section id="tab-native" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-native" hidden>
       <div id="native-empty" class="empty-state">
         <p class="empty-title">Pick one strip or panel set</p>
-        <p>Built-in effects run on the light itself. Open a single WLED strip or Nanoleaf panel set.</p>
+        <p>These effects run on the light itself. Open a single WLED strip or Nanoleaf panel set.</p>
       </div>
       <div id="native-body" class="native-layout" hidden>
         <input id="native-search" class="text-input search" type="search" placeholder="Search effects" aria-label="Search effects" autocomplete="off">
