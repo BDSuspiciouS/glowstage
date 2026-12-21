@@ -111,7 +111,7 @@
     get scheduleToday() { return this.schedules.map(s => s.leeway && /^\d\d:\d\d$/.test(s.time) ? "Today at " + s.time.slice(0, 3) + String(7 % (s.leeway + 1) + 5).padStart(2, "0") : ""); },      // (the real app picks the minute with a hash)
     hotkeysTaken: [],
     update: /[?&]update\b/.test(location.search)
-      ? { version: "0.9.15", url: "https://github.com/BDSuspiciouS/glowstage/releases/tag/v0.9.15" } : null,
+      ? { version: "0.9.16", url: "https://github.com/BDSuspiciouS/glowstage/releases/tag/v0.9.16" } : null,
     askSupport: /[?&]support\b/.test(location.search),
     offlineAge: OFFLINE ? 120 : 0,   // with ?offline the lights count as already gone for two minutes
     activePreset: "",
@@ -165,7 +165,7 @@
       "openrgb:QCK": { start: 0.91, end: 1, layer: "front", custom: false },
       "nanoleaf:1": { start: 0, end: 1, layer: "back", custom: false }, "hue:001788:3": { start: 0, end: 1, layer: "back", custom: false },
     },
-    about: { name: "Glowstage", version: "0.9.14", repo: "https://github.com/example/glowstage",
+    about: { name: "Glowstage", version: "0.9.15", repo: "https://github.com/example/glowstage",
       donate: [{ name: "GitHub Sponsors", url: "https://github.com/sponsors/example" }, { name: "Card or iDEAL", url: "https://buy.stripe.com/example" }, { name: "PayPal", url: "https://paypal.me/example" }],
       commandLine: { prefix: "\"C:\\Program Files\\Glowstage\\Glowstage.exe\"", rows: [
         { args: "--on", text: "Switch the lights on" }, { args: "--off", text: "Switch the lights off" },
@@ -250,7 +250,7 @@
     auto: (location.search.match(/[?&]auto=(cs2|lol|dota|rl|racing|elite|wt|call|live|game|video|music|app:[a-z0-9.]+)/) || [])[1] || null,
     // ?update=ready: downloaded and checked, waiting for a good moment; ?cantinstall: a folder it can't write to
     updating: { state: "idle", progress: 0, message: "", canInstall: !/[?&]cantinstall/.test(location.search),
-      ready: /[?&]update=ready/.test(location.search) ? "0.9.15" : "" },
+      ready: /[?&]update=ready/.test(location.search) ? "0.9.16" : "" },
     // ?service: the setup installed this app and Glowstage Service runs; ?service=stopped: installed, but not running (Setup → App)
     service: /[?&]service(&|=|$)/.test(location.search)
       ? { setup: true, installed: true, running: !/[?&]service=stopped(&|$)/.test(location.search), reachable: !/[?&]service=stuck(&|$)/.test(location.search),
@@ -261,14 +261,14 @@
             shutdown: { at: 1796234460, planned: 4, done: 4, missing: [] } } }
       : { setup: false, installed: false, running: false },
     restartedAfter: RESTARTED ? { kind: RESTARTED, at: Math.floor(Date.now() / 1000) - 600 } : null,   // (?restarted=frozen or =crash)
-    whatsNew: /[?&]new/.test(location.search) ? { version: "0.9.14", items: [
-      { title: "A real Windows app", go: "setup:app", text: "Install Glowstage with its setup: Program Files, the Start menu, Windows' list of apps and an uninstaller." },
-      { title: "Glowstage Service", go: "setup:app", text: "Starts OpenRGB without a prompt, puts updates in place and starts Glowstage again after a crash." },
-      { title: "Lights before you sign in", go: "setup:app", text: "With the service, the PC's lights come back in their last colors before you sign in, and go off at shutdown." },
-      { title: "A calmer Setup", go: "setup:schedule", text: "Six tabs, a line per setting and the rest under How it works; each scheduled time is one line." },
-      { title: "Find any setting", go: "search", text: "Type in the field at the top of Setup, or press Ctrl+K, and go straight to the setting you mean." },
-      { title: "A calmer phone remote", go: "setup:phone", text: "Tabs at the bottom, and whatever runs shows on every tab with its Stop." },
-      { title: "No more freezes", go: "setup:app", text: "Opening the window from the tray could freeze Glowstage. Fixed, and parts that gave up after one error keep trying." }] } : null,
+    whatsNew: /[?&]new/.test(location.search) ? { version: "0.9.15", items: [
+      { title: "Your lights first", go: "setup:lights", text: "Home shows your lights without scrolling, under one status line, and Setup → Lights starts with them too." },
+      { title: "One kind of switch", go: "setup:automatic", text: "Every on/off setting is the same switch; ticks are left only for picking items from a list." },
+      { title: "Glowstage starts again", go: "setup:app", text: "If Glowstage ever stops responding, Glowstage Service starts it again, and Home says when it did." },
+      { title: "Lights before you sign in", go: "setup:app", text: "The service waits up to a minute for slow lights, and Setup → App says how it went the last time." },
+      { title: "Ready-made times", go: "setup:schedule", text: "Add a time to the schedule from a few picks: wake up on weekdays, lights off at midnight, fade off at bedtime." },
+      { title: "A calmer phone remote", go: "setup:phone", text: "The phone's Lights and More tabs are one row per light and part, with its state; a tap opens it." },
+      { title: "Contrast themes", go: "setup:app", text: "With a Windows contrast theme, every control keeps its edge and shows its state in the theme's colors." }] } : null,
     remote: /[?&]phone/.test(location.search) ? { on: true, url: "http://192.168.178.23:52341/?k=q7Jd0aXv3K_bS9mPwE2yTg", error: "",
       api: "http://192.168.178.23:52341/do", key: "q7Jd0aXv3K_bS9mPwE2yTg" } : { on: false, url: "", error: "", api: "", key: "" },
     sleep: /[?&]sleep/.test(location.search) ? { started: Date.now() / 1000 - 300, until: Date.now() / 1000 + 1500, lights: 7 } : null,

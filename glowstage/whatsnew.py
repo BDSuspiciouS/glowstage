@@ -20,6 +20,22 @@ GOES = ("sleep", "focus", "breathe", "countdown", "automatic", "search", "pulse"
         "setup:games", "setup:lights", "setup:app", "presets:picture", "presets:turns")
 
 NOTES: dict[str, list[dict]] = {
+    "0.9.15": [
+        {"title": "Your lights first", "go": "setup:lights",
+         "text": "Home shows your lights without scrolling, under one status line, and Setup → Lights starts with them too."},
+        {"title": "One kind of switch", "go": "setup:automatic",
+         "text": "Every on/off setting is the same switch; ticks are left only for picking items from a list."},
+        {"title": "Glowstage starts again", "go": "setup:app",
+         "text": "If Glowstage ever stops responding, Glowstage Service starts it again, and Home says when it did."},
+        {"title": "Lights before you sign in", "go": "setup:app",
+         "text": "The service waits up to a minute for slow lights, and Setup → App says how it went the last time."},
+        {"title": "Ready-made times", "go": "setup:schedule",
+         "text": "Add a time to the schedule from a few picks: wake up on weekdays, lights off at midnight, fade off at bedtime."},
+        {"title": "A calmer phone remote", "go": "setup:phone",
+         "text": "The phone's Lights and More tabs are one row per light and part, with its state; a tap opens it."},
+        {"title": "Contrast themes", "go": "setup:app",
+         "text": "With a Windows contrast theme, every control keeps its edge and shows its state in the theme's colors."},
+    ],
     "0.9.14": [
         {"title": "A real Windows app", "go": "setup:app",
          "text": "Install Glowstage with its setup: Program Files, the Start menu, Windows' list of apps and an uninstaller."},

@@ -1,28 +1,33 @@
-**Coming in the next version**
+Glowstage 0.9.15: easier to find your way. Home shows your lights first under one status line, Setup → Lights starts with your lights, every on/off setting is the same switch, and the dot on Setup says what needs you. Glowstage Service now starts a frozen Glowstage again, and the PC's lights before you sign in wait for the slow ones.
 
-- One *Timers* button on Home instead of four: Focus timer, Countdown, Breathe and Sleep timer are in its menu, and a timer that runs shows on the button.
-- Find a look: a field at the top of Color & effects → Effects shows only the looks whose name matches what you type.
-- The connections on Setup's Lights tab (bridges and hubs, adding a light, PC lighting, Razer, SteelSeries) are one row each, like the games, and open by themselves when they need you.
-- Glowstage Service starts a frozen Glowstage again: the app tells the service every minute that it's alive, and after five minutes of silence the service ends that copy (and only that one) and starts it again, at most three times in ten minutes. Sleep, locking the PC and signing out never count as silence.
-- Lights before you sign in wait for the slow ones: OpenRGB finds the memory first and USB lights and the motherboard seconds later, and Glowstage Service now keeps looking for up to a minute instead of giving up after a few seconds. Setup → App → *Lights when Windows starts and shuts down* says how it went the last time ("Before you signed in on 3 Dec: 4 of 4 lights set").
-- The phone remote's *More* tab is a short list: one row per part with its state ("Off", "Running · 12:30"), and a tap opens it.
-- When Glowstage started again by itself (it stopped responding, or closed unexpectedly), Home says so once, with the time and a way to *Report a problem*.
-- Glowstage Service that isn't running, or runs but doesn't answer, can be restarted from Setup → App: one Windows prompt, no hunting in Services.
-- The Presets page keeps *Save current as preset* in view and puts Take turns, From a picture, Import Hue scenes and Add from a code under *More*. Setup → App reads like the other tabs: one row per setting with its short line.
-- The phone remote's Lights tab is one row per light and group (its color, name, state and switch); a tap opens brightness and color.
+**Install:** download `GlowstageSetup-0.9.15.exe` and run it: one Windows prompt, and Glowstage is in Program Files, the Start menu and Windows' list of apps. Windows may say the publisher is unknown: choose *More info → Run anyway*. For a portable copy, download `Glowstage-0.9.15-windows.zip` instead, unzip it anywhere and run `Glowstage.exe`. **Updating?** From 0.9.4, click *Update now* on Home; with the installed app, Glowstage Service puts it in place. To move a copy from the zip to the installed app, run the setup: your lights and settings stay.
+
+**Easier to find your way**
 - Home shows your lights without scrolling: one status line (lights on, the light show, what's automatic, the last change), the next scheduled change as one line with *Skip* and the rest under *N more*, then your lights, then the presets.
 - Every on/off setting is the same switch; ticks are left only for choosing items from a list (which keys, which kinds of device).
 - Setup → Lights starts with your lights, what needs you first, and a count ("9 lights · 1 needs pairing"); *Search now* is *Find new lights*, and your groups come after the lights.
 - The dot on Setup in the sidebar says what needs you ("Floor lamp isn't paired yet", "Glowstage Service doesn't answer") and a click takes you there. In Color & effects, *Built-in* is *On the light* and *Use this look on…* is *Copy to other lights…*.
+- One *Timers* button on Home instead of four: Focus timer, Countdown, Breathe and Sleep timer are in its menu, and a timer that runs shows on the button.
+- Find a look: a field at the top of Color & effects → Effects shows only the looks whose name matches what you type.
+- The connections on Setup's Lights tab (bridges and hubs, adding a light, PC lighting, Razer, SteelSeries) are one row each, like the games, and open by themselves when they need you.
+- The Presets page keeps *Save current as preset* in view and puts Take turns, From a picture, Import Hue scenes and Add from a code under *More*. Setup → App reads like the other tabs: one row per setting with its short line.
+- The Light show page shows what runs first (the stage, what the AI hears, Intensity, Sync) and its settings as one card of rows below.
 - Add a time to the schedule from a few ready picks: wake up at 7:00 on weekdays, lights off at midnight, fade off at bedtime, warm light at sunset, lights off when you leave for work (or something else); it opens so you can adjust it.
 - The tray's Presets menu starts with the presets you used last, then Lighting and Moves to the music, instead of one long list.
-- The Light show page shows what runs first (the stage, what the AI hears, Intensity, Sync) and its settings as one card of rows below.
 - Windows' contrast themes: every control keeps its edge and shows its state (selected tabs, pressed buttons, switches, focus) in the theme's colors; color swatches and presets keep their own colors.
+
+**The phone remote**
+- The *More* tab is a short list: one row per part with its state ("Off", "Running · 12:30"), and a tap opens it.
+- The Lights tab is one row per light and group (its color, name, state and switch); a tap opens brightness and color.
+
+**Glowstage Service and freezes**
+- Glowstage Service starts a frozen Glowstage again: the app tells the service every minute that it's alive, and after five minutes of silence the service ends that copy (and only that one) and starts it again, at most three times in ten minutes. Sleep, locking the PC and signing out never count as silence.
+- When Glowstage started again by itself (it stopped responding, or closed unexpectedly), Home says so once, with the time and a way to *Report a problem*.
+- Glowstage Service that isn't running, or runs but doesn't answer, can be restarted from Setup → App: one Windows prompt, no hunting in Services.
+- Lights before you sign in wait for the slow ones: OpenRGB finds the memory first and USB lights and the motherboard seconds later, and Glowstage Service now keeps looking for up to a minute instead of giving up after a few seconds. Setup → App → *Lights when Windows starts and shuts down* says how it went the last time ("Before you signed in on 3 Dec: 4 of 4 lights set").
 - *Report a problem* includes what a freeze leaves behind: where Glowstage was stuck, a native crash, the times it started again by itself, and Glowstage Service's log.
 
-Glowstage 0.9.14: a real Windows app. A setup installs Glowstage into Program Files with Glowstage Service, which starts OpenRGB without a prompt, puts updates in place, starts Glowstage again after a crash and lights your PC before you sign in. Setup, the pages, the dialogs, the tray menu and the phone remote are far calmer: tabs, a line per thing and the rest under *How it works*, with a field to find any setting or preset. And Glowstage no longer freezes when you open its window from the tray.
-
-**Install:** download `GlowstageSetup-0.9.14.exe` and run it: one Windows prompt, and Glowstage is in Program Files, the Start menu and Windows' list of apps. Windows may say the publisher is unknown: choose *More info → Run anyway*. For a portable copy, download `Glowstage-0.9.14-windows.zip` instead, unzip it anywhere and run `Glowstage.exe`. **Updating?** From 0.9.4, click *Update now* on Home. To move a copy from the zip to the installed app, run the setup: your lights and settings stay.
+**New in 0.9.14**
 
 **A real Windows app**
 - A setup (`GlowstageSetup-x.y.z.exe`): Glowstage installs into Program Files like any other program, with one Windows prompt. It gets its own entry in the Start menu (and on the desktop if you like), starts when you sign in if you leave that ticked, shows as Glowstage in Task Manager, and is in Windows Settings → Apps with an uninstaller that asks whether to keep your lights, presets and settings. Installing over an older Glowstage keeps everything you set up. The zip is still there for a portable copy.
