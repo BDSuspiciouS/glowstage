@@ -370,6 +370,7 @@
     </div>
     <div id="sheet-use" class="sheet-use" hidden>
       <button id="use-look" class="btn btn-sm" type="button" title="Put this light's look on other lights">Copy to other lights…</button>
+      <button id="sheet-lock" class="btn btn-sm sheet-lock" type="button" aria-pressed="false"><svg aria-hidden="true" focusable="false"><use href="#i-unlock"/></svg><span>Leave alone</span></button>
     </div>
     <div class="tabs" role="tablist" aria-label="What the lights do">
       <button role="tab" type="button" id="tabbtn-color" data-tab="color" aria-controls="tab-color" aria-selected="true">Color</button>
@@ -378,6 +379,7 @@
     </div>
 
     <section id="tab-color" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-color">
+      <p id="color-now" class="hint color-now" hidden></p>
       <div class="wheel-wrap" role="slider" tabindex="0" aria-roledescription="color wheel" aria-label="Color: hue and saturation" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0" title="Arrow keys: left and right change the hue, up and down the saturation (Shift for small steps)">
         <canvas id="wheel" width="600" height="600" aria-hidden="true"></canvas>
         <div id="wheel-handle" class="wheel-handle" aria-hidden="true"></div>
@@ -419,6 +421,7 @@
         <input id="fx-find-input" class="text-input setup-find-input" type="search" placeholder="Find a look" aria-label="Find a look" aria-controls="fx-grid" autocomplete="off" spellcheck="false">
         <p id="fx-find-status" class="sr-only" role="status" aria-live="polite"></p>
       </div>
+      <p id="fx-now" class="fx-now" hidden></p>
       <div class="field-row">
         <span class="field-label">Speed</span>
         <input type="range" id="fx-speed" min="1" max="100" aria-label="Speed">

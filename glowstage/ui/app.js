@@ -1383,13 +1383,14 @@ function makeTile(id) {
   const pair = h("button", { class: "tile-pair", type: "button", text: "Pair" });
   const slider = h("div", { class: "slider", role: "slider", tabindex: "0", "aria-valuemin": "0", "aria-valuemax": "100" },
     h("div", { class: "slider-fill" }));
-  // (leave this light alone: a small padlock button, and a badge by the name while it is on)
-  const lock = h("button", { class: "tile-lock", type: "button" }, icon("unlock"));
+  // (a light that is left alone shows a padlock button: the marker, and the way back; it is only there while that is so,
+  // so the status line gets the room. Leaving a light alone is done in its own panel and in Setup → Lights)
+  const lock = h("button", { class: "tile-lock", type: "button", hidden: true }, icon("lock"));
   tile.append(
     h("div", { class: "tile-top" },
       h("span", { class: "tile-icon" }),
       h("button", { class: "tile-text tile-open", type: "button" },
-        h("span", { class: "tile-line" }, h("span", { class: "tile-name" }), h("span", { class: "tile-badge", hidden: true }, icon("lock"))),
+        h("span", { class: "tile-name" }),
         h("span", { class: "tile-meta" })),
       pair, lock, power),
     slider);
@@ -1419,16 +1420,24 @@ async function toggleLock(id) {
   toast(want ? `${d.name} is left alone` : `Glowstage can change ${d.name} again`);
 }
 
-/** What a lock button says and how it looks, on Home and in Setup → Lights. */
+/** The padlock on a tile: there only while the light is left alone, and then it says so and lets Glowstage change the light again. */
 function paintLock(btn, d) {
   const on = isLocked(d.id);
-  const text = on ? "Let Glowstage change this light again" : "Leave this light alone";
+  btn.hidden = !on;
+  btn.setAttribute("aria-pressed", "true");
+  btn.setAttribute("aria-label", `${d.name} is left alone: click to let Glowstage change it`);
+  btn.title = "Left alone: click to let Glowstage change it";
+}
+
+/** The "Leave alone" button in the light's own panel (one light picked). */
+function paintSheetLock(btn, d) {
+  const on = isLocked(d.id);
+  btn.hidden = !d;
   btn.setAttribute("aria-pressed", String(on));
-  btn.setAttribute("aria-label", `${text}, ${d.name}`);
-  btn.title = text;
+  btn.setAttribute("aria-label", on ? `Let Glowstage change ${d.name} again` : `Leave ${d.name} alone`);
+  btn.title = on ? "Let Glowstage change this light again" : "All lights, groups, presets and everything automatic skip this light";
   btn.classList.toggle("is-on", on);
-  const use = btn.querySelector("use");
-  if (use) use.setAttribute("href", on ? "#i-lock" : "#i-unlock");
+  btn.querySelector("use").setAttribute("href", on ? "#i-lock" : "#i-unlock");
 }
 
 function updateTile(node, d) {
@@ -1452,9 +1461,7 @@ function updateTile(node, d) {
   metaEl.classList.toggle("is-warn", !!meta.warn);
   const needsPair = d.paired === false;
   $(".tile-pair", node).hidden = !needsPair;
-  const lockBtn = $(".tile-lock", node);
-  paintLock(lockBtn, d);
-  $(".tile-badge", node).hidden = !isLocked(d.id);
+  paintLock($(".tile-lock", node), d);
   node.classList.toggle("is-locked", isLocked(d.id));
   const power = $(".tile-power", node);
   power.hidden = needsPair;
@@ -2401,7 +2408,10 @@ function renderTarget() {
     ? `${nLights(devs.length)}${offline ? ` · ${offline} offline` : ""}`
     : one ? [kindTitle(one), stripMeta(one).text].filter(Boolean).join(" · ")
     : named ? nLights(devs.length) : devs.map(d => d.name).join(", ");
-  $("#sheet-use").hidden = !(one && visible().length > 1);      // ("Copy to other lights…": one light's look on others)
+  // (one light: "Leave alone" always, "Copy to other lights…" when there are other lights: one light's look on others)
+  $("#sheet-use").hidden = !one;
+  $("#use-look").hidden = !(one && visible().length > 1);
+  if (one) paintSheetLock($("#sheet-lock"), one);
   const box = $("#target-icon"), ic = one ? typeIcon(one) : "presets";
   if (box.dataset.icon !== ic) { box.dataset.icon = ic; fill(box, icon(ic)); }
   $(".sheet-target").style.setProperty("--c", one ? glowColor(one) : "var(--text)");
@@ -2566,6 +2576,7 @@ function renderPulse() {
 
 function renderColor() {
   renderPulse();
+  renderColorNow();
   const p = primary();
   const color = p && hexToRgb(p.state.color) ? p.state.color : "#ffffff";
   const [hh, s] = rgbToHsv(hexToRgb(color));
@@ -3243,7 +3254,8 @@ function buildEffects() {
       ? send(paintKeyboards().map(d => d.id), { mode: "effect", on: true, effect: e.id }, "fx", !!S.selected)
       : e.id === FOLLOW_ID ? startFollow()      // ("Same as another light" starts with a light to follow)
       : sendTargets({ mode: "effect", on: true, effect: e.id }, "fx"),
-  }, h("canvas", { height: "14", "aria-hidden": "true" }), h("span", { class: "fx-name", text: e.name, title: e.name }));
+  }, h("canvas", { height: "14", "aria-hidden": "true" }), h("span", { class: "fx-name", text: e.name, title: e.name }),
+    h("span", { class: "fx-on", "aria-hidden": "true", text: "On" }));
   const anim = S.data.effects.filter(e => e.group !== "music" && e.group !== "game" && e.group !== "timer");
   const music = S.data.effects.filter(e => e.group === "music");
   fill($("#fx-grid"), 
@@ -3515,9 +3527,51 @@ function setNoteMore(host, key, more) {
   fill(host, more ? moreInfo(key, more) : null);
 }
 
+/** What the lights the panel is for show now: a look ({kind: "look", name, icon}), a plain color, different looks (a group
+ *  whose lights differ) or nothing to say. The name is the one the panel's header and the tiles use (stripMeta). */
+function nowShowing() {
+  const devs = targetIds().map(byId).filter(Boolean);
+  if (!devs.length) return { kind: "none" };
+  const key = d => d.state.mode === "effect" ? `fx:${d.state.effect}:${d.state.effect === FOLLOW_ID ? d.state.follow || "" : ""}`
+    : d.state.mode === "native" ? `native:${d.state.native}` : "color";
+  if (new Set(devs.map(key)).size > 1) return { kind: "mixed" };
+  const d = devs[0], st = d.state;
+  if (st.mode === "effect") {
+    const fx = S.data.effects.find(e => e.id === st.effect), other = st.effect === FOLLOW_ID && byId(st.follow);
+    return { kind: "look", name: other ? `Same as ${other.name}` : fx ? fx.name : "Effect", icon: fx && fx.group === "music" ? "music" : "spark" };
+  }
+  if (st.mode === "native") {
+    const list = S.native[d.id] && S.native[d.id].effects, fx = list && list.find(e => String(e.id) === String(st.native));
+    return { kind: "look", name: fx ? fx.name : "Built-in effect", icon: "spark" };
+  }
+  return { kind: "color" };
+}
+
+/** The "Now" line at the top of the Effects tab (and below it, the one on the Color tab when a look would be replaced). */
+function renderNow(now) {
+  const line = $("#fx-now");
+  line.hidden = now.kind === "none";
+  const sig = `${now.kind}|${now.name || ""}|${now.icon || ""}`;
+  if (line.dataset.sig !== sig) {
+    line.dataset.sig = sig;
+    fill(line, ...(now.kind === "look"
+      ? [icon(now.icon), "Now: ", h("span", { class: "fx-now-name", text: now.name })]
+      : now.kind === "mixed" ? ["Now: different looks"]
+      : now.kind === "color" ? ["Now: a color. Pick a look below."] : []));
+  }
+}
+function renderColorNow() {
+  const now = nowShowing(), warn = $("#color-now"), words = now.kind === "look" ? `Now: ${now.name}. Picking a color replaces it.`
+    : now.kind === "mixed" ? "Now: different looks. Picking a color replaces them." : "";
+  setText(warn, words);
+  warn.hidden = !words;
+}
+
 function renderEffects() {
   buildEffects();
   renderPulse();
+  const now = nowShowing();
+  renderNow(now);
   const st = currentFxState();
   for (const card of document.querySelectorAll("#fx-grid .fx-card")) {
     card.setAttribute("aria-pressed", String(st.mode === "effect" && st.effect === card.dataset.fx));
@@ -3533,13 +3587,14 @@ function renderEffects() {
   const usesColor = (!fx || fx.uses.includes("color")) && !mineOn;      // (with My colors on, they take the place of the pair)
   $("#fx-colors").style.display = usesColor ? "" : "none";
   $("#fx-colors .field-label").textContent = fxTakesMine(fx) ? "Pair" : "Colors";
-  speed.closest(".field-row").style.display = !fx || fx.uses.includes("speed") ? "" : "none";
+  speed.closest(".field-row").style.display = fx ? (fx.uses.includes("speed") ? "" : "none") : now.kind === "color" ? "none" : "";    // (a plain color has no speed)
   $("#fx-flow").hidden = !(fx && fx.flows);
   $("#fx-flow-on").checked = !!(S.data.settings || {}).flow;
   const audio = S.data.audio || {};
   const [say, more] = fxNote(fx, audio, mineOn);
-  $("#fx-note").textContent = say;
-  $("#fx-note").hidden = !say;
+  const quiet = !fx && now.kind === "color";      // (the Now line already says to pick a look)
+  $("#fx-note").textContent = quiet ? "" : say;
+  $("#fx-note").hidden = quiet || !say;
   setNoteMore($("#fx-note-more"), "fx:" + (fx ? fx.id : "none") + (mineOn ? ":mine" : ""), more);
   renderScreenPick(fx);
   renderWeatherPick(fx);
@@ -4803,6 +4858,7 @@ function bindStatic() {
   bindSlider($("#master-slider"), "__all", v => send(null, { brightness: v }, "bri:all"));
   $("#sheet-close").addEventListener("click", closeSheet);
   $("#use-look").addEventListener("click", () => { if (S.selected && S.selected.length === 1) openUseLook(S.selected[0]); });
+  $("#sheet-lock").addEventListener("click", () => { if (S.selected && S.selected.length === 1) toggleLock(S.selected[0]); });
   $("#sheet-power").addEventListener("click", () => {
     const anyOn = targetIds().map(byId).some(d => d && d.state.on && d.online);
     sendTargets({ on: !anyOn }, "on:sheet");

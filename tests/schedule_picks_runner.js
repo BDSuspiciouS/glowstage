@@ -36,7 +36,7 @@ const input = JSON.parse(fs.readFileSync(0, "utf8"));
 const S = { data: input.data || {} };
 const log = { calls: [], menu: null, menuName: null };
 const ctx = {
-  S, h, JSON, Object, Math, Date, Set, String, Number,
+  S, h, JSON, Object, Math, Date, Set, String, Number, isMusicPreset: p => (p.effects || []).some(e => e.startsWith("music_")),
   icon: () => h("svg"), mark: (el, key) => { el.attrs["data-find"] = key; return el; }, toast: () => {}, refresh: async () => {},
   callRaw: async (...a) => { log.calls.push(JSON.parse(JSON.stringify(a))); return { ok: true }; }, call: async () => undefined,
   actionMenu: null, closeActionMenu: () => {},
@@ -46,6 +46,7 @@ vm.createContext(ctx);
 vm.runInContext([
   cut("function foldable(", "}"), cut("function moreInfo(", "}"),
   src.split("\n").filter(l => /^const DAY_(LETTERS|NAMES) = /.test(l)).join("\n"),
+  cut("function presetGroups(", "}"), cut("function optionNodes(", "}"), src.split("\n").filter(l => /^const flatChoices = /.test(l)).join("\n"),
   cut("function scheduleKeys(", "}"), cut("function schedulePresetLike(", "}"), cut("function scheduleBlankAction(", "}"),
   cut("function schedulePicks(", "}"), cut("function scheduleSection(", "}"),
   cut("function partHead(", "}"), cut("function partSwitch(", "}"),

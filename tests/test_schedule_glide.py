@@ -719,7 +719,7 @@ class TheWindow(unittest.TestCase):
     def test_a_wake_up_row_has_the_then_select(self):
         self.assertIn('class: "sched-then", "aria-label": "Preset after the wake-up"', self.setup)
         self.assertIn('[["", "Nothing"]', self.setup)
-        self.assertIn('"Then: " + t', self.setup)
+        self.assertIn('"Then: " + p.name', self.setup)
         self.assertIn("(preset removed)", self.setup)
 
     def test_the_default_is_not_saved_and_a_changed_action_drops_what_does_not_fit(self):

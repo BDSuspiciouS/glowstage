@@ -151,7 +151,7 @@ class PresetsAndHome(unittest.TestCase):
         # (a name takes at most two lines at 14 px; the card has no fixed height to break)
         rule = re.search(r"^\.tile-name \{([^}]*)\}", CSS, re.M).group(1)
         self.assertRegex(rule, r"line-height: 1\.[0-3]")
-        self.assertIn("min-width: 0", CSS[CSS.index(".tile-line .tile-name"):][:80])
+        self.assertIn("min-width: 0", CSS[CSS.index(".tile-text"):][:80])
 
     def test_the_home_notes_lost_their_second_thoughts(self):
         for gone in ("Don't see it? It waits behind a blinking shield", "It answers now, but this can make the light show stutter",

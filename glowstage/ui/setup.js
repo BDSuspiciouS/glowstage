@@ -5,6 +5,27 @@
 const driverOf = kind => (S.data.drivers || []).find(x => x.kind === kind);
 const hubOf = d => (S.data.hubs || []).find(hb => d.id.startsWith(hb.id + ":"));
 
+/* ---- a dropdown that lists presets: its own choices first, then the presets in the two groups the Presets page has ---- */
+
+/** The presets as dropdown items: one {group, options} per group that has any presets (Lighting, then Moves to the music).
+    `valueOf` and `textOf` say how a preset shows up as a choice; the order is the Presets page's. */
+function presetGroups(valueOf = p => "preset:" + p.name, textOf = p => p.name) {
+  const all = S.data.presets || [];
+  const one = (group, list) => list.length ? [{ group, options: list.map(p => [valueOf(p), textOf(p)]) }] : [];
+  return [...one("Lighting", all.filter(p => !isMusicPreset(p))), ...one("Moves to the music", all.filter(isMusicPreset))];
+}
+
+/** Items of [value, text] pairs and {group, options} groups as <option> and <optgroup> nodes; `chosen` is the selected value
+    (a function says it per value, for a choice with its own rule). */
+function optionNodes(items, chosen) {
+  const isChosen = typeof chosen === "function" ? chosen : v => v === chosen;
+  const one = ([v, t]) => h("option", { value: v, text: t, selected: isChosen(v) });
+  return items.map(it => Array.isArray(it) ? one(it) : h("optgroup", { label: it.group }, it.options.map(one)));
+}
+
+/** The [value, text] pairs of items, groups opened up (to look a choice up by its value). */
+const flatChoices = items => items.flatMap(it => Array.isArray(it) ? [it] : it.options);
+
 /** Marks a row (or a heading) so Ctrl+K can jump to it: its key is the "go" of that setting in commands.js. */
 function mark(el, key) {
   if (el) el.setAttribute("data-find", key);
@@ -588,7 +609,7 @@ function touchBlock(d) {
   const t = d.touch;
   if (!t) return null;
   const choices = (S.data.touchChoices || []).map(c => [c[0], c[1]])
-    .concat((S.data.presets || []).map(p => ["preset:" + p.name, "Preset " + p.name]));
+    .concat(presetGroups(p => "preset:" + p.name, p => "Preset " + p.name));
   const selects = {};
   const save = async () => {
     const actions = {};
@@ -601,7 +622,7 @@ function touchBlock(d) {
   const rows = TOUCH_GESTURES.map(([g, label]) => {
     const current = (t.actions || {})[g] || "none";
     selects[g] = h("select", { "aria-label": `${label} on ${d.name}`, onchange: save },
-      choices.map(([v, text]) => h("option", { value: v, text, selected: v === current })));
+      optionNodes(choices, current));
     return h("label", { class: "toggle-row touch-row" }, h("span", { text: label }), selects[g]);
   });
   return h("div", { class: "touch-block", role: "group", "aria-label": `Touch actions of ${d.name}`, "data-find": "nanoleaf_touch" },
@@ -1193,7 +1214,7 @@ function warThunderCard() {
 function automaticSection() {
   const s = S.data.settings;
   const looks = [["", "Nothing"], ["screen", "Follow the screen"], ["screen_sound", "Follow the screen, flash with the sound"],
-    ...(S.data.presets || []).map(p => ["preset:" + p.name, p.name])];
+    ...presetGroups()];
   const save = async (key, value) => {
     const r = await callRaw("set_setting", key, value);
     if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
@@ -1202,7 +1223,7 @@ function automaticSection() {
   };
   const pick = (key, label, options, value) => h("label", { class: "toggle-row", "data-find": key }, h("span", { text: label }),
     h("select", { class: "auto-look", onchange: e => save(key, key === "auto_show" ? e.target.value === "show" : e.target.value) },
-      options.map(([v, t]) => h("option", { value: v, text: t, selected: v === value }))));
+      optionNodes(options, value)));
   return h("section", { class: "set-section", id: "set-automatic" },
     h("h3", { text: "Automatic" }),
     h("p", { class: "hint", text: "Your lights change by themselves and go back afterwards." }),
@@ -1218,7 +1239,7 @@ function automaticSection() {
     pick("auto_game", "When a game is full screen", looks, s.auto_game || ""),
     pick("auto_video", "When a video is full screen (a browser or video player)", looks, s.auto_video || ""),
     pick("auto_call", "When your camera or microphone is on (a call)",
-      [["", "Nothing"], ...(S.data.presets || []).map(p => ["preset:" + p.name, p.name])], s.auto_call || ""),
+      [["", "Nothing"], ...presetGroups()], s.auto_call || ""),
     h("p", { class: "hint", text: "Glowstage only checks whether they are in use, never what they pick up." }),
     h("h4", { class: "set-sub", text: "Music and apps" }),
     pick("auto_show", "When music plays", [["", "Nothing"], ["show", "Start the light show"]], s.auto_show ? "show" : ""),
@@ -1609,13 +1630,13 @@ function obsLooks(pick) {
     S.settingsSig = "";
     refresh(true);
   };
-  const presetOptions = [["", "Nothing"], ...(S.data.presets || []).map(p => ["preset:" + p.name, p.name])];
+  const presetOptions = [["", "Nothing"], ...presetGroups()];
   const inObs = o.status === "connected" ? (o.scenes || []) : [];
   const gone = o.status === "connected" ? Object.keys(saved).filter(n => saved[n] && !inObs.includes(n)) : [];
   const sceneRow = (name, missing) => h("label", { class: "toggle-row", style: missing ? "opacity:.55" : "" },
     h("span", { text: missing ? `${name} (not in OBS now)` : name }),
     h("select", { class: "auto-look", "aria-label": `Look for the scene ${name}`, onchange: e => setScene(name, e.target.value) },
-      presetOptions.map(([v, t]) => h("option", { value: v, text: t, selected: v === (saved[name] || "") }))));
+      optionNodes(presetOptions, saved[name] || "")));
   const lines = ["Connected", "Live now"].some(t => (o.text || "").startsWith(t));
   return h("div", { class: "obs-looks" },
     mark(h("h4", { class: "set-sub", text: "When you stream or record in OBS" }), "obs"),
@@ -1636,7 +1657,7 @@ function obsLooks(pick) {
       h("select", { class: "auto-look", "aria-label": "What counts as on air", onchange: e => apply(st.on, port.value, e.target.value) },
         [["both", "Stream or record"], ["stream", "Stream"], ["record", "Record"]].map(([v, t]) => h("option", { value: v, text: t, selected: v === (o.when || "both") })))) : null,
     pick("auto_live", "Your lights while you're on air",
-      [["", "Nothing"], ...(S.data.presets || []).map(p => ["preset:" + p.name, p.name])], s.auto_live || ""),
+      [["", "Nothing"], ...presetGroups()], s.auto_live || ""),
     mark(h("h4", { class: "set-sub", text: "A look for each OBS scene" }), "obs-scenes"),
     o.status === "connected"
       ? (inObs.length || gone.length ? h("div", {}, ...inObs.map(n => sceneRow(n, false)), ...gone.map(n => sceneRow(n, true)))
@@ -1663,9 +1684,9 @@ function automaticInfo() {
 /* A look while an app is open: Focus while Photoshop is, the light show while a DJ app is. */
 function appLooks() {
   const items = (S.data.appLooks || []).map(a => ({ ...a }));
-  const presets = (S.data.presets || []).map(p => ["preset:" + p.name, p.name]);
+  const presets = flatChoices(presetGroups());
   const looks = [["screen", "Follow the screen"], ["screen_sound", "Follow the screen, flash with the sound"],
-    ["show", "The light show"], ...presets];
+    ["show", "The light show"], ...presetGroups()];
   const save = async () => {
     const r = await callRaw("set_app_looks", items);
     if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
@@ -1694,7 +1715,7 @@ function appLooks() {
     h("span", { class: "app-look-name", text: `While ${a.name} is open`, title: a.exe }),
     h("select", { class: "auto-look", "aria-label": `Look while ${a.name} is open`,
       onchange: e => { a.action = e.target.value; save(); } },
-      looks.map(([v, t]) => h("option", { value: v, text: t, selected: v === a.action }))),
+      optionNodes(looks, a.action)),
     h("button", { class: "icon-btn", type: "button", "aria-label": `Remove ${a.name}`, title: "Remove",
       onclick: () => { items.splice(i, 1); save(); } }, icon("x")));
   return h("div", { class: "app-looks", "data-find": "app-looks" },
@@ -1773,12 +1794,13 @@ function scheduleSection() {
     S.settingsSig = "";
     refresh(true);
   };
-  const actions = [["off", "Lights off"], ["on", "Lights on"],
+  const actionItems = [["off", "Lights off"], ["on", "Lights on"],
     ["wake:15", "Wake up slowly (15 min)"], ["wake:30", "Wake up slowly (30 min)"], ["wake:45", "Wake up slowly (45 min)"],
     ["sleep:15", "Fade off over 15 minutes"], ["sleep:30", "Fade off over 30 minutes"],
     ["sleep:45", "Fade off over 45 minutes"], ["sleep:60", "Fade off over 60 minutes"],
     ["show", "Start the light show"],
-    ...(S.data.presets || []).map(p => ["preset:" + p.name, p.name])];
+    ...presetGroups()];
+  const actions = flatChoices(actionItems);
   // "Lights off" and "Lights on" can reach all lights, the PC's, the room's or one of your groups (a "lights" field: "all" is the default).
   const myGroups = (S.data.groups || []).map(g => g.name);
   const takesLights = s => s.action === "on" || s.action === "off";
@@ -1803,7 +1825,8 @@ function scheduleSection() {
   const overChoices = [[0, "Now"], [5, "Over 5 minutes"], [15, "Over 15 minutes"], [30, "Over 30 minutes"], [60, "Over 60 minutes"]];
   const presetNames = (S.data.presets || []).map(p => p.name);
   const thenGone = s => isWake(s) && !!s.then && !presetNames.includes(s.then);
-  const thenChoices = s => [["", "Nothing"], ...presetNames.map(n => [n, n]), ...(thenGone(s) ? [[s.then, `${s.then} (preset removed)`]] : [])];
+  const thenChoices = s => [["", "Then: Nothing"], ...presetGroups(p => p.name, p => "Then: " + p.name),
+    ...(thenGone(s) ? [[s.then, `Then: ${s.then} (preset removed)`]] : [])];
   const glideStatus = s => {
     if (!isPreset(s) || !s.over) return "";
     if (!/^\d\d:\d\d$/.test(s.time)) return `Starts changing at the time above, and the lights show the preset ${s.over} minutes later.`;
@@ -1971,7 +1994,7 @@ function scheduleSection() {
       if (!isWake(s)) delete s.then;
       save();
     } },
-      actions.map(([v, t]) => h("option", { value: v, text: t, selected: v === s.action }))),
+      optionNodes(actionItems, s.action)),
     isPreset(s)
       ? h("select", { class: "sched-over", "aria-label": "How fast the preset arrives",
           onchange: e => { if (+e.target.value) s.over = +e.target.value; else delete s.over; save(); } },
@@ -1980,7 +2003,7 @@ function scheduleSection() {
     isWake(s)
       ? h("select", { class: "sched-then", "aria-label": "Preset after the wake-up",
           onchange: e => { if (e.target.value) s.then = e.target.value; else delete s.then; save(); } },
-          thenChoices(s).map(([v, t]) => h("option", { value: v, text: "Then: " + t, selected: v === (s.then || "") })))
+          optionNodes(thenChoices(s), s.then || ""))
       : null,
     takesLights(s)
       ? h("select", { class: "sched-lights", "aria-label": "Which lights",
@@ -2422,8 +2445,8 @@ function linksPart(r) {
     part.append(h("p", { class: "hint", text: "Switch the phone remote on to use these links." }));
     return part;
   }
-  const actions = [["on", "All on"], ["off", "All off"], ["toggle", "Switch all on or off"],
-    ...(S.data.presets || []).map(p => ["preset/" + encodeURIComponent(p.name), `Preset: ${p.name}`]),
+  const actionItems = [["on", "All on"], ["off", "All off"], ["toggle", "Switch all on or off"],
+    ...presetGroups(p => "preset/" + encodeURIComponent(p.name), p => `Preset: ${p.name}`),
     ...[100, 75, 50, 25, 10].map(v => ["brightness/" + v, `Brightness ${v} %`]),
     ["brighter", "Brighter by 10 %"], ["dimmer", "Dimmer by 10 %"], ["next-preset", "Next preset"],
     ...[["ffb46b", "Warm white"], ["f2f5ff", "Cool white"], ["ff1a1a", "Red"], ["00e05a", "Green"], ["1f4bff", "Blue"]]
@@ -2443,11 +2466,12 @@ function linksPart(r) {
     ["busy", "I'm busy (red until you say you're free)"], ["busy/30", "Busy for 30 minutes (1 to 480)"], ["free", "I'm free"],
     ["pause/60", "Pause automatic looks for an hour"], ["pause/tomorrow", "Pause automatic looks until tomorrow"],
     ["resume", "Resume automatic looks"], ["undo", "Undo"]];
+  const actions = flatChoices(actionItems);
   if (!actions.some(([v]) => v === linkPick)) linkPick = "on";
   const linkFor = v => `${r.api}/${v}?k=${r.key}`;
   const field = h("input", { class: "phone-link", type: "text", readonly: true, id: "phone-link", value: linkFor(linkPick) });
   const pick = h("select", { id: "phone-action", onchange: e => { linkPick = e.target.value; field.value = linkFor(linkPick); } },
-    actions.map(([v, t]) => h("option", { value: v, text: t, selected: v === linkPick })));
+    optionNodes(actionItems, linkPick));
   const copy = async () => {
     try { await navigator.clipboard.writeText(field.value); toast("Link copied"); }
     catch { field.select(); toast("Couldn't copy it: it's selected, press Ctrl+C", true); }
@@ -2970,6 +2994,13 @@ async function openHotkeys() {
 
   const section = (title, items, extra) => h("div", {}, h("h3", { class: "keys-head", text: title }), items.map(row), extra);
 
+  // (the presets still without a key, grouped; a name the preset list doesn't know yet follows after the groups)
+  const freePresets = free => {
+    const groups = presetGroups(p => p.name).map(g => ({ ...g, options: g.options.filter(([v]) => free.includes(v)) })).filter(g => g.options.length);
+    const shown = new Set(groups.flatMap(g => g.options.map(([v]) => v)));
+    return [...groups, ...free.filter(n => !shown.has(n)).map(n => [n, n])];
+  };
+
   function draw() {
     const of = name => st.actions.filter(a => a.section === name);
     const free = st.presets.filter(n => !st.actions.some(a => a.id === "preset:" + n));
@@ -2991,7 +3022,7 @@ async function openHotkeys() {
             if (err) toast(err, true); else focusAction = "preset:" + name;
             draw();
           } },
-          h("option", { value: "", text: "Add a key for a preset…" }), free.map(n => h("option", { value: n, text: n }))) : null,
+          h("option", { value: "", text: "Add a key for a preset…" }), optionNodes(freePresets(free), null)) : null,
         null)),
       h("div", { class: "form-actions", style: "margin-top:16px" },
         h("button", { class: "btn", type: "button", text: "Reset all", onclick: async () => {
@@ -3052,8 +3083,41 @@ async function openReport() {
 const CHECK_MARKS = { ok: "\u2713", warn: "!", bad: "\u2715", unknown: "?", pending: "\u2026" };
 const CHECK_SETTLE = { start_openrgb: 4000, admin_openrgb: 6000, search: 3500, game_cs2: 1200, game_dota: 1200, game_rl: 1200 };   // (how long before looking again)
 
+/** One row's name in the list (a check can give several rows: they share an id, not a title). */
+function checkKey(r) { return r.id + "|" + r.title; }
+
+/** What needs you comes first: problems, then looks, then what couldn't be checked, each in the order they came. */
+const CHECK_NEEDS = ["bad", "warn", "unknown"];
+
+/** How the rows are laid out. While the check runs they stay as they come (nothing jumps); when it is done what needs you
+    comes first and the fine rows sit in one fold below. `all`: every row is fine. */
+function checkLayout(rows, running) {
+  const pending = running || rows.some(r => r.level === "pending");
+  if (pending) return { flat: rows, fine: [], all: false };
+  const fine = rows.filter(r => r.level === "ok");
+  const first = CHECK_NEEDS.flatMap(lv => rows.filter(r => r.level === lv));
+  const rest = rows.filter(r => r.level !== "ok" && !CHECK_NEEDS.includes(r.level));
+  return { flat: [...first, ...rest], fine, all: !!rows.length && fine.length === rows.length };
+}
+
+function checkFoldText(n, all) {
+  return all && n > 1 ? `All ${n} things are fine` : `${n} ${n === 1 ? "thing is" : "things are"} fine`;
+}
+
+/** The items of the list: the rows, then (when done) one closed fold with the fine ones. */
+function checkItems(rows, running, onAction) {
+  const lay = checkLayout(rows, running);
+  const items = lay.flat.map(r => checkRow(r, onAction));
+  if (lay.fine.length) {
+    items.push(h("li", { class: "check-fold" },
+      foldable("check:fine", checkFoldText(lay.fine.length, lay.all),
+        h("ul", { class: "check-list", role: "list", "aria-label": "What is fine" }, lay.fine.map(r => checkRow(r, onAction))))));
+  }
+  return items;
+}
+
 function checkRow(r, onAction) {
-  return h("li", { class: "check-row is-" + r.level },
+  return h("li", { class: "check-row is-" + r.level, "data-check": checkKey(r) },
     h("span", { class: "check-mark", "aria-hidden": "true", text: CHECK_MARKS[r.level] || "?" }),
     h("div", { class: "check-body" },
       h("div", { class: "check-title" }, h("span", { class: "sr-only", text: r.word + ": " }), r.title),
@@ -3074,7 +3138,10 @@ function checkSummary(st) {
 function openCheck() {
   let timer = null, closed = false, sig = "", text = "";
   const summary = h("p", { class: "hint check-summary", role: "status" });
-  const list = h("ul", { class: "check-list", role: "list", "aria-label": "What was checked" });
+  const list = h("ul", { class: "check-list", role: "list", "aria-label": "What was checked", tabindex: "-1" });
+  let lost = false, lostKey = "";      // (the focus was on a row that is drawn again: it goes back to its button, or to the first one)
+  S.unfolded = S.unfolded || new Set();
+  S.unfolded.delete("check:fine");     // (the fine rows start folded every time the dialog opens)
   const spare = h("div", {});
   const again = h("button", { class: "btn", type: "button", text: "Check again", disabled: true, onclick: () => run() });
   const copy = h("button", { class: "btn", type: "button", text: "Copy as text", disabled: true, onclick: async () => {
@@ -3095,7 +3162,17 @@ function openCheck() {
     again.disabled = copy.disabled = st.running;
     if (now === sig) return;      // (nothing new: a button someone is on stays where it is)
     sig = now;
-    fill(list, st.rows.map(r => checkRow(r, onAction)));
+    const at = document.activeElement;
+    if (at && list.contains(at)) { const li = at.closest("[data-check]"); lost = true; lostKey = li ? li.getAttribute("data-check") : lostKey; }
+    else if (at === list) lost = true;
+    fill(list, checkItems(st.rows, st.running, onAction));
+    if (lost) {
+      const mine = [...list.querySelectorAll("[data-check]")].find(li => li.getAttribute("data-check") === lostKey);
+      const target = (mine && mine.querySelector("button")) || list.querySelector(".check-row button");
+      if (target) { target.focus(); lost = false; }
+      else if (!st.running) { lost = false; again.disabled ? list.focus() : again.focus(); }
+      else list.focus();
+    }
   };
   const poll = async () => {
     if (closed) return;
@@ -3115,6 +3192,7 @@ function openCheck() {
     poll();
   };
   const onAction = async (r, button) => {
+    if (document.activeElement === button) { lost = true; lostKey = checkKey(r); }
     button.disabled = true;
     const res = await callRaw("setup_check_do", r.action.do);
     if (!res || res.ok === false) { button.disabled = false; toast((res && res.error) || "That didn't work", true); return; }

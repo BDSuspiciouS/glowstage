@@ -1,3 +1,10 @@
+**Coming in the next version**
+
+- A light's tile on Home shows its whole status ("Light show · 100%" instead of "Light show · 10…"): the lock is only on the tile while the light is left alone, and *Leave alone* is in the light's own panel, next to *Copy to other lights…*.
+- Every dropdown that offers a preset (Automatic, the looks per app and per OBS scene, the schedule, the Nanoleaf touch actions, the hotkeys) lists its own choices first and then the presets under *Lighting* and *Moves to the music*, like the Presets page.
+- The Effects tab says which look plays now ("Now: Light show", "Now: a color. Pick a look below.") with its settings right under it, and the look that plays is marked *On* in the list. The Color tab says when picking a color replaces a look.
+- *Check my setup* shows what needs you first (problems, then what to look at) and folds the rest under "6 things are fine".
+
 Glowstage 0.9.15: easier to find your way. Home shows your lights first under one status line, Setup → Lights starts with your lights, every on/off setting is the same switch, and the dot on Setup says what needs you. Glowstage Service now starts a frozen Glowstage again, and the PC's lights before you sign in wait for the slow ones.
 
 **Install:** download `GlowstageSetup-0.9.15.exe` and run it: one Windows prompt, and Glowstage is in Program Files, the Start menu and Windows' list of apps. Windows may say the publisher is unknown: choose *More info → Run anyway*. For a portable copy, download `Glowstage-0.9.15-windows.zip` instead, unzip it anywhere and run `Glowstage.exe`. **Updating?** From 0.9.4, click *Update now* on Home; with the installed app, Glowstage Service puts it in place. To move a copy from the zip to the installed app, run the setup: your lights and settings stay.

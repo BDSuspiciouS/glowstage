@@ -604,11 +604,14 @@ class Run:
                 "counts": {lv: sum(1 for r in rows if r["level"] == lv) for lv in (OK, WARN, BAD, UNKNOWN)}}
 
 
+NEEDS_FIRST = {BAD: 0, WARN: 1, UNKNOWN: 2}      # (everything else, the fine rows, after these)
+
+
 def as_text(results: list[Result], now: float | None = None, app=None) -> str:
     """The results as plain text to paste into an issue."""
     stamp = datetime.datetime.fromtimestamp(now or time.time())
     out = [f"Glowstage {VERSION} setup check, {stamp:%Y-%m-%d %H:%M}"]
-    for r in results:
+    for r in sorted(results, key=lambda r: NEEDS_FIRST.get(r.level, len(NEEDS_FIRST))):         # (what needs you first, like the window; the sort is stable)
         out.append(f"[{WORDS[r.level]}] {r.title}: {r.text}")
         out += [f"    - {line}" for line in r.details]
         if r.tip:

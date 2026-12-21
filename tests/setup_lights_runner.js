@@ -92,13 +92,14 @@ const ctx = { S, document: doc, window: win, SVG_NS: "http://www.w3.org/2000/svg
   toggleLock: rec("toggleLock"), openBalanceDialog: rec("openBalanceDialog"), openPairDialog: rec("openPairDialog"), openRenameDialog: rec("openRenameDialog"),
   openModal: rec("openModal"), toast: rec("toast"), refresh: async () => {}, clamp: Math.min, callDone: async () => true,
   call: async (...a) => { calls.push(["call", ...a]); }, callRaw: async (...a) => { calls.push(["callRaw", ...a]); return { ok: true }; },
-  groupsPart: () => null, plural: (n, w) => `${n} ${w}${n === 1 ? "" : "s"}` };
+  isMusicPreset: p => (p.effects || []).some(e => e.startsWith("music_")), groupsPart: () => null, plural: (n, w) => `${n} ${w}${n === 1 ? "" : "s"}` };
 vm.createContext(ctx);
 vm.runInContext([
   cut(app, "function h(tag", "}"), cut(app, "function icon(name) {", "}"),
   line(setup, "const driverOf = "), line(setup, "const hubOf = "),
   cut(setup, "function foldable(", "}"), cut(setup, "function moreInfo(", "}"),
   cut(setup, "function kindTitle(", "}"), cut(setup, "function placeTape(", "}"),
+  cut(setup, "function presetGroups(", "}"), cut(setup, "function optionNodes(", "}"),
   line(setup, "const TOUCH_GESTURES = "), cut(setup, "function touchBlock(", "}"), cut(setup, "function balanceHint(", "}"),
   setup.slice(setup.indexOf("let actionMenu = null;"), setup.indexOf("/** The window to rename a light")),
   cut(setup, "function lightsSection() {", "}"),

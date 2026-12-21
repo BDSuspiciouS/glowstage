@@ -69,6 +69,7 @@ const input = JSON.parse(fs.readFileSync(0, "utf8"));
 const S = { data: data(input.state === "on"), settingsSig: "" };
 const ctx = { S, h, call: async () => undefined, callRaw: async () => ({ ok: true }), callDone: async () => true, refresh: noop, toast: noop,
   icon: noop, openModal: noop, closeModal: noop, closeSettings: noop, openWizard: noop, openCheck: noop, openReport: noop, openKeys: noop, openHotkeys: noop, setTimeout: noop, copyText: async () => true,
+  isMusicPreset: p => (p.effects || []).some(e => e.startsWith("music_")),
   pausedUntil: () => "tomorrow", pauseAutomatic: noop, resumeAutomatic: noop, keySummary: () => "Hotkeys: 12 keys set.",
   stripMeta: () => ({ warn: false, text: "" }), paintLock: noop, isLocked: () => false, byId: id => S.data.devices.find(d => d.id === id),
   clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)), $: () => ({}), visible: () => S.data.devices, navigator: {},

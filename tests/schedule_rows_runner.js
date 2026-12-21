@@ -43,7 +43,7 @@ const input = JSON.parse(fs.readFileSync(0, "utf8"));
 const S = { data: input.data || {}, ...(input.state || {}) };
 const log = { calls: [] };
 const ctx = {
-  S, h, JSON, Object, Math, Date, Set, String, Number,
+  S, h, JSON, Object, Math, Date, Set, String, Number, isMusicPreset: p => (p.effects || []).some(e => e.startsWith("music_")),
   icon: () => h("svg"), mark: (el, key) => { el.attrs["data-find"] = key; return el; }, toast: () => {}, refresh: async () => {},
   callRaw: async (...a) => { log.calls.push(a); return { ok: true }; }, call: async () => undefined,
   actionMenu: null, closeActionMenu: () => {}, openActionMenu: (anchor, items) => { log.menu = items; },     // (the quick-pick menu: the "add" case picks Something else)
@@ -52,6 +52,7 @@ vm.createContext(ctx);
 vm.runInContext([
   cut("function foldable(", "}"), cut("function moreInfo(", "}"),
   src.split("\n").filter(l => /^const DAY_(LETTERS|NAMES) = /.test(l)).join("\n"),
+  cut("function presetGroups(", "}"), cut("function optionNodes(", "}"), src.split("\n").filter(l => /^const flatChoices = /.test(l)).join("\n"),
   cut("function scheduleKeys(", "}"), cut("function schedulePresetLike(", "}"), cut("function scheduleBlankAction(", "}"),
   cut("function schedulePicks(", "}"), cut("function scheduleSection(", "}"),
   cut("function partHead(", "}"), cut("function partSwitch(", "}"),
@@ -85,6 +86,14 @@ if (input.case === "rows") {
   const tree = ctx.scheduleSection();
   const sec = all(tree, n => n.tag === "p" && cls(n).includes("hint")).map(words);
   console.log(JSON.stringify({ rows: rowsOf(tree), intro: sec[0], infoFolds: all(tree, n => n.tag === "details").map(d => d.attrs["data-fold"]) }));
+} else if (input.case === "selects") {
+  // The choices of the "What happens" and the wake-up "Then" selects of every time, as the page draws them (options and groups, in order).
+  const shape = sel => (sel.kids || []).map(k => k.tag === "optgroup"
+    ? { group: k.attrs.label, options: k.kids.map(o => [o.attrs.value, o.textContent, o.attrs.selected === true]) }
+    : [k.attrs.value, k.textContent, k.attrs.selected === true]);
+  const tree = ctx.scheduleSection();
+  console.log(JSON.stringify(all(tree, n => n.tag === "select" && ["sched-action", "sched-then"].some(c => cls(n).includes(c)))
+    .map(n => ({ cls: n.attrs.class, items: shape(n) }))));
 } else if (input.case === "redraws") {
   // Each step is a list of times as the server keeps them; "added" says the Add button was pressed before it; "open" toggles a fold.
   const steps = [];

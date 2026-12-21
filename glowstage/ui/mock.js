@@ -20,7 +20,7 @@
      ?fresh       a first start: no lights found yet, no groups, schedules or looks per program, OpenRGB not installed, the welcome tour not done
      ?nolights    a search that found no lights at all (OpenRGB runs and has nothing to light)
      ?alloffline  every light has stopped answering
-     ?drops       the Desk strip has dropped off 7 times today: Home's quiet note, and a row in Check my setup (?check opens it)
+     ?drops       the Desk strip has dropped off 7 times today: Home's quiet note, and a row in Check my setup (?check opens it; ?check=fine opens it with nothing to look at)
      ?nopresets   every preset deleted
    Import Hue scenes (Presets page): ?huescenes the Hue bridge is paired and has six scenes (one with lights Glowstage doesn't have, one whose name is taken),
    ?huescenes=none it has no scenes, ?huescenes=down it doesn't answer. Without it the bridge is not paired. */
@@ -777,6 +777,7 @@
   const groupDevices = g => data.devices.filter(d => g.ids.includes(d.id) && !d.hidden);
   const hk = fn => { try { return ok(fn()); } catch (e) { return Promise.resolve({ ok: false, error: e.message }); } };
   // "Check my setup": a mixed result (a light that doesn't answer, OpenRGB stopped, a Public network); the buttons fix their row.
+  const ALLFINE = /[?&]check=fine\b/.test(location.search);   // ?check=fine: nothing needs a look
   const check = { t0: 0, fixed: new Set(), rows() {
     const R = (id, title, level, text, extra = {}) => ({ id, title, level, word: { ok: "OK", warn: "Look at", bad: "Problem", unknown: "Couldn't check" }[level], text, details: [], action: null, tip: "", ...extra });
     const f = this.fixed;
@@ -795,7 +796,8 @@
       R("updates", "Updates", "ok", "You have 0.9.9, the newest one Glowstage knows of (checked today at 09:41)."),
       R("backups", "Backups", "ok", "9 backups, the newest from yesterday at 21:15."),
       R("settings", "Settings file", "ok", "It's readable (48 KB, last saved today at 13:58)."),
-    ].filter(r => !(r.id === "game_cs2" && f.has("game_cs2")));
+    ].filter(r => !(r.id === "game_cs2" && f.has("game_cs2")))
+      .map(r => ALLFINE && r.level !== "ok" ? { ...r, level: "ok", word: "OK", action: null, tip: "", details: [], text: "All good." } : r);
   } };
   if (/[?&]check\b/.test(location.search)) setTimeout(() => { go("setup"); openCheck(); }, 1200);
   window.pywebview = { api: {
@@ -1158,7 +1160,7 @@
       const out = rows.map((r, i) => i < shown ? r : { id: r.id, title: r.title, level: "pending", word: "Checking", text: "Checking…", details: [], action: null, tip: "" });
       const counts = { ok: 0, warn: 0, bad: 0, unknown: 0 };
       if (done) rows.forEach(r => counts[r.level]++);
-      return ok({ running: !done, rows: out, counts, text: done ? "Glowstage 0.9.9 setup check, 2026-11-29 14:03\n" + rows.map(r => `[${r.word}] ${r.title}: ${r.text}` + r.details.map(d => `\n    - ${d}`).join("") + (r.tip ? `\n    What to do: ${r.tip}` : r.action ? `\n    What to do: ${r.action.label}` : "")).join("\n") : "" });
+      return ok({ running: !done, rows: out, counts, text: done ? "Glowstage 0.9.9 setup check, 2026-11-29 14:03\n" + [...rows].sort((a, b) => { const k = r => { const i = ["bad", "warn", "unknown"].indexOf(r.level); return i < 0 ? 3 : i; }; return k(a) - k(b); }).map(r => `[${r.word}] ${r.title}: ${r.text}` + r.details.map(d => `\n    - ${d}`).join("") + (r.tip ? `\n    What to do: ${r.tip}` : r.action ? `\n    What to do: ${r.action.label}` : "")).join("\n") : "" });
     },
     setup_check_do: name => { check.fixed.add(name); return ok(); },
     list_backups: () => ok(/[?&]nobackups\b/.test(location.search) ? [] : [
