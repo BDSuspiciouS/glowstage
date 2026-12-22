@@ -16,7 +16,7 @@ function h(tag, attrs = {}, ...kids) {
     else node.setAttribute(k, v === true ? "" : v);
   }
   if (tag === "input" && node.type === "checkbox" && node.classList.contains("switch")) node.setAttribute("role", "switch");   // (a switch, for screen readers)
-  for (const kid of kids.flat()) if (kid != null) node.append(kid);
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) node.append(kid);      // (a list inside a list would show as "[object HTMLDivElement]")
   return node;
 }
 
@@ -978,7 +978,7 @@ function openCycle() {
       h("div", { class: "cycle-when" },
         h("label", { class: "field-label", for: "cycle-every", text: "Every" }), every,
         h("label", { class: "cycle-shuffle", for: "cycle-shuffle" }, h("span", { text: "Shuffle" }), shuffle)),
-      h("div", { class: "cycle-list" }, presetSections(presets).map(([title, , list]) => group(title, list))),
+      h("div", { class: "cycle-list" }, presetSections(presets).flatMap(([title, , list]) => group(title, list))),
       hint),
     ok: "Start",
     onOk: async () => {
