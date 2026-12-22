@@ -32,9 +32,10 @@ class RolesKeepTheirMeaning(unittest.TestCase):
 
     def test_the_undo_history_rows_are_list_items_around_buttons(self):
         app = JS["app.js"]
-        row = app[app.index("async function openHistory()"):]
-        row = row[:row.index("const body")]
-        self.assertRegex(row, r'h\("div",\s*\{\s*role:\s*"listitem"\s*\},\s*h\("button"')
+        row = app[app.index("async function openHistory("):]
+        row = row[:row.index("const content")]
+        self.assertRegex(row, r'h\("div",\s*\{\s*class: "history-row",\s*role:\s*"listitem"\s*\}')       # (the list item holds a button, it is not one)
+        self.assertRegex(row, r'h\("button",\s*\{\s*class: "btn btn-sm btn-quiet history-act",\s*type: "button"')
 
     def test_a_canvas_that_only_decorates_a_card_is_hidden(self):
         self.assertRegex(JS["app.js"], r'h\("canvas",\s*\{\s*height:\s*"14",\s*"aria-hidden":\s*"true"\s*\}')

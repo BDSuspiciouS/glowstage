@@ -167,10 +167,11 @@ class ScheduleEntries(unittest.TestCase):
 
 
 class WhatsSwitchedOn(unittest.TestCase):
-    BODY = between(APP, "async function openAutomatic()", "/* ===== end of What's switched on")
+    BODY = between(APP, "function automaticRow(", "/* ===== end of What's switched on")
 
     def test_the_skip_button_names_what_it_skips_and_starts_with_its_words(self):
-        self.assertIn('text: "Skip the next one", "aria-label": `Skip the next one: ${it.skip.label}`', self.BODY)
+        self.assertIn('text: "Skip the next one", "aria-label": "Skip the next one"', self.BODY)
+        self.assertIn('skip.setAttribute("aria-label", `Skip the next one: ${it().skip.label}`)', self.BODY)
 
     def test_the_window_is_titled_and_a_list_of_items(self):
         self.assertIn('title: "What\'s switched on"', self.BODY)

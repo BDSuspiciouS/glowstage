@@ -30,6 +30,11 @@
 - *Change keys* fits on one screen: the switch for hotkeys, a field to find an action, and your keys; actions without a key are behind one line. The list of keyboard shortcuts opens at its start, in two columns.
 - Home's next scheduled change and *N more* share one line. A message never covers the buttons of an open window.
 - *Stop* for the light show on the phone always stops it. When the show had just ended on the PC, that button could start it again.
+- The welcome tour has three steps in which you do things: see your lights and flash one with *Find*, say where each one is (left, middle, right or the back wall), and try a preset or the light show while the tour stays open.
+- *What's switched on* has a switch on almost every row, so you can switch something automatic off right there and put it back; what runs now has a *Stop*. *What changed* and *Undo history* are tabs in the same window, and a change says where its setting is.
+- Sleep timer, Countdown, Focus timer and Breathe start with one click on a tile, and the timer that runs is at the top with *Stop*. A tile for a time says when it ends, and the sleep timer and the countdown take a time of your own under *Other…*.
+- *Balance* fits in one small window: match a light to your others with two sliders, and *Wrong colors?* opens only when you need it. A light's panel says how many of your lights can pulse with the music.
+- *Report a problem* wraps long lines, and text in Setup and in windows no longer sticks to what is under it.
 - The window no longer waits for the disk or the network every second: when those were busy, Glowstage could stop responding for a few seconds.
 
 Glowstage 0.9.15: easier to find your way. Home shows your lights first under one status line, Setup → Lights starts with your lights, every on/off setting is the same switch, and the dot on Setup says what needs you. Glowstage Service now starts a frozen Glowstage again, and the PC's lights before you sign in wait for the slow ones.

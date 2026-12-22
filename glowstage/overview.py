@@ -3,12 +3,13 @@ changes or paints the lights by itself, each switched on somewhere in Setup, and
 switched on and then wonder why the lights did something. Each item says in one line what it does with
 your settings, and where its setting is, so the window can take you there.
 
-An item is {"id", "title", "detail", "go"}. `go` is where the window jumps to: the key of a Setup row (the same
+An item is {"id", "title", "detail", "go"}, with "off": True when it can be switched off from the window, or
+"stop": the word of the button when it is something that runs now and can be ended there (switch() below). `go` is where the window jumps to: the key of a Setup row (the same
 keys Ctrl+K uses, data-find in setup.js), or "home:#button" / "presets:#button" / "page:show" for what runs
 now and is stopped from its own page. The order: what runs right now, then what reacts to things (automatic
 looks, pulses, signals), then what follows the clock, then connections.
 
-It only reads. A setting that is missing or damaged (the file can be edited by hand) is the same as off:
+The list only reads; only switch() changes anything, through the calls the Setup rows use. A setting that is missing or damaged (the file can be edited by hand) is the same as off:
 nothing here raises, and one item that can't be worked out is left out, not the whole list."""
 
 from __future__ import annotations
@@ -522,6 +523,183 @@ ITEMS = (countdown, focus, sleep_timer, waking, breathe, cycle, wallpaper, light
          phone, home_assistant, hotkeys, updates)
 
 
+# ---- switching one off from the window, and back ----------------------------------------------------------------
+
+# What runs now and can be ended: id -> (the word on the button, the call the page itself makes).
+STOPS = {"countdown": ("Stop", "stop_countdown"), "focus": ("Stop", "stop_focus"), "sleep": ("Stop", "cancel_sleep_timer"),
+         "wake": ("Stop", "cancel_wake"), "breathe": ("Stop", "stop_breathe"), "cycle": ("Stop", "stop_cycle"),
+         "wallpaper": ("Stop", "stop_wallpaper_follow"), "show": ("Stop", None), "paused": ("Resume", "resume_automatic")}
+
+# A switch or a choice in the settings: id -> {setting: its value when off}. All go through set_setting.
+SETTINGS = {
+    "auto_game": {"auto_game": ""}, "auto_video": {"auto_video": ""}, "auto_call": {"auto_call": ""}, "auto_live": {"auto_live": ""},
+    "auto_show": {"auto_show": False}, "away_lights": {"away_lights": ""}, "idle_dim": {"idle_dim": 0},
+    "battery": {"battery_ease": False, "battery_low": 0}, "attention": {"attention": False},
+    "mic_mute": {"mic_mute_key": "", "mic_mute_light": ""}, "busy": {"busy_light": ""}, "net_watch": {"net_watch": False},
+    "rain_watch": {"rain_watch": False}, "air_watch": {"air_watch": False}, "lock_keys": {"lock_keys": False},
+    "volume_keys": {"volume_keys": False}, "timer_keys": {"timer_keys": False}, "game_keys": {"game_keys": False},
+    "hotkey_glow": {"hotkey_keys_glow": False}, "newyear": {"newyear_countdown": False}, "hotkeys": {"hotkeys": False},
+    "auto_update": {"auto_update": False},
+}
+
+
+def _night(api, c: Ctx, on: bool):
+    n = c.m.night.settings
+    return api.set_night_limit(on, n["from"], n["to"], n["max"])
+
+
+def _quiet(api, c: Ctx, on: bool):
+    q = c.m.quiet.settings
+    return api.set_quiet_hours(on, q["from"], q["to"], q["baby"], q["scripts"], q["same_as_night"])
+
+
+def _ok_to_wake(api, c: Ctx, on: bool):
+    o = c.m.oktowake.settings
+    return api.set_ok_to_wake(on, o["light"], o["bed"], o["wake"], o["days"], o["dim"], o["minutes"])
+
+
+def _presence(api, c: Ctx, on: bool):
+    if not on:
+        return api.stop_presence()
+    p = c.m.presence.settings
+    return api.set_presence(True, p["lights"], p["groups"], p["when"], p["at"], p["off"])
+
+
+# A part with a switch of its own: the rest of what you chose stays in the settings, so on needs no memory.
+PARTS = {"night_limit": _night, "quiet_hours": _quiet, "ok_to_wake": _ok_to_wake, "presence": _presence,
+         "sound_alerts": lambda api, c, on: api.set_sound_alerts({"on": on}),
+         "clap": lambda api, c, on: api.set_clap({"on": on})}
+
+# Lists: switching off switches every entry off and deletes none; on switches the same ones on again.
+LISTS = ("schedules", "wake_up", "break_reminders")
+
+# (Not here, so their row keeps only the way to the setting: games, where switching off CS2, Dota 2 or Rocket League
+# changes a file in the game's folder; OBS scenes and app looks, whose entries have no switch of their own and would
+# have to be deleted; the phone remote and Home Assistant, which are connections.)
+
+
+def _can_switch(c: Ctx, id_: str) -> bool:
+    if id_ == "ok_to_wake":      # (its setting is refused as a whole while the lamp is gone)
+        light = c.m.oktowake.settings.get("light")
+        return not light or light in c.m.devices
+    return id_ in SETTINGS or id_ in PARTS or id_ in LISTS
+
+
+def _done(answer) -> None:
+    if isinstance(answer, dict) and answer.get("ok") is False:
+        raise ValueError(str(answer.get("error") or CANT))
+
+
+CANT = "That can't be switched off here. Open its setting."
+FORGOTTEN = "Glowstage doesn't remember what it was. Choose it again in its setting."
+
+
+def _entry_key(s: dict) -> str:
+    """One schedule entry, apart from whether it is on."""
+    return repr(sorted((str(k), repr(v)) for k, v in s.items() if k not in ("enabled", "skip", "ran")))
+
+
+def _switch_schedules(c: Ctx, id_: str, on: bool, memory: dict) -> None:
+    wake = lambda s: str(s.get("action", "")).startswith("wake:")
+    if on:
+        # (the wake-up may have been switched off along with all the schedules)
+        left = list(memory.get(id_) or ([k for k in memory.get("schedules", []) if k.startswith("wake ")] if id_ == "wake_up" else []))
+        if not left:
+            raise ValueError(FORGOTTEN)
+        for s in _list(c.data.get("schedules")):
+            if isinstance(s, dict) and s.get("enabled", True) is False:
+                key = ("wake " if wake(s) else "") + _entry_key(s)
+                if key in left:
+                    left.remove(key)
+                    s["enabled"] = True
+        memory.pop(id_, None)
+    else:
+        mine = [s for s in _schedules(c) if id_ == "schedules" or wake(s)]
+        if not mine:
+            return
+        memory[id_] = [("wake " if wake(s) else "") + _entry_key(s) for s in mine]
+        for s in mine:
+            s["enabled"] = False
+    c.m.config.save_soon()
+    c.m._changed()
+
+
+def _switch_reminders(api, c: Ctx, on: bool, memory: dict) -> None:
+    r = c.m.reminders.settings
+    if on and not memory.get("break_reminders"):
+        raise ValueError(FORGOTTEN)
+    now = [key for key, _words in REMINDERS if _dict(r.get(key)).get("on")]
+    if not on and not now:
+        return
+    wanted = set(now) | set(memory["break_reminders"]) if on else set()
+    kinds = [{"on": key in wanted, "every": _dict(r.get(key)).get("every")} for key, _words in REMINDERS]
+    _done(api.set_break_reminders(*kinds, r.get("lights")))
+    if on:
+        memory.pop("break_reminders", None)
+    else:
+        memory["break_reminders"] = now
+
+
+def _switch_settings(api, c: Ctx, id_: str, on: bool, memory: dict) -> None:
+    off = SETTINGS[id_]
+    now = {key: c.s.get(key, value) for key, value in off.items()}
+    is_off = all(now[key] == value for key, value in off.items())
+    if not on:
+        if is_off:
+            return
+        values = off
+    else:
+        if not is_off:          # (already on again, perhaps with another choice: that one stays)
+            memory.pop(id_, None)
+            return
+        values = memory.get(id_)
+        if values is None:
+            if not all(value is False for value in off.values()) or len(off) > 1:
+                raise ValueError(FORGOTTEN)
+            values = {key: True for key in off}
+    for key, value in values.items():
+        if value != now[key]:
+            _done(api.set_setting(key, value))
+    if on:
+        memory.pop(id_, None)
+    else:
+        memory[id_] = now
+
+
+def switch(manager, api, memory: dict, id_: str, on: bool, now: datetime.datetime | None = None) -> None:
+    """Switch off (or back on) what the item `id_` of the list stands for, with the calls the window uses
+    for it (`api`). `memory` keeps what it was, so that on gives it back. ValueError with a message for the
+    person when it can't be done; nothing else is raised."""
+    try:
+        c = Ctx(manager, now or datetime.datetime.now())
+        if id_ in STOPS:
+            if on:
+                raise ValueError("That can't be started again from here.")
+            call = STOPS[id_][1]
+            if call:
+                _done(getattr(api, call)())
+            else:                # (the light show: its lights go back to a plain color, as its own button does)
+                ids = [i for i, st in list(manager.states.items())
+                       if i in manager.devices and st.mode == "effect" and st.effect == "music_show" and i not in manager.locked_ids()]
+                if ids:
+                    _done(api.update(ids, {"mode": "color"}, True))
+        elif not _can_switch(c, id_):
+            raise ValueError(CANT)
+        elif id_ in PARTS:
+            _done(PARTS[id_](api, c, on))
+        elif id_ == "break_reminders":
+            _switch_reminders(api, c, on, memory)
+        elif id_ in LISTS:
+            _switch_schedules(c, id_, on, memory)
+        else:
+            _switch_settings(api, c, id_, on, memory)
+    except ValueError:
+        raise
+    except Exception:
+        log.exception("What's switched on: switching %s failed", id_)
+        raise ValueError("That didn't work. Open its setting instead.") from None
+
+
 def automatic_overview(manager, now: datetime.datetime | None = None) -> list[dict]:
     """Everything automatic that is on now, in the order above ([] when nothing is)."""
     try:
@@ -537,5 +715,12 @@ def automatic_overview(manager, now: datetime.datetime | None = None) -> list[di
             log.exception("What's switched on: %s failed", getattr(build, "__name__", "an item"))
             continue
         if got:
+            try:
+                if got["id"] in STOPS:
+                    got["stop"] = STOPS[got["id"]][0]
+                elif _can_switch(c, got["id"]):
+                    got["off"] = True
+            except Exception:       # (no switch then: the row keeps the way to its setting)
+                log.exception("What's switched on: no switch for %s", got["id"])
             out.append(got)
     return out

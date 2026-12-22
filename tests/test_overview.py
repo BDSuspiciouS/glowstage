@@ -66,8 +66,9 @@ class Empty(Base):
     def test_every_item_has_an_id_a_title_a_line_and_a_place(self):
         self.s.update({"auto_game": "preset:Gaming", "attention": True, "hotkeys": True})
         for i in self.items():
-            self.assertEqual(sorted(i), ["detail", "go", "id", "title"])
-            self.assertTrue(all(isinstance(i[k], str) and i[k] for k in i), i)
+            self.assertEqual(sorted(i), ["detail", "go", "id", "off", "title"])      # (all three have a switch)
+            self.assertIs(i["off"], True)
+            self.assertTrue(all(isinstance(i[k], str) and i[k] for k in i if k != "off"), i)
 
     def test_no_item_is_in_the_list_twice(self):
         self.assertEqual(len(ITEMS), len(set(ITEMS)))
@@ -450,8 +451,9 @@ class TheWindow(unittest.TestCase):
         self.assertIn('"automatic_overview"', self.part)
         self.assertIn("closeModal();", self.part)
         self.assertIn("jumpToAutomatic", self.part)
-        self.assertIn('text: "Change"', self.part)
-        self.assertIn('"aria-label": `Change: ${it.title}`', self.part)
+        self.assertIn('text: "Settings"', self.part)       # (the rows without a switch; the others go by their name)
+        self.assertIn('"aria-label": `Settings: ${it().title}`', self.part)
+        self.assertIn('"aria-label": `${it().title}: open its setting`', self.part)
         self.assertIn('role: "list"', self.part)
         self.assertIn("openModal(", self.part)
 

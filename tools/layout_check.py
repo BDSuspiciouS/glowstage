@@ -1,6 +1,6 @@
 """Layout sanity checks for tools/window_check.py: finds what a broken stylesheet does to the real window, such as a
 row that suddenly stacks (an empty name 200 px high, a select 100 px high), a page that scrolls sideways, text squeezed
-to nothing or two buttons lying on each other.
+to nothing, two buttons lying on each other or a text that sticks to what is under it.
 
 tools/layout_check.js runs in the page and only measures (and leaves out what is hidden or tall on purpose). The
 thresholds and the sentences are here, as plain functions of what it measured, so tests/test_window_check_layout.py can
@@ -30,6 +30,8 @@ OVERFLOW_TOLERANCE = 2
 SQUEEZED_MAX_WIDTH = 4
 # Two controls lying on each other by 4 px in both directions: a border or a shadow touching is not an overlap.
 OVERLAP_MIN = 4
+# A text needs some air above the card, the field, the dividing line or the heading under it: under 4 px it looks glued to it.
+CLOSE_MIN = 4
 # The narrow pass (opt-in, --layout-narrow) makes the window this wide with the debugging protocol.
 NARROW_WIDTH = 600
 # What a view lists at most per kind of finding; the rest is counted ("and 3 more").
@@ -77,7 +79,7 @@ def inside(a: dict, b: dict) -> bool:
 def findings_to_problems(view: str, found: dict, narrow: bool = False) -> list[str]:
     """Turn what the page script measured into one-line problems; the thresholds are decided here."""
     tag = f"{view}, {NARROW_WIDTH} px wide" if narrow else view
-    kinds: dict[str, list[str]] = {"tall": [], "text": [], "sideways": [], "overflow": [], "squeezed": [], "overlap": []}
+    kinds: dict[str, list[str]] = {"tall": [], "text": [], "sideways": [], "overflow": [], "squeezed": [], "overlap": [], "close": []}
     for c in found.get("tallControls", []):
         limit = BUTTON_MAX_HEIGHT if c["kind"] == "button" else FIELD_MAX_HEIGHT
         if c["height"] > limit:
@@ -105,8 +107,11 @@ def findings_to_problems(view: str, found: dict, narrow: bool = False) -> list[s
             dx, dy = boxes_overlap(a, b)
             if dx > OVERLAP_MIN and dy > OVERLAP_MIN:
                 kinds["overlap"].append(f"{dx:.0f}x{dy:.0f} px overlap: {where(a)} and {where(b)}")
+    for c in found.get("close", []):
+        if c["gap"] < CLOSE_MIN:
+            kinds["close"].append(f'"{c["text"]}" is {c["gap"]:g} px above a {c["kind"]} ({c["next"]}): {where(c)}')
     names = {"tall": "tall control", "text": "tall text", "sideways": "page wider than the window", "overflow": "clipped",
-             "squeezed": "squeezed text", "overlap": "overlapping controls"}
+             "squeezed": "squeezed text", "overlap": "overlapping controls", "close": "no room under text"}
     out = []
     for kind, lines in kinds.items():
         unique = list(dict.fromkeys(lines))
@@ -117,14 +122,21 @@ def findings_to_problems(view: str, found: dict, narrow: bool = False) -> list[s
     return out
 
 
-def scan_views(d, narrow: bool, pause: float = 0.5) -> list[str]:
+def dialog_views(calls) -> dict[str, str]:
+    """The dialogs of window_check.py's DIALOGS as views: {"openCycle": the script that opens it}. What LAYOUT_VIEWS has already is left out."""
+    known = " ".join(LAYOUT_VIEWS.values())
+    return {call.split("(")[0]: f"(async () => {{ closeSearch(); closeModal(); await {call}; }})()" for call in calls if call.split("(")[0] + "(" not in known}
+
+
+def scan_views(d, narrow: bool, pause: float = 0.5, dialogs=()) -> list[str]:
     """Open every view, scan it, and format the findings. `d` is the DevTools client of window_check.py."""
     problems = []
     code = script(narrow)
-    for view, js in LAYOUT_VIEWS.items():
+    more = dialog_views(dialogs)
+    for view, js in {**LAYOUT_VIEWS, **more}.items():
         try:
             d.js(js)
-            time.sleep(pause)
+            time.sleep(pause / 2 if view in more else pause)      # (a dialog is there at once, a page slides in)
             found = d.js(code)
         except RuntimeError as e:                 # (a view that cannot be opened here: say so, go on)
             problems.append(f"layout ({view}) could not be scanned: {e}")
@@ -133,19 +145,19 @@ def scan_views(d, narrow: bool, pause: float = 0.5) -> list[str]:
     return problems
 
 
-def layout_problems(d, narrow: bool = False) -> list[str]:
-    """The layout problems of all views at the window's own width and, with narrow, at 600 px wide too.
+def layout_problems(d, narrow: bool = False, dialogs=()) -> list[str]:
+    """The layout problems of all views (and of `dialogs`, the calls that open them) at the window's own width and, with narrow, at 600 px wide too.
 
     The narrow pass changes the page's size with Emulation.setDeviceMetricsOverride and always puts it back.
-    It takes about 5 seconds per pass (a half second of settling per view).
+    It takes about 10 seconds per pass (a half second of settling per view, half of that per dialog).
     """
-    problems = scan_views(d, narrow=False)
+    problems = scan_views(d, narrow=False, dialogs=dialogs)
     if narrow:
         try:
             height = d.js("window.innerHeight") or 800
             d.call("Emulation.setDeviceMetricsOverride", width=NARROW_WIDTH, height=int(height), deviceScaleFactor=0, mobile=False)
             time.sleep(0.3)
-            problems += scan_views(d, narrow=True)
+            problems += scan_views(d, narrow=True, dialogs=dialogs)
         finally:
             d.call("Emulation.clearDeviceMetricsOverride")
     d.js(LAYOUT_CLOSE)

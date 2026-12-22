@@ -92,7 +92,7 @@ class MarkupTests(unittest.TestCase):
     def test_the_tabs_draw_their_line_and_a_plain_color_has_no_speed(self):
         self.assertIn("renderColorNow();", APP[APP.index("function renderColor()"):APP.index("/* ---- synced effects tab")])
         body = APP[APP.index("function renderEffects()"):APP.index("function renderFollowCard")]
-        self.assertIn("renderNow(now);", body)
+        self.assertIn("renderNow(now, ", body)
         self.assertRegex(body, r'now\.kind === "color" \? "none"')
 
     def test_the_active_card_is_pressed_and_says_on(self):

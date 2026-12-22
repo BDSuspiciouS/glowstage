@@ -440,16 +440,18 @@
       <div class="pulse" data-pulse>
         <label class="field-row fx-flow">
           <span class="field-label">Music</span>
-          <span class="fx-flow-text">Pulse with the music</span>
-          <input type="checkbox" class="switch pulse-on" role="switch" aria-label="Pulse with the music">
+          <span class="fx-flow-text">Pulse with the music<span id="pulse-for-color" class="pulse-for" hidden></span></span>
+          <input type="checkbox" class="switch pulse-on" role="switch" aria-label="Pulse with the music" aria-describedby="pulse-for-color">
         </label>
         <div class="field-row pulse-strength" hidden>
           <span class="field-label">Strength</span>
           <input type="range" class="pulse-range" min="1" max="100" aria-label="Pulse strength">
           <span class="num muted fx-speed-val pulse-val"></span>
         </div>
-        <p class="hint pulse-note" hidden></p>
-        <div class="pulse-more note-more" hidden></div>
+        <div class="pulse-about" hidden>
+          <p class="hint pulse-note" hidden></p>
+          <div class="pulse-more note-more" hidden></div>
+        </div>
       </div>
     </section>
 
@@ -552,16 +554,18 @@
       <div class="pulse" data-pulse>
         <label class="field-row fx-flow">
           <span class="field-label">Music</span>
-          <span class="fx-flow-text">Pulse with the music</span>
-          <input type="checkbox" class="switch pulse-on" role="switch" aria-label="Pulse with the music">
+          <span class="fx-flow-text">Pulse with the music<span id="pulse-for-effects" class="pulse-for" hidden></span></span>
+          <input type="checkbox" class="switch pulse-on" role="switch" aria-label="Pulse with the music" aria-describedby="pulse-for-effects">
         </label>
         <div class="field-row pulse-strength" hidden>
           <span class="field-label">Strength</span>
           <input type="range" class="pulse-range" min="1" max="100" aria-label="Pulse strength">
           <span class="num muted fx-speed-val pulse-val"></span>
         </div>
-        <p class="hint pulse-note" hidden></p>
-        <div class="pulse-more note-more" hidden></div>
+        <div class="pulse-about" hidden>
+          <p class="hint pulse-note" hidden></p>
+          <div class="pulse-more note-more" hidden></div>
+        </div>
       </div>
       <div id="fx-grid" class="fx-grid"></div>
       <p id="fx-find-empty" class="hint preset-find-empty" hidden>No look is called that<button id="fx-find-clear" class="btn btn-quiet" type="button" aria-label="Clear the filter">Clear</button></p>

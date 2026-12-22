@@ -185,6 +185,7 @@ def table(m):
         "add_preset_hotkey": [preset],
         "remove_preset_hotkey": [preset],
         "weather_search": ["Amsterdam"],
+        "automatic_switch": ["night_limit", False],
         "set_weather_place": [{"name": "Amsterdam", "lat": 52.37, "lon": 4.9}],
         "games_elite": [True],
         "games_racing": [True, 5300, 20777, 4444, ""],

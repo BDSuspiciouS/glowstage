@@ -136,6 +136,50 @@ class PageScript(unittest.TestCase):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("20x22 px overlap", problems[0])
 
+    BOX = {"backgroundColor": "rgb(30, 30, 34)"}
+
+    def close(self, *body, **page):
+        return [p for p in lc.findings_to_problems("home", scan(list(body), **page)) if "no room under text" in p]
+
+    def test_a_text_that_sticks_to_what_is_under_it_is_found(self):
+        hint = el("p", (0, 0, 300, 20), text="Newest first.", **{"class": "hint"})
+        edges = {f"border{side}{what}": v for side in ("Top", "Right", "Bottom", "Left") for what, v in (("Width", "1px"), ("Color", "rgb(255, 0, 0)"))}
+        for what, under in {
+            "card": el("div", (0, 20, 300, 40), style=self.BOX, **{"class": "under"}),
+            "bordered": el("div", (0, 22, 300, 40), style=edges, **{"class": "under"}),
+            "divided": el("div", (0, 20, 300, 40), style={"borderTopWidth": "1px", "borderTopColor": "rgb(60, 60, 60)"}, **{"class": "under"}),
+            "titled": el("h3", (0, 20, 300, 20), text="Used last", **{"class": "under"}),
+            "over it": el("div", (0, 18, 300, 40), style=self.BOX, **{"class": "under"}),
+        }.items():
+            with self.subTest(what):
+                found = self.close(hint, under)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn('"Newest first." is ', found[0])
+                self.assertIn("under)", found[0])
+
+    def test_air_side_by_side_and_what_is_in_the_block_itself_are_fine(self):
+        text = el("p", (0, 0, 300, 20), text="Newest first.")
+        clear = {"borderTopWidth": "1px", "borderTopColor": "rgba(0, 0, 0, 0)", "backgroundColor": "rgba(255, 255, 255, 0)"}
+        for what, body in {
+            "4 px of air": [text, el("div", (0, 24, 300, 40), style=self.BOX)],
+            "padding counts as air": [el("p", (0, 0, 300, 26), text="Newest first.", style={"paddingBottom": "6px"}), el("div", (0, 26, 300, 40), style=self.BOX)],
+            "next to it": [text, el("div", (300, 20, 300, 40), style=self.BOX)],
+            "above it": [el("div", (0, 0, 300, 40), style=self.BOX), el("p", (0, 40, 300, 20), text="Newest first.")],
+            "nothing to see": [text, el("div", (0, 20, 300, 40), style=clear)],
+            "its own card": [el("div", (0, 0, 300, 40), style=self.BOX, children=[text])],
+            "a second line": [text, el("p", (0, 20, 300, 20), text="What did it.")],
+            "a dot": [text, el("span", (0, 20, 10, 10), style=self.BOX)],
+            "floating": [text, el("div", (0, 20, 300, 40), style={**self.BOX, "position": "absolute"})],
+        }.items():
+            with self.subTest(what):
+                self.assertEqual(self.close(*body), [])
+
+    def test_what_a_scrolling_list_cuts_off_sticks_to_nothing(self):
+        cut = el("div", (0, 0, 300, 100), style={"overflowY": "auto"}, children=[el("div", (0, 90, 300, 40), style=self.BOX)])
+        self.assertEqual(self.close(cut, el("p", (0, 100, 300, 20), text="3 presets.")), [])
+        text_cut = el("div", (0, 0, 300, 100), style={"overflowY": "auto"}, children=[el("p", (0, 85, 300, 40), text="Half in view")])
+        self.assertEqual(self.close(text_cut, el("div", (0, 100, 300, 30), style=self.BOX)), [])
+
     def test_the_narrow_pass_only_looks_at_widths(self):
         body = [el("select", (0, 0, 300, 100)), el("span", (0, 0, 0, 20), text="Brightness")]
         found = scan(body, narrow=True)
@@ -181,6 +225,14 @@ class Thresholds(unittest.TestCase):
         self.assertEqual(lc.findings_to_problems("v", pair(4, 10)), [])
         self.assertEqual(lc.findings_to_problems("v", pair(10, 4)), [])
         self.assertEqual(len(lc.findings_to_problems("v", pair(5, 5))), 1)
+
+    def test_text_needs_four_px_of_air(self):
+        def near(gap):
+            row = {"path": "p.hint", "heading": "", "text": "Newest first.", "gap": gap, "kind": "box", "next": "div.card"}
+            return lc.findings_to_problems("home", {"close": [row]})
+        self.assertEqual(near(lc.CLOSE_MIN), [])
+        self.assertEqual(len(near(3.9)), 1)
+        self.assertIn('"Newest first." is 0 px above a box (div.card)', near(0)[0])
 
     def test_many_findings_are_counted_not_listed(self):
         found = {"tallControls": [{"kind": "select", "path": f"s{i}", "heading": "", "width": 10, "height": 100, "text": ""} for i in range(10)]}
@@ -239,6 +291,14 @@ class Driving(unittest.TestCase):
             lc.layout_problems(broken, narrow=True)    # (the wide pass fails first: nothing to put back yet)
         self.assertEqual(len(broken.calls), calls_before)
 
+    def test_the_dialogs_are_scanned_too_each_once(self):
+        views = lc.dialog_views(["openCycle()", "openFocus()", "openPresetMenu(S.data.presets[0])"])
+        self.assertEqual(list(views), ["openCycle", "openPresetMenu"])        # (the focus timer has a view of its own)
+        self.assertIn("await openPresetMenu(S.data.presets[0]);", views["openPresetMenu"])
+        d = FakeDevTools()
+        lc.layout_problems(d, dialogs=["openCycle()", "openFocus()"])
+        self.assertEqual(len(d.scripts), len(lc.LAYOUT_VIEWS) + 1)
+
     def test_a_view_that_cannot_be_opened_is_reported_and_the_rest_go_on(self):
         class Flaky(FakeDevTools):
             def js(self, expression):
@@ -259,6 +319,7 @@ class Driving(unittest.TestCase):
         source = (ROOT / "tools" / "window_check.py").read_text(encoding="utf-8")
         self.assertIn('"--a11y" in sys.argv or "--layout" in sys.argv', source)
         self.assertIn("layout_check.layout_problems(d", source)
+        self.assertIn("dialogs=DIALOGS", source)
         self.assertIn('"--layout-narrow" in sys.argv', source)
 
 

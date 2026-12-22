@@ -63,7 +63,7 @@ from .devices.razer_chroma import RazerChroma
 from .devices.steelseries import SteelSeriesProvider
 from .devices.registry import Found, drivers
 from .colors import RGB, hex_to_rgb, scale
-from . import follow, paintkeys
+from . import follow, overview, paintkeys
 from .effects import EFFECTS, _rgb, blend
 from .engine import EffectEngine
 from .show import SLOW_FPS, stage_spans
@@ -250,6 +250,8 @@ class DeviceManager:
         self._step_seq = 0
         self._origin = threading.local()     # who is changing the lights ("From your phone"), for the words of a step
         self._cause = threading.local()      # what is changing them ("Phone", "Schedule 23:00"), for the log of changes
+        self._switched_off: dict = {}        # what "What's switched on" switched off, as it was (in memory only)
+        self._switch_lock = threading.Lock()     # one switch at a time (a double click); not self.lock: the setters save
         self._said = threading.local()       # the words of the change in progress ("Preset Cozy"), when the caller knows them
         self._changes: list[dict] = []       # the last changes, oldest first: {"at", "what", "by"}, and for a pulse or signal "kind" and "lights" (see change_log())
         self._connecting: set[str] = set()
@@ -1612,6 +1614,11 @@ class DeviceManager:
                 return False
             time.sleep(0.05)
         return True
+
+    def automatic_switch(self, id_: str, on: bool, api) -> None:
+        """A switch or Stop in "What's switched on" (overview.switch), with the window's own calls."""
+        with self._switch_lock:
+            overview.switch(self, api, self._switched_off, id_, on)
 
     def set_obs_scenes(self, scenes) -> None:
         """Setup → Automatic → OBS: a look per scene (automations.py), checked."""

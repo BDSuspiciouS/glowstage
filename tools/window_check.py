@@ -322,7 +322,7 @@ def main() -> int:
         d.js(CLOSE)
     if "--a11y" in sys.argv or "--layout" in sys.argv:
         # layout sanity (see layout_check.py); --layout-narrow adds a pass with the window 600 px wide
-        problems += layout_check.layout_problems(d, narrow="--layout-narrow" in sys.argv)
+        problems += layout_check.layout_problems(d, narrow="--layout-narrow" in sys.argv, dialogs=DIALOGS)
     if shot:
         try:
             png = d.call("Page.captureScreenshot", format="png").get("data", "")

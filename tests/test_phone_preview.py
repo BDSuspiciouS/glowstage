@@ -179,12 +179,13 @@ class CountdownPolish(unittest.TestCase):
         self.assertRegex(self.css, r"\.countdown-clock \{ font-variant-numeric: tabular-nums; \}")
         self.assertIn(".countdown-item .btn { height: 40px;", self.css)
 
-    def test_the_dialog_spaces_its_labels_and_enter_starts_it(self):
+    def test_the_dialog_spaces_its_label_and_names_its_fields(self):
         body = self.app[self.app.index("function openCountdown"):self.app.index("async function stopCountdown")]
-        self.assertEqual(body.count("field-label dialog-label"), 2)
-        self.assertRegex(self.css, r"\.dialog-label \{[^}]*margin: 16px 0 6px")
-        self.assertIn('minutes.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#modal-ok").click(); } })', body)
-        self.assertIn('for: "countdown-minutes"', body)             # (the labels name the fields)
+        self.assertEqual(body.count("field-label dialog-label"), 1)      # (the name; "Other…" brings its own field)
+        self.assertRegex(self.css, r"\.field-label\.dialog-label \{[^}]*width: auto; margin: 16px 0 6px")      # (two classes: not the narrow .field-label)
+        self.assertIn('for: "countdown-label", text: "Name"', body)      # (the labels name the fields)
+        self.assertIn('id: "countdown-minutes"', body)
+        self.assertIn('for: other.id', self.app)
         self.assertNotIn('"aria-label": "Minutes"', body)
 
     def test_escape_and_focus_come_from_the_shared_window(self):

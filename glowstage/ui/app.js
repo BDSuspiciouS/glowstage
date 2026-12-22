@@ -919,31 +919,126 @@ function showNew(where) {
 
 const clockTime = epoch => new Date(epoch * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-/** Home → Sleep timer: the lights that are on fade out and switch off after a while. */
+/* ---- the timer windows (Home → Timers): open one, click a tile, it runs ---- */
+
+/** What went wrong, on the window's own error line (nothing: the line goes). */
+function timerError(message) {
+  const line = $("#modal-error");
+  line.textContent = message || "";
+  line.hidden = !message;
+}
+
+let timerBusy = false;
+/** Starts what a tile or button stands for. run() answers true, or why not; a second click while it is on its way does nothing. */
+async function timerRun(run) {
+  if (timerBusy) return;
+  timerBusy = true;
+  try {
+    timerError("");
+    const res = await run();
+    if (res !== true) timerError(res);
+  } finally { timerBusy = false; }
+}
+
+/** Calls update() as each new minute starts, so the clock times in a window stay right, until the returned stop() is called. */
+function everyMinute(update) {
+  let timer;
+  const next = () => { timer = setTimeout(() => { update(); next(); }, 60000 - Date.now() % 60000 + 50); };
+  next();
+  return () => clearTimeout(timer);
+}
+
+/** The tiles of the timer windows: a name and, muted, what it means (a clock time, a rhythm). A click runs it.
+ *  items: [{ name, when(now), say(now), run }], say() being the tile's full name. columns 1: a list, one tile a row.
+ *  other: { id, what, min, max, run(minutes) }: "Other…" takes what is left of the last row and turns, where it stands,
+ *  into a number field (Enter or Go starts it). Returns { node, first, update(now), disable(off) }. */
+function timeTiles(items, { columns = 3, other = null } = {}) {
+  const tiles = items.map(item => {
+    const when = h("span", { class: "muted" });
+    const button = h("button", { class: "app-pick time-tile", type: "button", onclick: () => timerRun(item.run) },
+      h("span", { class: "time-name", text: item.name }), when);
+    const update = now => { setText(when, item.when(now)); button.setAttribute("aria-label", item.say(now)); };
+    return { button, update };
+  });
+  const buttons = tiles.map(t => t.button), extra = [];
+  if (other) {
+    const span = `grid-column: span ${columns - items.length % columns}`;
+    const wrong = `Choose between ${other.min} and ${other.max} minutes`;
+    const asks = `Minutes (${other.min} to ${other.max})`;      // (the field's name: its label)
+    const input = h("input", { id: other.id, class: "text-input", type: "number", "aria-label": asks, min: String(other.min), max: String(other.max), step: "1", inputmode: "numeric",
+      onkeydown: e => { if (e.key === "Enter") { e.preventDefault(); start(); } } });
+    const start = () => timerRun(async () => {
+      const m = Number(input.value);
+      if (!String(input.value).trim() || !Number.isInteger(m) || m < other.min || m > other.max) { input.focus(); return wrong; }
+      return other.run(m);
+    });
+    const go = h("button", { class: "btn", type: "button", text: "Go", "aria-label": `Go, start ${other.what} with these minutes`, onclick: start });
+    const field = h("div", { class: "time-other", style: span, hidden: true },
+      h("label", { class: "field-label", for: other.id, text: asks }),
+      h("span", { class: "time-other-row" }, input, go));
+    const open = h("button", { class: "app-pick time-tile", type: "button", style: span, "aria-label": `Other…, ${other.what} of your own number of minutes`,
+      onclick: () => { open.hidden = true; field.hidden = false; input.focus(); } },
+      h("span", { class: "time-name", text: "Other…" }), h("span", { class: "muted", text: "your own minutes" }));
+    buttons.push(open);
+    extra.push(open, field);
+    buttons.push(go);
+  }
+  const update = (now = Date.now() / 1000) => { for (const t of tiles) t.update(now); };
+  update();
+  return { node: h("div", { class: columns === 1 ? "sleep-choices is-list" : "sleep-choices" }, tiles.map(t => t.button), extra),
+    first: buttons[0], update, disable: off => { for (const b of buttons) b.disabled = off; } };
+}
+
+/** The line at the top of a timer window when that timer runs: what it says now and a Stop. text() is "" when nothing
+ *  runs; stop() answers true when it stopped, then the line goes and after() moves the focus on. */
+function runningLine(text, stopName, stop, after) {
+  const words = h("span", {});
+  let stopped = false;
+  const node = h("div", { class: "time-running" }, words,
+    h("button", { class: "btn btn-sm", type: "button", text: "Stop", "aria-label": stopName,
+      onclick: async () => { if (await stop()) { stopped = true; node.hidden = true; after(); } } }));
+  const update = () => { const now = stopped ? "" : text(); node.hidden = !now; if (now) setText(words, now); };
+  update();
+  return { node, update };
+}
+
+/** A timer window: one "Close" button (and Escape), clock times that stay right, and the focus on `first`. */
+function openTimerWindow(title, body, first, update) {
+  let stop = null;
+  openModal({ title, body, ok: "Close", cancel: false, onOk: () => true, onClose: () => { if (stop) stop(); }, top: true });      // (read from its first line)
+  stop = everyMinute(update);
+  setTimeout(() => first.focus(), 30);
+}
+
+async function stopSleep() {
+  const done = await callDone("cancel_sleep_timer");
+  if (done) toast("Sleep timer cancelled: your lights are back");
+  refresh(true);
+  return done;
+}
+
+/** Home → Sleep timer: the lights that are on fade out and switch off after a while (timer.py: 1 to 240 minutes). */
 function openSleepTimer() {
   if (!visible().length) return noLights();
-  const pick = async minutes => {
+  const start = async minutes => {
     const r = await callRaw("start_sleep_timer", minutes);
     if (!r || r.ok === false) return (r && r.error) || "Couldn't start the timer";
     closeModal();
     refresh(true);
-    toast(`Your lights fade out and switch off in ${minutes < 60 ? minutes + " minutes" : minutes === 60 ? "an hour" : minutes / 60 + " hours"}`);
+    toast(`Your lights fade out and switch off in ${minutes === 60 ? "an hour" : minutes === 90 ? "1½ hours" : plainMinutes(minutes)}`);
     return true;
   };
-  const running = S.data.sleep;
-  openModal({
-    title: "Sleep timer",
-    body: h("div", {},
-      h("p", { class: "hint", text: running
-        ? `Your lights switch off at ${clockTime(running.until)}. Pick a new time, or keep it.`
-        : "The lights that are on fade out slowly and switch off. They come back as they were." }),
-      h("div", { class: "sleep-choices" }, [[15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"], [90, "1½ hours"]].map(([m, t]) =>
-        h("button", { class: "app-pick", type: "button", onclick: async () => {
-          const res = await pick(m);
-          if (res !== true) { $("#modal-error").textContent = res; $("#modal-error").hidden = false; }
-        } }, h("span", { text: t }), h("span", { class: "muted", text: `off at ${clockTime(Date.now() / 1000 + m * 60)}` }))))),
-    ok: "Close", cancel: false, onOk: () => true,
-  });
+  const off = (minutes, now) => `off at ${clockTime(now + minutes * 60)}`;
+  const tiles = timeTiles([[15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"], [90, "1½ hours"]].map(([m, name]) => ({
+    name, when: now => off(m, now), say: now => `Sleep timer of ${name}, ${off(m, now)}`, run: () => start(m) })),
+    { other: { id: "sleep-minutes", what: "a sleep timer", min: 1, max: 240, run: start } });
+  const line = runningLine(() => S.data.sleep ? `Running: your lights switch off at ${clockTime(S.data.sleep.until)}.` : "",
+    "Stop the sleep timer", stopSleep, () => tiles.first.focus());
+  openTimerWindow("Sleep timer",
+    h("div", {}, line.node,
+      h("p", { class: "hint", text: "The lights that are on fade out slowly and switch off. They come back as they were." }),
+      tiles.node),
+    tiles.first, () => { line.update(); tiles.update(); });
 }
 
 const TURN_FIND_MIN = 12;                  // (the Take turns window gets a find field with more presets than this)
@@ -1050,6 +1145,11 @@ async function stopCycle() {
   refresh(true);
 }
 
+const FOCUS_RHYTHMS = [[25, 5, 4], [50, 10, 2], [15, 5, 3]];      // (work, break, rounds: the tiles)
+
+/** When a focus timer started `now` is over: the rounds of work with a break between two (none after the last: focus.py). */
+const focusEnd = (work, rest, rounds, now) => now + (rounds * work + (rounds - 1) * rest) * 60;
+
 /** Home → Focus timer: work for a while, then a break you see in your lights, a few rounds (focus.py). */
 function openFocus() {
   if (!visible().length) return noLights();
@@ -1061,27 +1161,39 @@ function openFocus() {
     const select = h("select", { id, "aria-label": label }, options.map(([v, t]) => h("option", { value: String(v), text: t, selected: v === value })));
     return [h("label", { class: "field-label", for: id, text: label }), select];
   };
-  const [workLabel, work] = choose("focus-work", "Work", [15, 25, 45, 50].map(m => [m, `${m} minutes`]), (running ? running.work : last.work) || 25);
-  const [restLabel, rest] = choose("focus-rest", "Break", [5, 10, 15].map(m => [m, `${m} minutes`]), (running ? running.rest : last.rest) || 5);
-  const [roundsLabel, rounds] = choose("focus-rounds", "Rounds", [1, 2, 3, 4, 5, 6, 7, 8].map(n => [n, String(n)]), (running ? running.rounds : last.rounds) || 4);
   const [lookLabel, look] = choose("focus-look", "Work light", [["", "Keep my lights"], ...presets.map(p => [p.name, p.name])], have.has(pick) ? pick : "");
-  openModal({
-    title: "Focus timer",
-    body: h("div", {},
-      h("p", { class: "hint", text: running
-        ? `Running now: ${running.label}. Starting again begins with the first round.`
-        : `Work, then a short break. In the break your lights turn soft ${(d.settings || {}).colorblind_signals ? "blue" : "green"}.` }),
-      h("div", { class: "focus-grid" }, workLabel, work, restLabel, rest, roundsLabel, rounds, lookLabel, look)),
-    ok: "Start",
-    onOk: async () => {
-      const r = await callRaw("start_focus", +work.value, +rest.value, +rounds.value, look.value);
-      if (!r || r.ok === false) return (r && r.error) || "Couldn't start";
-      toast(`Focus timer started: ${work.value} minutes of work, then a break`);
-      refresh(true);
-      return true;
-    },
-  });
-  setTimeout(() => work.focus(), 30);
+  const start = async (work, rest, rounds) => {
+    const r = await callRaw("start_focus", work, rest, rounds, look.value);
+    if (!r || r.ok === false) return (r && r.error) || "Couldn't start";
+    closeModal();
+    toast(`Focus timer started: ${work} minutes of work${rounds > 1 ? ", then a break" : ""}`);
+    refresh(true);
+    return true;
+  };
+  const works = [15, 25, 45, 50], rests = [5, 10, 15], counts = [1, 2, 3, 4, 5, 6, 7, 8];
+  const usable = works.includes(last.work) && rests.includes(last.rest) && counts.includes(last.rounds);
+  const other = usable && !FOCUS_RHYTHMS.some(([w, b, n]) => w === last.work && b === last.rest && n === last.rounds);
+  const rhythms = [...FOCUS_RHYTHMS.map(r => ["", ...r]), ...(other ? [["Last time: ", last.work, last.rest, last.rounds]] : [])];
+  const rounded = n => `${n} round${n === 1 ? "" : "s"}`;
+  const tiles = timeTiles(rhythms.map(([lead, work, rest, rounds]) => {
+    const name = `${lead}${work} min work, ${rest} min break`;
+    const until = now => `${rounded(rounds)} · until ${clockTime(focusEnd(work, rest, rounds, now))}`;
+    return { name, when: until, say: now => `Start a focus timer: ${name}, ${until(now)}`, run: () => start(work, rest, rounds) };
+  }), { columns: 1 });
+  const [workLabel, work] = choose("focus-work", "Work", works.map(m => [m, `${m} minutes`]), (running ? running.work : last.work) || 25);
+  const [restLabel, rest] = choose("focus-rest", "Break", rests.map(m => [m, `${m} minutes`]), (running ? running.rest : last.rest) || 5);
+  const [roundsLabel, rounds] = choose("focus-rounds", "Rounds", counts.map(n => [n, String(n)]), (running ? running.rounds : last.rounds) || 4);
+  const own = foldableIf("focus-own", "Your own times", other,
+    h("div", { class: "focus-grid" }, workLabel, work, restLabel, rest, roundsLabel, rounds),
+    h("button", { class: "btn btn-primary", type: "button", text: "Start", "aria-label": "Start a focus timer with your own times",
+      onclick: () => timerRun(() => start(+work.value, +rest.value, +rounds.value)) }));
+  const line = runningLine(() => S.data.focus ? `Running: ${S.data.focus.label}.` : "", "Stop the focus timer", stopFocus, () => tiles.first.focus());
+  openTimerWindow("Focus timer",
+    h("div", { class: "time-body" }, line.node,
+      h("p", { class: "hint", text: `Work, then a short break. In the break your lights turn soft ${(d.settings || {}).colorblind_signals ? "blue" : "green"}.` }),
+      h("div", { class: "time-row" }, lookLabel, look),
+      tiles.node, own),
+    tiles.first, () => { line.update(); tiles.update(); });
 }
 
 /** Home's countdown notes. One that rings is a card of its own: a warm accent bar and a Done to press. The ones that
@@ -1132,46 +1244,78 @@ function tickCountdowns() {
 
 const COUNTDOWN_MAX = 3;
 
-/** Home → Countdown: a kitchen timer in light. Your lights pulse orange when the time is up (countdown.py). */
+/** Home → Countdown: a kitchen timer in light. Your lights pulse orange when the time is up (countdown.py: 1 to 180 minutes). */
 function openCountdown() {
-  const cd = (S.data && S.data.countdown) || { items: [] };
-  if (cd.items.length >= COUNTDOWN_MAX) return toast(`${COUNTDOWN_MAX} countdowns are running already: stop one first`);
-  const label = h("input", { id: "countdown-label", class: "text-input", style: "width:100%", type: "text", maxlength: "30", autocomplete: "off", placeholder: "Tea, pizza, laundry…" });
-  const minutes = h("input", { id: "countdown-minutes", class: "text-input", style: "width:100%", type: "number", min: "1", max: "180", step: "1", inputmode: "numeric" });
-  const start = async m => {
-    const r = await callRaw("start_countdown", m, label.value.trim());
+  const gone = new Set();      // (stopped here: the app's answer to get_state may still be on its way)
+  const items = () => ((S.data && S.data.countdown && S.data.countdown.items) || []).filter(c => !gone.has(c.id));
+  const name = h("input", { id: "countdown-label", class: "text-input time-name-field", type: "text", maxlength: "30", autocomplete: "off", placeholder: "Tea, pizza, laundry…",
+    onkeydown: e => { if (e.key === "Enter") { e.preventDefault(); tiles.first.focus(); } } });   // (on to the tiles)
+  const start = async minutes => {
+    const label = name.value.trim();
+    const r = await callRaw("start_countdown", minutes, label);
     if (!r || r.ok === false) return (r && r.error) || "Couldn't start the countdown";
     closeModal();
     refresh(true);
-    toast(`Countdown started: ${label.value.trim() ? label.value.trim() + ", " : ""}${plainMinutes(m)}`);
+    toast(`Countdown started: ${label ? label + ", " : ""}${plainMinutes(minutes)}`);
     return true;
   };
-  openModal({
-    title: "Countdown",
-    body: h("div", {},
+  const done = (minutes, now) => `done at ${clockTime(now + minutes * 60)}`;
+  const tiles = timeTiles([3, 5, 10, 15, 30].map(m => ({
+    name: plainMinutes(m), when: now => done(m, now), say: now => `Start a countdown of ${plainMinutes(m)}, ${done(m, now)}`, run: () => start(m) })),
+    { other: { id: "countdown-minutes", what: "a countdown", min: 1, max: 180, run: start } });
+  const list = h("ul", { class: "countdown-rows time-countdowns", "aria-label": "Countdowns" });
+  const full = h("p", { class: "hint time-full", text: `${COUNTDOWN_MAX} countdowns are running already: stop one first.` });
+  const rows = new Map();      // id -> { node, button, show(c) }
+  const row = first => {
+    let now = first;
+    const words = h("span", { class: "countdown-name", text: first.name });
+    const clock = h("span", { class: "countdown-clock", text: first.clock });
+    const left = h("span", { class: "sr-only", text: " left" });
+    const button = h("button", { class: "btn", type: "button", onclick: async () => {
+      if (!await (now.state === "ringing" ? doneCountdown(now.id) : stopCountdown(now.id, now.name))) return;
+      gone.add(now.id);
+      sync();
+      tiles.first.focus();
+    } });
+    const show = c => {
+      now = c;
+      const ringing = c.state === "ringing";
+      if (ringing) { clock.removeAttribute("data-countdown"); setText(clock, "done"); }
+      else clock.setAttribute("data-countdown", c.id);       // (tickCountdowns counts it down every second)
+      left.hidden = ringing;
+      setText(button, ringing ? "Done" : "Stop");
+      button.setAttribute("aria-label", `${ringing ? "Done," : "Stop"} ${c.name}`);
+    };
+    show(first);
+    return { node: h("li", { class: "countdown-item" }, words, h("span", { class: "countdown-time" }, clock, left), button), button, show };
+  };
+  const sync = () => {
+    const now = items();
+    for (const [id, r] of rows) if (!now.some(c => c.id === id)) { r.node.remove(); rows.delete(id); }
+    for (const c of now) {
+      if (rows.has(c.id)) rows.get(c.id).show(c);
+      else { const r = row(c); rows.set(c.id, r); list.append(r.node); }
+    }
+    list.hidden = !rows.size;
+    full.hidden = rows.size < COUNTDOWN_MAX;
+    tiles.disable(rows.size >= COUNTDOWN_MAX);
+    tiles.update();
+  };
+  sync();
+  const first = rows.size >= COUNTDOWN_MAX ? rows.values().next().value.button : name;
+  openTimerWindow("Countdown",
+    h("div", {}, list, full,
       h("p", { class: "hint", text: "When the time is up, your lights pulse orange. Nothing changes until then." }),
-      h("label", { class: "field-label dialog-label", for: "countdown-label", text: "Label (optional)" }), label,
-      h("div", { class: "sleep-choices" }, [3, 5, 10, 15, 30].map(m =>
-        h("button", { class: "app-pick", type: "button", onclick: async () => {
-          const res = await start(m);
-          if (res !== true) { $("#modal-error").textContent = res; $("#modal-error").hidden = false; }
-        } }, h("span", { text: plainMinutes(m) })))),
-      h("label", { class: "field-label dialog-label", for: "countdown-minutes", text: "Or a number of minutes (1 to 180)" }), minutes),
-    ok: "Start",
-    onOk: async () => {
-      const m = Number(minutes.value);
-      if (!minutes.value || !Number.isInteger(m) || m < 1 || m > 180) return "Choose between 1 and 180 minutes";
-      return start(m);
-    },
-  });
-  setTimeout(() => label.focus(), 30);
-  label.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); minutes.focus(); } });   // (on to the minutes)
-  minutes.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#modal-ok").click(); } });   // (Enter starts it)
+      h("label", { class: "field-label dialog-label", for: "countdown-label", text: "Name" }), name,
+      tiles.node),
+    first, sync);
 }
 
 async function stopCountdown(id, name) {
-  if (await callDone("stop_countdown", id)) toast(name ? `Countdown ${name} stopped` : "Countdown stopped");
+  const done = await callDone("stop_countdown", id);
+  if (done) toast(name ? `Countdown ${name} stopped` : "Countdown stopped");
   refresh(true);
+  return done;
 }
 
 /** "I'm busy" and "I'm free" (busy.py): the light you chose for it is red, or goes back. Minutes: null (until you say you're free) or 1 to 480. */
@@ -1190,54 +1334,77 @@ async function sayFree() {
 }
 
 async function doneCountdown(id) {
-  await callDone("done_countdown", id);
+  const done = await callDone("done_countdown", id);
   refresh(true);
+  return done;
 }
+
+const BREATHE_PATTERNS = [["calm", "Calm", "in 4, out 6"], ["box", "Box", "in 4, hold 4, out 4, hold 4"], ["478", "4-7-8", "in 4, hold 7, out 8"]];
+const BREATHE_COLORS = [["teal", "Teal blue"], ["blue", "Soft blue"], ["lavender", "Lavender"], ["green", "Sage green"], ["amber", "Warm amber"]];
 
 /** Home → Breathe: a short breathing exercise in light (breathe.py). */
 function openBreathe() {
   if (!visible().length) return noLights();
-  const d = S.data, running = d.breathe && d.breathe.phase !== "done" && d.breathe.pattern ? d.breathe : null;
+  const d = S.data, now = d.breathe && d.breathe.phase !== "done" && d.breathe.pattern ? d.breathe : null;
   const last = (d.settings || {}).breathe_last || {};
-  const choose = (id, label, options, value) => {
-    const select = h("select", { id, "aria-label": label }, options.map(([v, t]) => h("option", { value: String(v), text: t, selected: String(v) === String(value) })));
-    return [h("label", { class: "field-label", for: id, text: label }), select];
-  };
   const places = [["", "All lights"]];
   if (groupIds("pc").length) places.push(["pc", "PC lights"]);
   if (groupIds("room").length) places.push(["room", "Room lights"]);
   for (const g of d.groups || []) if (myGroupIds(g).length) places.push([g.name, g.name]);
-  const group = running ? running.group : last.group || "";
-  const [patternLabel, pattern] = choose("breathe-pattern", "Pattern", [
-    ["calm", "Calm: in 4, out 6"], ["box", "Box: in 4, hold 4, out 4, hold 4"], ["478", "4-7-8: in 4, hold 7, out 8"]], (running ? running.pattern : last.pattern) || "calm");
-  const [lengthLabel, length] = choose("breathe-length", "Length", [1, 3, 5, 10].map(m => [m, plainMinutes(m)]), (running ? running.minutes : last.minutes) || 3);
-  const [colorLabel, color] = choose("breathe-color", "Color", [
-    ["teal", "Teal blue"], ["blue", "Soft blue"], ["lavender", "Lavender"], ["green", "Sage green"], ["amber", "Warm amber"]], (running ? running.color : last.color) || "teal");
+  const group = now ? now.group : last.group || "";
+  const choose = (id, label, options, value) => {
+    const select = h("select", { id, "aria-label": label, onchange: () => say() }, options.map(([v, t]) => h("option", { value: String(v), text: t, selected: String(v) === String(value) })));
+    return [h("label", { class: "field-label", for: id, text: label }), select];
+  };
+  const [colorLabel, color] = choose("breathe-color", "Color", BREATHE_COLORS, (now ? now.color : last.color) || "teal");
   const [placeLabel, place] = choose("breathe-place", "Lights", places, places.some(p => p[0] === group) ? group : "");
-  openModal({
-    title: "Breathe",
-    body: h("div", {},
-      h("p", { class: "hint", text: running
-        ? `Running now: ${running.label}. Starting again begins with the first breath.`
-        : "A calm minute: your lights brighten as you breathe in and dim as you breathe out." }),
-      h("div", { class: "focus-grid" }, patternLabel, pattern, lengthLabel, length, colorLabel, color, placeLabel, place)),
-    ok: "Start",
-    onOk: async () => {
-      const r = await callRaw("start_breathe", pattern.value, +length.value, color.value, place.value);
-      if (!r || r.ok === false) return (r && r.error) || "Couldn't start";
-      toast(`Breathing exercise started: ${plainMinutes(+length.value)}`);
-      refresh(true);
-      return true;
-    },
-  });
-  setTimeout(() => pattern.focus(), 30);
+  // (what the fold holds, said on its own line)
+  const words = h("span", {});
+  const say = () => {
+    const where = places.find(p => p[0] === place.value) || places[0];
+    setText(words, `${(BREATHE_COLORS.find(c => c[0] === color.value) || BREATHE_COLORS[0])[1]}, ${where[0] === "" || where[0] === "room" ? where[1].toLowerCase() : where[1]}`);
+  };
+  say();
+  const LENGTHS = [1, 3, 5, 10], before = +((now ? now.minutes : last.minutes) || 3);      // (as in breathe.py)
+  let minutes = LENGTHS.includes(before) ? before : 3;
+  const lengths = LENGTHS.map(m => h("button", { type: "button", role: "radio", "aria-checked": String(m === minutes), "aria-label": plainMinutes(m), text: `${m} min`,
+    onclick: () => {
+      minutes = m;
+      for (const [i, b] of lengths.entries()) b.setAttribute("aria-checked", String(LENGTHS[i] === m));
+      rovingRadios(length);
+      tiles.update();
+    } }));
+  const length = h("div", { class: "seg", role: "radiogroup", "aria-label": "Length" }, lengths);
+  rovingRadios(length);
+  const start = async pattern => {
+    const r = await callRaw("start_breathe", pattern, minutes, color.value, place.value);
+    if (!r || r.ok === false) return (r && r.error) || "Couldn't start";
+    closeModal();
+    toast(`Breathing exercise started: ${plainMinutes(minutes)}`);
+    refresh(true);
+    return true;
+  };
+  const tiles = timeTiles(BREATHE_PATTERNS.map(([id, name, rhythm]) => ({
+    name, when: () => rhythm, say: () => `Start ${name} breathing, ${rhythm}, for ${plainMinutes(minutes)}`, run: () => start(id) })));
+  const line = runningLine(() => S.data.breathe && S.data.breathe.phase !== "done" && S.data.breathe.pattern ? `Running: ${S.data.breathe.text}.` : "",
+    "Stop the breathing exercise", stopBreathe, () => tiles.first.focus());
+  openTimerWindow("Breathe",
+    h("div", { class: "time-body" }, line.node,
+      h("p", { class: "hint", text: "Your lights brighten as you breathe in and dim as you breathe out." }),
+      tiles.node,
+      h("div", { class: "time-row" }, h("span", { class: "field-label", "aria-hidden": "true", text: "Length" }), length),
+      foldable("breathe-more", [h("span", { class: "sr-only", text: "Color and lights: " }), words],
+        h("div", { class: "focus-grid" }, colorLabel, color, placeLabel, place))),
+    tiles.first, line.update);
 }
 
 const plainMinutes = n => `${n} minute${n === 1 ? "" : "s"}`;
 
 async function stopBreathe() {
-  if (await callDone("stop_breathe")) toast("Breathing exercise stopped: your lights are back");
+  const done = await callDone("stop_breathe");
+  if (done) toast("Breathing exercise stopped: your lights are back");
   refresh(true);
+  return done;
 }
 
 async function skipFocus() {
@@ -1245,8 +1412,10 @@ async function skipFocus() {
 }
 
 async function stopFocus() {
-  if (await callDone("stop_focus")) toast("Focus timer stopped");
+  const done = await callDone("stop_focus");
+  if (done) toast("Focus timer stopped");
   refresh(true);
+  return done;
 }
 
 function renderChrome() {
@@ -2846,33 +3015,46 @@ function movesAlready(st) {
   return !!fx && (fx.group === "music" || fx.id === "screen_sound");
 }
 
+/** Can "Pulse with the music" do something for this light as it shows now? Not for a look that moves to the sound by itself,
+    not for a light's built-in effect, and never on the ASRock card (it only holds still frames: devices/asrock_gpu.py). */
+const pulseWorks = d => d.kind !== "asrock_gpu" && d.state.mode !== "native" && !movesAlready(d.state);
+/** The few words in the switch's row: which of the lights it works for, or when it starts to count. "" when it works for all. */
+function pulseFor(lights, works) {
+  if (works.length === lights.length) return "";
+  if (works.length === 1) return `Only for ${works[0].name}`;
+  if (works.length) return `For ${works.length} of ${lights.length} lights`;
+  if (lights.every(d => d.kind === "asrock_gpu")) return lights.length === 1 ? "This light can't pulse" : "These lights can't pulse";
+  return "Starts when you pick a color";
+}
+
 /** The "Pulse with the music" switch and its strength, in both Color and Effects. */
 const PULSE_DEFAULT = 40;
 function renderPulse() {
-  const st = currentFxState(), fx = st.mode === "effect" && S.data.effects.find(e => e.id === st.effect);
-  const moving = movesAlready(st), native = st.mode === "native";
+  // (the lights the switch is sent to: for all lights, the ones left alone are not among them)
+  const lights = targetIds().filter(id => S.selected || !isLocked(id)).map(byId).filter(Boolean);
+  const works = lights.filter(pulseWorks);
+  const st = works.length ? works[0].state : currentFxState();     // (the switch shows a light it does something for)
   const on = (st.pulse || 0) > 0;
-  const lights = targetIds().map(byId).filter(Boolean);
-  const still = lights.length > 0 && lights.every(d => movesAlready(d.state));
+  const whom = pulseFor(lights, works);
   for (const box of document.querySelectorAll("[data-pulse]")) {
-    box.hidden = still && box.closest(".tab-panel").id === "tab-effects";     // (the switch does nothing there; Color keeps it)
+    // (in Effects a switch that does nothing for these lights is not there; Color keeps it, and says when it starts)
+    box.hidden = lights.length > 0 && !works.length && box.closest(".tab-panel").id === "tab-effects";
     $(".pulse-on", box).checked = on;
     const row = $(".pulse-strength", box), range = $(".pulse-range", box);
     row.hidden = !on;
     if (document.activeElement !== range) range.value = st.pulse || PULSE_DEFAULT;
     rangeText(range);
     $(".pulse-val", box).textContent = st.pulse || PULSE_DEFAULT;
+    const said = $(".pulse-for", box);
+    setText(said, whom);
+    said.hidden = !whom;
     const note = $(".pulse-note", box);
-    note.textContent = moving ? "This look already moves to the music."
-      : native && on ? "Built-in effects can't pulse."
-      : on ? "The light swells on each beat."
-      : "";
+    note.textContent = on && works.length ? "The light swells on each beat." : "";
     note.hidden = !note.textContent;
+    $(".pulse-about", box).hidden = !note.textContent;
     // (the rest under How it works; each tab has its own, so its key names the tab)
     setNoteMore($(".pulse-more", box), "pulse-" + box.closest(".tab-panel").id,
-      moving ? ""
-      : native && on ? "A built-in effect runs on the light itself. Pick a color or an effect from Glowstage to pulse."
-      : on ? "The light eases back after each beat. In silence it keeps its own brightness. Slow lights (like Hue) get a gentler version." : "");
+      note.textContent ? "The light eases back after each beat. In silence it keeps its own brightness. Slow lights (like Hue) get a gentler version." : "");
   }
 }
 
@@ -3910,18 +4092,32 @@ function nowShowing() {
   return { kind: "color" };
 }
 
-/** The "Now" line at the top of the Effects tab (and below it, the one on the Color tab when a look would be replaced). */
-function renderNow(now) {
+/** The "Now" line at the top of the Effects tab (and below it, the one on the Color tab when a look would be replaced).
+    `live` is a short line under the name for a look that tells what it is doing (the light show). */
+function renderNow(now, live = "") {
   const line = $("#fx-now");
   line.hidden = now.kind === "none";
-  const sig = `${now.kind}|${now.name || ""}|${now.icon || ""}`;
+  const sig = `${now.kind}|${now.name || ""}|${now.icon || ""}|${live ? "live" : ""}`;
   if (line.dataset.sig !== sig) {
     line.dataset.sig = sig;
     fill(line, ...(now.kind === "look"
-      ? [icon(now.icon), "Now: ", h("span", { class: "fx-now-name", text: now.name })]
+      ? [icon(now.icon), h("span", { class: "fx-now-text" },
+          h("span", {}, "Now: ", h("span", { class: "fx-now-name", text: now.name })),
+          live ? h("span", { class: "fx-now-live" }) : null)]
       : now.kind === "mixed" ? ["Now: different looks"]
       : now.kind === "color" ? ["Now: a color. Pick a look below."] : []));
   }
+  if (live && now.kind === "look") setText(line.querySelector(".fx-now-live"), live);     // (only the words change while it runs)
+}
+/** Puts the full words of what a look is doing at the top of its "How it works" ("" takes them out). Only the words are
+    written again, so an open fold stays open and keeps the focus. */
+function setHeard(host, text) {
+  const body = host.querySelector(".fold-body");
+  if (!body) return;
+  let line = body.querySelector(".fx-heard");
+  if (!text) { if (line) line.remove(); return; }
+  if (!line) { line = h("p", { class: "hint fx-heard" }); body.prepend(line); }
+  setText(line, text);
 }
 function renderColorNow() {
   const now = nowShowing(), warn = $("#color-now"), words = now.kind === "look" ? `Now: ${now.name}. Picking a color replaces it.`
@@ -3934,7 +4130,6 @@ function renderEffects() {
   buildEffects();
   renderPulse();
   const now = nowShowing();
-  renderNow(now);
   const st = currentFxState();
   for (const card of document.querySelectorAll("#fx-grid .fx-card")) {
     card.setAttribute("aria-pressed", String(st.mode === "effect" && st.effect === card.dataset.fx));
@@ -3955,10 +4150,14 @@ function renderEffects() {
   $("#fx-flow-on").checked = !!(S.data.settings || {}).flow;
   const audio = S.data.audio || {};
   const [say, more] = fxNote(fx, audio, mineOn);
-  const quiet = !fx && now.kind === "color";      // (the Now line already says to pick a look)
+  // (the light show: one short line under its name, the genres, mood, chords and colors under How it works)
+  const isShow = !!fx && fx.id === "music_show";
+  renderNow(now, isShow && now.kind === "look" ? showLive(S.data.show) : "");
+  const quiet = isShow || (!fx && now.kind === "color");      // (a color: the Now line already says to pick a look)
   $("#fx-note").textContent = quiet ? "" : say;
   $("#fx-note").hidden = quiet || !say;
   setNoteMore($("#fx-note-more"), "fx:" + (fx ? fx.id : "none") + (mineOn ? ":mine" : ""), more);
+  setHeard($("#fx-note-more"), isShow ? say : "");
   renderScreenPick(fx);
   renderWeatherPick(fx);
   renderAppColorPick(fx);
@@ -4359,7 +4558,15 @@ function sunNote(sun) {
 const SHOW_SECTIONS = { groove: "groove", break: "break", build: "build-up", gap: "about to drop", drop: "drop",
   calm: "calm part", silent: "waiting for music" };
 
-/** [what the show hears now, how it works] (the Effects tab note of the light show look) */
+/** The light show on one short line: the style, the part of the song, the tempo. The rest is under How it works. */
+function showLive(show) {
+  if (!show || show.section === "silent") return "Waiting for music";
+  const part = SHOW_SECTIONS[show.section] || show.section || "";
+  const text = [show.style, part, show.bpm ? `${Math.round(show.bpm)} BPM` : ""].filter(Boolean).join(" · ");
+  return text ? text[0].toUpperCase() + text.slice(1) : "Listening to your music";
+}
+
+/** [what the show hears now, how it works] (the light show look's words in the Effects tab) */
 function showNote(show, audio) {
   const ear = `Listening to ${audio.device || "your PC's sound output"}.`;
   const more = "A festival-style show across all your lights, styled by the genre the AI hears. Speed sets how wild it gets.";
@@ -4960,26 +5167,44 @@ const undoable = msg => {
   toast(msg, false, actions);
 };
 
-/** The last big changes, newest first: choose one to put the lights back as they were just before it. */
-async function openHistory() {
+/* ===== The three windows that belong together: what's switched on, what changed, and the way back ===== */
+
+/** The tabs at the top of the three. Choosing one swaps what the window holds (it stays open). */
+function whyBody(current, content) {
+  const tabs = [["automatic", "Switched on", openAutomatic], ["changes", "What changed", openChanges], ["history", "Undo history", openHistory]];
+  return h("div", {},
+    h("div", { class: "tabs why-tabs", role: "tablist", "aria-label": "Switched on, what changed and undo" }, ...tabs.map(([id, label, open]) =>
+      h("button", { type: "button", role: "tab", id: `why-tab-${id}`, "aria-selected": id === current ? "true" : "false", "aria-controls": "why-panel",
+        tabindex: id === current ? "0" : "-1", text: label, onclick: () => { if (id !== current) open({ tab: true }); } }))),
+    h("div", { id: "why-panel", role: "tabpanel", "aria-labelledby": `why-tab-${current}` }, content));
+}
+
+/** After a tab was chosen the focus stays on it (the window itself puts it on its button). */
+const whyFocus = (current, o) => { if (o && o.tab === true) setTimeout(() => { const tab = $(`#why-tab-${current}`); if (tab) tab.focus(); }, 40); };
+/** A tab was chosen, but the window was closed before the answer came: it stays closed. (The argument is also the click itself, from Home.) */
+const whyClosed = o => !!o && o.tab === true && $("#modal").hidden;
+
+/** The last big changes, newest first: each with a way to put the lights back as they were just before it. */
+async function openHistory(o) {
   await refresh(true);
+  if (whyClosed(o)) return;
   const hist = undoHistory();
-  // (the list item is a wrapper: a role on the button itself would take away that it is a button)
-  const row = (step, label, run) => h("div", { role: "listitem" }, h("button", { class: "history-row", type: "button",
-    onclick: () => { closeModal(); run(); } },
+  const row = (step, label, run) => h("div", { class: "history-row", role: "listitem" },
+    h("span", { class: "history-time", text: stepTime(step.at) }),
     h("span", { class: "history-what", text: step.what }),
-    h("span", { class: "history-time", text: `${stepTime(step.at)} · ${label}` })));
-  const body = !hist.steps.length && !hist.redo.length
+    h("button", { class: "btn btn-sm btn-quiet history-act", type: "button", text: label, "aria-label": `${label}: ${step.what}`,
+      onclick: () => { closeModal(); run(); } }));
+  const content = !hist.steps.length && !hist.redo.length
     ? h("p", { class: "hint", text: "Nothing to go back to yet." })
     : h("div", {},
       hist.redo.length ? h("div", {},
-        h("h3", { class: "keys-head", text: "Undone" }),
-        h("div", { class: "history-list", role: "list" }, row(hist.redo[0], "Redo it", redoNow)),
+        h("h3", { class: "why-head", text: "Undone" }),
+        h("div", { class: "history-list", role: "list", "aria-label": "Undone" }, row(hist.redo[0], "Redo it", redoNow)),
         hist.redo.length > 1 ? h("p", { class: "hint", text: `${hist.redo.length - 1} more after it: redo again for the next one.` }) : null) : null,
-      h("h3", { class: "keys-head", text: "Changes you made" }),
-      hist.steps.length ? h("p", { class: "hint", text: "Newest first. Choose one to go back to just before it." }) : null,
-      h("div", { class: "history-list", role: "list" }, ...hist.steps.map(st => row(st, "Go back to before it", () => undoTo(st)))));
-  openModal({ title: "Undo history", body, ok: "Close", cancel: false, onOk: () => true });
+      hist.redo.length && hist.steps.length ? h("h3", { class: "why-head", text: "Changes you made" }) : null,
+      h("div", { class: "history-list", role: "list", "aria-label": "Changes you made" }, ...hist.steps.map(st => row(st, "Go back to before it", () => undoTo(st)))));
+  openModal({ title: "Undo history", body: whyBody("history", content), ok: "Close", cancel: false, onOk: () => true, wide: true, top: true });
+  whyFocus("history", o);
 }
 /* ===== end of Undo ===== */
 
@@ -5002,21 +5227,69 @@ function renderLastChange() {
   b.title = c ? `${head}: ${changeLine(c)}. Why did my lights change?` : "";
 }
 
-async function openChanges() {
+/** Where the setting is of what made a change, by the words the app logs it with (`by`): the key jumpToAutomatic
+ *  takes, or "" when the words don't say it for certain. */
+function causeSetting(by) {
+  const what = String(by || "").replace(/ is over$/, "");
+  const exact = {
+    "Phone": "phone", "Link or Stream Deck": "phone-links", "Home Assistant": "mqtt", "Hotkey": "hotkeys", "Night limit": "night-limit",
+    "OK to wake": "ok-to-wake", "Wake-up": "schedules", "Someone's home": "presence", "Someone's home ended": "presence", "New year countdown": "newyear",
+    "Break reminders": "break-reminders", "Sound alerts": "sound-alerts", "Clap": "clap", "Program flash": "attention", "Battery": "battery", "Busy": "busy",
+    "Internet watch": "net-watch", "Rain watch": "rain-watch", "Air watch": "air-watch", "Dim when idle": "idle_dim", "Mute": "mic-mute",
+    "Countdown": "home:#countdown", "Sleep timer": "home:#sleep-timer", "Focus timer": "home:#focus-timer", "Breathing exercise": "home:#breathe",
+    "Presets in turn": "presets:#take-turns",
+    "Game: Counter-Strike 2": "game-cs2", "Game: League of Legends": "game-lol", "Game: Dota 2": "game-dota", "Game: Rocket League": "game-rl",
+    "Game: a racing game": "game-racing", "Game: Elite Dangerous": "game-elite", "Game: War Thunder": "game-wt",
+    "Full-screen game": "auto_game", "Full-screen video": "auto_video", "Call": "auto_call", "OBS streaming or recording": "auto_live", "Music": "auto_show",
+  };
+  if (Object.prototype.hasOwnProperty.call(exact, what)) return exact[what];
+  if (/^Schedule( |$)/.test(what)) return "schedules";
+  if (what.startsWith("App: ")) return "app-looks";
+  if (/^OBS scene( |$)/.test(what)) return "obs-scenes";
+  if (what.startsWith("Touch on ")) return "nanoleaf_touch";
+  return "";
+}
+
+/** The day of a change, as a small heading: "Today", "Yesterday" or the date. `now` in milliseconds. */
+function dayWord(at, now) {
+  const day = new Date(at * 1000), today = new Date(now), yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (day.toDateString() === today.toDateString()) return "Today";
+  if (day.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return day.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+}
+
+async function openChanges(o) {
   const list = await call("change_log");
-  if (!list) return;
-  const row = c => h("div", { class: "history-row change-row" + (c.kind ? " change-" + c.kind : ""), role: "listitem" },
-    h("span", { class: "history-what", text: c.what }),
-    h("span", { class: "history-time" },
-      c.kind ? h("span", { class: "change-kind", text: kindWord(c), title: "Not a change you can undo" }) : null,
-      `${stepTime(c.at)} · ${c.by}`));
-  const body = !list.length
+  if (!list || whyClosed(o)) return;
+  const now = (o && o.now) || Date.now();
+  const row = c => {
+    const go = causeSetting(c.by), word = /^(home|presets):/.test(go) ? "Open" : "Settings";
+    return h("div", { class: "history-row change-row" + (c.kind ? " change-" + c.kind : ""), role: "listitem" },
+      h("span", { class: "history-time", text: stepTime(c.at) }),
+      h("span", { class: "history-text" },
+        h("span", { class: "history-what" },
+          c.kind ? h("span", { class: "change-kind", text: kindWord(c), title: "Not a change you can undo" }) : null, c.what),
+        h("span", { class: "history-by", text: c.by })),
+      go ? h("button", { class: "btn btn-sm btn-quiet history-act", type: "button", text: word, "aria-label": `${word}: ${c.by}`,
+        onclick: () => { closeModal(); jumpToAutomatic(go); } }) : null);
+  };
+  const days = [];      // ([the word, its changes]: the list is newest first)
+  for (const c of list) {
+    const day = dayWord(c.at, now);
+    if (!days.length || days[days.length - 1][0] !== day) days.push([day, []]);
+    days[days.length - 1][1].push(c);
+  }
+  const headed = days.length > 1 || (days.length === 1 && days[0][0] !== "Today");
+  const content = !list.length
     ? h("p", { class: "hint", text: "Nothing has changed your lights since Glowstage started." })
     : h("div", {},
-      h("p", { class: "hint", text: "Newest first: what changed, when, and what did it." }),
-      list.some(c => c.kind) ? h("p", { class: "hint", text: "A pulse or a signal shows something for a moment. There is nothing to undo." }) : null,
-      h("div", { class: "history-list", role: "list", "aria-label": "Changes to your lights" }, ...list.map(row)));
-  openModal({ title: "Why did my lights change?", body, ok: "Close", cancel: false, onOk: () => true });
+      h("p", { class: "hint why-intro", text: list.some(c => c.kind) ? "Newest first. A pulse or signal only shows for a moment: nothing to undo." : "Newest first." }),
+      ...days.map(([day, changes]) => h("div", {},
+        headed ? h("h3", { class: "why-head", text: day }) : null,
+        h("div", { class: "history-list", role: "list", "aria-label": headed ? `Changes to your lights, ${day}` : "Changes to your lights" }, ...changes.map(row)))));
+  openModal({ title: "Why did my lights change?", body: whyBody("changes", content), ok: "Close", cancel: false, onOk: () => true, wide: true, top: true });
+  whyFocus("changes", o);
 }
 /* ===== end of Why did my lights change? ===== */
 
@@ -5042,42 +5315,102 @@ function jumpToAutomatic(where) {
   setTimeout(() => { let el = $(on[2]); if (el && el.closest("#timer-buttons")) el = $("#timers"); else if (el && el.closest("#preset-more-buttons")) el = $("#presets-more"); if (el && !el.closest("[hidden]") && !el.hidden) landOn(el); }, 120);
 }
 
-/** The last change, with a button to the whole list (the status line on Home only says "Last change"). */
-function lastChangeLink() {
-  const c = S.data && S.data.lastChange;
-  if (!c) return null;
-  return h("p", { class: "hint" }, `Last ${kindWord(c).toLowerCase() || "change"}: ${changeLine(c)}. `,
-    h("button", { class: "link", type: "button", text: "Why did my lights change?", onclick: () => { closeModal(); openChanges(); } }));
+/** One row of "What's switched on": the name (to its setting), a line, and on the right its switch or Stop. `entry` is
+ *  {it, off, at}: the item, whether it was switched off or stopped here, and where it stands in the list. The row's
+ *  `show()` puts the entry on the page again, without building it anew (the focus stays where it is). */
+function automaticRow(entry, n, act) {
+  const it = () => entry.it, detailId = `why-detail-${n}`;
+  const settings = () => { closeModal(); jumpToAutomatic(it().go); };
+  const switches = !!it().off, stops = !!it().stop;
+  const name = switches || stops
+    ? h("button", { class: "automatic-name", type: "button", "aria-label": `${it().title}: open its setting`, title: "Open its setting", onclick: settings },
+      h("span", { class: "history-what", text: it().title }), h("span", { class: "automatic-arrow", "aria-hidden": "true", text: "\u203a" }))
+    : h("span", { class: "history-what", text: it().title });
+  const detail = h("span", { class: "automatic-detail", id: detailId });
+  // (the next schedule that really runs can be skipped from here: just that one time, Setup → Schedule has the Undo)
+  const skip = it().id === "schedules" ? h("button", { class: "btn btn-sm btn-quiet", type: "button", text: "Skip the next one", "aria-label": "Skip the next one",
+    onclick: () => act.skip(it()) }) : null;
+  const stop = stops ? h("button", { class: "btn btn-sm", type: "button", text: it().stop, "aria-label": `${it().stop}: ${it().title}`,
+    onclick: () => act.stop(entry, name) }) : null;
+  const box = switches ? h("input", { type: "checkbox", class: "switch", checked: true, "aria-label": it().title, "aria-describedby": detailId,
+    onchange: () => act.toggle(entry, box) }) : null;
+  const change = switches || stops ? null : h("button", { class: "btn btn-sm", type: "button", text: "Settings", "aria-label": `Settings: ${it().title}`, onclick: settings });
+  const node = h("div", { class: "automatic-row", role: "listitem" },
+    h("div", { class: "automatic-text" }, name, detail),
+    h("div", { class: "automatic-buttons" }, skip, stop, box, change));
+  const show = () => {
+    detail.textContent = entry.off ? (it().stop ? (it().id === "paused" ? "Resumed" : "Stopped") : "Off") : it().detail;
+    node.className = "automatic-row" + (entry.off ? " is-off" : "");
+    if (box) box.checked = !entry.off;
+    if (stop) stop.hidden = entry.off;
+    if (skip) {
+      skip.hidden = entry.off || !it().skip;
+      if (it().skip) skip.setAttribute("aria-label", `Skip the next one: ${it().skip.label}`);
+    }
+  };
+  show();
+  return { node, show, entry };
 }
 
-async function openAutomatic() {
+async function openAutomatic(o) {
   const list = await call("automatic_overview");
-  if (!list) return;
-  const row = it => h("div", { class: "automatic-row", role: "listitem" },
-    h("div", { class: "automatic-text" },
-      h("span", { class: "history-what", text: it.title }),
-      h("span", { class: "automatic-detail", text: it.detail })),
-    h("div", { class: "automatic-buttons" },
-      // (the next schedule that really runs can be skipped from here: just that one time, Setup → Schedule has the Undo)
-      it.skip ? h("button", { class: "btn btn-sm", type: "button", text: "Skip the next one", "aria-label": `Skip the next one: ${it.skip.label}`,
-        onclick: async () => {
-          const r = await callRaw("skip_next_schedule", it.skip.index, it.skip.entry);
-          if (!r || r.ok === false) { toast((r && r.error) || "Couldn't skip it", true); return; }
-          closeModal();
-          toast(`Skipped: ${it.skip.label}.`);
-          S.settingsSig = "";
-          refresh(true);
-          openAutomatic();
-        } }) : null,
-      h("button", { class: "btn btn-sm", type: "button", text: "Change", "aria-label": `Change: ${it.title}`,
-        onclick: () => { closeModal(); jumpToAutomatic(it.go); } })));
-  const body = !list.length
+  if (!list || whyClosed(o)) return;
+  // (what you switched off here stays in its place as long as the app is open, so it can be put straight back;
+  // something you stopped can't be started from here, so its row goes when the window closes)
+  const keep = S.switchedOff || (S.switchedOff = new Map());
+  if (!o || o.tab !== true) for (const [id, was] of [...keep]) if (was.it.stop) keep.delete(id);
+  const entries = list.map((it, at) => ({ it, at, off: false }));
+  for (const [id, was] of [...keep].sort((a, b) => a[1].at - b[1].at)) {
+    if (entries.some(e => e.it.id === id)) keep.delete(id);      // (on again, from somewhere else)
+    else entries.splice(Math.min(was.at, entries.length), 0, was);
+  }
+  entries.forEach((e, at) => { e.at = at; });
+  let rows = [], busy = false;
+  /** The list as the app has it now: every row says whether its own thing is still on (one switch can take another along). */
+  const sync = (now, chosen) => {
+    for (const row of rows) {
+      const e = row.entry, fresh = now.find(x => x.id === e.it.id);
+      if (fresh) e.it = fresh;
+      if (e === chosen.entry) e.off = !chosen.on;
+      else if (e.it.off || e.it.stop) e.off = !fresh;
+      if (e.off) keep.set(e.it.id, e); else keep.delete(e.it.id);
+      row.show();
+    }
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const send = async (entry, on) => {
+    busy = true;
+    const r = await callRaw("automatic_switch", entry.it.id, on);
+    busy = false;
+    if (!r || r.ok === false) { toast((r && r.error) || "Couldn't switch it", true); return false; }
+    sync(r.result || [], { entry, on });
+    return true;
+  };
+  const act = {
+    toggle: async (entry, box) => {
+      const on = box.checked;
+      if (busy || !await send(entry, on)) box.checked = !entry.off;
+    },
+    stop: async (entry, name) => {
+      if (!busy && await send(entry, false)) name.focus();      // (its button is gone)
+    },
+    skip: async it => {
+      const r = await callRaw("skip_next_schedule", it.skip.index, it.skip.entry);
+      if (!r || r.ok === false) { toast((r && r.error) || "Couldn't skip it", true); return; }
+      toast(`Skipped: ${it.skip.label}.`);
+      S.settingsSig = "";
+      refresh(true);
+      openAutomatic({ tab: true });
+    },
+  };
+  rows = entries.map((entry, n) => automaticRow(entry, n, act));
+  const content = !rows.length
     ? h("p", { class: "hint", text: "Nothing automatic is on. Your lights change only when you change them." })
     : h("div", {},
-      h("p", { class: "hint", text: "Everything automatic that is on, each with a link to its setting." }),
-      lastChangeLink(),
-      h("div", { class: "automatic-list", role: "list", "aria-label": "Everything automatic that is on" }, ...list.map(row)));
-  openModal({ title: "What's switched on", body, ok: "Close", cancel: false, onOk: () => true, wide: true });
+      h("div", { class: "automatic-list", role: "list", "aria-label": "Everything automatic that is on" }, ...rows.map(r => r.node)));
+  openModal({ title: "What's switched on", body: whyBody("automatic", content), ok: "Close", cancel: false, onOk: () => true, wide: true, top: true });
+  whyFocus("automatic", o);
 }
 /* ===== end of What's switched on ===== */
 

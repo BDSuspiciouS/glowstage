@@ -15,7 +15,7 @@ const cut = (a, b) => {
 const fn = start => cut(start, "\n}\n") + "\n}\n";
 const CODE = fn("function h(tag") + cut("const fill =", "\n") + "\n" + fn("function presetNameMatches(")
   + cut("/* The looks that follow something else", "function currentFxState") + fn("function switchTab(") + fn("function openSheet()")
-  + fn("function movesAlready(") + fn("function renderPulse()");
+  + cut("function movesAlready(", "function renderColor()");
 
 const doc = { activeElement: null };
 class Node {
@@ -47,7 +47,7 @@ const has = (n, c) => n.classList.contains(c);
 const pulses = ["tab-color", "tab-effects"].map(id => {
   const box = new Node("div");
   box.parts = {};
-  for (const p of [".pulse-on", ".pulse-strength", ".pulse-range", ".pulse-val", ".pulse-note", ".pulse-more"]) box.parts[p] = new Node("p");
+  for (const p of [".pulse-on", ".pulse-strength", ".pulse-range", ".pulse-val", ".pulse-for", ".pulse-note", ".pulse-about", ".pulse-more"]) box.parts[p] = new Node("p");
   box.closest = () => ({ id });
   return box;
 });
@@ -64,7 +64,7 @@ const ctx = {
   },
   $, icon: () => new Node("svg"), smoothScroll: () => "auto", PAINT_ID: "my_keyboard", FOLLOW_ID: "follow", PULSE_DEFAULT: 40,
   paintKeyboards: () => [], send: () => calls.push("paint"), startFollow: () => calls.push("follow"), sendTargets: p => calls.push(p.effect),
-  syncTabs() {}, render() {}, noLights() {}, visible: () => [{}], rangeText() {}, setNoteMore() {},
+  syncTabs() {}, render() {}, noLights() {}, visible: () => [{}], rangeText() {}, setNoteMore() {}, isLocked: () => false, setText: (n, t) => { n.textContent = t; },
   byId: id => ctx.S.data.devices.find(d => d.id === id),
   currentFxState: () => (ctx.S.data.devices[0] || { state: { mode: "color" } }).state,
 };

@@ -128,7 +128,7 @@ if (input.case === "words") {
 } else if (input.case === "wizard") {
   const ctx = { JSON };
   vm.createContext(ctx);
-  vm.runInContext(cut(setup, "const WIZ_TRY = [", "];") + "\n" + cut(setup, "function wizardTry(", "}") + "\nthis.f = wizardTry;", ctx);
+  vm.runInContext(cut(setup, "const WIZ_MORE = [", "];") + "\n" + cut(setup, "function wizardMore(", "}") + "\nthis.f = wizardMore;", ctx);
   done({ without: ctx.f(false).map(x => x[0]), withLights: ctx.f(true).map(x => x[0]) });
 } else if (input.case === "setupSections") {
   const toasts = [];

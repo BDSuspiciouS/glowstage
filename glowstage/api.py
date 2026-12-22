@@ -746,6 +746,14 @@ class Api:
         return overview.automatic_overview(self._m)
 
     @_safe
+    def automatic_switch(self, id_, on):
+        """A switch or Stop in "What's switched on": off (or back on) what that item stands for. The answer is the list as it is now."""
+        if not isinstance(id_, str) or len(id_) > 60:
+            raise ValueError(NOT_UNDERSTOOD)
+        self._m.automatic_switch(id_, _flag(on), self)
+        return overview.automatic_overview(self._m)
+
+    @_safe
     def upcoming(self):
         """Home's "Coming up" card: what the lights will still do in the next 24 hours, soonest first (upcoming.py)."""
         return upcoming.upcoming(self._m)

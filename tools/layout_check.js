@@ -67,7 +67,30 @@
   const inTag = (el, tags) => { for (let n = el; n; n = n.parentElement) if (tags.includes(n.tagName.toUpperCase())) return true; return false; };
   const hasInside = (el, tags) => [...el.children].some(c => tags.includes(c.tagName.toUpperCase()) || hasInside(c, tags));
 
-  const out = { width: window.innerWidth, height: window.innerHeight, sideways: [], tallControls: [], tallText: [], overflow: [], squeezed: [], controls: [] };
+  // the part of a box that shows: what a clipping parent cuts off is gone (`cut`: its top or bottom edge is not in view)
+  const inView = (el, box) => {
+    const v = { x: box.x, y: box.y, r: box.r, b: box.b, cut: false };
+    for (let c = el.parentElement; c && c !== document.body; c = c.parentElement) {
+      const o = cs(c);
+      if ((o.overflowX && o.overflowX !== "visible") || (o.overflowY && o.overflowY !== "visible")) {
+        const k = rectOf(c);
+        if (v.y < k.y - 1 || v.b > k.b + 1) v.cut = true;
+        v.x = Math.max(v.x, k.x); v.y = Math.max(v.y, k.y); v.r = Math.min(v.r, k.r); v.b = Math.min(v.b, k.b);
+      }
+    }
+    return v;
+  };
+  const seen = color => !!color && color !== "transparent" && !/^rgba\(.*, ?0\)$|\/ ?0%?\)$/.test(color);      // (a color that is there at all)
+  const line = (s, side) => num(s["border" + side + "Width"]) > 0 && s["border" + side + "Style"] !== "none" && seen(s["border" + side + "Color"]);
+  // what a text can stick to: something with an edge or a background of its own, a dividing line, or a heading
+  const blockKind = (el, tag, s, r, own) => {
+    if ((["Top", "Right", "Bottom", "Left"].every(k => line(s, k)) || seen(s.backgroundColor)) && r.h > 14) return "box";
+    if (line(s, "Top")) return "line";
+    return /^H[1-4]$/.test(tag) && own ? "heading" : "";
+  };
+
+  const out = { width: window.innerWidth, height: window.innerHeight, sideways: [], tallControls: [], tallText: [], overflow: [], squeezed: [], controls: [], close: [] };
+  const texts = [], blocks = [];
   const push = (list, row) => { if (list.length < MAX_PER_KIND) list.push(row); };
 
   let roots = [...document.querySelectorAll(".main, #sheet, #modal, [role=dialog]")].filter(shown);
@@ -157,23 +180,29 @@
         }
       }
 
-      // 5. the boxes of the controls somebody can click, to find two lying on each other
+      // 5. the texts, and what they can stick to (compared when all of them are known)
+      if (!opts.narrow && s.position !== "absolute" && s.position !== "fixed") {
+        const kind = blockKind(el, tag, s, r, own), v = kind || own ? inView(el, r) : null;
+        if (kind && !v.cut) blocks.push({ el, kind, ...v });
+        if (own && kind !== "box" && !NO_TEXT.has(tag) && !inTag(el, ["BUTTON", "SELECT", "TEXTAREA"]) && !v.cut) texts.push({ el, own, ...v, b: v.b - num(s.paddingBottom) });
+      }
+
+      // 6. the boxes of the controls somebody can click, to find two lying on each other
       const t2 = (el.getAttribute("type") || "").toLowerCase();
       const interactive = tag === "BUTTON" || tag === "SELECT" || tag === "TEXTAREA" || (tag === "INPUT" && (FIELD_TYPES.has(t2) || BUTTON_INPUTS.has(t2)));
       // (only the part that shows: a card scrolled up out of its list still has a box under the panel's header, but
       // the list cuts it off, so it lies over nothing; each clipping parent up the tree trims the box)
-      let v = { x: r.x, y: r.y, r: r.r, b: r.b };
-      for (let c = el.parentElement; c && c !== document.body; c = c.parentElement) {
-        const o = cs(c);
-        if ((o.overflowX && o.overflowX !== "visible") || (o.overflowY && o.overflowY !== "visible")) {
-          const k = rectOf(c);
-          v = { x: Math.max(v.x, k.x), y: Math.max(v.y, k.y), r: Math.min(v.r, k.r), b: Math.min(v.b, k.b) };
-        }
-      }
+      const v = interactive ? inView(el, r) : null;
       if (interactive && s.pointerEvents !== "none" && v.r - v.x > 1 && v.b - v.y > 1 && out.controls.length < 700) {
         out.controls.push({ path: path(el, root), heading: heading(el), x: v.x, y: v.y, r: v.r, b: v.b, free: movesFree(el, null) || s.position === "sticky", id: out.controls.length });
       }
     }
+  }
+  // a text and the block right under it, side by side for at least 8 px: how far apart they are (a little over each other counts too)
+  for (const t of texts) for (const b of blocks) {
+    const gap = b.y - t.b;
+    if (gap > 12 || gap < -3 || Math.min(t.r, b.r) - Math.max(t.x, b.x) < 8 || t.el === b.el || t.el.contains(b.el) || b.el.contains(t.el)) continue;
+    push(out.close, { path: path(t.el, document.body), heading: heading(t.el), text: t.own.slice(0, 40), gap: Math.round(gap * 10) / 10, kind: b.kind, next: path(b.el, document.body) });
   }
   return out;
 })(__OPTS__)

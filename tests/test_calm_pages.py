@@ -66,7 +66,7 @@ class EffectsTab(unittest.TestCase):
         self.assertIn('return ["Follows the sun through the day.", how];', sun)
 
     def test_the_pulse_notes_are_short_and_the_rest_is_folded(self):
-        for line in ("This look already moves to the music.", "Built-in effects can't pulse.", "The light swells on each beat."):
+        for line in ("Starts when you pick a color", "This light can't pulse", "These lights can't pulse", "The light swells on each beat."):
             self.assertIn(f'"{line}"', APP)
             self.assertLessEqual(words(line), 8)
         self.assertEqual(HTML.count('class="pulse-more note-more"'), 2)         # (one under each tab's switch)

@@ -487,7 +487,7 @@ class Overview(Base):
         self.assertEqual((again["index"], again["label"]), (1, "All off at 23:00"))
 
     def test_the_offer_keeps_to_the_item_that_has_one(self):
-        self.assertEqual(sorted(self.schedules()), ["detail", "go", "id", "skip", "title"])
+        self.assertEqual(sorted(self.schedules()), ["detail", "go", "id", "off", "skip", "title"])
 
     def test_an_entry_for_one_date_gets_no_skip_button(self):
         self.put(self.entry("19:30", "preset:Cozy", date="2026-12-05"))
@@ -537,7 +537,7 @@ class TheWindow(unittest.TestCase):
             self.assertIn(text, self.setup)
 
     def test_what_is_switched_on_has_the_button_for_the_next_one(self):
-        self.assertIn("it.skip ?", self.app)
+        self.assertIn("skip.hidden = entry.off || !it().skip;", self.app)
         self.assertIn('"skip_next_schedule", it.skip.index, it.skip.entry', self.app)
         self.assertIn("Skip the next one", self.app)
         self.assertIn("automatic-buttons", self.css)

@@ -59,6 +59,7 @@ STYLE_COMPONENTS = {
     "Timers state dot": ".timers-state::before",
     "progress bar": ".progress > span",
     "tour steps": ".wizard-steps li",
+    "tour places": ".wizard .seg button[aria-pressed=\"true\"]",
     "quick search": ".qs-row[aria-selected=\"true\"]",
     "quick search input": ".qs-input:focus-visible",
     "messages": ".toast",

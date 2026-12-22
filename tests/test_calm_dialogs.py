@@ -60,34 +60,30 @@ class CalmDialogs(unittest.TestCase):
         self.assertGreaterEqual(self.check(APP, APP_DIALOGS), 8)
 
     def test_the_tour_keeps_its_long_explanations_in_folds(self):
-        tour = body_of(SETUP, "renderWizard")
+        tour = body_of(SETUP, "wizardLights") + body_of(SETUP, "wizardPlaces")
         self.assertIn('moreInfo("wizard-brands"', tour)         # (the brands it works with)
         self.assertIn('moreInfo("wizard-stage"', tour)          # (how the stage is read)
         self.assertNotIn("Nothing found yet? Press Next, you can come back", tour)
 
     def test_the_tour_steps_stay_under_a_word_budget(self):
-        tour = body_of(SETUP, "renderWizard")
-        folded = re.findall(r'moreInfo\("[^"]+",(.*?)\)\);|moreInfo\("[^"]+",(.*?)\),\n', tour, re.S)
-        for step in re.split(r"\n  \} else (?:if \(step === \d\) )?\{|\n  \} else if \(step === \d\) \{", tour):
-            lines = hint_lines(step)
-            self.assertLessEqual(sum(words(t) for t in lines), 60, step[:80])
-        self.assertTrue(folded)
+        for step in ("wizardLights", "wizardPlaces", "wizardLook"):
+            lines = hint_lines(body_of(SETUP, step))
+            self.assertTrue(lines, step)
+            self.assertLessEqual(sum(words(t) for t in lines), 60, step)
 
     def test_the_timer_dialogs_open_with_one_short_line(self):
         # (their line is a choice between "running now" and the plain one: `text: running ? ... : "..."`)
-        for name in ("openSleepTimer", "openCycle", "openFocus", "openBreathe"):
-            code = body_of(APP, name)
-            m = re.search(r'class: "hint", text: running(.*?)\}\),', code, re.S)
-            self.assertTrue(m, name)
-            for lit in re.findall(r'"((?:[^"\\]|\\.)*)"|`([^`]*)`', m.group(1)):
-                self.assertLessEqual(words("".join(lit)), HINT_WORDS, name)
+        m = re.search(r'class: "hint", text: running(.*?)\}\),', body_of(APP, "openCycle"), re.S)
+        self.assertTrue(m)
+        for lit in re.findall(r'"((?:[^"\\]|\\.)*)"|`([^`]*)`', m.group(1)):
+            self.assertLessEqual(words("".join(lit)), HINT_WORDS)
+        # (the four timer windows say what runs in a line of its own: under it one short hint)
+        for name in ("openSleepTimer", "openCountdown", "openFocus", "openBreathe"):
+            lines = hint_lines(body_of(APP, name))
+            self.assertTrue(lines, name)
+            for line in lines:
+                self.assertLessEqual(words(line), HINT_WORDS, name)
 
-    def test_the_things_to_try_are_one_short_line_each(self):
-        for const in ("WIZ_TRY", "WIZ_KNOW"):
-            block = SETUP[SETUP.index("const %s = [" % const):]
-            block = block[:block.index("\n];")]
-            for where, title, why in re.findall(r'\["([^"]+)", "([^"]+)", "([^"]+)"\]', block):
-                self.assertLessEqual(words(why), 7, why)
 
     def test_hotkeys_keeps_the_key_rules_in_a_fold(self):
         code = body_of(SETUP, "openHotkeys")
@@ -118,9 +114,13 @@ class CalmDialogs(unittest.TestCase):
     def test_every_dialog_still_has_its_own_ok_button_text(self):
         # (a smoke check that the words were cut, not the buttons)
         for src, names in ((SETUP, ["confirmDeleteGroup", "openGroupDialog", "openPairDialog", "openDmxEditor"]),
-                           (APP, ["openSavePreset", "openCountdown", "openFocus", "openBreathe"])):
+                           (APP, ["openSavePreset"])):
             for name in names:
                 self.assertRegex(body_of(src, name), r'ok: ', name)
+        # (the four timer windows share one: "Close")
+        self.assertIn('ok: "Close"', body_of(APP, "openTimerWindow"))
+        for name in ("openSleepTimer", "openCountdown", "openFocus", "openBreathe"):
+            self.assertIn("openTimerWindow(", body_of(APP, name), name)
 
 
 if __name__ == "__main__":

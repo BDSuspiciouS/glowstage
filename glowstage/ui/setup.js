@@ -89,6 +89,12 @@ function placeTape(d) {
   return h("span", { class: "tape", text: d.group === "pc" ? "In your PC" : "In front of you" });
 }
 
+/** Flashes one light for a few seconds, so you can see which one it is (Setup → Lights and the welcome tour). */
+async function findLight(d) {
+  const r = await callRaw("identify", d.id);
+  if (r && r.ok !== false) toast(`${d.name} is flashing`); else toast((r && r.error) || "Couldn't make it flash", true);
+}
+
 /* ============================== the drawer ============================== */
 
 S.addForm = { kind: "wled", values: {} };
@@ -561,7 +567,7 @@ function lightsSection() {
         class: "btn", type: "button", text: "Find", disabled: !d.online,
         title: "Flash this light for a few seconds so you can see which one it is",
         "aria-label": `Find ${d.name}: flash it for a few seconds`,
-        onclick: async () => { const r = await callRaw("identify", d.id); if (r && r.ok !== false) toast(`${d.name} is flashing`); else toast((r && r.error) || "Couldn't make it flash", true); },
+        onclick: () => findLight(d),
       }),
       moreButton(d.name, () => lightActions(d)));
     return h("div", { class: "dev-row" },
@@ -739,12 +745,18 @@ function openBalanceDialog(d) {
   const warmthVal = h("span", { class: "num muted balance-val" });
   const top = h("input", { type: "range", min: "20", max: "100", step: "1", value: String(cur.max), "aria-label": `Brightness at 100% of ${d.name}` });
   const topVal = h("span", { class: "num muted balance-val" });
-  const orderVal = h("span", { class: "num muted balance-val" });
+  const orderVal = h("span", { class: "muted" });
+  const foldOrder = h("span", { class: "muted" });
   const sync = () => {
     warmthVal.textContent = warmthText(cur.warmth);
     warmth.setAttribute("aria-valuetext", warmthText(cur.warmth));
     topVal.textContent = `${cur.max}%`;
-    orderVal.textContent = cur.order === "RGB" ? "As it comes" : `${cur.order} order`;
+    top.setAttribute("aria-valuetext", `${cur.max} percent`);
+    orderVal.textContent = cur.order === "RGB" ? "Color order: as it comes" : `Color order: ${cur.order}`;
+    foldOrder.textContent = cur.order === "RGB" ? "" : `Now ${cur.order} order`;
+    // (a Reset with nothing to reset keeps its room, so its row doesn't jump)
+    resetWarmth.className = cur.warmth === 0 ? "link-btn balance-reset is-idle" : "link-btn balance-reset";
+    resetTop.className = cur.max === 100 ? "link-btn balance-reset is-idle" : "link-btn balance-reset";
     resetOrder.hidden = cur.order === "RGB";
   };
   let saveFailed = false;
@@ -758,10 +770,11 @@ function openBalanceDialog(d) {
   const saveSoon = throttle(save, 90);          // (a few times a second while dragging, the last value always)
   warmth.addEventListener("input", () => { cur.warmth = Number(warmth.value); sync(); saveSoon(); });
   top.addEventListener("input", () => { cur.max = Number(top.value); sync(); saveSoon(); });
-  const resetWarmth = h("button", { class: "link-btn", type: "button", text: "Reset",
-    onclick: () => { warmth.value = "0"; cur.warmth = 0; sync(); save(); } });
-  const resetTop = h("button", { class: "link-btn", type: "button", text: "Reset",
-    onclick: () => { top.value = "100"; cur.max = 100; sync(); save(); } });
+  // (the button is out of sight after its click: the focus goes to its slider)
+  const resetWarmth = h("button", { type: "button", text: "Reset", "aria-label": "Reset white balance",
+    onclick: () => { warmth.value = "0"; cur.warmth = 0; sync(); save(); warmth.focus(); } });
+  const resetTop = h("button", { type: "button", text: "Reset", "aria-label": "Reset brightness at 100%",
+    onclick: () => { top.value = "100"; cur.max = 100; sync(); save(); top.focus(); } });
   let white = false;
   const showWhite = h("input", { type: "checkbox", class: "switch", id: "balance-white", "aria-label": "Show white on this light", disabled: !d.online,
     onchange: async e => {
@@ -782,7 +795,7 @@ function openBalanceDialog(d) {
   };
   const seenRed = orderChoice("What this light shows when Glowstage shows red");
   const seenGreen = orderChoice("What this light shows when Glowstage shows green");
-  const orderNote = h("p", { class: "control-hint", role: "status" });
+  const orderNote = h("p", { class: "control-hint balance-note", role: "status" });
   const setOrder = async order => {
     const r = await callRaw("set_color_order", d.id, order);
     if (!r || r.ok === false) { toast((r && r.error) || "That didn't work", true); return false; }
@@ -796,7 +809,7 @@ function openBalanceDialog(d) {
     if (next === cur.order) { orderNote.textContent = "Those colors already match."; seenRed.value = ""; seenGreen.value = ""; return; }
     if (await setOrder(next)) orderNote.textContent = `Color order set to ${next}. Run Test colors again: red should look red.`;
   }
-  const resetOrder = h("button", { class: "link-btn", type: "button", text: "Reset",
+  const resetOrder = h("button", { class: "link-btn", type: "button", text: "Reset", "aria-label": "Reset color order",
     onclick: async () => { if (await setOrder("RGB")) orderNote.textContent = ""; } });
   const nowText = h("span", { class: "balance-now", "aria-live": "polite" });
   let testing = false, poll = null;
@@ -826,25 +839,25 @@ function openBalanceDialog(d) {
   openModal({
     title: `Balance ${d.name}`,
     body: h("div", { class: "balance-dialog" },
-      h("p", { class: "hint", text: "Make this light match the others: use Show white, then nudge the sliders." }),
-      h("div", { class: "control-head" }, h("span", { class: "control-title", text: "White balance" }), warmthVal),
-      h("div", { class: "balance-row" }, h("span", { class: "muted", text: "Cooler" }), warmth, h("span", { class: "muted", text: "Warmer" })),
-      h("div", { class: "control-hint" }, resetWarmth),
-      h("div", { class: "control-head" }, h("span", { class: "control-title", text: "Brightness at 100%" }), topVal),
-      h("div", { class: "balance-row" }, top),
-      h("div", { class: "control-hint" }, h("span", { text: "Lower it if this light is brighter than the others at full. " }), resetTop),
+      h("h3", { class: "balance-part", text: "Match your other lights" }),
       h("label", { class: "check-row", for: "balance-white" },
-        h("span", { class: "check-text" }, h("span", { class: "check-name", text: "Show white" }),
-          h("span", { class: "muted", text: d.online ? "A plain white on this light while this window is open." : "This light isn't answering." })),
+        h("span", { class: "check-text" }, h("span", { class: "check-name", text: "Show white on this light" }),
+          h("span", { class: "muted", text: d.online ? "A plain white to compare, while this window is open." : "This light isn't answering." })),
         showWhite),
-      h("div", { class: "control-head" }, h("span", { class: "control-title", text: "Color order" }), orderVal),
-      h("div", { class: "control-hint" }, h("span", { text: "Red shows as green? The colors are wired in another order. " }), resetOrder),
-      h("div", { class: "balance-row" }, testBtn, nowText),
-      h("p", { class: "balance-ask", text: "Colors look mixed up?" }),
-      h("label", { class: "balance-row" }, h("span", { text: "When Glowstage shows red, this light shows" }), seenRed),
-      h("label", { class: "balance-row" }, h("span", { text: "When it shows green, it shows" }), seenGreen),
-      orderNote,
-      h("div", { class: "control-hint", text: "Built-in effects keep their own colors." })),
+      h("div", { class: "balance-slide" }, h("span", { text: "White balance" }), warmth, warmthVal, resetWarmth,
+        h("span", { class: "balance-ends muted", "aria-hidden": "true" }, h("span", { text: "Cooler" }), h("span", { text: "Warmer" }))),
+      h("div", { class: "balance-slide" }, h("span", { text: "Brightness at 100%" }), top, topVal, resetTop),
+      h("details", { class: "fold balance-wrong", open: cur.order === "RGB" ? null : "" },
+        h("summary", {}, h("span", { class: "balance-part", text: "Wrong colors?" }), foldOrder),
+        h("div", { class: "fold-body" },
+          h("ol", { class: "balance-steps" },
+            h("li", {}, h("div", { class: "balance-row" }, testBtn, nowText)),
+            h("li", {},
+              h("label", { class: "balance-row" }, h("span", { text: "When Glowstage shows red, this light shows" }), seenRed),
+              h("label", { class: "balance-row" }, h("span", { text: "When it shows green, it shows" }), seenGreen))),
+          orderNote,
+          h("div", { class: "balance-row" }, orderVal, resetOrder),
+          h("p", { class: "control-hint", text: "Built-in effects keep their own colors." })))),
     ok: "Done",
     cancel: false,
     onOk: () => true,
@@ -3843,35 +3856,65 @@ function openDmxEditor(hub) {
 
 /* ============================== the welcome tour ============================== */
 
-const WIZ_STEPS = ["Find lights", "PC lighting", "Place them", "Play music", "Good to know"];
-/** Where most people have fun first: [where (as showNew takes it), title, why]. */
-const WIZ_TRY = [
-  ["setup:games", "Games that play along", "Your room reacts to the game."],
-  ["pulse", "Pulse with the music", "Any look swells on the beat."],
-  ["effect:weather", "The weather outside", "Your lights show the sky."],
+/* Three steps in which you do things: see your lights (Find flashes one, Pair pairs it), say where each one is, and try a
+   look in the real room behind the dialog. A step is built again only when what it lists changes; what only changes state
+   (a dot's color, the chosen place, the preset that is on) is painted in place, so the focus and the scroll stay. */
+const WIZ_STEPS = ["Your lights", "Where they are", "First look"];
+/** "More to discover" on the last step: [where (as showNew takes it), title]. */
+const WIZ_MORE = [
+  ["setup:games", "Games"],
+  ["pulse", "Pulse with the music"],
+  ["setup:automatic", "Automatic looks"],
+  ["setup:schedule", "Schedules"],
+  ["setup:phone", "Phone remote"],
 ];
-/** The last step, "Good to know": [where (as showNew takes it), title, why]. The phone remote lives here, not in the list above. */
-const WIZ_KNOW = [
-  ["setup:automatic", "Lights that tell you things", "Rain, internet down, the doorbell."],
-  ["setup:schedule", "Lights on a schedule", "Wake-up and bedtime fades."],
-  ["setup:phone", "Your phone as a remote", "Scan a code, dim from the couch."],
-  ["presets:picture", "A preset from a picture", "Colors from a photo."],
-  ["setup:mqtt", "Home Assistant", "Lights and presets in its dashboards."],
-];
-/** The things worth knowing: without lights a preset has nothing to color, so that one is left out. */
-function wizardKnow(haveLights) {
-  return haveLights ? WIZ_KNOW : WIZ_KNOW.filter(([where]) => !where.startsWith("presets:"));
+/** Without lights the ones that change lights are left out (they would only say there is nothing to change). */
+function wizardMore(haveLights) {
+  return haveLights ? WIZ_MORE : WIZ_MORE.filter(([where]) => where.startsWith("setup:"));
 }
-/** The things to try: without lights the ones that change lights are left out (they would only say there is nothing to change). */
-function wizardTry(haveLights) {
-  return haveLights ? WIZ_TRY : WIZ_TRY.filter(([where]) => where.startsWith("setup:"));
+/** The six looks to try: calm ones, colorful ones and one that moves to the music, in the order of your list. One you
+ *  renamed or deleted is made up for by the next in the list. */
+const WIZ_PRESETS = ["Rainbow", "Warm white", "Cozy", "Chill", "Cyberpunk", "Party"];
+function wizardPresets(presets) {
+  const picked = presets.filter(p => WIZ_PRESETS.includes(p.name));
+  for (const p of presets) if (picked.length < WIZ_PRESETS.length && !picked.includes(p) && !p.off) picked.push(p);
+  return presets.filter(p => picked.includes(p));
 }
-S.wiz = { open: false, step: 0, sig: "" };
+const WIZ_PLACES = [["left", "Left"], ["middle", "Middle"], ["right", "Right"], ["back", "Back wall"]];
+/** Which of the four places a light's place on the stage is nearest to (a single bulb: by its middle). */
+function wizardPlace(s, type) {
+  if (s.layer === "back") return "back";
+  const w = type === "bulb" ? 0.07 : Math.abs(s.end - s.start);
+  if (w > 0.9) return "middle";              // (it spans the whole front)
+  const at = (type === "bulb" ? (s.start + s.end) / 2 - w / 2 : Math.min(s.start, s.end)) / (1 - w);
+  return at < 0.25 ? "left" : at > 0.75 ? "right" : "middle";
+}
+/** The place to write for one of the four: the light keeps its width and its direction. One that spans the whole front is
+ *  made narrower to go left or right. */
+function wizardSpan(s, type, place, width) {
+  if (place === "back") return [0, 1, "back"];
+  let w = type === "bulb" ? 0.07 : width;
+  if (w > 0.9 && place !== "middle") w = 0.5;
+  const a = place === "left" ? 0 : place === "right" ? 1 - w : (1 - w) / 2;
+  return s.start > s.end ? [a + w, a, "front"] : [a, a + w, "front"];
+}
+/** A click on a place. The place the light had when you first changed it here gives exactly that back. */
+function wizardPut(id, place) {
+  const d = byId(id);
+  if (!d) return;
+  const s = stageOf(d), type = fixtureType(d), now = wizardPlace(s, type);
+  if (place === now) return;                 // (the chosen one: nothing is written)
+  const was = S.wiz.was[id] || (S.wiz.was[id] = { place: now, span: s.custom ? [s.start, s.end, s.layer] : null,
+    width: s.layer === "back" ? 0.34 : Math.abs(s.end - s.start) });      // (0.34: what a light pulled off the wall gets on the stage)
+  setStage(id, place === was.place ? was.span : wizardSpan(s, type, place, was.width));
+}
+S.wiz = { open: false, step: 0, sig: "", paint: [], was: {} };
 
 function openWizard() {
   S.wiz.open = true;
   S.wiz.step = 0;
   S.wiz.sig = "";
+  S.wiz.was = {};
   S.wiz.from = document.activeElement;       // (it gets the focus back when the tour closes)
   $("#wizard").hidden = false;
   call("search");
@@ -3889,92 +3932,187 @@ async function finishWizard() {
   refresh(true);
 }
 
+/** Next and Back: the new step from its top, with the focus on its heading. */
+function wizardGo(step) {
+  S.wiz.step = step;
+  renderWizard(true);
+  $("#wizard-body").scrollTop = 0;
+  const title = $("#wizard-title");
+  if (title) title.focus({ preventScroll: true });
+}
+
+function wizardHeading(text) {
+  // (nothing before it takes the focus: Shift+Tab goes to the last button, not out of the dialog)
+  return h("h2", { id: "wizard-title", tabindex: "-1", "data-key": "title", text,
+    onkeydown: e => { if (e.key === "Tab" && e.shiftKey) { e.preventDefault(); $("#wizard-next").focus(); } } });
+}
+
+/** One line for a light: its dot, its name and what it is, and what you can do with it on the right. */
+function wizardRow(d, ...tools) {
+  const dot = h("span", { role: "img" });
+  S.wiz.paint.push(() => {
+    const now = byId(d.id) || d;
+    const word = now.paired === false ? "Needs pairing" : !now.online ? "Not connected" : now.state.on ? "On" : "Off";
+    const lit = word === "On";
+    dot.className = "dev-dot" + (lit ? " is-on" : word === "Needs pairing" ? " is-warn" : "");
+    dot.style.background = lit ? fillFor(now) : "";
+    dot.setAttribute("aria-label", word);
+    dot.title = word;
+  });
+  return h("li", { class: "found-item" }, dot,
+    h("span", { class: "found-text" }, h("span", { class: "found-name", text: d.name, title: d.name }),
+      h("span", { class: "found-kind", text: kindTitle(d) })),
+    tools);
+}
+
+function wizardFind(d) {
+  return h("button", { class: "btn btn-sm", type: "button", text: "Find", disabled: !d.online, "data-key": "find:" + d.id,
+    title: "Flash this light for a few seconds so you can see which one it is",
+    "aria-label": `Find ${d.name}: flash it for a few seconds`, onclick: () => findLight(d) });
+}
+
+/** OpenRGB isn't running: one row under the list, with what installBlock draws while it isn't installed, else Start. */
+function wizardPcRow(o) {
+  const skip = "No RGB in your PC? Just press Next.";
+  const block = h("div", {}, installBlock(o),
+    o.path && !installNeeded(o).needed ? h("button", { class: "btn btn-primary", type: "button", text: "Start OpenRGB",
+      onclick: async () => { if (await callDone("openrgb_restart", false)) toast("Starting OpenRGB"); } }) : null);
+  const button = block.querySelector("button");
+  if (button) button.setAttribute("data-key", "openrgb");
+  return h("div", { class: "wizard-pc" },
+    h("div", { class: "found-text" }, h("strong", { text: "Lights inside your PC" }),
+      h("span", { class: "hint", text: o.path ? `${(o.message || "OpenRGB isn't running yet.").replace(/[^.…!?]$/, "$&.")} ${skip}` : skip })),
+    block);
+}
+
+function wizardLights(devs) {
+  const hubs = (S.data.hubs || []).filter(x => x.paired === false && !devs.some(d => d.id === x.id));
+  const brands = (S.data.drivers || []).map(x => x.title.replace(/ \(.*\)$/, ""));
+  const groups = [["In your PC", devs.filter(d => d.group === "pc")], ["In your room", devs.filter(d => d.group !== "pc")]];
+  const pair = (target, name) => h("button", { class: "btn btn-sm btn-primary", type: "button", text: "Pair", "aria-label": `Pair ${name}`,
+    "data-key": "find:" + target.id, onclick: () => openPairDialog(target) });
+  const hubRows = hubs.map(x => {
+    const name = x.name || ((S.data.drivers || []).find(y => y.kind === x.kind) || {}).title || x.kind;
+    return h("li", { class: "found-item" }, h("span", { class: "dev-dot is-warn", role: "img", "aria-label": "Needs pairing", title: "Needs pairing" }),
+      h("span", { class: "found-text" }, h("span", { class: "found-name", text: name, title: name }),
+        h("span", { class: "found-kind", text: "Its lights show up once it is paired" })),
+      pair(x, name));
+  });
+  return [
+    wizardHeading("Welcome to Glowstage"),
+    h("p", { class: "hint", text: devs.length ? "These are your lights. Find flashes one, so you know which it is."
+      : "Glowstage is looking for lights on your network and in your PC." }),
+    groups.map(([title, list]) => {
+      const rows = [...(title === "In your room" ? hubRows : []),
+        ...list.map(d => wizardRow(d, d.paired === false ? pair(d, d.name) : wizardFind(d)))];
+      return rows.length ? [h("h3", { class: "wizard-group", text: title }), h("ul", { class: "found-list", "aria-label": title }, rows)] : null;
+    }),
+    h("div", { class: "scanning", role: "status", text: devs.length ? "Still looking…" : "Looking for lights… this can take a minute." }),
+    devs.length ? null : h("div", { class: "wizard-none" },
+      h("p", { class: "hint", text: "Nothing yet? Check that your lights are on and on the same Wi-Fi or network as this PC." }),
+      h("button", { class: "btn", type: "button", text: "Add by address", "data-key": "address",
+        onclick: async () => { await finishWizard(); addByAddress(); } })),
+    S.data.openrgb.status === "connected" ? null : wizardPcRow(S.data.openrgb),
+    moreInfo("wizard-brands",
+      `Works with ${brands.join(", ")}, and the RGB in your PC through OpenRGB.`,
+      "A light that doesn't show up can be added by its IP address in Setup."),
+  ];
+}
+
+function wizardPlaces(devs) {
+  const title = wizardHeading("Where are they?");
+  if (!devs.length) return [title, h("p", { class: "hint", text: "Once a light is found, you say here where it is in your room." })];
+  const rows = devs.map(d => {
+    const buttons = WIZ_PLACES.map(([place, text]) => h("button", { type: "button", text, "data-key": `place:${d.id}:${place}`,
+      "aria-label": `${d.name}: ${text}`, onclick: () => { wizardPut(d.id, place); renderWizard(); } }));
+    S.wiz.paint.push(() => {
+      const now = byId(d.id) || d, chosen = wizardPlace(stageOf(now), fixtureType(now));
+      buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(WIZ_PLACES[i][0] === chosen)));
+    });
+    return wizardRow(d, wizardFind(d), h("div", { class: "seg", role: "group", "aria-label": `Where ${d.name} is` }, buttons));
+  });
+  return [
+    title,
+    h("p", { class: "hint", text: "As seen from your chair. Glowstage made a first guess: fix any that are off." }),
+    h("ul", { class: "found-list", "aria-label": "Your lights" }, rows),
+    h("div", { class: "wizard-none" }, h("button", { class: "btn btn-quiet", type: "button", text: "Arrange on the stage", "data-key": "arrange",
+      onclick: async () => { await finishWizard(); go("show"); S.arrange = true; renderStage(); } })),
+    moreInfo("wizard-stage",
+      "The light show runs chases from left to right across the lights in front of you, and lights the wall behind you as one wash.",
+      "Arrange on the stage lets you drag each light to the exact spot."),
+  ];
+}
+
+function wizardTile(p) {
+  const on = h("span", { class: "preset-on", text: "On" });
+  const button = h("button", { class: "preset-main", type: "button", "data-key": "preset:" + p.name,
+    "aria-label": p.name + (isMusicPreset(p) ? ", moves to the music" : ""), onclick: () => applyPreset(p) },
+    h("span", { class: "preset-art", style: `background:${presetArt(p)}` }), on,
+    h("span", { class: "preset-name", text: p.name }),
+    isMusicPreset(p) ? h("span", { class: "preset-kind", title: "Moves to the music" }, icon("music")) : null);
+  const tile = h("div", { class: "preset" }, button);
+  S.wiz.paint.push(() => {
+    const active = S.data.activePreset === p.name && !runningShow().length;
+    tile.classList.toggle("is-active", active);
+    on.hidden = !active;
+    button.setAttribute("aria-pressed", String(active));
+  });
+  return tile;
+}
+
+function wizardLook(devs) {
+  const title = wizardHeading("First look");
+  const more = h("p", { class: "wizard-more" }, h("span", { text: "More to discover:" }),
+    wizardMore(devs.length > 0).map(([where, text]) => h("button", { class: "link-btn", type: "button", text, "data-key": "more:" + where,
+      onclick: async () => { await finishWizard(); showNew(where); } })));
+  const again = h("p", { class: "hint", text: "Open this tour again from Setup, under App." });
+  if (!devs.length) return [title, h("p", { class: "hint", text: "Once a light is found, you can try presets and the light show here." }), more, again];
+  const show = h("button", { class: "btn btn-show", type: "button", "data-key": "show", onclick: () => toggleShow() });
+  S.wiz.paint.push(() => setText(show, runningShow().length ? "Stop the light show" : "Start the light show"));
+  return [
+    title,
+    h("p", { class: "hint", text: "Pick one and look around: your room changes right away. Music looks follow what this PC plays." }),
+    h("div", { class: "preset-grid" }, wizardPresets(S.data.presets || []).map(wizardTile)),
+    h("div", { class: "wizard-none" }, show),
+    more, again,
+  ];
+}
+
 function renderWizard(force = false) {
   if (!S.wiz.open || !S.data) return;
   const step = S.wiz.step;
-  const devs = S.data.devices.filter(d => !d.hidden);
-  const sig = JSON.stringify([step, devs.map(d => [d.id, d.name, d.online, d.paired]), S.data.openrgb, S.data.hubs]);
-  if (!force && sig === S.wiz.sig) return;
-  S.wiz.sig = sig;
+  const devs = visible();
+  const sig = JSON.stringify([step, devs.map(d => [d.id, d.name, d.kind, d.group, d.online, d.paired]),
+    step === 0 ? [S.data.openrgb, (S.data.hubs || []).map(x => [x.id, x.name, x.paired])] : null,
+    step === 2 ? wizardPresets(S.data.presets || []) : null]);
+  if (force || sig !== S.wiz.sig) {
+    S.wiz.sig = sig;
+    fill($("#wizard-steps"), ...WIZ_STEPS.map((t, i) =>
+      h("li", { class: i < step ? "is-done" : i === step ? "is-current" : "", text: t, "aria-current": i === step ? "step" : null })));
+    $("#wizard-back").hidden = step === 0;
+    $("#wizard-next").textContent = step === WIZ_STEPS.length - 1 ? "Done" : "Next";
+    $("#wizard-skip").hidden = step === WIZ_STEPS.length - 1;
 
-  fill($("#wizard-steps"), ...WIZ_STEPS.map((t, i) =>
-    h("li", { class: i < step ? "is-done" : i === step ? "is-current" : "", text: t, "aria-current": i === step ? "step" : null })));
-  $("#wizard-back").hidden = step === 0;
-  $("#wizard-next").textContent = step === WIZ_STEPS.length - 1 ? "Finish" : "Next";
-  $("#wizard-skip").hidden = step === WIZ_STEPS.length - 1;
-
-  const body = $("#wizard-body");
-  if (step === 0) {
-    const brands = (S.data.drivers || []).map(x => x.title.replace(/ \(.*\)$/, ""));
-    fill(body, 
-      h("h2", { id: "wizard-title", text: "Welcome to Glowstage" }),
-      h("p", { class: "hint", text: "Glowstage is looking for lights on your network and in your PC." }),
-      devs.length ? h("div", { class: "found-list" }, devs.map(d => h("div", { class: "found-item" },
-        h("span", { class: "dev-dot" + (d.online ? " is-on" : d.paired === false ? " is-warn" : ""), role: "img", "aria-label": d.online ? "Connected" : d.paired === false ? "Needs pairing" : "Not connected", title: d.online ? "Connected" : d.paired === false ? "Needs pairing" : "Not connected" }),
-        h("span", { class: "found-name", text: d.name }),
-        h("span", { class: "found-kind", text: kindTitle(d) }),
-        d.paired === false ? h("button", { class: "btn btn-primary", type: "button", text: "Pair", onclick: () => openPairDialog(d) }) : null)))
-        : null,
-      h("div", { class: "scanning", text: devs.length ? "Still looking…" : "Looking for lights… this can take a minute." }),
-      moreInfo("wizard-brands",
-        `Works with ${brands.join(", ")}, and the RGB in your PC through OpenRGB.`,
-        "Missing one? Add it by IP address later in Setup. Nothing found yet? Press Next and come back any time."));
-  } else if (step === 1) {
-    const o = S.data.openrgb;
-    const pc = devs.filter(d => d.group === "pc");
-    fill(body, 
-      h("h2", { id: "wizard-title", text: "The RGB in your PC" }),
-      o.status === "connected"
-        ? h("p", { class: "hint", text: `OpenRGB is running and found ${pc.length} light${pc.length === 1 ? "" : "s"} in your PC: ${pc.map(d => d.name).join(", ") || "none yet"}.` })
-        : o.path ? h("p", { class: "hint", text: o.message || "OpenRGB isn't running yet." }) : null,
-      installBlock(o),
-      o.path && o.status !== "connected" ? h("div", { class: "form-actions" },
-        h("button", { class: "btn btn-primary", type: "button", text: "Start OpenRGB",
-          onclick: async () => { if (await callDone("openrgb_restart", false)) toast("Starting OpenRGB"); } })) : null,
-      h("p", { class: "hint", text: "No RGB in your PC? Press Next." }));
-  } else if (step === 2) {
-    fill(body, 
-      h("h2", { id: "wizard-title", text: "Put them where they are" }),
-      h("p", { class: "hint", text: devs.length ? "Glowstage placed each light with a first guess. Fix any that are off." : "Once your lights are found, Glowstage places them with a first guess." }),
-      moreInfo("wizard-stage",
-        "The light show runs chases from left to right across the lights in front of you, and lights the wall behind you as one wash.",
-        "Open Light show in the menu, press Arrange and drag a light to where it is, as seen from your chair."),
-      devs.length ? h("div", { class: "form-actions" },
-        h("button", { class: "btn", type: "button", text: "Arrange the stage now",
-          onclick: async () => { await finishWizard(); go("show"); S.arrange = true; renderStage(); } })) : null);
-  } else if (step === 4) {
-    fill(body,
-      h("h2", { id: "wizard-title", text: "Good to know" }),
-      h("p", { class: "hint", text: "Open one now or press Finish." }),
-      h("ul", { class: "wizard-try", "aria-label": "Things worth knowing" }, wizardKnow(devs.length > 0).map(([where, title, why]) => h("li", {},
-        h("button", { class: "link-btn", type: "button", text: title,
-          onclick: async () => { await finishWizard(); showNew(where); } }),
-        h("span", { class: "hint", text: " " + why })))));
-  } else {
-    fill(body,
-      h("h2", { id: "wizard-title", text: "Play something loud" }),
-      h("p", { class: "hint", text: "Play music on this PC. The light show listens to what the PC plays (no microphone) and follows the beat." }),
-      devs.length ? h("button", { class: "btn btn-show", type: "button", text: "Start the light show",
-        onclick: async () => {
-          await call("update", null, { on: true, mode: "effect", effect: "music_show" });
-          await finishWizard();
-          go("show");
-        } }) : h("p", { class: "hint", text: "Once your lights are found, start the show on the Light show page." }),
-      h("h3", { class: "wizard-try-title", text: "To try" }),
-      h("ul", { class: "wizard-try" }, wizardTry(devs.length > 0).map(([where, title, why]) => h("li", {},
-        h("button", { class: "link-btn", type: "button", text: title,
-          onclick: async () => { await finishWizard(); showNew(where); } }),
-        h("span", { class: "hint", text: " " + why })))),
-      h("p", { class: "hint", text: "Open this tour again from Setup, under App." }));
+    const body = $("#wizard-body"), top = body.scrollTop;
+    const had = body.contains(document.activeElement) ? document.activeElement.getAttribute("data-key") : null;
+    S.wiz.paint = [];
+    fill(body, [wizardLights, wizardPlaces, wizardLook][step](devs));
+    const summary = body.querySelector("summary");
+    if (summary) summary.setAttribute("data-key", "info");
+    body.scrollTop = top;
+    if (had !== null) {             // (the list was built again under the focus: back on the same control, or the heading)
+      const at = [...body.querySelectorAll("[data-key]")].find(el => el.getAttribute("data-key") === had && !el.disabled);
+      (at || $("#wizard-title")).focus({ preventScroll: true });
+    }
   }
+  S.wiz.paint.forEach(f => f());
 }
 
 function bindSetup() {
   $("#wizard-skip").addEventListener("click", finishWizard);
-  $("#wizard-back").addEventListener("click", () => { S.wiz.step = Math.max(0, S.wiz.step - 1); renderWizard(true); });
+  $("#wizard-back").addEventListener("click", () => wizardGo(Math.max(0, S.wiz.step - 1)));
   $("#wizard-next").addEventListener("click", () => {
     if (S.wiz.step >= WIZ_STEPS.length - 1) return finishWizard();
-    S.wiz.step += 1;
-    renderWizard(true);
+    wizardGo(S.wiz.step + 1);
   });
 }

@@ -414,6 +414,7 @@
       shown: kind === "busy" || (kind === "free" && !!s.busy_free) });
   }
   busyMock();
+  const STAGE_AUTO = JSON.parse(JSON.stringify(data.stage));      // (the first guesses, for set_stage's "put it back")
   // The empty states (see the top): the same sample data with the lights, and what hangs on them, taken away.
   const FRESH = /[?&]fresh\b/.test(location.search), NOLIGHTS = FRESH || /[?&]nolights\b/.test(location.search);
   if (NOLIGHTS) {
@@ -531,7 +532,7 @@
     return [{ at: now - 240, what: "Look Candle", by: "Schedule 19:00" }, { at: now - 700, what: "Discord wants your attention", by: "Program flash", kind: "pulse", lights: ["Desk strip"] },
       { at: now - 1500, what: "Brightness 40%", by: "Phone" }, { at: now - 2400, what: "Internet is down: showing it on Desk strip", by: "Internet watch", kind: "signal", lights: ["Desk strip"] },
       { at: now - 3600, what: "Preset Movie night", by: "Game: Counter-Strike 2 is over" }, { at: now - 5400, what: "All off", by: "Night limit" },
-      { at: now - 7200, what: "Color on Desk", by: "You, in the window" }];
+      { at: now - 7200, what: "Color on Desk", by: "You, in the window" }, { at: now - 100000, what: "All off", by: "Hotkey" }];
   };
   // "Coming up" on Home: what upcoming.py says. ?upcoming gives four sample rows (the first schedule's next time is skipped, as in
   // Setup → Schedule), ?upcoming=none gives none; without the flag the list is worked out from the sample schedules, the night limit
@@ -636,7 +637,39 @@
     if (data.mqtt.on) add("mqtt", "Home Assistant (MQTT)", `Your lights, presets and signals show up in Home Assistant through ${data.mqtt.host || "your broker"}.`, "mqtt");
     if (s.hotkeys) add("hotkeys", "Hotkeys", "Keys work from any program, also in a game.", "hotkeys");
     if (s.auto_update) add("auto_update", "Automatic updates", "New versions install by themselves when nobody is using the PC.", "auto-update");
+    for (const it of out) {
+      if (STOPS[it.id]) it.stop = STOPS[it.id][0];
+      else if (!KEEPS_BUTTON.includes(it.id)) it.off = true;
+    }
     return out;
+  };
+  // "What's switched on": what has a Stop, what has no switch (only the way to its setting), and switching (overview.py)
+  const STOPS = { countdown: ["Stop", () => { data.countdown = null; }], focus: ["Stop", () => { data.focus = null; }], sleep: ["Stop", () => { data.sleep = null; }],
+    wake: ["Stop", () => { data.wake = null; }], breathe: ["Stop", () => { data.breathe = null; }], cycle: ["Stop", () => { data.cycle = null; }],
+    wallpaper: ["Stop", () => { data.wallpaper = null; }], show: ["Stop", () => { data.show = null; }], paused: ["Resume", () => { data.autoPaused = 0; data.settings.auto_paused_until = 0; }] };
+  const KEEPS_BUTTON = ["games", "obs_scenes", "app_looks", "remote", "mqtt"];
+  const switchedOff = {};     // id -> what it was
+  const PART_DATA = { night_limit: "night", quiet_hours: "quietHours", ok_to_wake: "okToWake", presence: "presence" };
+  const OFF_SETTINGS = { auto_game: { auto_game: "" }, auto_video: { auto_video: "" }, auto_call: { auto_call: "" }, auto_live: { auto_live: "" }, auto_show: { auto_show: false },
+    away_lights: { away_lights: "" }, idle_dim: { idle_dim: 0 }, battery: { battery_ease: false, battery_low: 0 }, attention: { attention: false }, busy: { busy_light: "" },
+    net_watch: { net_watch: false }, rain_watch: { rain_watch: false }, air_watch: { air_watch: false }, newyear: { newyear_countdown: false }, hotkeys: { hotkeys: false }, auto_update: { auto_update: false } };
+  const automaticSwitch = (id, on) => {
+    const s = data.settings;
+    if (STOPS[id] && !on) STOPS[id][1]();
+    else if (PART_DATA[id]) data[PART_DATA[id]].on = on;
+    else if (id === "schedules" || id === "wake_up") {
+      const mine = x => id === "schedules" || x.action.startsWith("wake:");
+      if (!on) { switchedOff[id] = data.schedules.filter(x => x.enabled !== false && mine(x)); for (const x of switchedOff[id]) x.enabled = false; }
+      else for (const x of switchedOff[id] || []) x.enabled = true;
+    } else if (OFF_SETTINGS[id]) {
+      if (!on) switchedOff[id] = Object.fromEntries(Object.keys(OFF_SETTINGS[id]).map(k => [k, s[k]]));
+      Object.assign(s, on ? switchedOff[id] : OFF_SETTINGS[id]);
+      if (id === "newyear") data.newYear.on = on;
+      if (id === "net_watch") netWatchMock();
+      if (id === "battery") batteryMock();
+    } else return Promise.resolve({ ok: false, error: "That can't be switched off here. Open its setting." });
+    data.revision++;
+    return ok(AUTOMATIC());
   };
   const colorTests = {};   // lights that run the color test: id -> when it started
   // OBS: what the status line says for the switch, by flag (?obs connected, ?obswrong refused, ?obsdown not running; ?auto=live streaming).
@@ -1126,6 +1159,7 @@
     restarted_seen: () => { data.restartedAfter = null; return ok(); },
     change_log: () => ok(CHANGES()),
     automatic_overview: () => ok(AUTOMATIC()),
+    automatic_switch: automaticSwitch,
     upcoming: () => ok(UPCOMING()),
     undo: () => ok(),
     undo_to: () => ok(),
@@ -1260,7 +1294,7 @@
     get_live: () => ok(live()),
     set_stage: (id, span) => {
       if (span) data.stage[id] = { start: span[0], end: span[1], layer: span[2], custom: true };
-      else delete data.stage[id].custom;
+      else data.stage[id] = { ...STAGE_AUTO[id] };      // (back where Glowstage puts it)
       return ok();
     },
     support_answer: () => ok(),

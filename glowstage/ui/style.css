@@ -519,16 +519,22 @@ body.cb .note-ringing { border-left-width: 9px; }
 }
 .toast-action:hover { background: rgba(127, 127, 127, .18); }
 .toast-action:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-/* the Undo history */
-.history-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
-.history-row {
-  display: flex; justify-content: space-between; align-items: baseline; gap: 14px; width: 100%; box-sizing: border-box; text-align: left;
-  padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--card-2); color: inherit; font: inherit; cursor: pointer;
-}
-.history-row:hover { background: rgba(127, 127, 127, .18); }
-.history-row:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+/* the three windows that belong together (what's switched on, what changed, the undo history): tabs, then one calm list */
+.why-tabs { margin: 0 0 14px; background: var(--card-2); }
+.why-intro { margin: 0 0 12px; }
+.why-head { margin: 14px 0 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.history-list, .automatic-list { display: flex; flex-direction: column; }
+.history-row, .automatic-row { display: flex; align-items: center; gap: 14px; box-sizing: border-box; padding: 10px 2px; }
+.history-row + .history-row, .automatic-row + .automatic-row { border-top: 1px solid var(--line); }
+.history-row > .history-what, .history-text { flex: 1; min-width: 0; }
+.history-text { display: flex; flex-direction: column; gap: 2px; }
 .history-what { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
-.history-time { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.history-time { flex: none; width: 5.4em; color: var(--muted); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.history-by { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.history-row .history-act { flex: 0 1 auto; max-width: 45%; height: auto; min-height: 30px; }
+/* (the window's button stays in view while a long list scrolls) */
+.modal-card:has(.why-tabs) { scroll-padding-bottom: 72px; }
+.modal-card:has(.why-tabs) .modal-actions { position: sticky; bottom: -18px; margin: 12px -22px -18px; padding: 8px 22px 18px; background: var(--card); }
 /* Home's quiet line under the count, and the list it opens: why did my lights change? */
 .last-change {
   display: block; max-width: 100%; min-height: 24px; margin: 2px 0 0; padding: 2px 0; border: 0; background: none; color: var(--muted);
@@ -542,20 +548,18 @@ body.cb .note-ringing { border-left-width: 9px; }
 .home-status .last-change { position: relative; display: inline-block; width: auto; max-width: calc(100% - 18px); overflow: visible; margin: 0 0 0 16px; min-height: 28px; padding: 0 2px; }
 .home-status.has-count .last-change:not([hidden])::before { content: "\00b7"; position: absolute; left: -9px; }
 .last-change:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 3px; }
-.automatic-list { display: flex; flex-direction: column; gap: 6px; max-height: calc(60 * var(--vh, 1vh)); overflow-y: auto; }
-.automatic-row {
-  display: flex; justify-content: space-between; align-items: center; gap: 14px; box-sizing: border-box;
-  padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--card-2);
-}
-.automatic-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.automatic-text { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.automatic-name { display: inline-flex; align-items: baseline; gap: 6px; min-height: 24px; max-width: 100%; border: 0; border-radius: 4px; background: none; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.automatic-name:hover .history-what { text-decoration: underline; }
+.automatic-name:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.automatic-arrow { color: var(--muted); }
 .automatic-detail { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
-.automatic-row .btn { flex: none; }
-.automatic-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: none; }
-.change-row { cursor: default; }
-.change-row .history-time { white-space: normal; text-align: right; }
-.change-kind { display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid currentColor; border-radius: 8px; font-size: 11px; line-height: 16px; }
+.automatic-row.is-off .history-what { color: var(--muted); font-weight: 500; }
+.automatic-buttons { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 10px; flex: 0 1 auto; max-width: 50%; }
+.automatic-buttons .btn { flex: none; }
+.change-kind { display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid currentColor; border-radius: 8px; font-size: 11px; font-weight: 500; line-height: 16px; }
 .change-pulse .history-what, .change-signal .history-what { font-weight: 400; }
-.report-text { width: 100%; min-height: 220px; font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; resize: vertical; white-space: pre; }
+.report-text { width: 100%; min-height: 220px; margin-top: 10px; font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; resize: vertical; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* the list of keyboard shortcuts */
 .keys-head { margin: 4px 0 8px; font-family: var(--f-display); font-size: 15px; font-weight: 600; }
 .keys-head:not(:first-child) { margin-top: 20px; }
@@ -576,7 +580,7 @@ body.cb .note-ringing { border-left-width: 9px; }
 .keys-change { margin-top: 8px; }
 /* Setup → App → Command line */
 .set-sub { margin: 18px 0 4px; font-family: var(--f-display); font-size: 14px; font-weight: 600; }
-#set-app .set-sub { margin: 10px 0 0; }      /* (Setup → App: groups and rows a little closer, so the tab is about one screen) */
+#set-app .set-sub { margin: 10px 0 4px; }      /* (Setup → App: groups and rows a little closer, so the tab is about one screen) */
 #set-app .toggle-row { padding: 5px 0; }
 #set-app .toggle-row .btn { height: 30px; font-size: 12.5px; }
 #set-backups .form-actions { margin-top: 0; }
@@ -647,9 +651,28 @@ button.preset-row:focus-visible { outline: 2px solid var(--text); outline-offset
 .hue-scenes .scene-row { justify-content: flex-start; padding-left: 4px; }
 .hue-scenes .code-strip { height: 12px; width: 140px; max-width: 100%; margin: 4px 0 3px; border-radius: 6px; }
 .countdown-clock { font-variant-numeric: tabular-nums; }
-/* the Countdown window: room between the intro, the field names and what they name (as in the Sleep and Focus timer windows) */
-.dialog-label { display: block; width: auto; margin: 16px 0 6px; }
-.sleep-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+/* the timer windows (Home → Timers): a name field, the tiles, and a line on top when that timer runs */
+.field-label.dialog-label { display: block; width: auto; margin: 16px 0 6px; }      /* (two classes: .field-label further down is narrow) */
+.time-name-field { width: 100%; }
+.sleep-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.sleep-choices.is-list { grid-template-columns: minmax(0, 1fr); }
+.time-tile { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-width: 0; min-height: 58px; }
+.is-list > .time-tile { flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 12px; min-height: 40px; }
+.time-tile:disabled { opacity: .5; cursor: default; }
+.time-other { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; }
+.time-other .field-label { width: auto; }
+.time-other-row { display: flex; gap: 6px; }
+.time-other-row .text-input { flex: 1; width: 0; }
+.time-running { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 7px 8px 7px 12px; border: 1px solid var(--line-2); border-radius: 10px; }
+.time-running .btn { flex: none; }
+.time-countdowns { margin-bottom: 10px; }
+.time-countdowns .countdown-item { min-height: 40px; }
+.time-countdowns .countdown-item .btn { height: 32px; }
+.time-full { margin-bottom: 8px; }
+.time-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 12px; }
+.time-row .field-label { width: auto; }
+.time-row select { flex: 1 1 180px; }
+.time-body .fold { margin-top: 12px; }
 .sched-days { display: flex; gap: 4px; }
 .day {
   width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line-2); background: transparent;
@@ -695,6 +718,7 @@ button.preset-row:focus-visible { outline: 2px solid var(--text); outline-offset
 .cycle-shuffle { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .focus-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 14px; align-items: center; margin: 14px 0 4px; }
 .focus-grid .field-label { margin: 0; width: auto; }
+.time-body .fold .btn { margin-top: 8px; }
 .cycle-list { max-height: calc(44 * var(--vh, 1vh)); overflow: auto; margin-top: 8px; padding-right: 4px; }
 .cycle-list .check-list { max-height: none; overflow: visible; }
 /* Presets in turn: the presets as small tiles with their colors, ticked ones with a brighter edge */
@@ -787,7 +811,7 @@ button.preset-row:focus-visible { outline: 2px solid var(--text); outline-offset
 /* The rest of a short note, folded under "How it works" (the Effects tab, the Light show cards, Presets); no gap while it is empty */
 .note-more[hidden] { display: none; }
 .note-more .fold > summary { font-size: 12.5px; }
-.fx-note + .note-more, .pulse-note + .note-more { margin: -10px 0 12px; }
+.fx-note + .note-more { margin: 0 0 10px; }
 .control-sync .note-more { margin-top: -4px; }
 .page-fold { margin-top: 2px; }
 .control-listen .muted { font-size: 12.5px; }
@@ -874,14 +898,14 @@ button.preset-row:focus-visible { outline: 2px solid var(--text); outline-offset
 .tab-panel { flex: 1; min-height: 0; overflow-y: auto; padding: 0 18px 20px; }
 
 /* color */
-.wheel-wrap { position: relative; width: min(250px, 100%); aspect-ratio: 1; margin: 4px auto 18px; touch-action: none; cursor: crosshair; }
+.wheel-wrap { position: relative; width: min(216px, 100%); aspect-ratio: 1; margin: 4px auto 14px; touch-action: none; cursor: crosshair; }
 #wheel { width: 100%; height: 100%; border-radius: 50%; display: block; box-shadow: 0 0 60px -10px color-mix(in srgb, var(--tint) 60%, transparent); }
 .wheel-handle {
   position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%;
   border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.4), 0 3px 10px rgba(0,0,0,.45);
   pointer-events: none; background: var(--tint);
 }
-.swatches { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin-bottom: 18px; }
+.swatches { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin-bottom: 14px; }
 .swatch { aspect-ratio: 1; border-radius: 50%; border: 0; padding: 0; box-shadow: inset 0 0 0 1px var(--ring); transition: transform .12s; }
 .swatch:hover { transform: scale(1.08); }
 .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--side), 0 0 0 4px var(--text); }
@@ -902,12 +926,26 @@ button.preset-row:focus-visible { outline: 2px solid var(--text); outline-offset
 .pipette-btn svg { width: 15px; height: 15px; }
 select { height: 34px; padding: 0 8px; border-radius: 9px; border: 1px solid var(--edge); background: var(--card); min-width: 0; }
 input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 0; min-height: 24px; }   /* (the track stays thin; the area to grab is 24 px) */
-/* Setup → Lights → Balance */
-.balance-dialog .control-head { margin-top: 14px; }
-.balance-row { display: flex; align-items: center; gap: 10px; margin: 6px 0 2px; font-size: 12.5px; }
-.balance-val { font-size: 12.5px; }
-.balance-row > span:first-child:not(.muted) { flex: 1; }
-.balance-ask { margin: 14px 0 0; font-weight: 600; font-size: 13px; }
+/* Setup → Lights → Balance: "Match your other lights" (the white switch, a slider a row) and the "Wrong colors?" fold */
+.balance-part { margin: 0; font-size: 14px; font-weight: 600; color: var(--text); }
+.balance-dialog .check-row { border-bottom: 0; }
+.balance-slide { display: grid; grid-template-columns: 8.6em minmax(60px, 1fr) 5.8em 3em; align-items: center; gap: 2px 10px; margin-top: 10px; font-size: 13px; }
+.balance-slide input { width: 100%; }
+.balance-val { font-size: 12.5px; text-align: right; }
+.balance-reset { justify-self: end; font-size: 12.5px; }
+.balance-reset.is-idle { visibility: hidden; }
+.balance-ends { grid-column: 2; display: flex; justify-content: space-between; font-size: 12px; }
+.balance-wrong { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--line); }
+.balance-wrong > summary { min-height: 28px; }
+.balance-steps { margin: 0; padding-left: 20px; font-size: 13px; }
+.balance-steps li + li { margin-top: 10px; }
+.balance-row { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.balance-row + .balance-row { margin-top: 8px; }
+.balance-row > span:first-child:not(.muted):not(.balance-now) { flex: 1; }
+.balance-note { margin: 8px 0 0; }
+.balance-note:empty { display: none; }
+.balance-wrong .fold-body > .balance-row { margin-top: 8px; }
+.balance-wrong .fold-body > .control-hint:last-child { margin: 8px 0 0; }
 .balance-now { font-size: 13px; font-weight: 600; min-width: 90px; }
 
 /* effects */
@@ -917,9 +955,8 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .color-well input { width: 26px; height: 26px; border: 0; padding: 0; background: none; cursor: pointer; }
 .color-well input::-webkit-color-swatch-wrapper { padding: 0; }
 .color-well input::-webkit-color-swatch { border: 0; border-radius: 50%; }
-.fx-note { font-size: 12.5px; margin: -4px 0 14px; }
+.fx-note { font-size: 12.5px; margin: 0 0 8px; }
 .fx-screen select { flex: 1; }
-#fx-screen-note { margin-top: -6px; }
 .fx-screen input[type="text"] { flex: 1; min-width: 0; }
 .fx-weather-matches { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
 .fx-weather-matches:empty { display: none; }
@@ -934,11 +971,14 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .fx-jumps button:hover { color: var(--text); }
 .fx-jumps button[aria-current="true"] { background: var(--hover); border-color: var(--line-2); color: var(--text); }
 /* the look's short line, with "How it works" beside it (open, it takes the whole width) */
-.fx-about { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: -4px 0 12px; }
-.fx-about .fx-note, .fx-about .note-more { margin: 0; }
-.fx-about .note-more:has(details[open]) { flex-basis: 100%; }
+.fx-about, .pulse-about { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin: 0 0 10px; }
+.fx-about .fx-note, .fx-about .note-more, .pulse-about .pulse-note { margin: 0; }
+.fx-about .note-more:has(details[open]), .pulse-about .note-more:has(details[open]) { flex-basis: 100%; }
+.fx-about:not(:has(> :not([hidden]))) { display: none; }
 .pulse[hidden] { display: none; }
-#tab-effects .field-row { margin-bottom: 10px; }
+#tab-effects .pulse { padding-bottom: 6px; }
+.pulse-for { display: block; margin-top: 1px; font-size: 12px; overflow-wrap: anywhere; }
+#tab-color .field-row, #tab-effects .field-row { margin-bottom: 10px; }
 #tab-effects .fx-now { margin-bottom: 10px; }
 .fx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .fx-group { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin: 10px 0 2px; font-weight: 600; font-size: 13.5px; }
@@ -948,6 +988,8 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .fx-now { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 14px; min-width: 0; }
 .fx-now[hidden] { display: none; }
 .fx-now svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.fx-now-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.fx-now-live { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fx-now-name { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .color-now { margin: 0 0 12px; }
 .color-now[hidden] { display: none; }
@@ -1141,7 +1183,7 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 /* ---------- welcome tour ---------- */
 .wizard { position: fixed; inset: 0; z-index: 25; display: grid; place-items: center; background: var(--scrim-strong); backdrop-filter: blur(4px); }
 .wizard-card {
-  width: min(640px, calc(94 * var(--vw, 1vw))); max-height: calc(92 * var(--vh, 1vh)); display: flex; flex-direction: column;
+  width: min(640px, calc(94 * var(--vw, 1vw))); height: min(620px, calc(92 * var(--vh, 1vh))); display: flex; flex-direction: column;
   border-radius: 20px; background: var(--card); border: 1px solid var(--line-2); box-shadow: var(--shadow-wizard); overflow: hidden;
 }
 .wizard-steps { list-style: none; margin: 0; padding: 16px 22px 0; display: flex; gap: 6px; }
@@ -1149,17 +1191,27 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .wizard-steps li::before { content: ""; display: block; height: 3px; border-radius: 2px; background: rgba(var(--ink), .1); margin-bottom: 8px; }
 .wizard-steps li.is-done, .wizard-steps li.is-current { color: var(--text); }
 .wizard-steps li.is-done::before, .wizard-steps li.is-current::before { background: var(--text); }
-.wizard-body { padding: 22px 24px 8px; overflow: auto; min-height: 280px; user-select: text; }
-.wizard-body h2 { margin: 0 0 6px; font-family: var(--f-display); font-size: 26px; font-weight: 600; letter-spacing: -.015em; }
+.wizard-body { flex: 1; min-height: 0; padding: 22px 24px 8px; overflow: auto; user-select: text; }
+.wizard-body h2 { margin: 0 0 6px; width: fit-content; font-family: var(--f-display); font-size: 26px; font-weight: 600; letter-spacing: -.015em; }
 .wizard-body > .hint { font-size: 14px; margin-bottom: 16px; }
-.wizard-try-title { margin: 18px 0 6px; font-size: 14px; font-weight: 600; }
-.wizard-try { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
-.wizard-try .hint { font-size: 12px; }
+.wizard-group { margin: 14px 0 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.wizard .found-list { list-style: none; margin: 0; padding: 0; flex-shrink: 0; }
+.wizard .found-item { flex-wrap: wrap; padding: 8px 14px; }
+.wizard .found-text { flex: 1 1 130px; min-width: 0; display: flex; flex-direction: column; }
+.wizard .seg { flex-wrap: wrap; }
+.wizard .seg button[aria-pressed="true"] { background: var(--hover); color: var(--text); }
+.wizard-pc { margin-top: 14px; padding: 10px 14px; border-radius: 12px; background: var(--card-2); font-size: 13.5px; }
+.wizard-pc .found-text { display: flex; flex-direction: column; margin-bottom: 8px; }
+.wizard-none { margin: 12px 0; }
+.wizard-none .hint { margin: 0 0 10px; }
+.wizard .preset-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.wizard .preset { height: 76px; }
+.wizard-more { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; margin: 16px 0 6px; font-size: 13px; }
 .wizard-actions { display: flex; gap: 8px; padding: 14px 18px; border-top: 1px solid var(--line); }
 .found-list { display: flex; flex-direction: column; border-radius: 12px; overflow: hidden; background: var(--card-2); }
 .found-item { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 13.5px; }
 .found-item:first-child { border-top: 0; }
-.found-item .found-name { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.found-item .found-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .found-item .found-kind { color: var(--muted); font-size: 12.5px; }
 .scanning { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; margin-top: 14px; }
 .scanning::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); animation: pulse 1.6s infinite; }
@@ -1284,10 +1336,11 @@ input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; margin: 0; flex
   :focus-visible { outline: 2px solid Highlight !important; }
   .qs-input:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }      /* (its own mark is a shadow under the text, which Windows drops) */
   /* hover shows by an edge, not a background */
-  .btn:hover, .icon-btn:hover, .nav-item:hover, .upcoming-open:hover, .history-row:hover, .app-pick:hover, .hk-key:hover, .chip-add:hover,
+  .btn:hover, .icon-btn:hover, .nav-item:hover, .upcoming-open:hover, .automatic-name:hover, .app-pick:hover, .hk-key:hover, .chip-add:hover,
   .native-item:hover, .fx-card:hover, .tile-power:hover, .tile-lock:hover, .pop-item:hover, .tile:hover, .set-tabs button:hover, .toast-action:hover { outline: 1px solid Highlight; }
   /* disabled looks disabled without the faded background */
-  .btn:disabled, .pop-item:disabled { color: GrayText; border-color: GrayText; }
+  .btn:disabled, .pop-item:disabled, .time-tile:disabled { color: GrayText; border-color: GrayText; }
+  .time-tile:disabled .muted { color: GrayText; }
   /* buttons that were only a background get an edge */
   .icon-btn, .tile-power, .tile-lock, .tile-pair, .chip-x, .preset-x, .swatch, .chip, .pic-swatch { border: 1px solid ButtonText; }
   .tile-lock, .sheet-lock.is-on, .icon-btn.icon-btn-power.is-on { background: Highlight; color: HighlightText; }
@@ -1322,6 +1375,7 @@ input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; margin: 0; flex
   .wizard-steps li::before { background: GrayText; }
   .wizard-steps li.is-done::before, .wizard-steps li.is-current::before { background: Highlight; }
   .wizard-steps li.is-current::before { height: 5px; }
+  .wizard .seg button[aria-pressed="true"] { background: Highlight; color: HighlightText; }
   /* dots that mean something draw as a Highlight disc with an edge */
   .live-dot, .nav-badge, .timers-state::before, .scanning::before { background: Highlight; border: 1px solid CanvasText; }
   .nav-badge { background: Mark; }
