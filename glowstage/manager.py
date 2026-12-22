@@ -14,7 +14,7 @@ from typing import Callable, NamedTuple
 
 from . import apploopback, genre_install
 from .audio import DEFAULT_MIC, clean_source
-from .config import Config
+from .config import Config, preset_is_yours
 from .devices import asrock_gpu, dmx, qmk_keyboard, wled
 from .automations import Automations, clean_app_looks
 from .away import Away
@@ -2764,7 +2764,7 @@ class DeviceManager:
             ids = [i for i in visible if i in p["states"]] if "states" in p else None
             some = ids is not None and len(ids) < len(visible)
             out.append({"name": p["name"], "effects": sorted(e for e in effects if e), "colors": colors[:4],
-                        "off": not lit, "builtIn": "states" not in p,
+                        "off": not lit, "builtIn": "states" not in p, "yours": preset_is_yours(p),
                         "split": bool(p.get("pc") or p.get("room")),
                         "lights": len(ids) if some else None, "ids": ids if some else None})
         return out

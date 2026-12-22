@@ -3,6 +3,7 @@ and the recent list the manager keeps (what you apply yourself counts, what runs
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from pystray import Menu
 
@@ -16,6 +17,11 @@ APP = (Path(__file__).resolve().parent.parent / "glowstage" / "ui" / "app.js").r
 class Base(Groups):
     def setUp(self):
         super().setUp()
+        # (the made-up presets here stand for the app's own, so they are grouped by what they do, not as yours)
+        stand_ins = {f"P{i:02d}" for i in range(100)} | {"Rock & Roll"}
+        patcher = mock.patch("glowstage.config.SHIPPED_NAMES", frozenset(stand_ins))
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.m.config["presets"].clear()
         self.m.config["settings"]["recent_presets"] = []
 
@@ -40,11 +46,21 @@ class Base(Groups):
 class Grouping(Base):
     def test_the_rule_is_the_one_of_the_presets_page(self):
         self.assertIn('const isMusicPreset = p => (p.effects || []).some(e => e.startsWith("music_"));', APP)
-        self.assertIn('group("Lighting", "palette"', APP)
-        self.assertIn('group("Moves to the music", "music"', APP)
+        self.assertIn('return [["Yours", "spark", presets.filter(p => p.yours)],', APP)
+        self.assertIn('["Lighting", "palette", presets.filter(p => !p.yours && !isMusicPreset(p))],', APP)
+        self.assertIn('["Moves to the music", "music", presets.filter(p => !p.yours && isMusicPreset(p))]];', APP)
+        self.assertEqual(preset_group({"effects": ["music_vu"], "yours": True}), "Yours")
         for effects in ([], ["rainbow"], ["music_vu"], ["rainbow", "music_spectrum"], ["musical_box"]):
             js = any(e.startswith("music_") for e in effects)        # (what app.js computes)
             self.assertEqual(preset_group({"effects": effects}), "Moves to the music" if js else "Lighting")
+
+    def test_your_own_are_the_first_submenu_and_in_no_other(self):
+        self.add(12, music={"P02"})
+        self.m.config["presets"].append({"name": "Mine", "states": {}})
+        items = self.menu()
+        self.assertEqual(self.texts(items), ["Yours (1)", "Lighting (11)", "Moves to the music (1)"])
+        self.assertEqual(self.texts(items[0].submenu.items), ["Mine"])
+        self.assertNotIn("Mine", self.texts(items[1].submenu.items))
 
     def test_small_sets_are_one_flat_list(self):
         self.add(FLAT_PRESETS, music={"P01"})

@@ -1115,6 +1115,11 @@ class Api:
         self._app.online.check_now()
 
     @_safe
+    def online_check_state(self):
+        """Setup → App, after "Check for updates": {looking, failed, version} (online.py)."""
+        return self._app.online.check_state()
+
+    @_safe
     def set_setting(self, key, value):
         if key == "autostart":
             winutil.set_autostart(_flag(value))

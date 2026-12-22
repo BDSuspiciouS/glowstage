@@ -101,6 +101,9 @@ class ButtonNames(unittest.TestCase):
             if text in named:
                 self.assertIn("Desk strip", label, text)
         for text, label in r["hubs"]:
+            if text == "More":                                             # (the menu button: "More for Hue bridge")
+                self.assertTrue(label.startswith("More for "), label)
+                continue
             self.assertTrue(label.startswith(text), (text, label))
         self.assertTrue(any("Hue bridge" in label for _, label in r["hubs"]))
         self.assertTrue(any(label == "Forget DMX" for _, label in r["hubs"]))      # (a bridge with no name: its kind)

@@ -61,6 +61,21 @@ OLD_PRESETS = {
 PRESETS_VERSION = 3
 
 
+SHIPPED_NAMES = frozenset(d["name"] for d in DEFAULT_PRESETS)
+_SHIPPED_LOOKS = [{k: v for k, v in p.items() if k != "name"} for p in (*DEFAULT_PRESETS, *OLD_PRESETS.values())]
+
+
+def preset_is_yours(preset: dict) -> bool:
+    """Whether a preset is one you made or changed (the Presets page lists those first). Every way of
+    making or changing one in the app keeps each light's own look ("states"), which no built-in preset
+    has: so a built-in name without it is the app's, also in the form an older version shipped. A built-in
+    look under a name of your own is one you copied or renamed. Anything else without "states" wasn't made in
+    the app (it was put in the settings file): it stays between the looks of its kind."""
+    if "states" in preset:
+        return True
+    return preset.get("name") not in SHIPPED_NAMES and {k: v for k, v in preset.items() if k != "name"} in _SHIPPED_LOOKS
+
+
 def upgrade_presets(presets: list[dict]) -> list[dict]:
     """Bring the built-in presets of an older install up to date: untouched old ones become their
     new version, new ones are added after the built-in one before them; the user's own stay."""

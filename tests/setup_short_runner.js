@@ -70,7 +70,7 @@ const S = { data: data(input.state === "on"), settingsSig: "" };
 const ctx = { S, h, call: async () => undefined, callRaw: async () => ({ ok: true }), callDone: async () => true, refresh: noop, toast: noop,
   icon: noop, openModal: noop, closeModal: noop, closeSettings: noop, openWizard: noop, openCheck: noop, openReport: noop, openKeys: noop, openHotkeys: noop, setTimeout: noop, copyText: async () => true,
   isMusicPreset: p => (p.effects || []).some(e => e.startsWith("music_")),
-  pausedUntil: () => "tomorrow", pauseAutomatic: noop, resumeAutomatic: noop, keySummary: () => "Hotkeys: 12 keys set.",
+  pausedUntil: () => "tomorrow", pauseAutomatic: noop, resumeAutomatic: noop, anywhereKeys: () => Array.from({ length: 12 }, (_, i) => [`Ctrl+Alt+${i}`, `Does thing number ${i}`]), openSupport: noop,
   stripMeta: () => ({ warn: false, text: "" }), paintLock: noop, isLocked: () => false, byId: id => S.data.devices.find(d => d.id === id),
   clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)), $: () => ({}), visible: () => S.data.devices, navigator: {},
   UI_ZOOMS: [90, 100, 115, 130, 150], JSON, Object, Set, Map, Array, Number, String, Math, Date, Promise, console };
@@ -78,7 +78,8 @@ vm.createContext(ctx);
 vm.runInContext(src + `
 this.sections = { automaticSection, appSection, lightsSection, hubsSection, addSection, openrgbSection, razerSection,
   steelseriesSection, phoneSection, mqttSection, backupSection };`, ctx);
-const tree = ctx.sections[input.which]();
+let tree = ctx.sections[input.which]();
+if (Array.isArray(tree)) tree = h("div", {}, tree.map(x => x.row));       // (the bridges' rows)
 
 const words = s => (String(s).match(/\S+/g) || []).length;
 const out = { words: 0, controls: 0, foldedControls: 0, folds: [], visible: [], folded: [] };
@@ -89,7 +90,8 @@ const walk = (n, folded) => {
   if (n.tag === "option") return;                                  // (the choices of a menu are not read until it is opened)
   if (n.tag === "details") {
     const summary = n.kids.find(k => k && k.tag === "summary");
-    if (summary) { out.folds.push((summary.kids || []).join("")); walk(summary, folded); }
+    const said = k => typeof k === "string" ? k : !k ? "" : (k.attrs.text || "") + k.kids.map(said).join("");   // (a row's line is its fold's)
+    if (summary) { out.folds.push(said(summary)); walk(summary, folded); }
     for (const k of n.kids) if (k !== summary) walk(k, true);
     return;
   }

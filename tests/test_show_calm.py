@@ -1,5 +1,5 @@
-"""The Light show page scans like Setup: what you watch while it runs comes first (status line, stage, live tiles, Intensity,
-Sync), and what is set once is one row each in one "Settings" card: name and value on the row, the details folded under it.
+"""The Light show page scans like Setup: what you watch while it runs comes first (status line, stage, readings, Intensity),
+and what is set once (Sync too) is one row each in one "Settings" card: name and value on the row, the details folded under it.
 The order and the folds are read from index.html; the value lines and the fold opening of a Ctrl+K jump run in Node
 (tests/show_calm_runner.js) with a small stand-in for the page."""
 
@@ -18,7 +18,7 @@ CSS = (UI / "style.css").read_text(encoding="utf-8")
 
 PAGE = HTML[HTML.index('<section id="page-show"'):HTML.index("<!-- Setup -->")]
 SETTINGS = PAGE[PAGE.index('id="show-settings"'):]
-ROWS = ["Strobe", "Calmer at night", "Start by itself", "Listen to", "Colors", "Lights in the show"]
+ROWS = ["Strobe", "Calmer at night", "Start by itself", "Listen to", "Colors", "Sync", "Lights in the show"]
 
 
 def run(case):
@@ -30,11 +30,11 @@ def run(case):
 class Order(unittest.TestCase):
     def test_what_you_watch_comes_first_and_the_settings_after(self):
         order = [PAGE.index(m) for m in ('id="show-sub"', 'class="stage card"', 'id="plot-hud"', 'id="show-intensity"',
-                                         'id="show-sync"', 'id="show-settings"')]
+                                         'id="show-settings"', 'id="show-sync"')]
         self.assertEqual(order, sorted(order))
 
-    def test_intensity_and_sync_stay_out_of_the_settings_card(self):
-        for ident in ("show-intensity", "show-sync", "show-sync-auto", "show-sync-more"):
+    def test_intensity_stays_out_of_the_settings_card(self):
+        for ident in ("show-intensity", "show-int-val"):
             self.assertNotIn(f'id="{ident}"', SETTINGS)
 
     def test_the_rows_come_in_the_agreed_order_and_say_their_name(self):
@@ -62,7 +62,7 @@ class Folds(unittest.TestCase):
 
     def test_the_switches_and_the_picker_button_are_on_the_row_itself(self):
         self.assertNotIn("<details", SETTINGS[:SETTINGS.index("<details")])      # (Strobe, Calmer at night, Start by itself)
-        tail = SETTINGS[SETTINGS.index("</details>", SETTINGS.index('data-fold="show:colors"')):]
+        tail = SETTINGS[SETTINGS.index("</details>", SETTINGS.index('data-fold="show:sync"')):]
         self.assertNotIn("<details", tail)
         self.assertIn('id="show-lights-pick"', tail)
 

@@ -31,12 +31,15 @@ QUICK_LOOKS = (("Rainbow", "rainbow"), ("Candle", "candle"), ("Ocean", "ocean"),
                ("Screen sync", "screen"))
 
 
-MUSIC_GROUP, LIGHTING_GROUP = "Moves to the music", "Lighting"
+YOURS_GROUP, MUSIC_GROUP, LIGHTING_GROUP = "Yours", "Moves to the music", "Lighting"
 FLAT_PRESETS = 8        # this many presets or fewer: one flat list, no groups
 
 
 def preset_group(preview: dict) -> str:
-    """The group the Presets page puts a preset in (app.js isMusicPreset): music when any of its effects is a music one."""
+    """The group the Presets page puts a preset in (app.js presetSections): yours when you made or changed it, else music
+    when any of its effects is a music one."""
+    if preview.get("yours"):
+        return YOURS_GROUP
     return MUSIC_GROUP if any(e.startswith("music_") for e in preview.get("effects") or []) else LIGHTING_GROUP
 
 
@@ -317,8 +320,8 @@ class Tray:
         yield self._item("Quit", lambda: self.app.quit())
 
     def _preset_items(self, names: list[str]):
-        """The Presets submenu: the (up to 6) presets you used last, then the rest by group (Lighting, Moves to the
-        music) as submenus. Up to 8 presets, or all in one group: one flat list. The active one is checked wherever it shows."""
+        """The Presets submenu: the (up to 6) presets you used last, then the rest by group (Yours, Lighting,
+        Moves to the music) as submenus. Up to 8 presets, or all in one group: one flat list. The active one is checked wherever it shows."""
         m = self.app.manager
         active = m.config["settings"].get("active_preset", "")
 
@@ -338,7 +341,7 @@ class Tray:
         if recent:
             yield from (entry(n) for n in recent)
             yield Menu.SEPARATOR
-        for title in (LIGHTING_GROUP, MUSIC_GROUP):
+        for title in (YOURS_GROUP, LIGHTING_GROUP, MUSIC_GROUP):
             if groups.get(title):
                 yield self._item(f"{title} ({len(groups[title])})", Menu(*(entry(n) for n in groups[title])))
 

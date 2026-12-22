@@ -36,13 +36,13 @@ const noop = () => {};
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
 const S = { data: { settings: {}, updating: { canInstall: true }, about: {}, hotkeysTaken: [], devices: [], games: {}, service: input.service } };
 const ctx = { S, h, call: async () => undefined, callDone: async () => false, callRaw: async () => ({ ok: true }),
-  refresh: noop, toast: noop, installBlock: () => null, keySummary: () => "",
+  refresh: noop, toast: noop, installBlock: () => null, anywhereKeys: () => [], openSupport: noop,
   lockKeysRows: () => [], micMuteRows: () => [], signalKeysRows: () => [], volumeRows: () => [], timerKeysRows: () => [],
   gameKeysRows: () => [], hotkeyGlowRows: () => [], commandLineRows: () => [], autoUpdateRows: () => [], openHotkeys: noop,
   closeSettings: noop, openWizard: noop, openCheck: noop, openReport: noop, openKeys: noop, JSON, Object,
   UI_ZOOMS: [90, 100, 115, 130, 150] };
 vm.createContext(ctx);
-vm.runInContext(cut(src, "function foldable(", "}") + "\n" + cut(src, "function lightsLastLines(", "}") + "\n" + cut(src, "function appSection(", "}") + "\nthis.f = appSection;", ctx);
+vm.runInContext(cut(src, "function foldable(", "}") + "\n" + cut(src, "function lightsLastLines(", "}") + "\n" + src.slice(src.indexOf("const APP_NORMAL"), src.indexOf("\n/* \"Change keys\": every hotkey action")) + "\nthis.f = appSection;", ctx);
 const fold = all(ctx.f(), n => n.attrs["data-fold"] === "app-windows-lights")[0];
 const body = fold.kids.find(k => k.attrs.class === "fold-body");
 console.log(JSON.stringify({

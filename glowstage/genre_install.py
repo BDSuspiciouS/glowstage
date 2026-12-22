@@ -16,6 +16,7 @@ import threading
 import urllib.request
 
 from . import genre
+from .looked import Looked
 from .paths import APP_NAME, VERSION
 
 log = logging.getLogger(__name__)
@@ -42,9 +43,14 @@ def installed() -> bool:
     return all(path.is_file() for path, _, _ in FILES)
 
 
+# (describe() is asked every second, and the files only change here: the window never waits for the disk)
+_installed = Looked(lambda: installed(), False, every=60.0, name="genre-look")
+
+
 def describe() -> dict:
+    there = _installed.get()
     with _lock:
-        return {**_status, **INFO, "installed": installed()}
+        return {**_status, **INFO, "installed": there}
 
 
 def _set(**kw) -> None:
@@ -86,6 +92,7 @@ def _run(on_done) -> None:
             done += size
         for part, path in parts:    # only once every file checked out
             os.replace(part, path)
+        _installed.again()
         log.info("Installed the enhanced genre AI (%s) into %s", INFO["name"], genre.DISCOGS_DIR)
         _set(state="done", progress=1.0, message="The enhanced genre AI is installed")
         if on_done:
@@ -105,6 +112,7 @@ def remove(on_done=None) -> None:
             raise RuntimeError("The enhanced genre AI is still downloading")
     for path, _, _ in FILES:
         path.unlink(missing_ok=True)
+    _installed.again()
     log.info("Removed the enhanced genre AI")
     _set(state="idle", progress=0.0, message="")
     if on_done:

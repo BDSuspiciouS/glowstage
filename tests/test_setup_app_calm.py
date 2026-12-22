@@ -41,8 +41,8 @@ def visible(r):
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")
 class Rows(unittest.TestCase):
-    KEYS = ["theme", "ui_zoom", "show_strobe", "soft_flashes", "colorblind_signals", "close_to_tray", "autostart", "start_minimized",
-            "restore_on_launch", "check_updates", "auto-update", "hotkeys", "change-keys"]
+    KEYS = ["theme", "ui_zoom", "show_strobe", "soft_flashes", "close_to_tray", "autostart", "", "check_updates", "auto-update",
+            "hotkeys"]                                                              # ("" is the row with the version)
 
     def test_every_setting_is_one_row_in_view_in_its_order(self):
         r = draw(ZIP)
@@ -50,6 +50,8 @@ class Rows(unittest.TestCase):
 
     def test_a_row_has_its_title_and_at_most_a_short_line_in_the_same_row(self):
         for row in visible(draw(ZIP)):
+            if "open source" in row["title"] or "no ads" in row["title"]:
+                continue                                                  # (the version and support rows are not settings)
             with self.subTest(row=row["key"]):
                 self.assertTrue(row["title"])
                 self.assertLessEqual(len(row["sub"].split()), 20)
@@ -61,23 +63,29 @@ class Rows(unittest.TestCase):
 
     def test_the_rare_rows_are_folded_and_nothing_was_removed(self):
         r = draw(ZIP)
-        self.assertEqual(r["folds"], ["Lights when Windows starts and shuts down", "Keyboard keys", "Advanced"])
+        self.assertEqual(r["folds"], ["More: color-blind friendly signals",
+                                      "More: start hidden, restore my lights, lights when Windows starts and shuts down",
+                                      "Keyboard keys: change hotkeys, Caps Lock, microphone mute, signals, volume, timers, game keys",
+                                      "Advanced: check my setup, report a problem, restart, command line"])
         folded = [row["key"] for row in r["rows"] if row["folded"]]
-        self.assertEqual(folded, ["lights_on_at_startup", "pc_lights_off_at_shutdown", "room_lights_off_at_shutdown"])
+        self.assertEqual(folded, ["colorblind_signals", "start_minimized", "restore_on_launch", "lights_on_at_startup",
+                                  "pc_lights_off_at_shutdown", "room_lights_off_at_shutdown", "change-keys"])
 
     def test_the_switches_and_choices_are_the_rows_own_controls(self):
-        by = {row["key"]: row for row in visible(draw(ZIP))}
+        by = {row["key"]: row for row in draw(ZIP)["rows"]}
         self.assertEqual(by["theme"]["controls"], ["select"])
         self.assertEqual(by["ui_zoom"]["controls"], ["select"])
         self.assertEqual(by["autostart"]["controls"], ["input"])
         self.assertEqual(by["change-keys"]["controls"], ["Change keys"])
 
-    def test_help_and_about_are_two_rows(self):
+    def test_help_and_about_are_two_rows_and_the_version_has_its_own(self):
         r = draw(ZIP)
         tail = visible(r)[-2:]
         self.assertEqual(tail[0]["controls"], ["Show the welcome tour", "Keyboard shortcuts"])
-        self.assertIn("free and open source", tail[1]["title"])
-        self.assertEqual(tail[1]["controls"], ["♥ Support on Ko-fi", "Project page", "Check for updates"])
+        self.assertEqual(tail[1]["controls"], ["Project page", "♥ Support Glowstage"])
+        version = [row for row in visible(r) if "free and open source" in row["title"]]
+        self.assertEqual(len(version), 1)
+        self.assertIn("Check for updates", version[0]["controls"])
 
     def test_the_privacy_line_of_the_update_check_stays(self):
         by = {row["key"]: row for row in visible(draw(ZIP))}

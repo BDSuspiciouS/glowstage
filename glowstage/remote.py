@@ -35,6 +35,7 @@ from .attention import telling
 from .breathe import LENGTHS, PATTERNS, pattern_id
 from .busy import clean_minutes as busy_minutes
 from .countdown import CHOICES as COUNTDOWN_CHOICES, MAX_COUNTDOWNS
+from .looked import Looked
 from .netwatch import how_long
 from .paths import UI_DIR
 from .devices.net import QuickHTTPServer, body_size
@@ -192,7 +193,8 @@ class Remote:
         self._server: ThreadingHTTPServer | None = None
         self.error = ""
         self._qr: tuple[str, str] = ("", "")       # (url, svg)
-        self._ip: tuple[float, str] | None = None  # (when lan_ip() was last asked, and what it said)
+        # (without a network the answer can take seconds, and the window asks every second: looked up on a thread of its own)
+        self._ip = Looked(lambda: lan_ip(), "", every=LAN_IP_CACHE, name="remote-address")
 
     @property
     def settings(self) -> dict:
@@ -217,7 +219,7 @@ class Remote:
         self.config.save_soon()
         self.stop()
         self.error = ""
-        self._ip = None             # (switched on again: look at the network afresh)
+        self._ip.again()            # (switched on again: look at the network afresh)
         if on:
             self._listen()
         self.on_change()
@@ -228,24 +230,18 @@ class Remote:
         self.config.save_soon()
         self.on_change()
 
-    def _lan_ip(self) -> str:
-        """lan_ip(), asked at most every 30 s (with no route it can take seconds, and this is asked about every second)."""
-        now = time.monotonic()
-        if self._ip is None or now - self._ip[0] >= LAN_IP_CACHE:
-            self._ip = (now, lan_ip())
-        return self._ip[1]
-
     def url(self) -> str:
         if not self._server:        # (the phone remote is off: nothing to look up)
             return ""
-        ip = self._lan_ip() if self.host == "0.0.0.0" else self.host
+        ip = self._ip.get() if self.host == "0.0.0.0" else self.host
         if not ip:
             return ""
         return f"http://{ip}:{self._server.server_address[1]}/?k={self.settings['token']}"
 
     def describe(self) -> dict:
         url = self.url()
-        error = self.error or ("" if url or not self._server else "This PC isn't on a network")
+        looking = self.host == "0.0.0.0" and not self._ip.known        # (not looked up yet: nothing to complain about)
+        error = self.error or ("" if url or not self._server or looking else "This PC isn't on a network")
         # `api` + "/<action>?k=" + `key` is a link other apps can call (Setup builds them from this)
         api = url.split("/?k=")[0] + "/do" if url else ""
         return {"on": bool(self.settings.get("on")), "url": url, "error": error,

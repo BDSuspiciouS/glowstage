@@ -1,13 +1,20 @@
-"""A dropdown that lists presets shows its own choices first and then the presets in two groups, Lighting and Moves to the
-music, in the order of the Presets page. The helpers are cut out of glowstage/ui/setup.js and run with Node
-(tests/preset_groups_runner.js); the Schedule selects come from tests/schedule_rows_runner.js. Nothing here reads the clock."""
+"""The presets you made or changed are a group of their own, first, on the Presets page and in every dropdown that lists
+presets; then come Lighting and Moves to the music, each in the order of your list. The helpers are cut out of glowstage/ui/setup.js and run with Node
+(tests/preset_groups_runner.js); the Schedule selects come from tests/schedule_rows_runner.js, the page from
+tests/preset_filter_runner.js and moving a preset from tests/preset_move_runner.js. Nothing here reads the clock."""
 
+import copy
 import json
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
+
+from glowstage.config import DEFAULT_PRESETS, OLD_PRESETS, Config, preset_is_yours
+from glowstage.manager import DeviceManager
+from tests.test_presets import FakeLight
 
 ROOT = Path(__file__).parent.parent
 SETUP = (ROOT / "glowstage" / "ui" / "setup.js").read_text(encoding="utf-8")
@@ -17,6 +24,8 @@ PRESETS = [
     {"name": "Movie", "effects": []},
     {"name": "Bars", "effects": ["music_bars"]},
 ]
+OWN = [PRESETS[0], {"name": "My desk", "effects": [], "yours": True}, PRESETS[1], PRESETS[2],
+       {"name": "My beat", "effects": ["music_pulse"], "yours": True}, PRESETS[3]]
 
 
 def node(runner, case):
@@ -73,6 +82,130 @@ class TheScheduleSelects(unittest.TestCase):
         self.assertEqual(sel[0], ["", "Then: Nothing", False])
         self.assertEqual([i["group"] for i in sel[1:3]], ["Lighting", "Moves to the music"])
         self.assertEqual(sel[3], ["Gone", "Then: Gone (preset removed)", True])
+
+
+class WhichAreYours(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.m = DeviceManager(Config(Path(self.tmp.name) / "config.json"))
+        self.m._register(FakeLight("desk"))
+        self.m.update(None, {"on": True, "color": "#112233"})
+
+    def tearDown(self):
+        self.m._stop.set()
+        self.tmp.cleanup()
+
+    def yours(self):
+        return [p["name"] for p in self.m.preset_previews() if p["yours"]]
+
+    def test_none_of_the_shipped_ones_on_a_fresh_start(self):
+        self.assertEqual(self.yours(), [])
+
+    def test_a_shipped_one_in_the_form_an_older_version_had_is_not_yours(self):
+        for old in OLD_PRESETS.values():
+            self.assertFalse(preset_is_yours(copy.deepcopy(old)), old["name"])
+
+    def test_no_shipped_preset_holds_its_lights_one_by_one(self):
+        # (that is what tells a changed one from a shipped one)
+        for p in [*DEFAULT_PRESETS, *OLD_PRESETS.values()]:
+            self.assertNotIn("states", p, p["name"])
+
+    def test_a_new_name_is_yours(self):
+        self.m.save_preset("Mine")
+        self.assertEqual(self.yours(), ["Mine"])
+
+    def test_a_shipped_one_you_saved_over_is_yours(self):
+        self.m.save_preset("Cozy")
+        self.assertEqual(self.yours(), ["Cozy"])
+
+    def test_a_shipped_one_removed_and_made_again_is_yours(self):
+        self.m.delete_preset("Chill")
+        self.assertEqual(self.yours(), [])
+        self.m.save_preset("Chill")
+        self.assertEqual(self.yours(), ["Chill"])
+
+    def test_a_renamed_one_and_a_copy_are_yours(self):
+        self.m.rename_preset("Focus", "Deep work")
+        self.m.duplicate_preset("Reading")
+        self.assertEqual(self.yours(), ["Deep work", "Reading copy"])
+
+    def test_one_put_in_the_settings_file_stays_with_its_kind(self):
+        # (no button in the app makes one like this: a look for all lights that no built-in preset has)
+        added = {"name": "Velvet", "all": {"on": True, "brightness": 41, "mode": "color", "color": "#5a0f3c"}}
+        self.assertFalse(preset_is_yours(added))
+        self.m.config.data["presets"] = [*self.m.config["presets"], added]
+        self.assertEqual(self.yours(), [])
+        self.m.save_preset("Velvet")                 # (saved over with your lights: now it is)
+        self.assertEqual(self.yours(), ["Velvet"])
+
+    def test_asking_changes_nothing_in_the_settings_file(self):
+        before = copy.deepcopy(self.m.config["presets"])
+        self.m.preset_previews()
+        self.assertEqual(self.m.config["presets"], before)
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is needed")
+class OnThePage(unittest.TestCase):
+    def page(self, presets, steps=({"draw": True},)):
+        return node("preset_filter_runner.js", {"presets": presets, "steps": list(steps)})
+
+    def test_yours_first_then_lighting_then_music_and_each_preset_once(self):
+        state = self.page(OWN)[-1]
+        self.assertEqual(state["groups"], ["Yours", "Lighting", "Moves to the music"])
+        self.assertEqual(state["cards"], ["My desk", "My beat", "Focus", "Movie", "Beat", "Bars"])
+
+    def test_without_own_presets_there_is_no_yours_heading(self):
+        state = self.page(PRESETS)[-1]
+        self.assertEqual(state["groups"], ["Lighting", "Moves to the music"])
+
+    def test_filtering_keeps_the_groups(self):
+        many = OWN + [{"name": f"Extra {i}", "effects": []} for i in range(6)]
+        state = self.page(many, [{"type": "my"}])[-1]
+        self.assertEqual((state["groups"], state["cards"]), (["Yours"], ["My desk", "My beat"]))
+        state = self.page(many, [{"type": "b"}])[-1]
+        self.assertEqual((state["groups"], state["cards"]), (["Yours", "Moves to the music"], ["My beat", "Beat", "Bars"]))
+
+    def test_the_dropdowns_list_yours_first_with_the_same_values(self):
+        out = node("preset_groups_runner.js", {"presets": OWN, "chosen": "preset:My beat"})
+        self.assertEqual([n["group"] for n in out["nodes"][2:]], ["Yours", "Lighting", "Moves to the music"])
+        self.assertEqual(out["nodes"][2]["options"], [["preset:My desk", "My desk", False], ["preset:My beat", "My beat", True]])
+        self.assertEqual(sorted(v for v, _ in out["flat"][2:]), sorted("preset:" + p["name"] for p in OWN))
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is needed")
+class MovingInYours(unittest.TestCase):
+    """The saved order has other presets between your own: what you see in Yours must still be what you get."""
+    LIST = [{"name": "A", "yours": True}, {"name": "Focus"}, {"name": "B", "yours": True}, {"name": "Movie"},
+            {"name": "C", "yours": True}]
+
+    def moved(self, case):
+        """The list after the page's calls, made with the real move_preset; and the menu's answer."""
+        out = node("preset_move_runner.js", {"presets": self.LIST, **case})
+        with tempfile.TemporaryDirectory() as tmp:
+            m = DeviceManager(Config(Path(tmp) / "config.json"))
+            m.config.data["presets"] = [{"name": p["name"], "states": {}} for p in self.LIST]
+            for fn, name, step in out["calls"]:
+                self.assertEqual(fn, "move_preset")
+                m.move_preset(name, step)
+            names = m.preset_names()
+            m._stop.set()
+        return names, out
+
+    def yours(self, names):
+        return [n for n in names if n in ("A", "B", "C")]
+
+    def test_dragging_takes_the_place_of_the_card_you_drop_on(self):
+        self.assertEqual(self.yours(self.moved({"drag": ["C", "A"]})[0]), ["C", "A", "B"])
+        self.assertEqual(self.yours(self.moved({"drag": ["A", "B"]})[0]), ["B", "A", "C"])
+
+    def test_move_earlier_and_later_step_past_the_neighbour_you_see(self):
+        self.assertEqual(self.yours(self.moved({"menu": "B", "press": "Move earlier"})[0]), ["B", "A", "C"])
+        self.assertEqual(self.yours(self.moved({"menu": "B", "press": "Move later"})[0]), ["A", "C", "B"])
+
+    def test_the_ends_of_a_group_cannot_go_further(self):
+        self.assertEqual(self.moved({"menu": "A"})[1]["disabled"], [True, False])
+        self.assertEqual(self.moved({"menu": "C"})[1]["disabled"], [False, True])
+        self.assertEqual(self.moved({"menu": "Focus"})[1]["disabled"], [True, False])
 
 
 class EveryPresetDropdown(unittest.TestCase):

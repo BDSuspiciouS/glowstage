@@ -145,7 +145,7 @@ Free ways to help: give the project a ⭐, tell a friend, or [report a bug or an
 <details>
 <summary><b>The lights run a little ahead of (or behind) the music</b></summary>
 
-Open **Light show** and move **Sync**. Bluetooth headphones and speakers are detected and get about 0.2 s on their own; Remote Desktop and some speakers need a nudge. The setting is remembered per sound output.
+Open **Light show**, open **Sync** under Settings and move the slider. Bluetooth headphones and speakers are detected and get about 0.2 s on their own; Remote Desktop and some speakers need a nudge. The setting is remembered per sound output.
 </details>
 
 <details>

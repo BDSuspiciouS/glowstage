@@ -422,15 +422,18 @@ function renderStage() {
   if (sig !== ST.hudSig) {
     ST.hudSig = sig;
     if (show) {
-      const cell = (label, value, sub, cls = "") => h("div", { class: "readout-cell" },
-        h("div", { class: "readout-label", text: label }), h("div", { class: "readout-value " + cls, text: value }),
-        h("div", { class: "readout-sub", text: sub || "\u00a0", title: sub || "" }));
+      // (one slim line: what it is, the reading, and a small word only where it is news; the rest on hover and for screen readers)
+      const cell = (label, value, sub, cls = "", shown = "") => h("div", { class: "readout-cell", title: `${label}: ${value}${sub ? ` · ${sub}` : ""}` },
+        h("span", { class: "readout-label", text: label }), h("span", { class: "sr-only", text: ": " }), h("span", { class: "readout-value " + cls, text: value }),
+        shown ? h("span", { class: "readout-sub", text: shown, "aria-hidden": "true" }) : null,
+        sub ? h("span", { class: "sr-only", text: `, ${sub}` }) : null);
       fill(hud,
         cell(show.ai ? "AI hears" : "Style", show.style || "…",
-          show.ai ? [show.genres.slice(0, 2).join(", "), show.mood].filter(Boolean).join(" · ") : (show.aiError || "Still listening")),
+          show.ai ? [show.genres.slice(0, 2).join(", "), show.mood].filter(Boolean).join(" · ") : (show.aiError || "Still listening"),
+          "", show.ai ? "" : show.aiError || ""),
         cell("Right now", SECTION_NAMES[show.section] || show.section || "…",
           show.section === "drop" ? "Everything goes" : show.section === "build" ? "Tension rising" : "", show.section === "drop" ? "is-hot" : ""),
-        cell("Tempo", show.bpm ? `${show.bpm} BPM` : "Finding the beat", show.half ? "Half time" : ""),
+        cell("Tempo", show.bpm ? `${show.bpm} BPM` : "Finding the beat", show.half ? "Half time" : "", "", show.half ? "Half time" : ""),
         cell("Harmony", show.chord || "…", show.mine ? "In your colors" : show.chord ? "Colors follow the chords" : ""));
     }
   }

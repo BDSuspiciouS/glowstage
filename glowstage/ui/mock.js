@@ -198,10 +198,11 @@
       license: "CC BY-NC-SA 4.0", licenseUrl: "https://creativecommons.org/licenses/by-nc-sa/4.0/",
       aboutUrl: "https://essentia.upf.edu/models.html", mb: 18, installed: false, active: "YAMNet" },
     touchChoices: [["none", "Nothing"], ["next_preset", "Next preset"], ["lights", "All lights on or off"], ["show", "Light show on or off"], ["brighter", "Brighter by 10%"], ["darker", "Darker by 10%"], ["busy", "I'm busy or I'm free"], ["countdown", "Start a 10-minute countdown"]],
+    // ("yours": a preset you made or changed; the Presets page lists those first)
     presets: [{ name: "Rainbow", effects: ["rainbow"], colors: [] }, { name: "Warm white", effects: [], colors: ["#ffb46b"] },
       { name: "Follow the sun", effects: ["daylight"], colors: [], split: true },
       { name: "Focus", effects: [], colors: ["#eaf1ff"], split: true },
-      { name: "Desk only", effects: [], colors: ["#fff1de"], lights: 3, ids: ["asrock_gpu:0", "qmk:gx87", "wled:1"] },
+      { name: "Desk only", effects: [], colors: ["#fff1de"], lights: 3, ids: ["asrock_gpu:0", "qmk:gx87", "wled:1"], yours: true },
       { name: "Reading", effects: [], colors: ["#ffdcb0", "#ffb46b"], split: true },
       { name: "Cozy", effects: ["breathing"], colors: ["#ff8f3f", "#ff6a1a"], split: true },
       { name: "Gaming", effects: ["rainbow", "wave"], colors: ["#3a00ff", "#00d0ff"], split: true },
@@ -216,7 +217,8 @@
       { name: "Ocean", effects: ["music_romantic"], colors: ["#0038ff", "#00c2c7"] }, { name: "Sunset", effects: ["music_romantic"], colors: ["#ff3d00", "#ff1f7a"] },
       { name: "Fireplace", effects: ["music_fire"], colors: [] }, { name: "Northern lights", effects: ["music_aurora"], colors: [] },
       { name: "Heartbeat", effects: ["music_heart"], colors: ["#ff0030", "#5a00ff"] }, { name: "Disco", effects: ["music_sparkle"], colors: [] },
-      { name: "Retro", effects: ["music_organ"], colors: [] },
+      { name: "Retro", effects: ["music_organ"], colors: [] }, { name: "Warm evening", effects: [], colors: ["#ff9a4d", "#ff5e62"], yours: true },
+      { name: "My bass drop", effects: ["music_pulse"], colors: ["#00ffa2", "#7a00ff"], yours: true },
       { name: "Red light", effects: ["wave"], colors: ["#d0001c", "#70003c"] }, { name: "Velvet", effects: ["breathing"], colors: ["#5000c0", "#9a0060"] },
       { name: "Midnight", effects: ["twinkle"], colors: ["#7a3cff", "#0a14ff"] },
       { name: "Boudoir", effects: ["wave"], colors: ["#4b00c8", "#8a0070", "#c8001e", "#2a10ff"] },
@@ -1112,7 +1114,7 @@
     undo: () => ok(),
     undo_to: () => ok(),
     redo: () => ok(),
-    rename_preset: (o, n) => { const p = data.presets.find(x => x.name === o); if (p) p.name = n; data.revision++; return ok(); },
+    rename_preset: (o, n) => { const p = data.presets.find(x => x.name === o); if (p && n !== o) { p.name = n; p.yours = true; } data.revision++; return ok(); },
     move_preset: (name, step) => { const i = data.presets.findIndex(x => x.name === name); const [p] = data.presets.splice(i, 1);
       data.presets.splice(Math.max(0, Math.min(data.presets.length, i + step)), 0, p); data.revision++; return ok(); },
     preset_command: name => data.presets.some(p => p.name === name) ? ok(`"C:\\Program Files\\Glowstage\\Glowstage.exe" --preset "${name}"`) : Promise.resolve({ ok: false, error: "There's no such preset" }),
@@ -1123,7 +1125,7 @@
         room: [{ w: 2, off: false, mode: "color", color: "#ff3b5c", color2: "#00e5ff", effect: null }, { w: 1, off: false, mode: "effect", color: "#2b6bff", color2: "#00e5ff", effect: "aurora" }] },
       lights: 5, of: 8, fallback: 0 }) : Promise.resolve({ ok: false, error: "That isn't a Glowstage preset code" }),
     add_preset_from_code: (code, name) => { const n = name || "Sunset pair"; if (data.presets.some(p => p.name === n)) return Promise.resolve({ ok: false, error: `There's already a preset called ${n}` });
-      data.presets.push({ name: n, effects: ["aurora"], colors: ["#ff5a00", "#ff3b5c"], lights: 5, ids: data.devices.slice(0, 5).map(d => d.id) }); data.revision++; return ok(n); },
+      data.presets.push({ name: n, yours: true, effects: ["aurora"], colors: ["#ff5a00", "#ff3b5c"], lights: 5, ids: data.devices.slice(0, 5).map(d => d.id) }); data.revision++; return ok(n); },
     // Import Hue scenes: what huescenes.listing gives (scenes with their colors, rooms and the lights Glowstage hasn't), and the names the presets get.
     hue_scenes: () => {
       if (HUE === "down") return Promise.resolve({ ok: false, error: "Couldn't reach the Hue bridge at 192.168.1.41. Check that it's on and on the same network." });
@@ -1143,12 +1145,12 @@
       const known = { a1: "Relax (Living room)", a2: "Concentrate (Office)", a3: "Nightlight (Bedroom)", a4: "Savanna sunset (Living room)", a5: "Relax (Living room) 2" };
       const names = ids.map(id => known[String(id).split("|")[1]]).filter(Boolean);
       if (!names.length) return Promise.resolve({ ok: false, error: "A scene you ticked has none of the lights Glowstage has" });
-      names.forEach(n => { if (!data.presets.some(p => p.name === n)) data.presets.push({ name: n, effects: [], colors: ["#ff9631"], lights: 2, ids: data.devices.slice(0, 2).map(d => d.id) }); });
+      names.forEach(n => { if (!data.presets.some(p => p.name === n)) data.presets.push({ name: n, yours: true, effects: [], colors: ["#ff9631"], lights: 2, ids: data.devices.slice(0, 2).map(d => d.id) }); });
       data.revision++; return ok({ names });
     },
     duplicate_preset: name => { const i = data.presets.findIndex(x => x.name === name); let n = `${name} copy`, k = 2;
       while (data.presets.some(x => x.name === n)) n = `${name} copy ${k++}`;
-      data.presets.splice(i + 1, 0, { ...data.presets[i], name: n }); data.revision++; return ok(n); },
+      data.presets.splice(i + 1, 0, { ...data.presets[i], name: n, yours: true }); data.revision++; return ok(n); },
     nudge_brightness: delta => { for (const d of data.devices) if (d.state.on && !data.locked.includes(d.id)) d.state.brightness = Math.max(1, Math.min(100, d.state.brightness + delta));
       data.revision++; return ok(); },
     diagnostics: () => ok("Glowstage 0.9.10 (app) on Windows 11 (build 26300)\nLights: 8 (7 answering)\n- Commander Core (openrgb, pc, 32 LEDs): answering\n- Graphics card (asrock_gpu, pc, 80 LEDs): answering\n- Shapes (nanoleaf, room, 9 LEDs): not answering: Not responding\nOpenRGB: running\nAutomatic: games preset:Gaming, videos off, music off, away off, apps 1, CS2 off\nAlso: phone remote off, hotkeys off (16 keys set), schedules 2, sound Headphones (WH-1000XM4)\nLast warnings in the log:\n2026-11-27 14:18:53,884 WARNING glowstage.manager: Shapes: Not responding"),
@@ -1190,7 +1192,8 @@
       spreadOverLights(found.colors);
       return ok({ colors: found.colors, name: "Pasted colors", thumb: "", note: found.note });
     },
-    remote_set: on => { data.remote = { on, url: on ? "http://192.168.178.23:52341/?k=q7Jd0aXv3K_bS9mPwE2yTg" : "", error: "" }; data.revision++; return ok(); },
+    remote_set: on => { data.remote = { on, url: on ? "http://192.168.178.23:52341/?k=q7Jd0aXv3K_bS9mPwE2yTg" : "", error: "",
+      api: on ? "http://192.168.178.23:52341/do" : "", key: on ? "q7Jd0aXv3K_bS9mPwE2yTg" : "" }; data.revision++; return ok(); },
     remote_new_link: () => { data.remote = { ...data.remote, url: data.remote.url.replace(/k=.*/, "k=" + Math.random().toString(36).slice(2, 24)) }; data.revision++; return ok(); },
     remote_qr: () => ok(window.SAMPLE_QR || ""),
     install_update: () => {
@@ -1244,7 +1247,14 @@
       else delete data.stage[id].custom;
       return ok();
     },
-    support_answer: () => ok(), check_online: () => ok(),
+    support_answer: () => ok(),
+    // "Check for updates" (Setup → App): looks for a moment; ?lookfound finds a newer version, ?lookfail can't look
+    check_online: () => { data.looking = true;
+      setTimeout(() => { data.looking = false;
+        if (/[?&]lookfound\b/.test(location.search)) { data.update = { version: "0.9.16", url: "https://github.com/example/glowstage/releases/tag/v0.9.16" }; data.revision++; }
+      }, 900);
+      return ok(); },
+    online_check_state: () => ok({ looking: !!data.looking, failed: !data.looking && /[?&]lookfail\b/.test(location.search), version: data.update ? data.update.version : "" }),
     set_schedules: items => { data.schedules = items; data.revision++; return ok(); },
     // Ctrl+K "at 21:00 cozy": a once entry for that date, and Undo takes it away (manager.add_once_schedule: up to a week ahead)
     schedule_once: (when, action, lights) => {

@@ -645,8 +645,20 @@ const Commands = (() => {
        "fx:id"          that look's card in Color & effects, or its own setting when that look is chosen
        "show:#selector" a control on the Light show page (the first of the list that is shown)
        "pulse", "shortcut", "paste-colors"  the three that have their own jump (app.js, findSetting)
-     tech: about keys, links and the command line; found only by an extra word, it comes after the settings about lights */
+     tech: about keys, links and the command line; found only by an extra word, it comes after the settings about lights
+     setup: only for the box on Setup ("Find a setting"): Ctrl+K has these places already ("Setup: PC lighting", "Setup: Add a light") */
   const SETTINGS = [
+    // Setup -> Lights, Connections
+    { name: "PC lighting (OpenRGB)", setup: true, where: "Setup · Lights", go: "set-pc",
+      words: "openrgb rgb inside pc ram memory motherboard graphics card gpu fans cooler restart start stop administrator" },
+    { name: "Razer devices", setup: true, where: "Setup · Lights", go: "set-razer",
+      words: "razer synapse chroma keyboard mouse headset mouse mat keypad connect" },
+    { name: "SteelSeries devices", setup: true, where: "Setup · Lights", go: "set-steelseries",
+      words: "steelseries gg engine keyboard mouse headset connect" },
+    { name: "Bridges and hubs", setup: true, where: "Setup · Lights", go: "set-hubs",
+      words: "hue bridge pair pairing hub dmx art-net artnet sacn universe fixtures forget remove connect" },
+    { name: "Add a light by address", setup: true, where: "Setup · Lights", go: "add-section",
+      words: "add new light lamp bulb strip ip address brand find missing connect wled govee lifx wiz nanoleaf" },
     // Setup -> App
     { name: "Show the volume on my keyboard's number keys", where: "Setup · App", go: "volume-keys",
       words: "volume sound loudness level mute muted bar keyboard keys 1 to 0 number row" },
@@ -784,6 +796,8 @@ const Commands = (() => {
     // other pages
     { name: "Listen to one program only (the light show)", where: "Light show", go: "show:#show-listen-app,#show-listen-pc",
       words: "sound audio spotify youtube browser one program app only music listen source discord game sounds what the show listens to microphone pc" },
+    { name: "Sync: when the lights react in the light show", where: "Light show", go: "show:#show-sync",
+      words: "sync delay late early earlier later lag latency timing offset behind ahead bluetooth headphones speaker remote desktop milliseconds" },
     { name: "Paste colors for the light show", where: "Light show", go: "paste-colors",
       words: "paste palette colors colours hex code codes coolors adobe lospec css rgb hsl import copy my colors own" },
     { name: "Pulse with the music", where: "Color & effects", go: "pulse",

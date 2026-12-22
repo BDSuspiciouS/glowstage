@@ -27,7 +27,7 @@ let refreshed = 0;
 const S = { data: { settings: input.settings || {}, updating: { canInstall: input.can !== false }, about: { name: "Glowstage", version: "0.9.14", repo: "https://example.test",
   donate: [{ name: "Ko-fi", url: "https://example.test/k" }], commandLine: null }, hotkeysTaken: [], devices: [], games: {}, service: input.service }, settingsSig: "x" };
 const ctx = { S, h, call: async () => undefined, callDone: async () => false, callRaw: async (m, ...a) => { calls.push([m, ...a]); return input.reply; },
-  refresh: async () => { refreshed++; }, toast: (t, bad) => toasts.push([t, !!bad]), installBlock: () => null, keySummary: () => "12 keys set.",
+  refresh: async () => { refreshed++; }, toast: (t, bad) => toasts.push([t, !!bad]), installBlock: () => null, anywhereKeys: () => [["Ctrl+Alt+Shift+L", "All lights on or off"]], openSupport: noop,
   closeSettings: noop, openWizard: noop, openCheck: noop, openReport: noop, openKeys: noop, openHotkeys: noop, setTimeout: noop,
   UI_ZOOMS: [90, 100, 115, 130, 150], JSON, Object, Set, Map, Array, Number, String, Math, Date, Promise, console };
 vm.createContext(ctx);

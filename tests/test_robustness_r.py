@@ -252,7 +252,7 @@ class RemoteAddress(unittest.TestCase):
             for _ in range(5):
                 self.assertEqual(r.url(), "http://192.168.1.5:8123/?k=tok")
             self.assertEqual(ask.call_count, 1)
-            r._ip = (r._ip[0] - remote.LAN_IP_CACHE - 1, r._ip[1])
+            r._ip._at -= remote.LAN_IP_CACHE + 1
             r.url()
             self.assertEqual(ask.call_count, 2)
 

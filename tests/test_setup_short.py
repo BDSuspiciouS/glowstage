@@ -61,9 +61,16 @@ class Words(unittest.TestCase):
                         self.assertLessEqual(len(text.split()), 32, text)
 
     def test_the_sections_have_a_how_it_works_for_what_was_cut(self):
-        for which in ("automaticSection", "lightsSection", "razerSection", "steelseriesSection", "phoneSection", "mqttSection"):
+        for which in ("automaticSection", "lightsSection", "phoneSection", "mqttSection"):
             with self.subTest(section=which):
                 self.assertIn("How it works", draw(which)["folds"])
+
+    def test_razer_and_steelseries_explain_themselves_behind_their_own_line(self):
+        for which, name, cut in (("razerSection", "Razer devices (beta)", "Chroma"), ("steelseriesSection", "SteelSeries devices (beta)", "two zones")):
+            with self.subTest(section=which):
+                got = draw(which, dump=True)
+                self.assertEqual(got["folds"], [f"{name} · Off"])
+                self.assertNotIn(cut, " ".join(got["texts"]))
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")
@@ -77,13 +84,13 @@ class AppFolds(unittest.TestCase):
 
     def test_the_folds_are_named_by_what_is_inside(self):
         folds = draw("appSection", "on")["folds"]
-        self.assertIn("Keyboard keys", folds)
-        self.assertIn("Advanced", folds)
+        for start in ("Keyboard keys: ", "Advanced: "):
+            self.assertTrue(any(f.startswith(start) for f in folds), folds)
 
     def test_what_most_people_change_stays_in_view(self):
         got = draw("appSection", "off")["visible"]
-        for key in ["theme", "ui_zoom", "close_to_tray", "autostart", "start_minimized", "restore_on_launch", "check_updates", "auto-update",
-                    "hotkeys", "change-keys", "soft_flashes", "colorblind_signals"]:
+        for key in ["theme", "ui_zoom", "close_to_tray", "autostart", "check_updates", "auto-update", "hotkeys", "show_strobe",
+                    "soft_flashes"]:
             with self.subTest(row=key):
                 self.assertIn(key, got)
 
@@ -145,7 +152,7 @@ class OtherSections(unittest.TestCase):
         on = draw("razerSection", "on")
         self.assertEqual(on["controls"], 1)                      # (the switch is the row's control; the ticks are in its fold, "Devices you have")
         self.assertGreater(on["foldedControls"], 1)
-        self.assertIn("Devices you have", on["folds"])
+        self.assertEqual(len(on["folds"]), 1)                    # (the row's own line)
         self.assertEqual(draw("razerSection", "off")["foldedControls"], 0)
 
     def test_lights_keep_their_buttons(self):

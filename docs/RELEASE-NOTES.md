@@ -13,7 +13,12 @@
 - Setup → Schedule is in order of time, so it reads like a day: what repeats first, then the dates, then what is switched off. The one that runs next says so ("Next · today 17:00"), and the button to add a time is at the top.
 - The panel of a light only has the tab with the light's own effects when that light has some. It is called *Built-in effects* now (it was *On the light*).
 - No lights yet? Home shows what you can do for each kind: look on your network, set up the RGB in your PC, add a light by its address, or take the welcome tour.
-- The window no longer waits for the disk every second: when that was busy, Glowstage could stop responding for a few seconds.
+- The Light show page fits on one screen: the stage, one line with what the AI hears, Intensity in one row and the settings in two columns. *Sync* is one line that says what it does now ("+200 ms, for Bluetooth") and opens when you want to change it.
+- Your own presets come first: the ones you saved are under *Yours* on the Presets page, in every dropdown and in the tray's menu. The preset that is on has a clear ring around it, and while you drag a preset you see where it will land.
+- Setup → Lights: bridges and hubs, PC lighting, Razer and SteelSeries take a little over half the room they did. What needs you and what is connected comes first, the rest is under *More to connect*. *Forget…* asks first.
+- Setup → App is about a third shorter: what you use most is in view, the rest is behind one line that names it, and a setting you changed always shows. *Check for updates* looks right there and says what it found, instead of opening a web page.
+- *Find a setting* in Setup also finds the connections ("razer", "bridge", "openrgb") and where to add a light by its address.
+- The window no longer waits for the disk or the network every second: when those were busy, Glowstage could stop responding for a few seconds.
 
 Glowstage 0.9.15: easier to find your way. Home shows your lights first under one status line, Setup → Lights starts with your lights, every on/off setting is the same switch, and the dot on Setup says what needs you. Glowstage Service now starts a frozen Glowstage again, and the PC's lights before you sign in wait for the slow ones.
 

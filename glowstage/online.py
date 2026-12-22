@@ -79,6 +79,8 @@ class Online:
         self.on_change = on_change
         self._stop = threading.Event()
         self._now: threading.Thread | None = None   # the check started by hand (check_now), while it runs
+        self._one = threading.Lock()                # the daily check and one by hand never ask at the same time
+        self._failed = False                        # the last check couldn't ask which version is the latest
 
     @property
     def cache(self) -> dict:
@@ -93,8 +95,18 @@ class Online:
     def check_now(self) -> None:
         if self._now is not None and self._now.is_alive():
             return      # (a double click: the check that is running answers it)
-        self._now = threading.Thread(target=self._check, name="online-now", daemon=True)
+        self._now = threading.Thread(target=self._check_alone, name="online-now", daemon=True)
         self._now.start()
+
+    def check_state(self) -> dict:
+        """For "Check for updates" in the window: whether the check by hand is still looking, whether it
+        couldn't ask, and the newer version it (or an earlier one) knows of ("" when there is none)."""
+        looking = self._now is not None and self._now.is_alive()
+        return {"looking": looking, "failed": self._failed, "version": (self.update() or {}).get("version", "")}
+
+    def _check_alone(self) -> None:
+        with self._one:
+            self._check()
 
     def _run(self) -> None:
         if self._stop.wait(20):          # let the app start first
@@ -102,7 +114,7 @@ class Online:
         while True:
             if self.config["settings"].get("check_updates", True) and \
                     time.time() - self.cache.get("checked", 0) > EVERY - 60:
-                self._check()
+                self._check_alone()
             if self._stop.wait(3600):
                 return
 
@@ -120,7 +132,9 @@ class Online:
             if latest["version"] and latest != self.cache.get("latest"):
                 self.cache["latest"], changed = latest, True
             ok = True
+            self._failed = False
         except Exception as e:      # offline, or the project isn't public yet: try again tomorrow
+            self._failed = True
             log.info("No update check: %s", e)
         try:
             links = parse_funding(self._get(FUNDING_URL).decode("utf-8", "replace"))

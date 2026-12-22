@@ -389,8 +389,6 @@ button.tile-open { align-items: stretch; padding: 0; border: 0; border-radius: 6
 .preset:active { transform: translateY(0); }
 /* dragging a preset to a new place: the card it lands before or after gets a bar on that side */
 .preset.is-dragging { opacity: .35; }
-.preset.drop-before { box-shadow: inset 4px 0 0 var(--text); }
-.preset.drop-after { box-shadow: inset -4px 0 0 var(--text); }
 .preset-art { position: absolute; inset: 0; z-index: -1; }
 .preset-art::after {   /* a soft scrim so the name always reads */
   content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(10,10,12,.72), rgba(10,10,12,0) 62%);
@@ -552,6 +550,12 @@ body.cb .note-ringing { border-left-width: 9px; }
 .keys-row span { color: var(--muted); font-size: 13.5px; }
 /* Setup → App → Command line */
 .set-sub { margin: 18px 0 4px; font-family: var(--f-display); font-size: 14px; font-weight: 600; }
+#set-app .set-sub { margin: 10px 0 0; }      /* (Setup → App: groups and rows a little closer, so the tab is about one screen) */
+#set-app .toggle-row { padding: 5px 0; }
+#set-app .toggle-row .btn { height: 30px; font-size: 12.5px; }
+#set-backups .form-actions { margin-top: 0; }
+#set-backups > .hint { margin-bottom: 10px; }
+.app-keys { margin: 0 0 4px; padding: 0; list-style: none; }
 .auto-more { padding: 4px 0 0; }      /* (Setup → Automatic: the rows of a group that are off, in one fold under it) */
 .auto-extra { padding: 0 0 8px; }      /* (the settings of a row that is on, folded under one line that says what is chosen) */
 .auto-extra .fold-body > .toggle-row:first-child { border-top: 0; }
@@ -630,7 +634,12 @@ body.cb .note-ringing { border-left-width: 9px; }
 .check-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .check-text .muted { font-size: 12.5px; }
 /* the preset the lights show now */
-.preset.is-active { box-shadow: inset 0 0 0 2px var(--active-ring); }
+/* (drawn over the cover: an inset shadow on the card itself would lie under it, out of sight) */
+.preset.is-active::after { content: ""; position: absolute; inset: 0; border: 3px solid var(--active-ring); border-radius: inherit; pointer-events: none; }
+/* (where a dragged preset lands: on top of the cover, which hid a shadow on the card itself) */
+.preset.drop-before::after, .preset.drop-after::after { content: ""; position: absolute; inset: 0; border: 0 solid var(--active-ring); border-radius: inherit; pointer-events: none; }
+.preset.drop-before::after { border-left-width: 5px; }
+.preset.drop-after::after { border-right-width: 5px; }
 .preset-on {
   position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: 999px;
   font-size: 11px; font-weight: 600; letter-spacing: .02em; color: #fff; background: rgba(10,10,12,.55);
@@ -675,23 +684,29 @@ body.cb .note-ringing { border-left-width: 9px; }
 .plot-empty { position: absolute; inset: 0; justify-content: center; }
 .inspector { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 6px 2px; font-size: 13px; }
 .inspector-name { font-weight: 600; margin-right: 4px; }
-.readout { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding-top: 12px; }
-.readout-cell { padding: 10px 12px; border-radius: 12px; background: var(--card-2); min-width: 0; }
-.readout-label { color: var(--muted); font-size: 12px; }
-.readout-value { font-family: var(--f-display); font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* what the show hears, one slim line under the stage; fixed columns, so a longer word moves nothing */
+.readout { display: grid; grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)); gap: 4px 8px; padding: 10px 6px 0; }
+.readout-cell { display: flex; align-items: baseline; gap: 6px; min-width: 0; height: 22px; white-space: nowrap; }
+.readout-value { font-family: var(--f-display); font-size: 16px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .readout-value.is-hot { color: var(--warn); }
-.readout-sub { color: var(--faint); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.show-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }      /* (Intensity and Sync side by side; Settings under them) */
+.readout-label { color: var(--faint); font-size: 12px; flex: none; }
+.readout-sub { color: var(--faint); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.show-controls { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }      /* (Intensity in one row; Settings under it) */
 .control { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .control-head { display: flex; justify-content: space-between; }
+.control.control-intensity { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 10px 16px; }
+.control-intensity .control-head { gap: 8px; }
+.control-intensity .control-head .num { min-width: 4.5ch; }
+.range-end { color: var(--faint); font-size: 12px; }
 .control-title { font-weight: 600; display: block; }
 .control-text { display: flex; flex-direction: column; }
 .control.control-switch { flex-direction: row; align-items: center; justify-content: space-between; cursor: pointer; }
 /* The Light show's Settings card: one row per setting like the rows of Setup (the .game-* parts), the details folded under the row */
-.control-settings { grid-column: 1 / -1; }
-.control-settings { gap: 2px; }
-.show-row { padding: 10px 0; border-top: 1px solid var(--line); }
-.show-rows > .show-row:first-child { border-top: 0; }
+.control-settings { gap: 4px; }
+.show-rows { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 32px; }      /* (switches beside the folds; one under the other when there is no room) */
+.show-col { flex: 1 1 400px; min-width: 0; }
+.show-row { padding: 7px 0; border-top: 1px solid var(--line); }
+.show-row .seg { flex-wrap: wrap; }
 .show-row > label.game-row { cursor: pointer; }
 .show-row > .fold > summary { display: flex; width: auto; min-height: 28px; color: var(--text); font-size: 14px; }      /* (the one line of the row: name and value) */
 .show-row > .fold > summary .muted { font-size: 14px; }
@@ -702,7 +717,7 @@ body.cb .note-ringing { border-left-width: 9px; }
 .note-more[hidden] { display: none; }
 .note-more .fold > summary { font-size: 12.5px; }
 .fx-note + .note-more, .pulse-note + .note-more { margin: -10px 0 12px; }
-.control .note-more { margin-top: -4px; }
+.control-sync .note-more { margin-top: -4px; }
 .page-fold { margin-top: 2px; }
 .control-listen .muted { font-size: 12.5px; }
 .control-listen .link-btn { align-self: flex-start; font-size: 12.5px; }
@@ -735,7 +750,8 @@ body.cb .note-ringing { border-left-width: 9px; }
 .colors-tray { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .colors-tray .swatches { grid-template-columns: repeat(8, 30px); margin-bottom: 0; }
 .range-ends { display: flex; justify-content: space-between; color: var(--faint); font-size: 12px; }
-#show-intensity, #show-sync { flex: none; }
+#show-intensity { flex: 1 1 160px; }
+#show-sync { flex: none; }
 /* a slider with a "0" in the middle (sync): a notch marks it */
 .slider-zero::before {
   content: ""; position: absolute; left: calc(var(--zero, .2) * 100%); top: 22%; bottom: 22%; width: 2px;
@@ -964,12 +980,27 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .game-control { flex: none; display: flex; align-items: center; gap: 8px; }
 .game-note { margin-top: 6px; font-size: 12.5px; }
 .game-extra { margin-top: 6px; }
-/* Setup → Lights → Connections: one row per connection, drawn like a game row (the .game-* parts), its folds under it */
-.conn-row { padding: 12px 0; border-top: 1px solid var(--line); }
-.set-section > h3 + .conn-row, .set-section > .hint + .conn-row, .set-section > .hint + .conn-group > .conn-row:first-child { border-top: 0; }
-.conn-row > .fold { margin-top: 4px; }
+/* Setup → Lights → Connections: one line per connection, drawn like a game row (the .game-* parts). A row with a fold is its own
+   fold's line, the control beside it (not in it); "More to connect" holds the rows you don't use. */
+.conn-row { position: relative; padding: 12px 0; border-top: 1px solid var(--line); }
+.set-section .conn-row { padding: 8px 0; }      /* (Home's start screen draws its pairing rows with .conn-row too) */
+.set-section > .hint + .conn-row { border-top: 0; }
+.conn-row > .game-row { min-height: 34px; }
+.conn-row > .game-row > .game-main { padding-left: 12px; }      /* (in line with the rows that have a fold's arrow) */
+.conn-row .status-line { margin: 0; font-size: 14px; }
+.conn-row > .fold > summary { display: flex; width: auto; min-height: 34px; padding: 0 160px 0 0; color: var(--text); font-size: 14px; }
+.conn-row > .fold > summary > .status-line { min-width: 0; }
+.conn-row > .fold > summary > .status-line > strong { flex: none; }
+.conn-row > .fold > summary > .status-line > .muted { min-width: 0; }
+.conn-row > .fold > .fold-body { margin-top: 4px; padding-left: 12px; }
 .conn-row > .fold > .fold-body > .toggle-row:first-child { border-top: 0; }
+.conn-row.has-fold > .game-control { position: absolute; top: 8px; right: 0; height: 34px; }
+.conn-row > .game-line { margin: 0; padding-left: 12px; }
+#add-section > .fold > summary { display: none; }               /* (its button, "Add by address", opens it) */
+#add-section > .fold { display: block; padding-left: 12px; }
 .conn-row .fold-body > .install { margin-bottom: 4px; }
+.conn-more { border-top: 1px solid var(--line); padding-top: 8px; }
+.conn-more > .fold > summary { min-height: 28px; font-size: 13px; }
 @media (prefers-reduced-motion: reduce) { .fold > summary::before { transition: none; } }
 .zone-grid { display: grid; grid-template-columns: 1fr 90px; gap: 6px 10px; align-items: center; font-size: 13px; }
 .zone-grid .text-input { width: 90px; }
@@ -1122,11 +1153,10 @@ html[data-fit~="w1180"] { --side-w: 64px; --sheet-w: 352px; }
 :where(html[data-fit~="w1180"]) .nav-badge { position: absolute; top: 7px; right: 9px; width: 7px; height: 7px; margin: 0; }
 :where(html[data-fit~="w1180"]) .brand { justify-content: center; padding: 2px 0; }
 :where(html[data-fit~="w1180"]) .page { padding: 22px 24px 32px; }
-:where(html[data-fit~="w1100"]) .show-controls { grid-template-columns: 1fr 1fr; }
+:where(html[data-fit~="w1100"]) .readout-value { font-size: 15px; }
 :where(html[data-fit~="h760"]) .page { padding-top: 18px; }
 :where(html[data-fit~="h760"]) .page-head { margin-bottom: 14px; }
 :where(html[data-fit~="h760"]) .page-head h1 { font-size: 24px; }
-:where(html[data-fit~="h760"]) .readout-value { font-size: 16px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
@@ -1162,7 +1192,7 @@ input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; margin: 0; flex
   /* buttons that were only a background get an edge */
   .icon-btn, .tile-power, .tile-lock, .tile-pair, .chip-x, .preset-x, .swatch, .chip, .pic-swatch { border: 1px solid ButtonText; }
   .tile-lock, .sheet-lock.is-on, .icon-btn.icon-btn-power.is-on { background: Highlight; color: HighlightText; }
-  .readout-cell, .sched-row, .pairing, .phone-url, .found-list, .paint-board, .color-well, .tape, .note-icon, .tile-icon { border: 1px solid CanvasText; }
+  .sched-row, .pairing, .phone-url, .found-list, .paint-board, .color-well, .tape, .note-icon, .tile-icon { border: 1px solid CanvasText; }
   .preset-x { background: ButtonFace; color: ButtonText; }
   .chip-x { background: ButtonFace; color: ButtonText; }
   .sched-tag.is-warn { border: 1px solid CanvasText; box-shadow: none; }
@@ -1177,8 +1207,7 @@ input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; margin: 0; flex
   .tile.is-offline { border-style: dashed; }      /* (offline says so in its words too) */
   .tile-power.is-on { background: Highlight; color: HighlightText; }
   .preset.is-active { outline: 3px solid Highlight; outline-offset: -3px; }
-  .preset.drop-before { box-shadow: none; border-left: 4px solid Highlight; }
-  .preset.drop-after { box-shadow: none; border-right: 4px solid Highlight; }
+  .preset.drop-before::after, .preset.drop-after::after { border-color: Highlight; }
   .hk-key.is-capturing { border: 2px solid Highlight; }
   .paint-key { border-color: CanvasText; }
   .paint-key:hover { outline: 2px solid Highlight; box-shadow: none; }

@@ -57,7 +57,7 @@ if (input.case === "refusedSwitch") {
     updating: { canInstall: true }, about: {}, hotkeysTaken: [], devices: [], games: {} }, settingsSig: "stale" };
   let refreshed = 0;
   const ctx = { S, h, call: async () => undefined, callDone: async () => false, callRaw: async () => ({ ok: false, error: "no" }),
-    refresh: async () => { refreshed++; }, toast: (t, bad) => toasts.push([t, !!bad]), installBlock: () => null, keySummary: () => "",
+    refresh: async () => { refreshed++; }, toast: (t, bad) => toasts.push([t, !!bad]), installBlock: () => null, anywhereKeys: () => [], openSupport: noop,
     lockKeysRows: () => [], micMuteRows: () => [], signalKeysRows: () => [], volumeRows: () => [], timerKeysRows: () => [], gameKeysRows: () => [], hotkeyGlowRows: () => [],
     commandLineRows: () => [], autoUpdateRows: () => [], openHotkeys: noop, closeSettings: noop, openWizard: noop, openCheck: noop,
     openReport: noop, openKeys: noop, JSON, Object, UI_ZOOMS: [90, 100, 115, 130, 150] };
@@ -65,7 +65,7 @@ if (input.case === "refusedSwitch") {
   vm.runInContext(FOLDS, ctx);
   const name = input.which;
   if (name === "leagueCard") vm.runInContext(FOLDS + "\n" + cut(src, "function gameCard(", "}") + "\n" + cut(src, "function gameSwitch(", "}"), ctx);   // (a game's row and its fold)
-  vm.runInContext(cut(src, "function " + name + "(", "}") + `\nthis.f = ${name};`, ctx);
+  vm.runInContext((name === "appSection" ? src.slice(src.indexOf("const APP_NORMAL"), src.indexOf("\n/* \"Change keys\": every hotkey action")) : cut(src, "function " + name + "(", "}")) + `\nthis.f = ${name};`, ctx);
   let tree, box;
   if (name === "appSection") {
     tree = ctx.f();
@@ -171,7 +171,9 @@ if (input.case === "refusedSwitch") {
   vm.runInContext(cut(src, "function lightActions(d) {", "}") + "\n" + cut(src, "function lightsSection() {", "}") + "\n" + cut(src, "function hubsSection() {", "}") + "\nthis.l = lightsSection; this.hb = hubsSection;", ctx);
   const names = tree => all(tree, n => n.tag === "button").map(b => [b.attrs.text || b.textContent, b.attrs["aria-label"] || ""]);
   const lights = names(ctx.l()).concat(menus.map(m => [m.text.replace("…", ""), m.label]));
-  done({ lights, hubs: names(ctx.hb()) });
+  menus.length = 0;
+  const rows = names({ kids: ctx.hb().map(x => x.row) });
+  done({ lights, hubs: rows.concat(menus.map(m => [m.text.replace("…", ""), m.label])) });
 } else if (input.case === "balance") {
   // A light that doesn't take the balance: one message, not one for every step of the drag.
   const toasts = [], saves = [];

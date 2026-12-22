@@ -27,6 +27,16 @@ def search(texts):
 
 # what people type -> where the first result must jump (the "go" of the setting)
 FINDS = {
+    "razer": "set-razer",
+    "steelseries": "set-steelseries",
+    "openrgb": "set-pc",
+    "ram": "set-pc",
+    "hue bridge": "set-hubs",
+    "pair": "set-hubs",
+    "dmx": "set-hubs",
+    "forget": "set-hubs",
+    "add a light": "add-section",
+    "ip address": "add-section",
     "volume": "volume-keys",
     "volume number keys": "volume-keys",
     "f1 f12": "timer-keys",
@@ -130,6 +140,12 @@ class JumpsLandSomewhere(unittest.TestCase):
                 continue
             with self.subTest(go=go):
                 self.assertIn(f'"{go}"', SETUP)       # (as data-find, or as the key of a row that marks itself)
+
+    def test_the_connections_mark_themselves_and_ctrl_k_lists_them_once(self):
+        self.assertIn('id, "data-find": id || "set-hubs" }', SETUP)
+        self.assertEqual({s["go"] for s in self.settings if s.get("setup")}, {"set-pc", "set-razer", "set-steelseries", "set-hubs", "add-section"})
+        self.assertIn("for (const s of Commands.SETTINGS) if (!s.setup) ", APP)       # (Ctrl+K has "Setup: PC lighting" and "Setup: Add a light")
+        self.assertIn('where === "set-hubs" ? at("add-section")', APP)                  # (no bridge yet: where you add one)
 
     def test_the_rows_that_mark_themselves_by_key_do(self):
         self.assertRegex(SETUP, r'const row = \(key, label, sub\) => h\("label", \{ class: "toggle-row", "data-find": key \}')

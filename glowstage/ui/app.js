@@ -323,7 +323,9 @@ function icon(name) {
 function go(page) {
   if (page !== S.page) S.gamesFirst = null;                // (Setup → Games puts its games in order again on each visit)
   if (page !== S.page) S.autoFirst = null;                 // (and Setup → Automatic picks what is in view again)
+  if (page !== S.page) { S.appFirst = null; S.updateLook = ""; }   // (so does Setup → App, and an old answer about updates goes)
   if (page !== S.page) S.schedFirst = null;                // (and Setup → Schedule its times)
+  if (page !== S.page) S.connFirst = null;                 // (and Setup → Lights orders its connections again)
   S.page = page;
   for (const id of ["home", "presets", "show", "setup"]) $(`#page-${id}`).hidden = id !== page;
   if (page !== "show") S.arrange = false;
@@ -864,7 +866,7 @@ function showNew(where) {
   if (where === "show:colors") {         // the Light show page, at its Colors choice
     go("show");
     const pick = $("#show-colors-mine");
-    setTimeout(() => { pick.scrollIntoView({ block: "center", behavior: smoothScroll() }); pick.focus({ preventScroll: true });
+    setTimeout(() => { if (typeof unfoldTo === "function") unfoldTo(pick); pick.scrollIntoView({ block: "center", behavior: smoothScroll() }); pick.focus({ preventScroll: true });
       pick.classList.add("btn-pulse"); setTimeout(() => pick.classList.remove("btn-pulse"), 1600); }, 200);   // (after the page is shown)
     return;
   }
@@ -976,8 +978,7 @@ function openCycle() {
       h("div", { class: "cycle-when" },
         h("label", { class: "field-label", for: "cycle-every", text: "Every" }), every,
         h("label", { class: "cycle-shuffle", for: "cycle-shuffle" }, h("span", { text: "Shuffle" }), shuffle)),
-      h("div", { class: "cycle-list" },
-        group("Lighting", presets.filter(p => !isMusicPreset(p))), group("Moves to the music", presets.filter(isMusicPreset))),
+      h("div", { class: "cycle-list" }, presetSections(presets).map(([title, , list]) => group(title, list))),
       hint),
     ok: "Start",
     onOk: async () => {
@@ -1880,6 +1881,9 @@ function presetSets(p) {
 /** A preset's own menu: its name, its lights, its place in the list (tray, Home, hotkeys), delete. */
 function openPresetMenu(p) {
   const names = S.data.presets.map(x => x.name), at = names.indexOf(p.name);
+  // (earlier and later go past the neighbour you see, in the preset's own group: its place in your list is that one's)
+  const group = presetSections(S.data.presets).map(([, , list]) => list.map(x => x.name)).find(list => list.includes(p.name)) || [];
+  const before = names.indexOf(group[group.indexOf(p.name) - 1]), after = names.indexOf(group[group.indexOf(p.name) + 1]);
   const hotkeys = !!(S.data.settings || {}).hotkeys;
   const input = h("input", { class: "text-input", style: "width:100%", value: p.name, maxlength: "40", "aria-label": "Name" });
   const act = async (fn, ...args) => {
@@ -1900,10 +1904,10 @@ function openPresetMenu(p) {
         h("button", { class: "btn", type: "button", text: "To the top", disabled: at === 0,
           title: "First in your list, and Ctrl+Alt+Shift+1",
           onclick: async () => { if (await act("move_preset", p.name, -at)) { closeModal(); toast(`${p.name} is now number 1`); } } }),
-        h("button", { class: "btn", type: "button", text: "Move earlier", disabled: at === 0,
-          onclick: async () => { if (await act("move_preset", p.name, -1)) { closeModal(); toast(`${p.name} is now number ${at}`); } } }),
-        h("button", { class: "btn", type: "button", text: "Move later", disabled: at === names.length - 1,
-          onclick: async () => { if (await act("move_preset", p.name, 1)) { closeModal(); toast(`${p.name} is now number ${at + 2}`); } } })),
+        h("button", { class: "btn", type: "button", text: "Move earlier", disabled: before < 0,
+          onclick: async () => { if (await act("move_preset", p.name, before - at)) { closeModal(); toast(`${p.name} is now number ${before + 1}`); } } }),
+        h("button", { class: "btn", type: "button", text: "Move later", disabled: after < 0,
+          onclick: async () => { if (await act("move_preset", p.name, after - at)) { closeModal(); toast(`${p.name} is now number ${after + 1}`); } } })),
       h("div", { class: "form-actions" },
         h("button", { class: "btn", type: "button", text: "Save my lights into it", title: p.ids ? "Its lights get their color as they are now" : "It gets your lights as they are now",
           onclick: async () => { if (await act("save_preset", p.name)) { closeModal(); toast(p.ids ? `${p.name} now has its lights as they are` : `${p.name} now has your lights as they are`); } } }),
@@ -2179,10 +2183,17 @@ function presetFindQuery() {
   const n = S.data && S.data.presets ? S.data.presets.length : 0;
   return n >= PRESET_FIND_MIN ? String(S.presetQuery || "").trim() : "";
 }
-/** The cards the page shows now, in page order (lighting, then music). */
+/** The Presets page's groups, in page order: the ones you made or changed, then the app's own lighting looks and its
+ *  music looks. Each preset is in one group; each group keeps the order of your list. */
+function presetSections(presets) {
+  return [["Yours", "spark", presets.filter(p => p.yours)],
+    ["Lighting", "palette", presets.filter(p => !p.yours && !isMusicPreset(p))],
+    ["Moves to the music", "music", presets.filter(p => !p.yours && isMusicPreset(p))]];
+}
+/** The cards the page shows now, in page order (yours, lighting, music). */
 function presetsShown() {
   const q = presetFindQuery();
-  const all = S.data.presets.filter(p => !isMusicPreset(p)).concat(S.data.presets.filter(isMusicPreset));
+  const all = presetSections(S.data.presets).flatMap(([, , list]) => list);
   return q ? all.filter(p => presetNameMatches(p.name, q)) : all;
 }
 /** The field: shown or not, its text, and the count for screen readers (only touched when it changes). */
@@ -2226,8 +2237,6 @@ function renderPresetPage() {
   const sig = JSON.stringify([S.data.presets, S.data.activePreset, q]);
   if (host.dataset.sig === sig) return;
   host.dataset.sig = sig;
-  const lighting = S.data.presets.filter(p => !isMusicPreset(p));
-  const music = S.data.presets.filter(isMusicPreset);
   if (!S.data.presets.length) {            // (every preset deleted: say what a preset is, and offer the first one)
     fill(host, h("div", { class: "empty-state" },
       h("p", { class: "empty-title", text: "No presets yet" }),
@@ -2238,20 +2247,17 @@ function renderPresetPage() {
   const group = (title, ic, list) => [
     h("h2", { class: "preset-group-title" }, icon(ic), title, h("span", { class: "count", text: list.length })),
     h("div", { class: "preset-grid" }, list.map(p => presetCard(p, { noDrag: !!q })))];
+  const groups = presetSections(q ? S.data.presets.filter(p => presetNameMatches(p.name, q)) : S.data.presets)
+    .filter(([, , list]) => list.length);
   if (q) {                                 // (filtering: only the groups with a match, no drag)
-    const f = list => list.filter(p => presetNameMatches(p.name, q));
-    const a = f(lighting), b = f(music);
-    if (!a.length && !b.length) {
+    if (!groups.length) {
       fill(host, h("p", { class: "hint preset-find-empty" }, "No preset is called that",
         h("button", { class: "btn btn-quiet", type: "button", text: "Clear", "aria-label": "Clear the filter",
           onclick: () => { $("#preset-find-input").value = ""; setPresetQuery(""); $("#preset-find-input").focus(); } })));
       return;
     }
-    fill(host, a.length ? group("Lighting", "palette", a) : null, b.length ? group("Moves to the music", "music", b) : null);
-    return;
   }
-  fill(host, lighting.length ? group("Lighting", "palette", lighting) : null,
-    music.length ? group("Moves to the music", "music", music) : null);
+  fill(host, groups.map(([title, ic, list]) => group(title, ic, list)));
 }
 
 function confirmDeletePreset(name) {
@@ -4447,6 +4453,12 @@ const SYNC_MIN = -100, SYNC_STEP = 5;
 const syncToSlider = ms => Math.round((ms - SYNC_MIN) / SYNC_STEP);
 const sliderToSync = v => SYNC_MIN + v * SYNC_STEP;
 const syncText = ms => ms === 0 ? "0 ms" : `${ms > 0 ? "+" : "−"}${Math.abs(ms)} ms`;
+/** The Sync row's value, read without opening it: a delay you set, the wait for Bluetooth, else Automatic. */
+function syncRowText(sync, audio) {
+  if (!sync.auto) return `${syncText(sync.ms)}, set by you`;
+  if (audio.kind === "bluetooth" && !(audio.source && !audio.app)) return `${syncText(sync.ms)}, for Bluetooth`;
+  return sync.ms ? `Automatic, ${syncText(sync.ms)}` : "Automatic";
+}
 
 function renderSync(audio) {
   const sync = audio.sync || { ms: 0, auto: true };
@@ -4455,7 +4467,7 @@ function renderSync(audio) {
   if (S.dragging !== "__sync") {
     setSlider(el, syncToSlider(sync.ms), null, false);
     el.setAttribute("aria-valuetext", syncText(sync.ms));
-    $("#show-sync-val").textContent = syncText(sync.ms);
+    $("#show-sync-val").textContent = syncRowText(sync, audio);
   }
   const out = audio.device ? audio.device.replace(/^\w+ \((?:\d+- )?(.+)\)$/, "$1") : "";
   const mic = audio.source && !audio.app;
@@ -4472,6 +4484,10 @@ function renderSync(audio) {
     : audio.kind === "remote" ? "Remote Desktop delays the sound. Lights ahead of the music? Slide right. Behind it? Slide left."
     : "");
   $("#show-sync-auto").hidden = !!sync.auto;
+  // (Remote Desktop is the one delay Glowstage doesn't wait for by itself: said on the row, so nobody has to open it to know)
+  const note = $("#show-sync-note"), late = sync.auto && !mic && audio.kind === "remote";
+  note.hidden = !late;
+  setText(note, late ? "Remote Desktop delays the sound. Lights ahead of the music? Open Sync and slide right." : "");
 }
 
 /* Windows' "Show animations" off (prefers-reduced-motion): the previews hold still, and the live
@@ -5138,7 +5154,7 @@ function bindStatic() {
   let syncTimer = 0;
   bindSlider($("#show-sync"), "__sync", v => {
     const ms = sliderToSync(v);
-    $("#show-sync-val").textContent = syncText(ms);
+    $("#show-sync-val").textContent = syncRowText({ ms, auto: false }, S.data.audio || {});
     $("#show-sync").setAttribute("aria-valuetext", syncText(ms));
     clearTimeout(syncTimer);   // (sent once the slider rests for 80 ms, not once per pixel dragged)
     syncTimer = setTimeout(() => call("set_show_sync", ms), 80);
@@ -5262,12 +5278,12 @@ function searchItems() {
     ["Setup: Genre AI", "set-genre"], ["Setup: Games", "set-games"], ["Setup: Automatic", "set-automatic"],
     ["Setup: Schedule", "set-schedule"], ["Setup: Phone remote", "set-phone"], ["Setup: Backups", "set-backups"],
     ["Setup: App", "set-app"]]) {
-    add(4, name, () => id.startsWith("set-") ? showNew("setup:" + id.slice(4)) : goToSection(id),
+    add(4, name, () => id.startsWith("set-") ? showNew("setup:" + id.slice(4)) : id === "add-section" ? addByAddress() : goToSection(id),
       id === "add-section" ? [...brands.values(), "brand bulb lamp strip panel ip address connect find new"].join(" ")
         : id === "set-pc" ? "openrgb razer chroma synapse steelseries gg ram memory fan fans cooler motherboard graphics card gpu mouse headset" : undefined);
   }
   // (settings: each is found by its name or the words people type for it, and the window jumps to its row)
-  for (const s of Commands.SETTINGS) Object.assign(add(6, s.name, () => findSetting(s.go), s.words), { tag: s.where, tech: s.tech });
+  for (const s of Commands.SETTINGS) if (!s.setup) Object.assign(add(6, s.name, () => findSetting(s.go), s.words), { tag: s.where, tech: s.tech });
   return items;
 }
 
@@ -5541,7 +5557,8 @@ function findSetting(where) {
   setTimeout(() => { if (S.findKey === where) S.findKey = null; }, 2200);
   go("setup");
   setTimeout(() => {
-    const row = document.querySelector(`#settings-body [data-find="${where}"]`);
+    const at = key => document.querySelector(`#settings-body [data-find="${key}"]`);
+    const row = at(where) || (where === "set-hubs" ? at("add-section") : null);       // (no bridge yet: where you add one)
     if (!landOn(row)) toast("That setting isn't shown on this PC");
   }, 80);
 }
@@ -5809,7 +5826,7 @@ function bindSetupFind() {
 
 const WINDOW_KEYS = [
   ["Ctrl+K", "Search presets, lights, effects and settings, or say what to do"],
-  ["1 – 9", "Your first nine presets (in the order of the Presets page)"],
+  ["1 – 9", "Your first nine presets (each one's number is in its menu)"],
   ["L", "All lights on or off"],
   ["S", "Start or stop the light show"],
   ["+  −", "Every light that is on brighter or darker"],
@@ -5830,13 +5847,6 @@ function anywhereKeys() {
     && k.key.slice(-1) === k.id.slice(-1));
   return keys.filter(k => !shared || !/^preset_\d$/.test(k.id)).map(k => [k.key, k.label])
     .concat(shared ? [[spots[0].key.slice(0, -1) + "1 – 9", "Your first nine presets"]] : []);
-}
-
-/** The same in one sentence, for the line under the switch in Setup. */
-function keySummary() {
-  const list = anywhereKeys();
-  return list.length ? "Now: " + list.map(([k, text]) => `${k} ${text.split(/ \(|: /)[0].replace(/^./, c => c.toLowerCase())}`).join("; ") + "."
-    : "No keys are set: choose some under Change keys.";
 }
 
 /** The key that switches a preset on from any program, if it has one: by name first, then by its place. */
