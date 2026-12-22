@@ -478,7 +478,7 @@ class Remote:
             "on": len(on), "count": len(lights), "free": len(on_free),
             "brightness": round(sum(st.brightness for st in on_free) / len(on_free)) if on_free else 0,
             "groups": groups, "lights": rows,
-            "presets": [{k: p[k] for k in ("name", "effects", "colors", "off")} for p in previews],
+            "presets": [{k: p[k] for k in ("name", "effects", "colors", "off", "yours")} for p in previews],
             "recent": recent,
             "active": m.config["settings"].get("active_preset", ""),
             "show": m.show_running(),
@@ -647,6 +647,8 @@ class Remote:
             return self._find_me()
         if what == "preset" and str(req.get("name", "")) not in m.preset_names():
             raise ValueError("There's no such preset")      # (before remember(): a refused one keeps Undo and Redo as they were)
+        if what == "show" and "on" in req and bool(req["on"]) == m.show_running():
+            return      # (Stop on a phone that hadn't heard yet that the show ended: it stays off. Without "on" it switches over)
         if what in ("power", "preset", "show"):
             m.remember({"power": "All on" if req.get("on") else "All off", "preset": f"Preset {req.get('name', '')}",
                         "show": "Light show"}[what])    # (undo works for the phone's changes too)

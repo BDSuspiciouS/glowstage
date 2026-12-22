@@ -14,7 +14,7 @@ const cut = (a, b) => {
   return app.slice(i, j);
 };
 const MATCH = cut("function presetNameMatches(", "/** The text filtering the page now");
-const BUILD = cut("function buildEffects()", "/* ===== find a look");
+const BUILD = cut("/* The looks that follow something else", "/* ===== find a look");
 const FIND = cut("/* ===== find a look", "function currentFxState");
 const JUMP = cut("const FX_SETTING =", "/** Where a setting found by Ctrl+K lives");
 const OPEN = cut("function openSheet()", "function closeSheet()");
@@ -36,8 +36,12 @@ class Node {
   replaceChildren(...kids) { this.children = []; kids.flat(Infinity).forEach(k => k != null && k !== false && this.append(k)); }
   addEventListener(t, fn) { (this.listeners[t] = this.listeners[t] || []).push(fn); }
   focus() { doc.activeElement = this; }
+  closest() { return null; }
   click() { if (this.onclick) this.onclick(); for (const fn of this.listeners.click || []) fn({}); }
   hasAttribute(n) { return n in this.flags; }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  removeAttribute(k) { delete this.attrs[k]; }
+  getBoundingClientRect() { return { top: 0, bottom: 0 }; }
   toggleAttribute(n, on) { if (on) this.flags[n] = ""; else delete this.flags[n]; }
   find(pred, out = []) { if (pred(this)) out.push(this); this.children.forEach(c => typeof c === "object" && c.find(pred, out)); return out; }
 }
@@ -47,18 +51,21 @@ const clear = new Node("button"), grid = new Node("div"), sheet = new Node("div"
 const allColor = new Node("button");
 empty.hidden = true;
 const doc = { activeElement: null };
+// (the jumps and the scrolling tab: tests/look_used_runner.js looks at those)
+const jumps = new Node("nav"), head = Object.assign(new Node("div"), { offsetHeight: 0, getBoundingClientRect: () => ({ top: 0, bottom: 0 }) });
+const panel = Object.assign(new Node("section"), { style: {}, scrollTop: 0, clientHeight: 0, scrollHeight: 0 });
 const calls = [];
 const ctx = {
   S: { data: null, fxQuery: "", fxBuilt: "", selected: null, sheetOpen: false, tab: "effects" },
   document: Object.assign(doc, {
     querySelectorAll: sel => sel === "#fx-grid .fx-card" ? grid.find(n => cls(n).includes("fx-card"))
       : sel === "#fx-grid .fx-group" ? grid.find(n => cls(n).includes("fx-group")) : [],
-    querySelector: sel => { const m = /data-fx="(.+)"\]/.exec(sel); return m ? grid.find(n => n.dataset.fx === m[1])[0] || null : null; },
+    querySelector: sel => { const m = /data-fx="([^"]+)"\]/.exec(sel); return m ? grid.find(n => n.dataset.fx === m[1] && n.dataset.fxgroup !== "used")[0] || null : null; },
   }),
   $: sel => ({ "#fx-find-input": input, "#fx-find-status": status, "#fx-find-empty": empty, "#fx-find-clear": clear,
-    "#fx-grid": grid, "#sheet": sheet, "#sheet-close": closeBtn, "#all-color": allColor }[sel]),
+    "#fx-grid": grid, "#fx-jumps": jumps, "#fx-head": head, "#tab-effects": panel, "#tab-color": new Node("section"), "#tab-native": new Node("section"), "#sheet": sheet, "#sheet-close": closeBtn, "#all-color": allColor }[sel]),
   h: (tag, attrs = {}, ...kids) => new Node(tag, attrs, kids),
-  fill: (n, ...kids) => n.replaceChildren(...kids),
+  fill: (n, ...kids) => n.replaceChildren(...kids), smoothScroll: () => "auto",
   icon: name => new Node("svg", { "data-icon": name }),
   PAINT_ID: "my_keyboard", FOLLOW_ID: "follow",
   paintKeyboards: () => [], send: () => calls.push("paint"), startFollow: () => calls.push("follow"),

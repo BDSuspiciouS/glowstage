@@ -3,7 +3,8 @@
 // to see the More tab's list: the state words of each row, one part open at a time, and a part that stays open when the page redraws.
 // Usage: node phone_more_runner.js <phone.html> '<options as JSON>'
 // Options: state (parts of the PC's answer to replace), steps (a list: "open:countdown", "close:countdown", "type:Some name",
-//   "state:{json}" (the PC's answer changes), "poll" (the page asks the PC and redraws)).
+//   "tab:more" (a tap on a tab), "stop:show" (a tap on a row's button), "state:{json}" (the PC's answer changes), "poll" (the page asks the PC and redraws)).
+//   "late:show" (the same, its answer comes at "arrive"), "press:show" (a tap on any button by its id)
 // Prints one JSON object: a snapshot after the start and after every step.
 const fs = require("fs"), vm = require("vm");
 const [file, optionsJson] = process.argv.slice(2);
@@ -20,7 +21,13 @@ function makeEl(id) {
     id, hidden: false, dataset: {}, children: [], style: {}, tabIndex: 0, className: "", disabled: false, value: "", _text: "", attrs, focused: 0, classes,
     classList: { add: c => classes.add(c), remove: c => classes.delete(c), toggle: (c, on) => { if (on === undefined ? !classes.has(c) : on) classes.add(c); else classes.delete(c); }, contains: c => classes.has(c) },
     setAttribute(k, v) { attrs[k] = String(v); }, getAttribute(k) { return k in attrs ? attrs[k] : null; },
-    append(...a) { st.children.push(...a); }, replaceChildren(...a) { st.children = a; },
+    append(...a) { st.children.push(...a); },
+    // (what is taken out of the page can't be found by its id any more, as in a browser: see getEl)
+    replaceChildren(...a) {
+      for (const c of st.children) if (c && typeof c === "object" && (c.parent || st) === st) c.gone = true;      // (one that moved to another list is there now)
+      for (const c of a) if (c && typeof c === "object") { c.gone = false; c.parent = st; }
+      st.children = a;
+    },
     focus() { st.focused++; }, click() {}, addEventListener() {},
     // (a row below Looks sits 150 px higher while Looks is open: so closing Looks moves it down, as in a browser)
     getBoundingClientRect: () => ({ top: 400 - (id !== "summary-of-looks" && els["part-looks"] && els["part-looks"].open ? 150 : 0) }),
@@ -38,7 +45,8 @@ function makeEl(id) {
   return new Proxy(st, { get: (t, k) => (k in t ? t[k] : undefined), set: (t, k, v) => { t[k] = v; return true; } });
 }
 const els = {};
-const getEl = id => els[id] || (els[id] = makeEl(id));
+const rowOf = id => { const m = /^(?:state|part|stop)-(\w+)$/.exec(id); return m && els[m[1] === "auto" ? "auto-box" : "row-" + m[1]]; };
+const getEl = id => { const row = rowOf(id); if ((els[id] && els[id].gone) || (row && row.gone)) return null; return els[id] || (els[id] = makeEl(id)); };
 const document = {
   getElementById: getEl, createElement: () => makeEl(""), addEventListener() {}, querySelectorAll: () => [], hidden: false, activeElement: null,
   body: makeEl("body"), head: { append() {} },
@@ -50,6 +58,7 @@ const window = { addEventListener() {}, scrollTo() {}, scrollBy(x, y) { scrollBy
 const localStorage = { getItem: () => null, setItem() {} };
 
 const requests = [];
+let lateNext = false, arrive = null;      // ("late:show": the answer to that tap waits for "arrive")
 const base = {
   show: false, on: 1, count: 1, free: 1, brightness: 50, presets: [], active: "", groups: [],
   lights: [{ id: "kb", name: "Keyboard", on: true, brightness: 50, online: true, color: "#ffb46b" }],
@@ -62,6 +71,7 @@ const state = Object.assign({}, base, options.state || {});
 const fetch = async (path, init = {}) => {
   const body = init.body ? JSON.parse(init.body) : null;
   requests.push({ path: new URL(path, "http://127.0.0.1:8000").pathname, body });
+  if (body && lateNext) { lateNext = false; await new Promise(r => { arrive = r; }); }
   return { status: 200, ok: true, json: async () => (body ? { ok: true, state } : state) };
 };
 const RealDate = Date;
@@ -80,6 +90,10 @@ const snapshot = what => ({
   states: Object.fromEntries(PARTS.map(p => [p, getEl("state-" + p).textContent])),
   running: PARTS.filter(p => getEl("part-" + p).classes.has("is-running")),
   open: PARTS.filter(p => getEl("part-" + p).open),
+  order: Object.fromEntries(["on", "lights", "timers"].map(g => [g, getEl("more-" + g).children.map(c => (c.id === "auto-box" ? "auto" : c.id.slice(4)))])),
+  groupsHidden: { lights: !!getEl("group-lights").hidden, timers: !!getEl("group-timers").hidden },
+  stops: Object.fromEntries(PARTS.filter(p => getEl("row-" + (p === "auto" ? "none" : p)).classes.has("has-stop"))
+    .map(p => [p, [getEl("stop-" + p).textContent, getEl("stop-" + p).attrs["aria-label"]]])),
   typed: getEl("photo-name").value,
   scrollBys: scrollBys.slice(),
   requests: requests.filter(r => r.body).map(r => r.body),
@@ -96,6 +110,11 @@ const snapshot = what => ({
     else if (kind === "type") getEl("photo-name").value = arg;
     else if (kind === "state") Object.assign(state, JSON.parse(arg));
     else if (kind === "poll") vm.runInContext("poll()", ctx);
+    else if (kind === "tab") getEl("tab-" + arg).onclick();
+    else if (kind === "stop") getEl("stop-" + arg).onclick();
+    else if (kind === "late") { lateNext = true; getEl("stop-" + arg).onclick(); }
+    else if (kind === "arrive") arrive();
+    else if (kind === "press") getEl(arg).onclick();
     await ticks();
     out.snapshots.push(snapshot(step));
   }

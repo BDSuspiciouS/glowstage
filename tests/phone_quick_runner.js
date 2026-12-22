@@ -42,17 +42,19 @@ const fetch = async (path, init = {}) => {
   const answer = body ? { ok: true, state } : state;       // (Glowstage answers a state request with the state itself)
   return { status: ok ? 200 : 400, ok, json: async () => (ok ? answer :{ ok: false, error: "There's no such preset" }) };
 };
-// The run lasts 400 ms, long enough for everything the page sets going to happen. But once nothing is left that
-// could still happen inside that time (no timer of the page, or of the sample backend's wait, under 400 ms is
-// pending), the answer is the one it would be at 400 ms, so the run ends then. Timers of 400 ms or more could not
-// have gone off in time and are not waited for.
+// The run lasts 400 ms of the page's own time, long enough for everything it sets going to happen: that time is
+// counted from the waits the page asks for, not from the clock, so a busy PC (where timers go off late) gives the
+// same answer. Once nothing is left that could still happen inside it (no timer of the page, or of the sample
+// backend's wait, is due before 400 ms), the run ends. What is due later never happens here.
 const RUN_FOR = 400;
+let now = 0;
 const pending = new Set();
 const quiet = () => { if (!pending.size) finish(); };
 const timeout = (fn, ms, ...args) => {
-  const delay = Number(ms) || 0;
-  const timer = setTimeout(() => { pending.delete(timer); fn(...args); setImmediate(quiet); }, delay);
-  if (delay < RUN_FOR) pending.add(timer);
+  const delay = Number(ms) || 0, due = now + delay;
+  if (due >= RUN_FOR) return 0;
+  const timer = setTimeout(() => { pending.delete(timer); now = Math.max(now, due); fn(...args); setImmediate(quiet); }, delay);
+  pending.add(timer);
   return timer;
 };
 const untimeout = timer => { pending.delete(timer); clearTimeout(timer); setImmediate(quiet); };
@@ -69,5 +71,5 @@ function finish() {
   console.log(JSON.stringify(out));
   process.exit(0);
 }
-setTimeout(finish, RUN_FOR);
+setTimeout(finish, 20000);      // (something keeps asking for time: end anyway)
 setImmediate(quiet);

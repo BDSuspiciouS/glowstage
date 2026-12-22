@@ -109,6 +109,20 @@ class PhoneRemote(unittest.TestCase):
     def test_qr(self):
         self.assertTrue(self.r.qr_svg().startswith("<svg"))
 
+    # Stop stops and Start starts, also when the phone is a moment behind the PC.
+    def test_stop_never_starts_a_show_that_already_ended(self):
+        self.assertFalse(self.post({"do": "show", "on": False})["state"]["show"])
+        self.assertFalse(self.m.can_undo())       # (nothing happened, so nothing to undo)
+
+    def test_start_twice_leaves_it_on_and_stop_ends_it(self):
+        self.assertTrue(self.post({"do": "show", "on": True})["state"]["show"])
+        self.assertTrue(self.post({"do": "show", "on": True})["state"]["show"])
+        self.assertFalse(self.post({"do": "show", "on": False})["state"]["show"])
+
+    def test_without_a_side_it_switches_over(self):
+        self.assertTrue(self.post({"do": "show"})["state"]["show"])
+        self.assertFalse(self.post({"do": "show"})["state"]["show"])
+
 
 class Network(unittest.TestCase):
     def test_lan_ip(self):

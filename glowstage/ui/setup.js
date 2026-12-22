@@ -181,14 +181,16 @@ function focusLocator(el) {
   // (many controls share a name: the "On" switch of each schedule; and many have none: the switch in a plain row)
   const named = body && label ? [...body.querySelectorAll(el.tagName.toLowerCase())].filter(x => x.getAttribute("aria-label") === label) : [];
   const all = body ? [...body.querySelectorAll("input, select, button, textarea")] : [];
-  return { id: el.id || "", label, find: row ? row.getAttribute("data-find") : "",
+  const fold = el.tagName === "SUMMARY" ? el.parentElement.getAttribute("data-fold") : "";     // (a line that opens a fold)
+  return { fold, id: el.id || "", label, find: row ? row.getAttribute("data-find") : "",
     nth: same.indexOf(el), tag: el.tagName, at: named.indexOf(el), place: all.indexOf(el) };
 }
 
 /** Puts the focus back on the control a locator describes; true when it was found. */
 function refocus(body, loc) {
   let el = null;
-  if (loc.id) el = body.querySelector("#" + CSS.escape(loc.id));
+  if (loc.fold) el = body.querySelector(`details[data-fold="${loc.fold}"] > summary`);
+  if (!el && loc.id) el = body.querySelector("#" + CSS.escape(loc.id));
   if (!el && loc.label) {
     const named = [...body.querySelectorAll(loc.tag.toLowerCase())].filter(x => x.getAttribute("aria-label") === loc.label);
     el = named[loc.at] || named[0];                       // (the same one of several with that name)
@@ -263,6 +265,7 @@ function showSetupTab(id, top = false) {
   if (S.setupTab === "games" && id !== "games") { S.gamesFirst = null; S.settingsSig = ""; }     // (the games are put in order again, out of sight)
   if (S.setupTab === "automatic" && id !== "automatic") { S.autoFirst = null; S.settingsSig = ""; }     // (and what is in view on Automatic)
   if (S.setupTab === "schedule" && id !== "schedule") { S.schedFirst = null; S.settingsSig = ""; }     // (and so are the times)
+  if (S.setupTab === "schedule" && id !== "schedule") S.schedParts = null;              // (and which of its parts are in view)
   if (S.setupTab === "app" && id !== "app") { S.appFirst = null; S.updateLook = ""; S.settingsSig = ""; }     // (and what is in view on App)
   S.setupTab = id;
   try { localStorage.setItem(SETUP_TAB_KEY, id); }
@@ -1953,8 +1956,8 @@ function schedulePicks(presets) {
 /* The order Schedule shows its times in. The saved list is never touched: everything (switch, remove, skip, the text under an
    entry) goes on counting in it, only the rows are put in another order. Group 0 is what comes back, by time of day (a sunrise
    or sunset at its time today with its offset, or 06:00 and 18:00 when the sun gives none), group 1 the times for a date, soonest
-   date first, group 2 what is switched off or over (a date that has passed). The same time: the order of the list. Gives, for
-   each key, [its group, its place]. */
+   date first, group 2 what is switched off, group 3 what is over (a date for once that has passed, switched off or not). The
+   same time: the order of the list. Gives, for each key, [its group, its place]. */
 function scheduleOrder(items, keys, sun, now) {
   const two = n => String(n).padStart(2, "0"), year = now.getFullYear();
   const today = `${year}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
@@ -1969,7 +1972,7 @@ function scheduleOrder(items, keys, sun, now) {
     return `${year}-${d}` >= today ? `${year}-${d}` : `${year + 1}-${d}`;
   };
   const over = s => String(s.date || "").length === 10 && (!!s.ran || s.date < today);
-  const all = items.map((s, i) => ({ i, group: s.enabled === false || over(s) ? 2 : s.date ? 1 : 0, day: s.date ? day(s) : "", min: minute(s) }));
+  const all = items.map((s, i) => ({ i, group: over(s) ? 3 : s.enabled === false ? 2 : s.date ? 1 : 0, day: s.date ? day(s) : "", min: minute(s) }));
   all.sort((a, b) => a.group - b.group || (a.group === 1 ? a.day.localeCompare(b.day) : 0) || a.min - b.min || a.i - b.i);
   return Object.fromEntries(all.map((x, n) => [keys[x.i], [x.group, n]]));
 }
@@ -1992,22 +1995,20 @@ function scheduleNextMarks(items, upcoming, now) {
 }
 
 /* The marks as they stand, for drawing and for settingsSignature (so the page is drawn again when they move). While the
-   Schedule tab shows, the list is asked for again after a change and once a minute; until the answer for the list of times
-   as it is now is in, nothing is marked. */
+   Schedule tab shows, the list is asked for again after a change and once a minute; an answer counts for as long as the
+   times are the ones it was asked for (Home's answer too, so the mark is there when the tab opens), else nothing is marked. */
 function scheduleNext() {
   if (S.page === "setup" && S.setupTab === "schedule" && !S.schedAsking && !S.upcomingBusy && typeof loadUpcoming === "function") {
-    const rev = S.data.revision, before = S.upcoming;
+    const rev = S.data.revision;
     if (rev !== S.schedAskedRev || Date.now() - S.schedAskedAt >= 60000) {
       S.schedAsking = true;
       S.schedAskedRev = rev;
       S.schedAskedAt = Date.now();
-      Promise.resolve(loadUpcoming()).finally(() => {
-        S.schedAsking = false;
-        if (S.upcoming !== before) S.schedListRev = rev;
-      });
+      Promise.resolve(loadUpcoming()).finally(() => { S.schedAsking = false; });
     }
   }
-  return S.schedListRev === S.data.revision ? scheduleNextMarks(S.data.schedules || [], S.upcoming, new Date()) : {};
+  const items = S.data.schedules || [];
+  return S.upcomingFor === JSON.stringify(items) ? scheduleNextMarks(items, S.upcoming, new Date()) : {};
 }
 
 function scheduleSection() {
@@ -2160,12 +2161,13 @@ function scheduleSection() {
         s.days = on ? s.days.filter(x => x !== k) : [...s.days, k].sort();
         save();
       } })));
-  // The entry in plain words, for its one line: "07:00 · Weekdays · Wake up slowly (30 min), then Focus".
+  // The entry in plain words, for its one line: the clock time in a column of its own ("07:00"; a sunrise or sunset at its time
+  // today), then "Weekdays · Wake up slowly (30 min), then Focus". A sun time says in words what it is: "30 min before sunset".
+  const clockText = s => isSun(s) ? sunToday(s) || "–" : s.time;
   const whenText = s => {
-    if (!isSun(s)) return s.time;
+    if (!isSun(s)) return "";
     const off = s.offset || 0, label = (offsetsFor(s).find(o => o[0] === off) || [0, ""])[1];
-    const at = sunToday(s);
-    return (off ? `${label} ${s.time}` : `At ${s.time}`) + (at ? ` (${at})` : " (not today)");
+    return (off ? `${label} ${s.time}` : `At ${s.time}`) + (sunToday(s) ? "" : " (not today)");
   };
   const daysText = s => {
     if (hasDate(s)) {
@@ -2196,9 +2198,12 @@ function scheduleSection() {
     s.ran ? ["ran", false] : null,
     s.enabled === false ? ["paused", false] : null,
     skipWhen(s) ? ["skips " + skipWhen(s).replace(/^\S+ /, ""), false] : null].filter(Boolean);
+  const tagEl = ([t, warn, more]) => h("span", { class: "sched-tag" + (warn ? " is-warn" : "") + (more ? " " + more : ""), text: t });
   const sumOf = s => h("span", { class: "sched-sum" },
-    h("span", { class: "sched-sum-text", text: [whenText(s), daysText(s), whatText(s)].join(" · ") }),
-    tagsOf(s).map(([t, warn, more]) => h("span", { class: "sched-tag" + (warn ? " is-warn" : "") + (more ? " " + more : ""), text: t })));
+    h("span", { class: "sched-clock", text: clockText(s) }),
+    h("span", { class: "sched-rest" },
+      h("span", { class: "sched-sum-text", text: [whenText(s), daysText(s), whatText(s)].filter(Boolean).join(" · ") }),
+      tagsOf(s).map(tagEl)));
   // One line per entry, its switch and Remove beside it; the line opens the editor: when and what on top, the days or the date below.
   const row = (s, i) => h("div", { class: "sched-row" + (s.enabled === false ? " is-paused" : "") + (s.ran ? " is-done" : ""),
     role: "group", "aria-label": `Schedule entry ${i + 1}, ${s.time}` },
@@ -2266,7 +2271,11 @@ function scheduleSection() {
       h("input", { type: "checkbox", class: "switch", checked: s.enabled !== false, "aria-label": "On",
         title: s.enabled !== false ? "On" : "Paused", onchange: e => { s.enabled = e.target.checked; save(); } }),
       h("button", { class: "icon-btn", type: "button", "aria-label": `Remove ${s.time}`, title: "Remove",
-        onclick: () => { items.splice(i, 1); save(); } }, icon("x"))));
+        onclick: () => {
+          const order = [...keys].sort((a, b) => S.schedFirst[a][1] - S.schedFirst[b][1]), at = order.indexOf(keys[i]);
+          S.schedGone = [keys[i], ...order.slice(at + 1), ...order.slice(0, at).reverse()];      // (where the focus goes next)
+          items.splice(i, 1); save();
+        } }, icon("x"))));
   // The order: decided when the tab is drawn anew (or a time is new here) and then held while you look at it (S.schedFirst, like
   // Setup → Games), so a row doesn't move away when you change its time or switch it off.
   if (!S.schedFirst || S.page !== "setup" || S.setupTab !== "schedule" || keys.some(k => !S.schedFirst[k]))
@@ -2280,28 +2289,58 @@ function scheduleSection() {
   const inGroup = g => shown.filter(x => x.group === g);
   const head = text => h("h4", { class: "sched-head", text });
   const list = () => {
-    const dated = inGroup(1), rest = inGroup(2);
-    const off = rest.filter(x => x.s.enabled === false).length;
-    const done = rest.filter(x => x.s.enabled !== false && hasDate(x.s) && (x.s.ran || (String(x.s.date).length === 10 && x.s.date < todayIso))).length;
-    const word = off && done ? "switched off or over" : done ? "over" : "switched off";
-    // (one or two stay in sight under a heading; more are folded away, and the fold opens by itself when one of them has a problem)
+    const dated = inGroup(1), off = inGroup(2), over = inGroup(3);
+    const missed = over.filter(x => tagsOf(x.s).some(t => t[0] === "didn't run")).length;
     return h("div", { class: "sched-list" },
       inGroup(0).map(x => x.el),
       dated.length ? [head("On a date"), ...dated.map(x => x.el)] : null,
-      rest.length > 2
-        ? h("div", { class: "sched-more" }, foldableIf("sched-off", `${off + done} ${word}`,
-          rest.some(x => tagsOf(x.s).some(t => t[1])), ...rest.map(x => x.el)))
-        : rest.length ? [head(word[0].toUpperCase() + word.slice(1)), ...rest.map(x => x.el)] : null);
+      // (one or two switched off stay in sight under a heading; more are folded away, and the fold opens by itself when one of them
+      // has a problem)
+      off.length > 2
+        ? h("div", { class: "sched-more" }, foldableIf("sched-off", `${off.length} switched off`,
+          off.some(x => tagsOf(x.s).some(t => t[1])), ...off.map(x => x.el)))
+        : off.length ? [head("Switched off"), ...off.map(x => x.el)] : null,
+      // (what is over is one closed line; its Remove buttons are inside it)
+      over.length ? h("div", { class: "sched-more sched-past" }, foldable("sched-past",
+        h("span", { class: "sched-past-line" }, h("span", { text: over.length === 1 ? "1 that is over" : `${over.length} that are over` }),
+          missed ? tagEl([`${missed} didn't run`, true]) : null),
+        ...over.map(x => x.el))) : null);
   };
   if (fresh && typeof setTimeout === "function") setTimeout(() => {
     const line = S.page === "setup" && S.setupTab === "schedule" && $(`#set-schedule details[data-fold="sched-${fresh}"] > summary`);
     if (line) landOn(line.closest(".sched-row"), line);
   }, 0);
+  if (S.schedGone && !keys.includes(S.schedGone[0])) {
+    const near = S.schedGone.filter(k => keys.includes(k));
+    S.schedGone = null;
+    if (typeof setTimeout === "function") setTimeout(() => {
+      if (S.page !== "setup" || S.setupTab !== "schedule") return;
+      const lines = near.map(k => $(`#set-schedule details[data-fold="sched-${k}"] > summary`));
+      const line = lines.find(el => el && !el.closest(".sched-row").closest("details:not([open])")) || $("#set-schedule .sched-add .btn");
+      if (line) line.focus({ preventScroll: true });
+    }, 0);
+  }
+  // The six parts under the times. Those that are on are in view; the others are behind one line that names them. Which is which
+  // is decided when the tab opens (and held, like the order of the times), so a row doesn't move while you switch it. Then the
+  // folds of this tab start closed again.
+  const partList = [
+    ["night", "night limit", !!(S.data.night || {}).on, nightPart],
+    ["quiet", "quiet hours", !!(S.data.quietHours || {}).on, quietPart],
+    ["wake", "OK to wake", !!((S.data.okToWake || {}).on || (S.data.okToWake || {}).trial), okToWakePart],
+    ["breaks", "break reminders", ((S.data.breakReminders || {}).kinds || []).some(k => k.on), breakRemindersPart],
+    ["away", "while you're away", !!(S.data.presence || {}).on, awayPart],
+    ["newyear", "New Year's Eve", !!((S.data.settings || {}).newyear_countdown || (S.data.newYear || {}).phase), newYearPart]];
+  if (!S.schedParts || S.page !== "setup" || S.setupTab !== "schedule") {
+    S.schedParts = partList.filter(p => p[2]).map(p => p[0]);
+    for (const key of ["sched-past", "sched-off", "sched-more", ...partList.map(p => "sched-" + p[0])]) {
+      if (S.unfolded) S.unfolded.delete(key);
+      if (S.foldedShut) S.foldedShut.delete(key);
+    }
+  }
+  const inView = partList.filter(p => S.schedParts.includes(p[0])), rest = partList.filter(p => !S.schedParts.includes(p[0]));
   return h("section", { class: "set-section", id: "set-schedule" },
     mark(h("h3", { text: "Schedule" }), "schedules"),
     h("p", { class: "hint", text: "Your lights change by themselves at these times, as long as Glowstage runs." }),
-    moreInfo("schedule",
-      "Glowstage can run in the tray. A time can follow weekdays, or a date: every year (a birthday, Christmas Eve) or just once. When a date and a weekday are due at the same time, the date goes last, so its look is the one that stays."),
     h("div", { class: "form-actions sched-add" },
       h("button", { class: "btn", type: "button", text: items.length ? "Add another time" : "Add a time",
         "aria-haspopup": "menu",
@@ -2318,24 +2357,28 @@ function scheduleSection() {
             { text: "Something else", icon: "plus", label: "Something else", hint: "An empty time to fill in", rule: true,
               run: () => add({ time: "23:00", days: [0, 1, 2, 3, 4, 5, 6], action: scheduleBlankAction(S.data.presets || []), enabled: true }) },
           ], "Add a time");
-        } })),
+        } }),
+      moreInfo("schedule",
+        "Glowstage can run in the tray. A time can follow weekdays, or a date: every year (a birthday, Christmas Eve) or just once. When a date and a weekday are due at the same time, the date goes last, so its look is the one that stays.")),
     items.length ? list() : null,
     h("div", { class: "sched-parts" },
-      nightPart(),
-      quietPart(),
-      okToWakePart(),
-      breakRemindersPart(),
-      awayPart(),
-      newYearPart()));
+      inView.map(p => p[3]()),
+      rest.length ? h("div", { class: "night-part sched-rest-parts" },
+        foldable("sched-more", "More: " + rest.map(p => p[1]).join(", "), ...rest.map(p => p[3]()))) : null));
 }
 
-/* The row of a part of Schedule: its title (with a line of what it does), its state in a few words, and its switch.
-   The options come under it only while it is on (and move out of sight when it is off). */
-function partHead(title, what, state, sw) {
-  return h("div", { class: "part-head" },
-    h("div", { class: "part-name" }, title, h("p", { class: "hint part-what", text: what })),
-    h("span", { class: "part-state muted" + (state.startsWith("On") ? " is-on" : ""), text: state }),
-    sw);
+/* The line of a part of Schedule: its title, what it does in a few muted words and its state. */
+function partHead(title, what, state) {
+  return h("span", { class: "part-head" }, title,
+    h("span", { class: "hint part-what", text: what }),
+    h("span", { class: "part-state muted" + (state.startsWith("On") ? " is-on" : ""), text: state }));
+}
+/* The row of a part: its line, with its switch beside it (not inside it: a summary holds no controls). The line opens the part's
+   settings and its "How it works"; while the part is on they start open, and they are there only while it is on. */
+function partRow(key, cls, on, title, what, state, sw, ...body) {
+  return h("div", { class: "night-part " + cls },
+    sw ? h("div", { class: "part-ctl" }, sw) : null,      // (before the line, so the switch comes before the settings by keyboard)
+    foldableIf("sched-" + key, partHead(title, what, state), on, ...body));
 }
 function partSwitch(on, label, onchange) {
   return h("input", { type: "checkbox", class: "switch", checked: !!on, "aria-label": label, title: label, onchange });
@@ -2352,9 +2395,9 @@ function newYearPart() {
     S.settingsSig = "";
     refresh(true);
   };
-  return h("div", { class: "night-part newyear-part" },
-    mark(partHead(h("h4", { text: "New Year's Eve" }), "A countdown and fireworks at midnight.", on ? "On · 31 December" : "Off",
-      partSwitch(on, "Count down to the new year", e => go("set_setting", "newyear_countdown", e.target.checked))), "newyear"),
+  return partRow("newyear", "newyear-part", !!(on || ny.phase), mark(h("h4", { text: "New Year's Eve" }), "newyear"),
+    "A countdown and fireworks at midnight.", on ? "On · 31 December" : "Off",
+    partSwitch(on, "Count down to the new year", e => go("set_setting", "newyear_countdown", e.target.checked)),
     on || ny.phase ? [
       ny.text ? h("p", { class: "hint", text: ny.text }) : null,
       h("div", { class: "form-actions" },
@@ -2378,10 +2421,9 @@ function awayPart() {
     refresh(true);
   };
   const sunset = (S.data.sun || {}).sunset;
-  return h("div", { class: "night-part away-part" },
-    partHead(mark(h("h4", { text: "While you're away" }), "presence"), "Makes it look like someone's home.",
-      p.on ? `On · around ${p.when === "sunset" ? "sunset" : p.at} to ${p.off}` : "Off",
-      partSwitch(p.on, "Make it look like someone's home", e => { fields.on = e.target.checked; save(); })),
+  return partRow("away", "away-part", !!p.on, mark(h("h4", { text: "While you're away" }), "presence"), "Makes it look like someone's home.",
+    p.on ? `On · around ${p.when === "sunset" ? "sunset" : p.at} to ${p.off}` : "Off",
+    partSwitch(p.on, "Make it look like someone's home", e => { fields.on = e.target.checked; save(); }),
     p.on ? [
       h("div", { class: "night-row" },
         h("span", { text: "Lights" }),
@@ -2426,10 +2468,9 @@ function nightPart() {
   };
   const time = key => h("input", { type: "time", class: "text-input night-time", value: fields[key], "aria-label": key === "from" ? "From" : "Until",
     onchange: e => { if (e.target.value) { fields[key] = e.target.value; save(); } } });
-  return h("div", { class: "night-part" },
-    partHead(mark(h("h4", { text: "Night limit" }), "night-limit"), "Keeps your lights dim at night.",
-      n.on ? `On · ${n.from}–${n.to} · up to ${n.max}%` : "Off",
-      partSwitch(n.on, "Keep my lights dim at night", e => { fields.on = e.target.checked; save(); })),
+  return partRow("night", "night-limit-part", !!n.on, mark(h("h4", { text: "Night limit" }), "night-limit"), "Keeps your lights dim at night.",
+    n.on ? `On · ${n.from}–${n.to} · up to ${n.max}%` : "Off",
+    partSwitch(n.on, "Keep my lights dim at night", e => { fields.on = e.target.checked; save(); }),
     n.on ? h("div", { class: "night-row" },
       h("span", { text: "From" }), time("from"), h("span", { text: "until" }), time("to"),
       h("span", { text: "no light above" }),
@@ -2455,10 +2496,9 @@ function quietPart() {
     onchange: e => { if (e.target.value) { fields[key] = e.target.value; save(); } } });
   const check = (label, key, on) => h("label", { class: "toggle-row" }, h("span", { text: label }),
     h("input", { type: "checkbox", class: "switch", checked: !!on, onchange: e => { fields[key] = e.target.checked; save(); } }));
-  return h("div", { class: "night-part quiet-part" },
-    partHead(mark(h("h4", { text: "Quiet hours" }), "quiet-hours"), "No flashes by themselves at night.",
-      q.on ? `On · ${hours[0]}–${hours[1]}` : "Off",
-      partSwitch(q.on, "Keep my lights from flashing by themselves at night", e => { fields.on = e.target.checked; save(); })),
+  return partRow("quiet", "quiet-part", !!q.on, mark(h("h4", { text: "Quiet hours" }), "quiet-hours"), "No flashes by themselves at night.",
+    q.on ? `On · ${hours[0]}–${hours[1]}` : "Off",
+    partSwitch(q.on, "Keep my lights from flashing by themselves at night", e => { fields.on = e.target.checked; save(); }),
     q.on ? [
       h("div", { class: "night-row" },
         h("span", { text: "From" }), time("from"), h("span", { text: "until" }), time("to")),
@@ -2495,10 +2535,10 @@ function okToWakePart() {
   const time = (key, label) => h("input", { type: "time", class: "text-input night-time", value: fields[key], "aria-label": label,
     onchange: e => { if (e.target.value) { fields[key] = e.target.value; save(); } } });
   const lights = (S.data.devices || []).filter(d => !d.hidden);
-  return h("div", { class: "night-part ok-wake-part" },
-    partHead(mark(h("h4", { text: "OK to wake" }), "ok-to-wake"), "A lamp shows a child when it's OK to get up.",
-      o.on ? (o.light ? `On · ${o.bed}–${o.wake}` : "On · choose a light") : "Off",
-      partSwitch(o.on, "Show a child when it's OK to get up", e => { fields.on = e.target.checked; save(); })),
+  return partRow("wake", "ok-wake-part", !!(o.on || o.trial), mark(h("h4", { text: "OK to wake" }), "ok-to-wake"),
+    "A lamp shows a child when it's OK to get up.",
+    o.on ? (o.light ? `On · ${o.bed}–${o.wake}` : "On · choose a light") : "Off",
+    partSwitch(o.on, "Show a child when it's OK to get up", e => { fields.on = e.target.checked; save(); }),
     o.on || o.trial ? [
       h("div", { class: "night-row" },
         h("span", { text: "Light" }),
@@ -2544,7 +2584,7 @@ function okToWakePart() {
 }
 
 /* Setup → Schedule → Break reminders: a soft pulse to look away, stand up or drink water after a stretch of use (reminders.py).
-   Each kind has its own switch and interval; "Try it" shows its pulse now. The kinds sit in a fold: there is no switch for all of them. */
+   Each kind has its own switch and interval; "Try it" shows its pulse now. There is no switch for all of them. */
 function breakRemindersPart() {
   const b = S.data.breakReminders || { on: false, kinds: [], lights: "", groups: [] };
   const fields = { lights: b.lights };
@@ -2569,16 +2609,15 @@ function breakRemindersPart() {
           k.choices.map(v => h("option", { value: String(v), text: `${v} minutes`, selected: v === k.every }))),
         h("button", { class: "btn", type: "button", text: "Try it", title: `Show the pulse of "${k.title}" now`, onclick: () => tryIt(k.key) })] : null,
       h("input", { type: "checkbox", class: "switch", checked: !!k.on, "aria-label": k.title, title: k.title, onchange: e => { fields[k.key].on = e.target.checked; save(); } })));
-  return h("div", { class: "night-part break-part" },
-    partHead(mark(h("h4", { text: "Break reminders" }), "break-reminders"), "A soft pulse to look away, stand up or drink water.",
-      onCount ? `On · ${onCount} of ${b.kinds.length}` : "Off", null),
-    foldable("sched-breaks", "Choose reminders",
-      ...kindRows,
-      b.on ? h("div", { class: "night-row" },
+  return partRow("breaks", "break-part", !!onCount, mark(h("h4", { text: "Break reminders" }), "break-reminders"),
+    "A soft pulse to look away, stand up or drink water.",
+    onCount ? `On · ${onCount} of ${b.kinds.length}` : "Off", null,
+    kindRows,
+    b.on ? h("div", { class: "night-row" },
         h("span", { text: "Pulse these lights" }),
         h("select", { class: "night-max", "aria-label": "Lights that show the break reminders", onchange: e => { fields.lights = e.target.value; save(); } },
           [["", "All lights"], ...(b.groups || []).map(g => ["group:" + g, "Group: " + g]), ...lights.map(d => ["light:" + d.id, d.name])]
-            .map(([v, t]) => h("option", { value: v, text: t, selected: v === b.lights })))) : null),
+            .map(([v, t]) => h("option", { value: v, text: t, selected: v === b.lights })))) : null,
     moreInfo("breaks",
       ...b.kinds.map(k => k.hint),
       "Only minutes of use count: time while the PC is locked or asleep, or while you haven't touched the keyboard or mouse for 5 minutes, doesn't, and a break of 5 minutes or more starts every reminder from zero. A reminder that falls in quiet hours, a call, the light show, the focus timer or a full-screen game or video waits and shows once afterwards. Two at the same time come one after the other. Soften flashes makes the pulse slower and softer. Lights that are off, that you leave alone or that OK to wake holds are passed by. Nothing is saved but these settings."));

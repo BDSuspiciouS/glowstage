@@ -18,6 +18,11 @@
 - Setup → Lights: bridges and hubs, PC lighting, Razer and SteelSeries take a little over half the room they did. What needs you and what is connected comes first, the rest is under *More to connect*. *Forget…* asks first.
 - Setup → App is about a third shorter: what you use most is in view, the rest is behind one line that names it, and a setting you changed always shows. *Check for updates* looks right there and says what it found, instead of opening a web page.
 - *Find a setting* in Setup also finds the connections ("razer", "bridge", "openrgb") and where to add a light by its address.
+- Setup → Schedule is about half as long: one tight list with the time in a column of its own, dates that are over behind one line, and night limit, quiet hours, OK to wake, break reminders and the others as one row each (what is on is in view, the rest under *More*).
+- Open a light on Home and it stays where you clicked it; before, the page could push it out of sight when the panel opened.
+- The phone remote: your own presets come first in *All N presets*, with a *Find a preset* field for a long list. On *More*, what runs is at the top with a *Stop* on the row. A light that doesn't answer is last on *Lights* and says so instead of showing a slider that does nothing.
+- Finding a look goes faster on the Effects tab: the four you picked last are at the top under *Used last*, and one click takes you to *Animations*, *Your PC* or *Music*. The looks that follow your PC and screen have a group of their own. A light's panel always opens at its top.
+- *Stop* for the light show on the phone always stops it. When the show had just ended on the PC, that button could start it again.
 - The window no longer waits for the disk or the network every second: when those were busy, Glowstage could stop responding for a few seconds.
 
 Glowstage 0.9.15: easier to find your way. Home shows your lights first under one status line, Setup → Lights starts with your lights, every on/off setting is the same switch, and the dot on Setup says what needs you. Glowstage Service now starts a frozen Glowstage again, and the PC's lights before you sign in wait for the slow ones.

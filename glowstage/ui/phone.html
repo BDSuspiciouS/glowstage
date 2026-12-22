@@ -52,6 +52,12 @@
   .presets[hidden], .presets-all[hidden] { display: none; }
   .presets-all h3 { margin: 4px 0 0; }
   .presets-all h3:first-child { margin-top: 0; }
+  .presets-all h3 .count { font-weight: 400; }
+  .find { width: 100%; min-height: 44px; margin-bottom: 12px; border-radius: 12px; border: 1px solid var(--edge); background: var(--card-2);
+    color: var(--text); font: 16px var(--f); padding: 0 12px; }   /* (16px: an iPhone doesn't zoom in when you tap it) */
+  .find-none { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; }
+  .find-none button { flex: 0 0 auto; padding: 0 16px; }
+  .find[hidden], .find-none[hidden] { display: none; }
   .preset.is-active { outline: 2px solid var(--text); outline-offset: 2px; }
   .btn {
     width: 100%; min-height: 48px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--card-2);
@@ -88,11 +94,14 @@
   /* "Color-blind friendly signals" (Setup > App): the phone's red turns orange. Its messages are words, never color alone. */
   body.cb { --danger: #ff8a4d; }
   body.cb .banner { background: #2b1f12; color: #ffc58f; border-color: rgba(255,138,77,.35); }
-  /* Lights and groups: each is a row of at least 56 px (its color, name and state; the switch beside it) that opens its other controls under it */
+  /* Lights and groups: each is a row of at least 48 px (its color, name and state; the switch beside it) that opens its other controls under it */
   .item { border-top: 1px solid var(--line); }
   .item:first-child { border-top: 0; }
-  .item-top { display: flex; align-items: center; gap: 4px 12px; min-height: 56px; }
-  .item-main { flex: 1 1 auto; min-width: 0; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none;
+  #groups-box { padding-top: 4px; padding-bottom: 4px; }
+  #lights-box { padding-top: 14px; padding-bottom: 4px; }
+  #lights-box h2 { margin-bottom: 4px; }
+  .item-top { display: flex; align-items: center; gap: 4px 12px; min-height: 48px; }
+  .item-main { flex: 1 1 auto; min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none;
     color: var(--text); font: inherit; text-align: left; cursor: pointer; border-radius: 12px; }
   .item-main:focus-visible, .item-top .switch:focus-visible { outline-offset: -2px; }
   .item-main::after { content: ""; flex: none; width: 8px; height: 8px; margin: -3px 4px 0 0; color: var(--muted); border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s; }
@@ -120,6 +129,8 @@
   .switch[aria-checked=true]::after { background: var(--primary-ink); transform: translateX(26px); }
   .switch:disabled, input[type=range]:disabled { opacity: .4; cursor: default; }
   .item-body .row { gap: 12px; }
+  .item-body .hint { margin: 0; }
+  .item-body .row[hidden], .item-body .chip[hidden], .item-body .hint[hidden] { display: none; }
   .hint { color: var(--muted); font-size: 14px; margin: -4px 0 12px; }
   .note-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--card);
     border-radius: 14px; padding: 10px 14px; margin-bottom: 10px; font-size: 14px; }
@@ -164,8 +175,27 @@
   #changes .btn { margin-top: 12px; }
   h2:focus { outline: none; }
   /* More: each part is a row (name, state, chevron) of at least 56 px that opens its controls under it; a part that runs says so in words and is bold */
-  .part { padding: 0; margin-bottom: 8px; }
-  .part summary { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 16px; border-radius: 18px; cursor: pointer; list-style: none; }
+  .part { position: relative; padding: 0; margin-bottom: 6px; }
+  /* What is on sits first, with its Stop (or Off) on the row: beside the row, not inside it (a button can't hold a button) */
+  .part.has-stop summary { padding-right: 102px; }
+  .part-stop { position: absolute; top: 4px; right: 10px; width: 80px; }
+  .part-stop[hidden] { display: none; }
+  .chip.part-stop { flex: none; }
+  @media (max-width: 380px) {                     /* (a narrow phone: the state goes under the name, so neither breaks in a word) */
+    .part.has-stop summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; gap: 0 8px; }
+    .part.has-stop summary h2 { grid-area: 1 / 1; }
+    .part.has-stop .part-state { grid-area: 2 / 1; max-width: none; text-align: left; }
+    .part.has-stop summary::after { grid-area: 1 / 2 / 3 / 3; align-self: center; }
+  }
+  @media (max-width: 280px) {                     /* (very narrow, or text at 200%: the button goes under the row) */
+    .part.has-stop summary { padding-right: 16px; }
+    .part-stop { position: static; margin: 0 16px 10px; }
+  }
+  .group-title { font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .02em; margin: 18px 4px 8px; }
+  #more-on:empty { display: none; }
+  .more-group[hidden] { display: none; }
+  .more-group:first-of-type .group-title { margin-top: 4px; }
+  .part summary { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 16px; border-radius: 18px; cursor: pointer; list-style: none; }
   .part summary::-webkit-details-marker { display: none; }
   .part summary:focus-visible { outline-offset: -2px; }
   .part summary h2 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 16px; color: var(--text); letter-spacing: 0; overflow-wrap: anywhere; }
@@ -235,7 +265,7 @@
   <div id="countdown-ring" hidden></div>
   <div class="sr-only" id="countdown-say" role="status"></div>
   <div id="notes" aria-live="polite"></div>
-  <!-- What runs (a timer, a countdown, breathe, busy, the light show): on every tab, with its Stop. Not a live region: it ticks. -->
+  <!-- What runs (a timer, a countdown, breathe, busy, the light show): on Home and Lights, with its Stop. Not a live region: it ticks. -->
   <div class="running" id="running" role="group" aria-label="Running now" hidden></div>
 
   <!-- Home: status and power, the last change with Undo and Redo, brightness, presets, color -->
@@ -264,7 +294,10 @@
   <section>
     <h2>Presets</h2>
     <div class="presets looks" id="presets"></div>
+    <input type="search" class="find" id="preset-find" placeholder="Find a preset" aria-label="Find a preset" aria-controls="presets-all" autocomplete="off" spellcheck="false" hidden>
+    <div class="sr-only" id="preset-find-status" role="status"></div>
     <div class="presets-all" id="presets-all" hidden></div>
+    <p class="hint find-none" id="preset-none" hidden>No preset is called that<button class="chip" id="preset-find-clear" type="button" aria-label="Clear the filter">Clear</button></p>
     <button class="btn more" id="presets-more" type="button" aria-expanded="false" aria-controls="presets-all" hidden></button>
   </section>
   <section>
@@ -284,11 +317,16 @@
   </section>
   </div>
 
-  <!-- More: a short list, ordered by how often people reach for them (looks and the show are one tap, then the timers, then what is set once).
+  <!-- More: a short list. What is on comes first, with its Stop on the row; then the rest in a fixed order, in two small groups (looks and
+       the show are one tap, then what is set once; then the timers). The order is decided when the tab opens: nothing moves while you look.
        Each part is a row (its name and its state) that opens its controls under it: a <details>, so it works by itself and a screen reader says
        "Countdown, Running 3:00, collapsed". One part is open at a time (the script closes the others). -->
-  <div id="panel-more" role="tabpanel" aria-labelledby="tab-more" hidden>
-  <section class="part">
+<div id="panel-more" role="tabpanel" aria-labelledby="tab-more" hidden>
+  <div id="more-on"></div>
+  <div class="more-group" id="group-lights" role="group" aria-labelledby="lights-title">
+  <div class="group-title" id="lights-title">Lights and looks</div>
+  <div id="more-lights">
+  <section class="part" id="row-looks">
     <details id="part-looks">
       <summary><h2>Looks</h2><span class="sr-only">: </span><span class="part-state" id="state-looks">None</span></summary>
       <div class="part-body">
@@ -296,73 +334,16 @@
       </div>
     </details>
   </section>
-  <section class="part">
+  <section class="part" id="row-show">
     <details id="part-show">
       <summary><h2>Light show</h2><span class="sr-only">: </span><span class="part-state" id="state-show">Off</span></summary>
       <div class="part-body">
         <button class="btn" id="show" type="button">Start the light show</button>
       </div>
     </details>
+    <button class="chip part-stop" id="stop-show" type="button" aria-label="Stop the light show" hidden>Stop</button>
   </section>
-  <section class="part">
-    <details id="part-countdown">
-      <summary><h2 id="countdown-title" tabindex="-1">Countdown</h2><span class="sr-only">: </span><span class="part-state" id="state-countdown">Off</span></summary>
-      <div class="part-body">
-        <p class="hint" id="countdown-hint">Your lights pulse orange when the time is up.</p>
-        <div id="countdown-list"></div>
-        <div class="chips" id="countdown-choices" role="group" aria-label="Start a countdown"></div>
-      </div>
-    </details>
-  </section>
-  <section class="part">
-    <details id="part-focus">
-      <summary><h2>Focus timer</h2><span class="sr-only">: </span><span class="part-state" id="state-focus">Off</span></summary>
-      <div class="part-body">
-        <div id="focus-off">
-          <p class="hint" id="focus-last"></p>
-          <button class="btn" id="focus-start" type="button">Start the focus timer</button>
-        </div>
-        <div id="focus-on" hidden>
-          <div class="focus-label" id="focus-label"></div>
-          <p class="hint" id="focus-text"></p>
-          <div class="chips">
-            <button class="chip" id="focus-skip" type="button">Skip</button>
-            <button class="chip" id="focus-stop" type="button">Stop</button>
-          </div>
-        </div>
-      </div>
-    </details>
-  </section>
-  <section class="part">
-    <details id="part-sleep">
-      <summary><h2>Sleep timer</h2><span class="sr-only">: </span><span class="part-state" id="state-sleep">Off</span></summary>
-      <div class="part-body">
-        <div id="sleep"></div>
-      </div>
-    </details>
-  </section>
-  <section class="part">
-    <details id="part-breathe">
-      <summary><h2>Breathe</h2><span class="sr-only">: </span><span class="part-state" id="state-breathe">Off</span></summary>
-      <div class="part-body">
-        <div id="breathe-off">
-          <p class="hint" id="breathe-last"></p>
-          <div class="sub-title" id="breathe-len-title">How long</div>
-          <div class="chips" id="breathe-lengths" role="group" aria-labelledby="breathe-len-title"></div>
-          <div class="sub-title">Start with</div>
-          <div class="chips" id="breathe-patterns"></div>
-        </div>
-        <div id="breathe-on" hidden>
-          <div class="focus-label" id="breathe-label"></div>
-          <p class="hint" id="breathe-text"></p>
-          <div class="chips">
-            <button class="chip" id="breathe-stop" type="button">Stop</button>
-          </div>
-        </div>
-      </div>
-    </details>
-  </section>
-  <section class="part">
+  <section class="part" id="row-busy">
     <details id="part-busy">
       <summary><h2>Busy</h2><span class="sr-only">: </span><span class="part-state" id="state-busy">Off</span></summary>
       <div class="part-body">
@@ -373,8 +354,9 @@
         <p class="hint" id="busy-note" aria-live="polite"></p>
       </div>
     </details>
+    <button class="chip part-stop" id="stop-busy" type="button" aria-label="Off: busy" hidden>Off</button>
   </section>
-  <section class="part">
+  <section class="part" id="row-sound">
     <details id="part-sound">
       <summary><h2>Sound alerts</h2><span class="sr-only">: </span><span class="part-state" id="state-sound">Off</span></summary>
       <div class="part-body">
@@ -385,8 +367,9 @@
         <p class="hint" id="sound-note" aria-live="polite"></p>
       </div>
     </details>
+    <button class="chip part-stop" id="stop-sound" type="button" aria-label="Off: sound alerts" hidden>Off</button>
   </section>
-  <section class="part">
+  <section class="part" id="row-photo">
     <details id="part-photo">
       <summary><h2>From a photo</h2><span class="sr-only">: </span><span class="part-state" id="state-photo">Colors from a photo</span></summary>
       <div class="part-body">
@@ -405,7 +388,7 @@
       </div>
     </details>
   </section>
-  <section class="part">
+  <section class="part" id="row-find">
     <details id="part-find">
       <summary><h2>Find my lights</h2><span class="sr-only">: </span><span class="part-state" id="state-find">Pulse your lights</span></summary>
       <div class="part-body">
@@ -427,6 +410,75 @@
     </details>
   </section>
   </div>
+  </div>
+  <div class="more-group" id="group-timers" role="group" aria-labelledby="timers-title">
+  <div class="group-title" id="timers-title">Timers</div>
+  <div id="more-timers">
+  <section class="part" id="row-countdown">
+    <details id="part-countdown">
+      <summary><h2 id="countdown-title" tabindex="-1">Countdown</h2><span class="sr-only">: </span><span class="part-state" id="state-countdown">Off</span></summary>
+      <div class="part-body">
+        <p class="hint" id="countdown-hint">Your lights pulse orange when the time is up.</p>
+        <div id="countdown-list"></div>
+        <div class="chips" id="countdown-choices" role="group" aria-label="Start a countdown"></div>
+      </div>
+    </details>
+    <button class="chip part-stop" id="stop-countdown" type="button" aria-label="Stop the countdown" hidden>Stop</button>
+  </section>
+  <section class="part" id="row-focus">
+    <details id="part-focus">
+      <summary><h2>Focus timer</h2><span class="sr-only">: </span><span class="part-state" id="state-focus">Off</span></summary>
+      <div class="part-body">
+        <div id="focus-off">
+          <p class="hint" id="focus-last"></p>
+          <button class="btn" id="focus-start" type="button">Start the focus timer</button>
+        </div>
+        <div id="focus-on" hidden>
+          <div class="focus-label" id="focus-label"></div>
+          <p class="hint" id="focus-text"></p>
+          <div class="chips">
+            <button class="chip" id="focus-skip" type="button">Skip</button>
+            <button class="chip" id="focus-stop" type="button">Stop</button>
+          </div>
+        </div>
+      </div>
+    </details>
+    <button class="chip part-stop" id="stop-focus" type="button" aria-label="Stop the focus timer" hidden>Stop</button>
+  </section>
+  <section class="part" id="row-sleep">
+    <details id="part-sleep">
+      <summary><h2>Sleep timer</h2><span class="sr-only">: </span><span class="part-state" id="state-sleep">Off</span></summary>
+      <div class="part-body">
+        <div id="sleep"></div>
+      </div>
+    </details>
+    <button class="chip part-stop" id="stop-sleep" type="button" aria-label="Stop the sleep timer" hidden>Stop</button>
+  </section>
+  <section class="part" id="row-breathe">
+    <details id="part-breathe">
+      <summary><h2>Breathe</h2><span class="sr-only">: </span><span class="part-state" id="state-breathe">Off</span></summary>
+      <div class="part-body">
+        <div id="breathe-off">
+          <p class="hint" id="breathe-last"></p>
+          <div class="sub-title" id="breathe-len-title">How long</div>
+          <div class="chips" id="breathe-lengths" role="group" aria-labelledby="breathe-len-title"></div>
+          <div class="sub-title">Start with</div>
+          <div class="chips" id="breathe-patterns"></div>
+        </div>
+        <div id="breathe-on" hidden>
+          <div class="focus-label" id="breathe-label"></div>
+          <p class="hint" id="breathe-text"></p>
+          <div class="chips">
+            <button class="chip" id="breathe-stop" type="button">Stop</button>
+          </div>
+        </div>
+      </div>
+    </details>
+    <button class="chip part-stop" id="stop-breathe" type="button" aria-label="Stop breathing" hidden>Stop</button>
+  </section>
+  </div>
+  </div>
+</div>
 </main>
 
 <!-- The tab bar: fixed at the bottom, above the home indicator -->
@@ -454,7 +506,7 @@ if (!MOCK) for (const [id, href] of [["manifest", "/manifest.webmanifest"], ["to
   document.getElementById(id).href = href + (href.includes("?") ? "&" : "?") + "k=" + encodeURIComponent(key);
 const $ = id => document.getElementById(id);
 let state = null, busyUntil = 0, breatheMinutes = 0;
-let seq = 0, pollBusy = false, pollCtl = null, pollTimer = 0, fails = 0;   // (seq: bumped by every action, so a slow poll can't overwrite it)
+let seq = 0, answered = 0, pollBusy = false, pollCtl = null, pollTimer = 0, fails = 0;   // (seq: bumped by every action, so a slow poll can't overwrite it)
 const pending = new Set();                        // (the actions that are on their way: a second tap is ignored)
 const ONCE = new Set(["show", "undo", "redo", "pause", "focus", "countdown", "findme", "power", "soundalerts", "busy", "breathe", "sleep", "save", "note"]);
 const NETDOWN = "Can't reach Glowstage. Is the PC on, and your phone on the same Wi-Fi?";
@@ -511,14 +563,20 @@ function problem(text) {
 }
 // Returns true when Glowstage took the action.
 async function act(body) {
-  reorderDue = false;                                // (a tap: the presets stay where your thumb found them)
+  reorderDue = tidyDue = false;                  // (a tap: the presets and rows stay where your thumb found them)
   const once = ONCE.has(body.do);
   if (once && pending.has(body.do)) return false;    // (a double tap)
   if (once) pending.add(body.do);
   const mine = ++seq;                                // (a poll that started before this is now out of date)
   if (pollCtl) pollCtl.abort();
   busyUntil = Date.now() + 1500;
-  try { const r = await api("/api/do", body); problem(""); fails = 0; if (mine === seq) render(r.state); return true; }
+  try {
+    const r = await api("/api/do", body); problem(""); fails = 0;
+    if (mine === seq) render(r.state);
+    if (mine < answered) { busyUntil = 0; poll(); }      // (two quick taps answered the other way round: what the page shows is from before this one)
+    answered = Math.max(answered, mine);
+    return true;
+  }
   catch (e) { problem(e.message); return false; }
   finally { if (once) pending.delete(body.do); }
 }
@@ -602,6 +660,9 @@ function makeRow(kind, item, label, dot) {
   val.className = "num";
   line.append(range, val);
   body.append(line);
+  const reason = document.createElement("p");       // (in place of the slider when the light can't be reached)
+  reason.className = "hint"; reason.hidden = true;
+  reason.textContent = "Glowstage can't reach it. Check that it has power and is connected.";
   let dotBtn = null, swatch = null;
   if (dot) {
     dotBtn = document.createElement("button");
@@ -615,8 +676,9 @@ function makeRow(kind, item, label, dot) {
     dotBtn.onclick = () => { const r = rows[id]; if (r && /^#[0-9a-f]{6}$/i.test(r.color || "")) pick.value = r.color; pick.click(); };
     body.append(dotBtn, pick);
   }
+  body.append(reason);
   el.append(top, body);
-  const r = { id, el, dotEl, swatch, dotBtn, main, body, state, sw, range, val, kind, label, key: item.id, color: item.color };
+  const r = { id, el, line, reason, dotEl, swatch, dotBtn, main, body, state, sw, range, val, kind, label, key: item.id, color: item.color };
   main.onclick = () => toggleRow(r);
   sw.onclick = () => {
     const on = sw.getAttribute("aria-checked") !== "true";
@@ -646,6 +708,10 @@ function updateRow(r, item) {
   r.sw.setAttribute("aria-checked", String(!!item.on));
   r.sw.disabled = !online;
   r.range.disabled = !online || !item.on;
+  r.line.hidden = !online;
+  r.reason.hidden = online;
+  if (r.dotBtn) r.dotBtn.hidden = !online;
+  r.offline = !online;
   setText(r.state, rowState(item));
   r.state.classList.toggle("problem", !online);
   const shown = online && item.on ? item.color : "";
@@ -661,7 +727,8 @@ function updateRow(r, item) {
 }
 function syncRows(box, kind, items, labelOf, dot) {
   const sig = JSON.stringify(items.map(i => [i.id, i.name]));
-  if (box.dataset.sig !== sig) {
+  const built = box.dataset.sig !== sig;
+  if (built) {
     box.dataset.sig = sig;
     // (rows built again: the control that had the focus gets it back)
     let held = null;
@@ -674,7 +741,19 @@ function syncRows(box, kind, items, labelOf, dot) {
     if (held && rows[held[0]] && rows[held[0]][held[1]]) rows[held[0]][held[1]].focus({ preventScroll: true });
   }
   for (const i of items) updateRow(rows[`${kind}:${i.id}`], i);
+  if (built && kind === "light") sortLights(items);
   applyOpenRow();
+}
+// A light that needs you (it doesn't answer) goes last. Decided when the rows are built, when the tab opens and when the page comes
+// back: a light that drops off while you look keeps its place, so nothing moves under your thumb.
+function sortLights(items) {
+  const list = items.map(i => rows[`light:${i.id}`]).filter(Boolean);
+  const order = [...list.filter(r => !r.offline), ...list.filter(r => r.offline)].map(r => r.el);
+  const box = $("lights");
+  if (order.every((el, n) => box.children[n] === el)) return;
+  const held = document.activeElement;
+  box.replaceChildren(...order);
+  if (held && held !== document.activeElement && held.focus && list.some(r => [r.main, r.sw, r.range, r.dotBtn].includes(held))) held.focus({ preventScroll: true });
 }
 
 function renderNotes(notes) {
@@ -756,7 +835,15 @@ function closeChanges() {
 // rest, grouped like the PC's Presets page. The six are picked when the page opens or comes back to the front, and when a
 // preset is added, removed or renamed: never after a tap, so nothing moves under your thumb.
 const SHORT_PRESETS = 6;
-let shortNames = null, shortKey = "", reorderDue = false, allPresets = false, presetButtons = [];
+let shortNames = null, shortKey = "", reorderDue = false, tidyDue = false, allPresets = false, presetButtons = [];
+const FIND_OVER = 12;                                // (the full list gets "Find a preset" when it is longer than this)
+let presetQuery = "";
+// (as the window's field: a preset shows when every word typed is somewhere in its name, any order, any case)
+function presetNameMatches(name, query) {
+  const words = String(query || "").toLowerCase().split(" ").filter(Boolean);
+  const low = String(name || "").toLowerCase();
+  return words.every(w => low.includes(w));
+}
 const isMusicPreset = p => (p.effects || []).some(e => e.startsWith("music_"));      // (as app.js and tray.py have it)
 function pickShort(s) {
   const names = s.presets.map(p => p.name);
@@ -783,7 +870,13 @@ function renderPresets(s) {
   const more = s.presets.length > SHORT_PRESETS;
   const open = more && allPresets;
   // (the buttons are built again only when what they show changes: the active mark is set on the ones there are)
-  const sig = JSON.stringify([s.presets, shortNames, open]);
+  const finding = open && s.presets.length > FIND_OVER;
+  const q = finding ? presetQuery.trim() : "";
+  const found = q ? s.presets.filter(p => presetNameMatches(p.name, q)) : s.presets;
+  $("preset-find").hidden = !finding;
+  $("preset-none").hidden = !(q && !found.length);
+  setText($("preset-find-status"), !q ? "" : found.length ? `${found.length} preset${found.length === 1 ? "" : "s"}` : "No preset is called that");
+  const sig = JSON.stringify([s.presets, shortNames, open, q]);
   if ($("presets").dataset.sig !== sig) {
     $("presets").dataset.sig = sig;
     presetButtons = [];
@@ -793,11 +886,15 @@ function renderPresets(s) {
     $("presets").replaceChildren(...(open ? [] : shortNames.map(n => presetButton(byName.get(n)))));
     const parts = [];
     if (open) {
-      const groups = [["Lighting", s.presets.filter(p => !isMusicPreset(p))], ["Moves to the music", s.presets.filter(isMusicPreset)]]
-        .filter(([, list]) => list.length);
+      // (whether a preset is yours is Glowstage's to say, as in the window: "yours" comes with it)
+      const groups = [["Yours", found.filter(p => p.yours)], ["Lighting", found.filter(p => !p.yours && !isMusicPreset(p))],
+        ["Moves to the music", found.filter(p => !p.yours && isMusicPreset(p))]].filter(([, list]) => list.length);
       for (const [title, list] of groups) {
         const h = document.createElement("h3");
-        h.className = "sub-title"; h.textContent = title; h.tabIndex = -1;
+        h.className = "sub-title"; h.tabIndex = -1;
+        const count = document.createElement("span");
+        count.className = "count"; count.textContent = String(list.length);
+        h.append(title, " ", count);
         const grid = document.createElement("div");
         grid.className = "presets looks";
         grid.setAttribute("role", "group"); grid.setAttribute("aria-label", title);
@@ -818,6 +915,7 @@ function renderPresets(s) {
 function toggleAllPresets() {
   if (!state) return;
   if (allPresets) {                                  // (closing: the button stays where it was on the screen)
+    presetQuery = $("preset-find").value = "";       // (the next time it opens, everything is there)
     keepPlace($("presets-more"), () => { allPresets = false; renderPresets(state); });
     return;
   }
@@ -847,6 +945,7 @@ function render(s) {
   $("lights-empty").hidden = !!(s.lights.length || groups.length);
   syncRows($("groups"), "group", groups, g => `${g.name} lights`, false);
   syncRows($("lights"), "light", s.lights, l => l.name, true);
+  if (reorderDue && !openRow) sortLights(s.lights);
   // (the big switch goes by the lights it reaches: one you leave alone stays as it is)
   const reach = s.free === undefined ? s.on : s.free;
   const reachable = (s.lights || []).filter(l => l.online !== false && !l.locked).length || s.count;
@@ -934,6 +1033,8 @@ function render(s) {
   }
   renderCountdown(s);
   renderParts(s);
+  if (!partsOrdered || (tidyDue && !openPart)) orderParts(s);
+  tidyDue = false;
   renderRunning(s);
   const sleep = $("sleep");
   const sleepSig = s.sleep ? `on:${s.sleep.until}` : "off";    // (rebuilt only when it changes, so a tap on Cancel lands)
@@ -1049,7 +1150,7 @@ setInterval(() => {                             // (a second at a time, between 
 // More is a list: each part is a row with its state in a few words ("Off", "Running · 4:59", "Listening"), and opening a row shows
 // its controls. The state is words, never color alone; a part that runs is also bold. A redraw only changes these words (the open
 // part, and what is typed in it, are left alone), and the countdown's clock is kept ticking by the one-second timer above.
-const PARTS = ["looks", "show", "countdown", "focus", "sleep", "breathe", "busy", "sound", "photo", "find", "auto"];
+const PARTS = ["looks", "show", "busy", "sound", "photo", "find", "auto", "countdown", "focus", "sleep", "breathe"];
 const leftIn = text => { const m = /^(\d+(?::\d\d)+) left/.exec(text || ""); return m ? m[1] : ""; };
 function partStates(s) {
   const out = {}, put = (id, text, running) => { out[id] = [text, !!running]; };
@@ -1070,7 +1171,7 @@ function partStates(s) {
   if (!bd.on) put("busy", "Not set up");
   else if (bd.state === "busy") put("busy", bd.text || "Busy", true);
   else put("busy", bd.state === "free" ? "Free" : "Off");
-  put("sound", sd.problem ? "Problem" : sd.on ? "Listening" : sd.clap ? "Two claps on" : "Off");
+  put("sound", sd.problem ? "Problem" : sd.on ? "Listening" : sd.clap ? "Two claps on" : "Off", sd.on);
   return out;
 }
 function renderParts(s) {
@@ -1078,6 +1179,13 @@ function renderParts(s) {
   for (const id of Object.keys(states)) {
     setText($("state-" + id), states[id][0]);
     $("part-" + id).classList.toggle("is-running", states[id][1]);
+  }
+  for (const id of STOPPABLE) {
+    const stop = partStop(s, id), button = $("stop-" + id), had = !button.hidden;
+    button.hidden = !stop;
+    $("row-" + id).classList.toggle("has-stop", !!stop);
+    if (stop) { setText(button, stop.word); button.setAttribute("aria-label", stop.label); }
+    else if (had && document.activeElement === button) $("part-" + id).querySelector("summary").focus({ preventScroll: true });
   }
 }
 // One part is open at a time. It stays open while the page runs (a redraw never touches it, and a tab change only hides it).
@@ -1098,7 +1206,43 @@ for (const id of PARTS) {
   };
 }
 
-// What runs, on every tab: a line per focus timer, countdown, breathe, busy, light show and sleep timer, each with its Stop. Built again only
+// The button on a row that is on: what it says, and what it asks of Glowstage (the same requests as the controls inside).
+const STOPPABLE = ["show", "busy", "sound", "countdown", "focus", "sleep", "breathe"];
+function partStop(s, id) {
+  const say = (word, label, body) => ({ word, label, body });
+  if (id === "show") return s.show ? say("Stop", "Stop the light show", { do: "show", on: false }) : null;
+  if (id === "busy") return s.busy && s.busy.on && s.busy.state === "busy" ? say("Off", "Off: busy", { do: "busy", action: "free" }) : null;
+  if (id === "sound") return s.sound && s.sound.on ? say("Off", "Off: sound alerts", { do: "soundalerts", on: false }) : null;
+  if (id === "focus") return s.focus && s.focus.phase ? say("Stop", "Stop the focus timer", { do: "focus", action: "stop" }) : null;
+  if (id === "sleep") return s.sleep ? say("Stop", "Stop the sleep timer", { do: "sleep", minutes: 0 }) : null;
+  if (id === "breathe") return s.breathe && s.breathe.phase && s.breathe.phase !== "done" ? say("Stop", "Stop breathing", { do: "breathe", action: "stop" }) : null;
+  const items = (s.countdown && s.countdown.items) || [], ringing = items.filter(c => c.state === "ringing");
+  if (ringing.length) return say("Done", ringing.length === 1 ? `Done, ${ringing[0].name}` : "Done, all countdowns", { do: "countdown", action: "done" });
+  if (!items.length) return null;
+  return items.length === 1 ? say("Stop", `Stop ${items[0].name}`, { do: "countdown", action: "stop", id: items[0].id })
+    : say("Stop all", "Stop all countdowns", { do: "countdown", action: "stop" });
+}
+// What is on goes first, the rest keeps its fixed order in its group. Only when the tab opens (or the page comes back with nothing
+// open): while you look, something that starts or stops changes its words and its button, not its place.
+const GROUPED = { lights: ["looks", "show", "busy", "sound", "photo", "find", "auto"], timers: ["countdown", "focus", "sleep", "breathe"] };
+let partsOrdered = false;
+function orderParts(s) {
+  partsOrdered = true;
+  const states = partStates(s), on = id => !!(states[id] && states[id][1]);
+  // (every row is looked up before any of them moves: a row that is off the page for a moment can't be found by its id)
+  const rows = Object.fromEntries(PARTS.map(id => [id, $(id === "auto" ? "auto-box" : "row-" + id)])), row = id => rows[id];
+  const held = document.activeElement;
+  $("more-on").replaceChildren(...PARTS.filter(on).map(row));
+  for (const [group, ids] of Object.entries(GROUPED)) {
+    const rest = ids.filter(id => !on(id));
+    $("more-" + group).replaceChildren(...rest.map(row));
+    $("group-" + group).hidden = !rest.length;
+  }
+  if (held && held !== document.activeElement && held.focus && held !== document.body) held.focus({ preventScroll: true });
+}
+for (const id of STOPPABLE) $("stop-" + id).onclick = () => { const stop = state && partStop(state, id); if (stop) act(stop.body); };
+
+// What runs, on every tab but More (which says it on its rows): a line per focus timer, countdown, breathe, busy, light show and sleep timer, each with its Stop. Built again only
 // when the set of them changes (so a tap on Stop lands); the words are updated in place.
 function runningItems(s) {
   const out = [];
@@ -1107,13 +1251,13 @@ function runningItems(s) {
   for (const c of (s.countdown && s.countdown.items) || [])
     if (c.state === "running") out.push({ key: `cd${c.id}`, text: c.name, clock: c, stop: { do: "countdown", action: "stop", id: c.id } });
   if (s.busy && s.busy.state === "busy") out.push({ key: "busy", text: s.busy.text || "Busy", stop: { do: "busy", action: "free" } });
-  if (s.show) out.push({ key: "show", text: "Light show", stop: { do: "show" } });
+  if (s.show) out.push({ key: "show", text: "Light show", stop: { do: "show", on: false } });
   if (s.sleep) out.push({ key: "sleep", text: `Sleep timer: lights off at ${clock(s.sleep.until)}`, stop: { do: "sleep", minutes: 0 } });
   return out;
 }
 function renderRunning(s) {
   const box = $("running"), items = runningItems(s), sig = items.map(i => i.key).join("|");
-  box.hidden = !items.length;
+  box.hidden = !items.length || currentTab === "more";     // (More has it on its rows: a line here would push them around)
   if (box.dataset.sig !== sig) {
     box.dataset.sig = sig;
     box.replaceChildren(...items.map(i => {
@@ -1163,6 +1307,9 @@ function showTab(name, o = {}) {
     $("tab-" + t).setAttribute("aria-selected", String(t === name));
     $("tab-" + t).tabIndex = t === name ? 0 : -1;
   }
+  $("running").hidden = name === "more" || !$("running").children.length;
+  if (changed && state && name === "more") orderParts(state);
+  if (changed && state && name === "lights") sortLights(state.lights);
   if (o.focus) $("tab-" + name).focus({ preventScroll: true });
   if (changed || o.top) { try { window.scrollTo(0, 0); } catch (e) { /* (no window) */ } }
   if (o.save !== false) {
@@ -1246,7 +1393,7 @@ $("photo-undo").onclick = async () => {
   if (await act({ do: "undo" })) $("photo-done").hidden = true;
 };
 $("power").onclick = () => state && act({ do: "power", on: !((state.free === undefined ? state.on : state.free) > 0) });
-$("show").onclick = () => act({ do: "show" });
+$("show").onclick = () => act({ do: "show", on: !(state && state.show) });      // (what the button says, also when the PC is ahead of this page)
 $("busy").onclick = () => state && act({ do: "busy", action: "toggle" });
 $("sound").onclick = () => act({ do: "soundalerts", on: $("sound").getAttribute("aria-checked") !== "true" });
 $("find").onclick = () => act({ do: "findme" });
@@ -1285,7 +1432,18 @@ $("bright").oninput = e => {
   slide = setTimeout(() => act({ do: "brightness", value: Number(e.target.value) }), 120);
 };
 $("presets-more").onclick = toggleAllPresets;
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { reorderDue = true; poll(); } });
+const findPreset = text => { presetQuery = text; if (state) renderPresets(state); };
+$("preset-find").oninput = e => findPreset(e.target.value);
+$("preset-find").onkeydown = e => {
+  if (e.isComposing) return;
+  if (e.key === "Escape" && presetQuery) { e.preventDefault(); e.target.value = ""; findPreset(""); }
+  else if (e.key === "Enter" && state && presetQuery.trim()) {
+    const shown = state.presets.filter(p => presetNameMatches(p.name, presetQuery));
+    if (shown.length === 1) { e.preventDefault(); act({ do: "preset", name: shown[0].name }); }
+  }
+};
+$("preset-find-clear").onclick = () => { $("preset-find").value = ""; findPreset(""); $("preset-find").focus(); };
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { reorderDue = tidyDue = true; poll(); } });
 
 // Quick actions from the home screen icon (Android's long press menu; iPhones ignore the shortcuts): the address
 // carries `do=` (and `name=` for a preset). It is run once and taken out of the address at the same moment, so a
@@ -1314,7 +1472,7 @@ async function runQuick(q) {
     let running;
     try { running = (await api("/api/state", null, null, 5000)).show; } catch (e) { problem(e.message); return; }
     if (running) { toast("The light show is already on"); return; }
-    if (await act({ do: "show" })) toast("Light show started");
+    if (await act({ do: "show", on: true })) toast("Light show started");
   } else if (q.what === "preset") {
     if (!q.name) { toast("That shortcut isn't known any more. Open Glowstage and add it again."); return; }
     if (await act({ do: "preset", name: q.name })) toast(`Preset ${q.name}`);      // (a renamed one: Glowstage answers "There's no such preset", shown at the top, and nothing changes)

@@ -1,7 +1,7 @@
 """Setup → Schedule at a glance: every time is one line written from its data (when · days · what), with its switch and its
 Remove button beside the line and not inside it, its editor under the line; a time you just added opens at once, and an
-open one stays open through a redraw. The six parts under it are one row each: title, a short state and a switch, with
-their options only while they are on. The code is cut out of glowstage/ui/setup.js and run with Node
+open one stays open through a redraw. The six parts under it are one row each: title, a few words, a short state and a
+switch, with their options only while they are on (tests/test_schedule_short.py: the list, the folds and what is in view). The code is cut out of glowstage/ui/setup.js and run with Node
 (tests/schedule_rows_runner.js); the cases don't depend on the date or the time of day."""
 
 import datetime
@@ -41,46 +41,48 @@ class TheLines(unittest.TestCase):
         return run({"case": "rows", "data": data(schedules)})["rows"]
 
     def line(self, entry):
-        return self.rows([entry])[0]["line"]
+        """The row as it reads: the clock time in its column, then the rest."""
+        row = self.rows([entry])[0]
+        return f"{row['clock']} | {row['line']}"
 
     def test_a_fixed_time_with_a_wake_up_that_ends_on_a_preset(self):
         self.assertEqual(self.line({"time": "07:00", "days": [0, 1, 2, 3, 4], "action": "wake:30", "then": "Focus", "enabled": True}),
-                         "07:00 · Weekdays · Wake up slowly (30 min), then Focus")
+                         "07:00 | Weekdays · Wake up slowly (30 min), then Focus")
 
     def test_a_sun_time_with_an_offset_shows_todays_time(self):
         self.assertEqual(self.line({"time": "sunset", "offset": -30, "days": EVERY, "action": "preset:Focus", "enabled": True}),
-                         "30 min before sunset (16:01) · Every day · Focus")
+                         "16:01 | 30 min before sunset · Every day · Focus")
 
     def test_a_sun_time_without_an_offset_and_some_days(self):
         self.assertEqual(self.line({"time": "sunrise", "offset": 0, "days": [0, 2, 4], "action": "on", "lights": "room", "enabled": True}),
-                         "At sunrise (08:18) · Mon, Wed, Fri · Lights on (Room lights)")
+                         "08:18 | At sunrise · Mon, Wed, Fri · Lights on (Room lights)")
 
     def test_a_sun_time_that_does_not_happen_today_says_so(self):
         r = run({"case": "rows", "data": {**data([{"time": "sunrise", "offset": 15, "days": EVERY, "action": "off", "enabled": True}]), "sun": {}}})
-        self.assertEqual(r["rows"][0]["line"], "15 min after sunrise (not today) · Every day · Lights off")
+        self.assertEqual((r["rows"][0]["clock"], r["rows"][0]["line"]), ("–", "15 min after sunrise (not today) · Every day · Lights off"))
 
     def test_weekends(self):
-        self.assertEqual(self.line({"time": "09:00", "days": [5, 6], "action": "off", "enabled": True}), "09:00 · Weekends · Lights off")
+        self.assertEqual(self.line({"time": "09:00", "days": [5, 6], "action": "off", "enabled": True}), "09:00 | Weekends · Lights off")
 
     def test_a_date_every_year_and_a_date_once(self):
         self.assertEqual(self.line({"time": "08:00", "days": EVERY, "date": "12-31", "action": "preset:Focus", "enabled": True}),
-                         "08:00 · Dec 31 · every year · Focus")
+                         "08:00 | Dec 31 · every year · Focus")
         self.assertEqual(self.line({"time": "20:00", "days": EVERY, "date": "2099-12-24", "action": "preset:Focus", "enabled": True}),
-                         "20:00 · Dec 24, 2099 · Focus")
+                         "20:00 | Dec 24, 2099 · Focus")
 
     def test_a_preset_that_arrives_slowly(self):
         self.assertEqual(self.line({"time": "21:30", "days": EVERY, "action": "preset:Late night", "over": 30, "enabled": True}),
-                         "21:30 · Every day · Late night, over 30 min")
+                         "21:30 | Every day · Late night, over 30 min")
 
     def test_a_group_and_a_fade(self):
         self.assertEqual(self.line({"time": "07:30", "days": [0, 1, 2, 3, 4], "action": "on", "lights": "group:Desk", "enabled": True}),
-                         "07:30 · Weekdays · Lights on (Desk)")
+                         "07:30 | Weekdays · Lights on (Desk)")
         self.assertEqual(self.line({"time": "23:30", "days": EVERY, "action": "sleep:30", "enabled": True}),
-                         "23:30 · Every day · Fade off over 30 minutes")
+                         "23:30 | Every day · Fade off over 30 minutes")
 
     def test_a_skipped_time_says_so_next_to_the_line(self):
         row = self.rows([{"time": "23:00", "days": EVERY, "action": "preset:Late night", "enabled": True, "skip": tomorrow()}])[0]
-        self.assertEqual(row["line"], "23:00 · Every day · Late night")
+        self.assertEqual((row["clock"], row["line"]), ("23:00", "Every day · Late night"))
         self.assertEqual(row["tags"], ["skips tomorrow"])
 
     def test_a_paused_time_says_so_and_is_not_a_warning(self):
@@ -92,7 +94,7 @@ class TheLines(unittest.TestCase):
         self.assertEqual(gone["warns"], ["preset removed"])
         group = self.rows([{"time": "07:30", "days": EVERY, "action": "on", "lights": "group:Gone", "enabled": True}])[0]
         self.assertEqual(group["warns"], ["group removed"])
-        self.assertEqual(group["line"], "07:30 · Every day · Lights on (Gone)")     # (the tag says it once)
+        self.assertEqual(group["line"], "Every day · Lights on (Gone)")     # (the tag says it once)
         past = self.rows([{"time": "20:00", "days": EVERY, "date": "2001-01-01", "action": "on", "enabled": True}])[0]
         self.assertEqual(past["warns"], ["didn't run"])
 
@@ -186,7 +188,8 @@ class TheParts(unittest.TestCase):
         self.assertEqual(on["state"], "On · 23:00–07:00 · up to 30%")
         self.assertGreater(on["controls"], 0)
         self.assertEqual(on["switches"], [{"label": "Keep my lights dim at night", "on": True}])
-        self.assertEqual(on["folds"], ["info:night"])
+        self.assertEqual(on["folds"], ["sched-night", "info:night"])
+        self.assertEqual(on["inLine"], 0)          # (the line that opens the part holds no controls)
         self.assertEqual(on["find"], ["night-limit"])
 
     def test_quiet_hours(self):

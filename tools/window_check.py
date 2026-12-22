@@ -243,7 +243,37 @@ VIEWS = {
     "sleep timer": "(async () => { closeModal(); openSleepTimer(); })()",
     "search": "(async () => { closeModal(); openSearch(); })()",
 }
+# Dialogs that only show something: opened one after the other to read what they say (nothing is pressed in them)
+DIALOGS = ["openCycle()", "openCountdown()", "openFocus()", "openBreathe()", "openSleepTimer()", "openSavePreset()",
+           "openFromCode()", "openPresetMenu(S.data.presets[0])", "openShowLights()", "openHistory()", "openChanges()",
+           "openAutomatic()", "openKeys()", "openBackups()", "openGroupDialog(null)"]
+# Text that is a slip of the program instead of words: something that isn't text was put on the page. With every fold open.
+BROKEN = r"""
+(where => {
+  const bad = /\[object |\bundefined\b|\bNaN\b|^(null|false|true)$/, out = new Set();
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walk.nextNode());) if (!/^(SCRIPT|STYLE)$/.test(n.parentElement.tagName) && bad.test(n.data.trim())) out.add(n.data.trim().slice(0, 80));
+  for (const e of document.querySelectorAll('[aria-label], [title], [placeholder]'))
+    for (const a of ['aria-label', 'title', 'placeholder']) if (bad.test(e.getAttribute(a) || '')) out.add(`${a}: ${e.getAttribute(a).slice(0, 80)}`);
+  return [...out].map(t => `(${where}) ${t}`);
+})
+"""
 CLOSE = "(async () => { try { closeSearch(); } catch (e) {} try { closeModal(); } catch (e) {} closeSheet(); go('home'); })()"
+
+
+def broken_text(d: DevTools) -> list[str]:
+    """What the pages, the tabs of Setup and the dialogs say that isn't words (see BROKEN)."""
+    found = []
+    for view in ("home", "presets", "show", *(f"setup: {t}" for t in layout_check.SETUP_TAB_IDS)):
+        page, _, tab = view.partition(": ")
+        found += d.js(f"(async () => {{ go('{page}'); {f"showSetupTab('{tab}');" if tab else ''} await new Promise(r => setTimeout(r, 250)); "
+                      f"return ({BROKEN})('{view}'); }})()") or []
+    for call in DIALOGS:
+        name = call.split("(")[0]
+        found += d.js(f"(async () => {{ await {call}; await new Promise(r => setTimeout(r, 150)); const t = ({BROKEN})('{name}'); "
+                      f"try {{ closeModal(); }} catch (e) {{}} return t; }})()") or []
+    d.js(CLOSE)
+    return list(dict.fromkeys(found))
 
 
 def main() -> int:
@@ -275,6 +305,8 @@ def main() -> int:
             problems.append(f"console.{p['type']}: " + " ".join(str(a.get("value", a.get("description", ""))) for a in p.get("args", [])))
         elif m == "Log.entryAdded" and p.get("entry", {}).get("level") in ("error", "warning"):
             problems.append(f"log {p['entry']['level']}: {p['entry'].get('text', '')} {p['entry'].get('url', '')}")
+    if result.get("loaded"):
+        problems += [f"broken text {line}" for line in broken_text(d)]
     if "--a11y" in sys.argv:
         d.call("Accessibility.enable")
         for view, js in VIEWS.items():

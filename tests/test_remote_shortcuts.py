@@ -178,7 +178,7 @@ class PageSource(unittest.TestCase):
         """What the page sends is what its buttons send, and what remote.py's one action route accepts."""
         sent = re.findall(r'\{ do: "([a-z]+)"', PHONE_SCRIPT[PHONE_SCRIPT.index("async function runQuick"):PHONE_SCRIPT.index("function begin")])
         self.assertEqual(sorted(set(sent)), ["countdown", "power", "preset", "show"])
-        for call in ('act({ do: "show" })', 'act({ do: "preset", name: q.name })', '{ do: "countdown", action: "start", minutes: 10 }', '{ do: "power", on: q.what === "allon" }'):
+        for call in ('act({ do: "show", on: true })', 'act({ do: "preset", name: q.name })', '{ do: "countdown", action: "start", minutes: 10 }', '{ do: "power", on: q.what === "allon" }'):
             self.assertIn(call, PHONE_SCRIPT)
         src = (Path(__file__).resolve().parents[1] / "glowstage" / "remote.py").read_text(encoding="utf-8")
         for name in sent:
@@ -224,7 +224,7 @@ class PageRuns(unittest.TestCase):
         self.assertEqual(out["toast"], "Countdown started: 10 minutes")
 
     def test_the_light_show_starts_and_is_never_stopped_by_a_shortcut(self):
-        self.assertEqual(self.actions(self.run_page("/?k=abc&do=show")), [{"do": "show"}])
+        self.assertEqual(self.actions(self.run_page("/?k=abc&do=show")), [{"do": "show", "on": True}])
         out = self.run_page("/?k=abc&do=show", SHOW_RUNNING="1")
         self.assertEqual(self.actions(out), [])
         self.assertEqual(out["toast"], "The light show is already on")

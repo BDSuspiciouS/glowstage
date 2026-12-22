@@ -50,7 +50,7 @@ class Rows(unittest.TestCase):
         cls.start = run()["snapshots"][0]
 
     def test_one_row_per_light_with_its_color_name_state_and_switch(self):
-        self.assertEqual([r["name"] for r in self.start["lights"]], [light["name"] for light in LIGHTS])
+        self.assertEqual([r["name"] for r in self.start["lights"]], ["Desk strip", "Lamp", "Corner lamp", "Hallway"])     # (one that needs you goes last)
         desk = row(self.start, "Desk strip")
         self.assertEqual(desk["dot"], "#ffb46b")                  # (the light's color now)
         self.assertEqual(desk["state"], "On · 80%")
@@ -75,6 +75,13 @@ class Rows(unittest.TestCase):
         self.assertEqual(hall["dot"], "")                         # (no color for a light that does not answer)
         self.assertEqual(row(self.start, "Corner lamp")["state"], "Left alone · On · 100%")
         self.assertFalse(row(self.start, "Corner lamp")["sw"]["disabled"])     # (its own row still changes it)
+
+    def test_a_light_that_does_not_answer_says_why_instead_of_a_dead_slider(self):
+        hall = row(self.start, "Hallway")
+        self.assertFalse(hall["slider"])
+        self.assertEqual(hall["reason"], "Glowstage can't reach it. Check that it has power and is connected.")
+        desk = row(self.start, "Desk strip")
+        self.assertEqual((desk["slider"], desk["reason"]), (True, ""))
 
     def test_an_off_light_has_no_color_dot_and_a_disabled_slider(self):
         lamp = row(self.start, "Lamp")
@@ -142,6 +149,14 @@ class Behaviour(unittest.TestCase):
         self.assertEqual(row(snaps[-1], "Desk strip")["range"]["value"], "55")
         self.assertIn({"do": "light_brightness", "id": "desk", "value": 55}, snaps[-1]["requests"])
 
+    def test_a_light_that_drops_off_keeps_its_place_until_the_tab_is_opened_again(self):
+        gone = [dict(LIGHTS[0], online=False)] + LIGHTS[1:]
+        snaps = run(["tab:lights", "state:" + json.dumps({"lights": gone}), "poll", "tab:home", "tab:lights"])["snapshots"]
+        order = lambda s: [r["name"] for r in s["lights"]]
+        self.assertEqual(order(snaps[3]), ["Desk strip", "Lamp", "Corner lamp", "Hallway"])
+        self.assertEqual(row(snaps[3], "Desk strip")["state"], "Not answering")
+        self.assertEqual(order(snaps[-1]), ["Lamp", "Corner lamp", "Desk strip", "Hallway"])
+
     def test_the_row_that_is_open_goes_when_its_light_goes(self):
         snaps = run(["open:light:lamp", "state:" + json.dumps({"lights": LIGHTS[:1]}), "poll", "state:" + json.dumps({"lights": LIGHTS}), "poll"])["snapshots"]
         self.assertEqual([r["main"]["expanded"] for r in snaps[-1]["lights"]], ["false"] * len(LIGHTS))
@@ -183,9 +198,9 @@ class Look(unittest.TestCase):
     def px(self, css: str, prop: str) -> int:
         return int(re.search(prop + r":\s*(\d+)px", css).group(1))
 
-    def test_a_row_is_at_least_56_px_and_its_controls_44(self):
-        self.assertGreaterEqual(self.px(rule(".item-top"), "min-height"), 56)
-        self.assertGreaterEqual(self.px(rule(".item-main"), "min-height"), 56)
+    def test_a_row_is_at_least_48_px_and_its_controls_44(self):
+        self.assertGreaterEqual(self.px(rule(".item-top"), "min-height"), 48)
+        self.assertGreaterEqual(self.px(rule(".item-main"), "min-height"), 48)
         self.assertGreaterEqual(self.px(rule("\n  .switch"), "height"), 44)
         self.assertGreaterEqual(self.px(rule(".chip"), "min-height"), 44)       # (the color button under a row)
 

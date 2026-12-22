@@ -178,6 +178,7 @@ DEFAULTS = {
                  "setup_done": False,    # the welcome tour ran (or was skipped)
                  "active_preset": "",    # the preset the lights show now ("" once changed by hand)
                  "recent_presets": [],   # the presets you used last, newest first (the tray's Presets menu; manager.note_preset_used)
+                 "recent_looks": [],     # the looks you picked last, newest first ("Used last" on the Effects tab; manager.note_look_used)
                  "hotkeys": False,       # Ctrl+Alt+Shift+L/S/1-9 from any program (see hotkeys.py)
                  "hotkey_keys": {},      # the keys changed from those defaults: {action: "Ctrl+Alt+L", "" = none}
                  "check_updates": True,  # ask GitHub once a day for a new version and the support links

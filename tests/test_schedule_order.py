@@ -52,7 +52,7 @@ class TheOrder(unittest.TestCase):
         self.assertEqual(page(MIXED)[0]["seen"], [
             "01:00", "07:00", "sunrise", "sunset", "23:00",
             "# On a date", "20:00", "08:00", "09:00",
-            "# Switched off or over", "06:30", "21:30"])
+            "# Switched off", "21:30", "> 1 that is over", "06:30"])
 
     def test_no_sun_today_counts_as_six_and_eighteen(self):
         items = [entry("18:30"), entry("sunset", offset=0), entry("17:30"), entry("06:30"), entry("sunrise", offset=0), entry("05:30")]
@@ -69,8 +69,12 @@ class TheOrder(unittest.TestCase):
         self.assertEqual(page(three)[0]["seen"], ["08:00", "> 3 switched off", "07:00", "09:00", "10:00"])
 
     def test_a_folded_away_problem_opens_the_fold(self):
-        items = [entry("07:00", date="2026-12-01"), entry("08:00", enabled=False), entry("09:00", enabled=False)]
-        self.assertEqual(page(items)[0]["seen"][0], "> 3 switched off or over (open)")
+        items = [entry("07:00", "wake:30", then="Gone", enabled=False), entry("08:00", enabled=False), entry("09:00", enabled=False)]
+        self.assertEqual(page(items)[0]["seen"][0], "> 3 switched off (open)")
+
+    def test_what_is_over_is_one_closed_line_that_says_when_one_did_not_run(self):
+        items = [entry("07:00", date="2026-12-01"), entry("08:00", enabled=False, date="2026-12-02", ran="2026-12-02")]
+        self.assertEqual(page(items)[0]["seen"], ["> 2 that are over 1 didn't run", "07:00", "08:00"])
 
     def test_the_rows_are_numbered_as_they_show(self):
         got = page([entry("23:00"), entry("sunset", offset=0)], steps=[["data", None, [entry("23:00"), entry("sunset", offset=0)]]])
@@ -170,6 +174,12 @@ class TheNextMark(unittest.TestCase):
         self.assertEqual(got[1]["seen"], ["07:00", "17:00", "23:00"])
         self.assertEqual(got[1]["marks"], ["", "Next · today 17:00", ""])
         self.assertEqual((got[1]["asked"], got[2]["marks"]), (1, ["", "", ""]))
+
+    def test_the_mark_is_there_at_once_when_home_already_has_the_list(self):
+        up = [coming(self.ITEMS, 1, "2026-12-22T17:00:00")]
+        data = {"schedules": self.ITEMS, "presets": [], "sun": SUN, "groups": [], "revision": 7}
+        got = run({"data": data, "upcoming": up, "known": True, "steps": [["draw"]]})
+        self.assertEqual(got[0]["marks"], ["", "Next · today 17:00", ""])
 
     def test_the_servers_list_points_at_the_entry_in_the_saved_list(self):
         with tempfile.TemporaryDirectory() as tmp:

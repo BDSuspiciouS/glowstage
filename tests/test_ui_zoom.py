@@ -257,9 +257,12 @@ class EveryPlaceThatMeasuresPixels(unittest.TestCase):
                          "clientWidth", "clientHeight", "elementFromPoint", "devicePixelRatio", "visualViewport", "innerWidth", "innerHeight", "movementX"):
                 found[(name, what)] = code(source).count(what)
         self.assertEqual({k: v for k, v in found.items() if v}, {
-            ("app.js", "getBoundingClientRect"): 3, ("app.js", "clientX"): 5, ("app.js", "clientY"): 3,
+            ("app.js", "getBoundingClientRect"): 8, ("app.js", "clientX"): 5, ("app.js", "clientY"): 3,
             ("app.js", "elementFromPoint"): 1, ("app.js", "devicePixelRatio"): 1, ("app.js", "clientWidth"): 2,
             ("app.js", "offsetWidth"): 1,
+            # (the jumps of the Effects tab, markFxJump: the group titles and the sticky part are compared on the screen's scale;
+            # the sticky part's height goes back as a page length; clientHeight only tells whether the list is at its end)
+            ("app.js", "offsetHeight"): 1, ("app.js", "clientHeight"): 1,
             # (setup.js: the Search index bar's height, and the More menu of a row: it sits under its button, which is on the screen's
             # scale, so the button's place and the window's size are divided by uiZoom() before they become the menu's place on the page;
             # where the page beside the side bar starts is divided by it too)

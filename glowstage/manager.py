@@ -810,6 +810,8 @@ class DeviceManager:
         keep = set(patch) <= {"on"}
         self._apply({dev_id: patch for dev_id in targets},
                     preset=self.config["settings"].get("active_preset", "") if keep else "", by_hand=by_hand)
+        if targets:
+            self.note_look_used(patch)
 
     def _apply(self, patches: dict[str, dict], preset: str, save: bool = True, by_hand: bool = False) -> None:
         """Patch many lights at once: one save and one change for all of them. (save=False:
@@ -2803,6 +2805,22 @@ class DeviceManager:
         s = self.config["settings"]
         old = [n for n in (s.get("recent_presets") or []) if n != name]
         s["recent_presets"] = ([name] + old)[:self.RECENT_PRESETS]
+        self.config.save_soon()
+
+    RECENT_LOOKS = 8    # (the Effects tab shows 4; the rest stand in for looks the lights it is for can't show)
+
+    def note_look_used(self, patch: dict) -> None:
+        """Put a look you picked yourself at the front of the recent looks (the Effects tab's "Used last").
+        Who counts is as for presets (USED_BY): a preset, a schedule or the light show's own changes don't."""
+        look = patch.get("effect")
+        if patch.get("mode") != "effect" or getattr(self._cause, "text", "") not in self.USED_BY:
+            return
+        if look not in EFFECTS or EFFECTS[look].group in ("game", "timer"):
+            return
+        s = self.config["settings"]
+        old = s.get("recent_looks")
+        old = [x for x in (old if isinstance(old, list) else []) if isinstance(x, str) and x in EFFECTS and x != look]
+        s["recent_looks"] = ([look] + old)[:self.RECENT_LOOKS]
         self.config.save_soon()
 
     def light_from_colors(self, colors: list[str], what: str = "Colors from a picture") -> int:

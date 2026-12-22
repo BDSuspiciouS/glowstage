@@ -454,9 +454,12 @@
     </section>
 
     <section id="tab-effects" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-effects" hidden>
-      <div class="setup-find fx-find">
-        <input id="fx-find-input" class="text-input setup-find-input" type="search" placeholder="Find a look" aria-label="Find a look" aria-controls="fx-grid" autocomplete="off" spellcheck="false">
-        <p id="fx-find-status" class="sr-only" role="status" aria-live="polite"></p>
+      <div id="fx-head" class="fx-head">
+        <div class="setup-find fx-find">
+          <input id="fx-find-input" class="text-input setup-find-input" type="search" placeholder="Find a look" aria-label="Find a look" aria-controls="fx-grid" autocomplete="off" spellcheck="false">
+          <p id="fx-find-status" class="sr-only" role="status" aria-live="polite"></p>
+        </div>
+        <nav id="fx-jumps" class="fx-jumps" aria-label="Jump to a group of looks" hidden></nav>
       </div>
       <p id="fx-now" class="fx-now" hidden></p>
       <div class="field-row">
@@ -495,22 +498,10 @@
         <span class="fx-flow-text">From light to light, along the stage</span>
         <input type="checkbox" id="fx-flow-on" class="switch" role="switch" aria-label="Flow from light to light">
       </label>
-      <div class="pulse" data-pulse>
-        <label class="field-row fx-flow">
-          <span class="field-label">Music</span>
-          <span class="fx-flow-text">Pulse with the music</span>
-          <input type="checkbox" class="switch pulse-on" role="switch" aria-label="Pulse with the music">
-        </label>
-        <div class="field-row pulse-strength" hidden>
-          <span class="field-label">Strength</span>
-          <input type="range" class="pulse-range" min="1" max="100" aria-label="Pulse strength">
-          <span class="num muted fx-speed-val pulse-val"></span>
-        </div>
-        <p class="hint pulse-note" hidden></p>
-        <div class="pulse-more note-more" hidden></div>
+      <div class="fx-about">
+        <p id="fx-note" class="hint fx-note"></p>
+        <div id="fx-note-more" class="note-more" hidden></div>
       </div>
-      <p id="fx-note" class="hint fx-note"></p>
-      <div id="fx-note-more" class="note-more" hidden></div>
       <div id="fx-screen" hidden>
         <label id="fx-screen-row" class="field-row fx-screen">
           <span class="field-label">Screen</span>
@@ -557,6 +548,20 @@
       <div id="fx-paint" hidden>
         <div id="fx-paint-list" class="field-row fx-screen"></div>
         <p class="hint fx-note">Click or drag over the keys to paint them. The rest show one color you choose.</p>
+      </div>
+      <div class="pulse" data-pulse>
+        <label class="field-row fx-flow">
+          <span class="field-label">Music</span>
+          <span class="fx-flow-text">Pulse with the music</span>
+          <input type="checkbox" class="switch pulse-on" role="switch" aria-label="Pulse with the music">
+        </label>
+        <div class="field-row pulse-strength" hidden>
+          <span class="field-label">Strength</span>
+          <input type="range" class="pulse-range" min="1" max="100" aria-label="Pulse strength">
+          <span class="num muted fx-speed-val pulse-val"></span>
+        </div>
+        <p class="hint pulse-note" hidden></p>
+        <div class="pulse-more note-more" hidden></div>
       </div>
       <div id="fx-grid" class="fx-grid"></div>
       <p id="fx-find-empty" class="hint preset-find-empty" hidden>No look is called that<button id="fx-find-clear" class="btn btn-quiet" type="button" aria-label="Clear the filter">Clear</button></p>

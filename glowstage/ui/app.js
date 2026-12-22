@@ -139,8 +139,10 @@ const S = {
   settingsSig: "",
   fxBuilt: "",
   fxQuery: "",            // the Effects tab's "Find a look" text
+  fxUsed: null,           // ... and its "Used last" looks as they were when the tab opened ({key, ids})
   upcoming: null,          // "Coming up" on Home: the list (upcoming.py), null until it was asked for
   upcomingRev: -1,         // the revision it was asked for at
+  upcomingFor: "",         // the schedule it was asked for (JSON)
   upcomingBusy: null,
   upcomingAgain: false,
   upcomingTimer: 0,
@@ -325,6 +327,7 @@ function go(page) {
   if (page !== S.page) S.autoFirst = null;                 // (and Setup → Automatic picks what is in view again)
   if (page !== S.page) { S.appFirst = null; S.updateLook = ""; }   // (so does Setup → App, and an old answer about updates goes)
   if (page !== S.page) S.schedFirst = null;                // (and Setup → Schedule its times)
+  if (page !== S.page) S.schedParts = null;                // (and which of its parts are in view)
   if (page !== S.page) S.connFirst = null;                 // (and Setup → Lights orders its connections again)
   S.page = page;
   for (const id of ["home", "presets", "show", "setup"]) $(`#page-${id}`).hidden = id !== page;
@@ -875,7 +878,8 @@ function showNew(where) {
     $("#all-color").click();
     switchTab("effects");
     setTimeout(() => {
-      const sw = document.querySelector("#tab-effects .pulse-on");
+      let sw = document.querySelector("#tab-effects .pulse-on");
+      if (sw && sw.closest("[data-pulse]").hidden) { switchTab("color"); sw = document.querySelector("#tab-color .pulse-on"); }
       if (sw) { sw.scrollIntoView({ block: "center", behavior: smoothScroll() }); sw.focus({ preventScroll: true }); }
     }, 120);
     return;
@@ -907,7 +911,7 @@ function showNew(where) {
     $("#all-color").click();
     switchTab("effects");
     setTimeout(() => {
-      const card = document.querySelector(`#fx-grid [data-fx="${where.slice(7)}"]`);
+      const card = document.querySelector(`#fx-grid [data-fx="${where.slice(7)}"]:not([data-fxgroup="used"])`);
       if (card) { card.scrollIntoView({ block: "center", behavior: smoothScroll() }); card.focus({ preventScroll: true }); }
     }, 120);
   }
@@ -2507,20 +2511,34 @@ let sheetFrom = null;      // what had the focus before the panel opened: it get
 function openSheet() {
   if (!S.selected && !visible().length) return noLights();
   const opening = !S.sheetOpen;
-  if (opening) { sheetFrom = document.activeElement; S.tabFor = null; S.fxQuery = ""; $("#fx-find-input").value = ""; }    // (a panel opened anew starts with every look: a left-over filter would hide what you came for)
+  if (opening) { sheetFrom = document.activeElement; S.tabFor = null; S.fxUsed = null; S.fxQuery = ""; $("#fx-find-input").value = ""; }    // (a panel opened anew starts with every look: a left-over filter would hide what you came for)
   S.sheetOpen = true;
-  $("#sheet").hidden = false;
-  render();
+  const show = () => { $("#sheet").hidden = false; render(); };
+  const from = opening && document.activeElement;
+  if (from && from.closest(".light-group")) keepInPlace(from, show); else show();      // (not for the buttons in the page's head: the title stays whole)
+  if (opening) for (const tab of ["color", "effects", "native"]) $("#tab-" + tab).scrollTop = 0;      // (and at its top, not where the last light left it)
   if (opening) $("#sheet-close").focus({ preventScroll: true });   // (the panel sits after the page: keys start in it)
+}
+/** The panel takes a part of the page's width, so the tiles beside it wrap and move down: the light you just clicked could end up
+    out of sight. The page scrolls along, so that `el` stays at the height where it was (and back again when the panel closes). */
+function keepInPlace(el, change) {
+  const page = $(".main"), seen = r => r.bottom > 0 && r.top < page.getBoundingClientRect().bottom;
+  const before = el && el !== page && page.contains(el) ? el.getBoundingClientRect() : null;
+  change();
+  if (!before || !seen(before) || !el.isConnected) return;
+  page.scrollTop += (el.getBoundingClientRect().top - before.top) / uiZoom();     // (scrolling counts in the page's own size)
 }
 function closeSheet() {
   const was = S.sheetOpen, back = sheetFrom;
+  // (what stays in place: the tile of the light you were busy with, else what opened the panel)
+  const tile = S.selected && S.selected.length === 1 ? S.tiles.get(S.selected[0]) : null;
   sheetFrom = null;
   S.sheetOpen = false;
   S.selected = null;
   S.targetName = "";
-  $("#sheet").hidden = true;
-  render();
+  const hide = () => { $("#sheet").hidden = true; render(); };
+  const by = tile || (back && back.closest(".light-group") ? back : null);
+  if (was && by) keepInPlace(by, hide); else hide();
   const lost = document.activeElement === document.body || $("#sheet").contains(document.activeElement);
   if (was && lost && back && back.isConnected && typeof back.focus === "function") back.focus({ preventScroll: true });
 }
@@ -2674,13 +2692,22 @@ function showKelvin() {
   $("#kelvin-val").textContent = S.kelvin ? text : "";
 }
 
+/** Does this light's look move to the sound by itself? */
+function movesAlready(st) {
+  const fx = st.mode === "effect" && S.data && S.data.effects.find(e => e.id === st.effect);
+  return !!fx && (fx.group === "music" || fx.id === "screen_sound");
+}
+
 /** The "Pulse with the music" switch and its strength, in both Color and Effects. */
 const PULSE_DEFAULT = 40;
 function renderPulse() {
   const st = currentFxState(), fx = st.mode === "effect" && S.data.effects.find(e => e.id === st.effect);
-  const moving = !!fx && (fx.group === "music" || fx.id === "screen_sound"), native = st.mode === "native";
+  const moving = movesAlready(st), native = st.mode === "native";
   const on = (st.pulse || 0) > 0;
+  const lights = targetIds().map(byId).filter(Boolean);
+  const still = lights.length > 0 && lights.every(d => movesAlready(d.state));
   for (const box of document.querySelectorAll("[data-pulse]")) {
+    box.hidden = still && box.closest(".tab-panel").id === "tab-effects";     // (the switch does nothing there; Color keeps it)
     $(".pulse-on", box).checked = on;
     const row = $(".pulse-strength", box), range = $(".pulse-range", box);
     row.hidden = !on;
@@ -3371,33 +3398,90 @@ function fakeAudio(t) {
   };
 }
 
+/* The looks that follow something else: the PC, the screen, the weather, the sun or another light (the music looks
+   are their own group). Every other look is an animation. */
+const FX_FOLLOWS = new Set(["typing", "key_heat", "pc_load", "daylight", "weather", "app_color", "album_colors", "follow",
+  "windows_accent", "screen", "screen_sound"]);
+const FX_USED_SHOWN = 4;
+/** "Used last": the looks picked by hand (kept by the app). Read once when the tab opens, or for other lights, so the
+ *  cards don't move under the mouse. */
+function fxUsedIds() {
+  const key = JSON.stringify(S.selected);
+  if (!S.fxUsed || S.fxUsed.key !== key) {
+    const list = (S.data.settings || {}).recent_looks;
+    S.fxUsed = { key, ids: [...new Set(Array.isArray(list) ? list : [])] };
+  }
+  return S.fxUsed.ids;
+}
+
 function buildEffects() {
-  const sig = S.data.effects.map(e => e.id).join();
+  const picks = S.data.effects.filter(e => e.group !== "game" && e.group !== "timer");
+  const used = fxUsedIds().map(id => picks.find(e => e.id === id)).filter(Boolean);
+  const sig = S.data.effects.map(e => e.id).join() + "|" + used.map(e => e.id).join();
   if (S.fxBuilt === sig) return;
   S.fxBuilt = sig;
-  const card = e => h("button", {
-    class: "fx-card" + (e.group === "music" ? " fx-music" : ""), type: "button", "data-fx": e.id, "data-fxgroup": e.group === "music" ? "music" : "anim",
+  const card = (e, group) => h("button", {
+    class: "fx-card" + (e.group === "music" ? " fx-music" : ""), type: "button", "data-fx": e.id, "data-fxgroup": group,
+    "aria-label": group === "used" ? `${e.name}, used last` : null,      // (its twin below has the same name)
     onclick: () => e.id === PAINT_ID      // (My keyboard goes to the keyboards only)
       ? send(paintKeyboards().map(d => d.id), { mode: "effect", on: true, effect: e.id }, "fx", !!S.selected)
       : e.id === FOLLOW_ID ? startFollow()      // ("Same as another light" starts with a light to follow)
       : sendTargets({ mode: "effect", on: true, effect: e.id }, "fx"),
   }, h("canvas", { height: "14", "aria-hidden": "true" }), h("span", { class: "fx-name", text: e.name, title: e.name }),
     h("span", { class: "fx-on", "aria-hidden": "true", text: "On" }));
-  const anim = S.data.effects.filter(e => e.group !== "music" && e.group !== "game" && e.group !== "timer");
-  const music = S.data.effects.filter(e => e.group === "music");
+  const anim = picks.filter(e => e.group !== "music" && !FX_FOLLOWS.has(e.id));
+  const pc = picks.filter(e => e.group !== "music" && FX_FOLLOWS.has(e.id));
+  const music = picks.filter(e => e.group === "music");
+  const title = (group, ...kids) => h("div", { class: "fx-group", "data-fxgroup": group, role: "heading", "aria-level": "3", tabindex: "-1" }, ...kids);
   fill($("#fx-grid"), 
-    h("div", { class: "fx-group", "data-fxgroup": "anim" }, icon("spark"), "Animations"),
-    ...anim.map(card),
-    music.length ? h("div", { class: "fx-group", "data-fxgroup": "music" }, icon("music"), "Moves to the music",
+    used.length ? title("used", icon("spark"), "Used last") : null,
+    ...used.map(e => card(e, "used")),
+    title("anim", icon("spark"), "Animations"),
+    ...anim.map(e => card(e, "anim")),
+    pc.length ? title("pc", icon("spark"), "Follows your PC and screen") : null,
+    ...pc.map(e => card(e, "pc")),
+    music.length ? title("music", icon("music"), "Moves to the music",
       h("span", { class: "fx-group-hint", text: "Follows what your PC plays" })) : null,
-    ...music.map(card));
+    ...music.map(e => card(e, "music")));
+}
+
+/* ---- the jumps under "Find a look": one for each group of looks that shows now ---- */
+const FX_JUMPS = { used: "Used last", anim: "Animations", pc: "Your PC", music: "Music" };
+const fxTitles = () => [...document.querySelectorAll("#fx-grid .fx-group")].filter(g => !g.hasAttribute("data-fx-off"));
+function syncFxJumps() {
+  const row = $("#fx-jumps"), groups = fxTitles().map(g => g.dataset.fxgroup);
+  row.hidden = groups.length < 2;
+  if (row.dataset.sig !== groups.join()) {       // (only when the groups change: the buttons keep the focus)
+    row.dataset.sig = groups.join();
+    fill(row, ...groups.map(g => h("button", { type: "button", "data-fxjump": g, text: FX_JUMPS[g], onclick: () => jumpToGroup(g) })));
+  }
+  markFxJump();
+}
+/** Marks the jump of the group you are looking at: the last title that has reached the top of the list. */
+function markFxJump() {
+  const panel = $("#tab-effects"), head = $("#fx-head"), titles = fxTitles();
+  if (!titles.length) return;
+  panel.style.scrollPaddingTop = `${head.offsetHeight + 4}px`;     // (what is scrolled to, or focused, is not under the sticky part)
+  const line = head.getBoundingClientRect().bottom + 24;
+  let at = titles.filter(g => g.getBoundingClientRect().top <= line).pop() || titles[0];
+  if (panel.scrollTop > 0 && panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 2) at = titles[titles.length - 1];
+  for (const b of $("#fx-jumps").children) {
+    if (b.dataset.fxjump === at.dataset.fxgroup) b.setAttribute("aria-current", "true");
+    else b.removeAttribute("aria-current");
+  }
+}
+function jumpToGroup(group) {
+  const title = fxTitles().find(g => g.dataset.fxgroup === group);
+  if (!title) return;
+  title.scrollIntoView({ block: "start", behavior: smoothScroll() });
+  title.focus({ preventScroll: true });          // (Tab goes on into the group, and a screen reader says where you are)
 }
 
 /* ===== find a look (the Effects tab of the panel) ===== */
 /* A look shows when every word typed is in its name or in its group's name ("music" finds the music looks): the
    backend's looks have no other words. The cards are only marked (data-fx-off), never rebuilt, so the clicks, the
    ids, the cards that hide for the target (card.hidden) and the keyboard stay as they are. */
-const FX_GROUP_WORDS = { anim: "animations", music: "moves to the music" };
+const FX_GROUP_WORDS = { anim: "animations", pc: "animations", music: "moves to the music" };
 function lookMatches(card, query) {
   const fx = S.data.effects.find(e => e.id === card.dataset.fx);
   return presetNameMatches(`${fx ? fx.name : ""} ${FX_GROUP_WORDS[card.dataset.fxgroup] || ""}`, query);
@@ -3412,18 +3496,21 @@ function syncLookFind() {
   const q = String(S.fxQuery || "").trim();
   if (input.value !== (S.fxQuery || "") && document.activeElement !== input) input.value = S.fxQuery || "";
   const cards = [...document.querySelectorAll("#fx-grid .fx-card")];
+  let used = 0;
   for (const c of cards) {
-    const off = !!q && !lookMatches(c, q);
+    // ("Used last" only without a search, and the first few of it that these lights can show)
+    const off = c.dataset.fxgroup === "used" ? !!q || (!c.hidden && ++used > FX_USED_SHOWN) : !!q && !lookMatches(c, q);
     if (c.hasAttribute("data-fx-off") !== off) c.toggleAttribute("data-fx-off", off);
   }
   for (const g of document.querySelectorAll("#fx-grid .fx-group")) {
-    const off = !!q && !cards.some(c => c.dataset.fxgroup === g.dataset.fxgroup && !c.hidden && !c.hasAttribute("data-fx-off"));
+    const off = !cards.some(c => c.dataset.fxgroup === g.dataset.fxgroup && !c.hidden && !c.hasAttribute("data-fx-off"));
     if (g.hasAttribute("data-fx-off") !== off) g.toggleAttribute("data-fx-off", off);
   }
   const n = looksShown().length;
   if (empty.hidden !== !(q && !n)) empty.hidden = !(q && !n);
   const text = q ? `${n} look${n === 1 ? "" : "s"}` : "";
   if (status.textContent !== text) status.textContent = text;
+  syncFxJumps();
 }
 function setLookQuery(v) {
   S.fxQuery = v;
@@ -3446,6 +3533,7 @@ function bindLookFind() {
     }
   });
   $("#fx-find-clear").addEventListener("click", () => { input.value = ""; setLookQuery(""); input.focus(); });
+  $("#tab-effects").addEventListener("scroll", markFxJump, { passive: true });
 }
 /* ===== end of find a look ===== */
 
@@ -3766,8 +3854,9 @@ function startFollow() {
 
 /** The card shows only for one light that has another light to follow. */
 function renderFollowCard() {
-  const card = document.querySelector(`#fx-grid [data-fx="${FOLLOW_ID}"]`), ids = targetIds();
-  if (card) card.hidden = !(ids.length === 1 && followCandidates(ids[0]).length);
+  const ids = targetIds();
+  for (const card of document.querySelectorAll(`#fx-grid [data-fx="${FOLLOW_ID}"]`))     // (its "Used last" card too)
+    card.hidden = !(ids.length === 1 && followCandidates(ids[0]).length);
 }
 
 /** The light to follow, for the one light that runs the look. A light that was removed is still named, as "(light removed)". */
@@ -3839,8 +3928,8 @@ const paintInk = hex => { const c = hexToRgb(hex) || [0, 0, 0]; return 0.299 * c
 
 /** The card of the look shows only while a light that has keys is among the lights the panel is for. */
 function renderPaintCard() {
-  const card = document.querySelector(`#fx-grid [data-fx="${PAINT_ID}"]`);
-  if (card) card.hidden = !paintKeyboards().length;
+  const off = !paintKeyboards().length;
+  for (const card of document.querySelectorAll(`#fx-grid [data-fx="${PAINT_ID}"]`)) card.hidden = off;
 }
 
 /** The button that opens the keys, for each keyboard that runs the look. */
@@ -4910,9 +4999,11 @@ async function loadUpcoming() {
 
 async function askUpcoming() {
   S.upcomingRev = S.data.revision;
+  const times = JSON.stringify(S.data.schedules || []);
   const r = await callRaw("upcoming");
   if (r && r.ok !== false && Array.isArray(r.result)) {
     S.upcoming = r.result;
+    S.upcomingFor = times;            // (the times it is about: Setup → Schedule marks the next one with it)
     if (S.page === "home") renderUpcoming();
   }
 }
@@ -4988,6 +5079,7 @@ function syncTabs() {
 }
 
 function switchTab(tab) {
+  S.fxUsed = null;                                // (a tab opened anew reads "Used last" again)
   S.tab = S.tabWanted = tab;
   S.tabFor = JSON.stringify(S.selected);
   syncTabs();
@@ -5518,7 +5610,7 @@ function jumpToEffect(id) {
     const own = FX_SETTING[id] && $(FX_SETTING[id]);
     if (own && !own.closest("[hidden]")) landOn(own.closest(".field-row") || own, own);
     else {
-      const card = document.querySelector(`#fx-grid [data-fx="${id}"]`);
+      const card = document.querySelector(`#fx-grid [data-fx="${id}"]:not([data-fxgroup="used"])`);
       if (card && card.hidden) toast("Open Color & effects for one light to pick this look");     // (a look that is for one light at a time: "Same as another light")
       else landOn(card);
     }
@@ -5531,7 +5623,8 @@ function findSetting(where) {
   if (where === "pulse") {                                 // (Color & effects for all lights, at the "Pulse with the music" switch)
     $("#all-color").click();
     switchTab("effects");
-    return setTimeout(() => { const sw = document.querySelector("#tab-effects .pulse-on"); if (sw) landOn(sw.closest("label") || sw, sw); }, 140);
+    return setTimeout(() => { let sw = document.querySelector("#tab-effects .pulse-on");
+      if (sw && sw.closest("[data-pulse]").hidden) { switchTab("color"); sw = document.querySelector("#tab-color .pulse-on"); } if (sw) landOn(sw.closest("label") || sw, sw); }, 140);
   }
   if (where.startsWith("fx:")) return jumpToEffect(where.slice(3));
   if (S.sheetOpen) closeSheet();                           // (a page opens under the panel: the panel goes first)

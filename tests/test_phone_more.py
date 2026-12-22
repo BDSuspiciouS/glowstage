@@ -16,9 +16,11 @@ STYLE = PHONE[PHONE.index("<style>"):PHONE.index("</style>")]
 RUNNER = Path(__file__).parent / "phone_more_runner.js"
 NODE = shutil.which("node") or (r"C:\Program Files\nodejs\node.exe" if os.path.exists(r"C:\Program Files\nodejs\node.exe") else None)
 
-PARTS = ["looks", "show", "countdown", "focus", "sleep", "breathe", "busy", "sound", "photo", "find", "auto"]
-NAMES = ["Looks", "Light show", "Countdown", "Focus timer", "Sleep timer", "Breathe", "Busy", "Sound alerts", "From a photo", "Find my lights",
-         "Automatic looks"]
+LIGHTS_AND_LOOKS = ["looks", "show", "busy", "sound", "photo", "find", "auto"]
+TIMERS = ["countdown", "focus", "sleep", "breathe"]
+PARTS = LIGHTS_AND_LOOKS + TIMERS
+NAMES = ["Looks", "Light show", "Busy", "Sound alerts", "From a photo", "Find my lights", "Automatic looks", "Countdown", "Focus timer",
+         "Sleep timer", "Breathe"]
 
 
 def more() -> str:
@@ -120,7 +122,7 @@ class PageRuns(unittest.TestCase):
         self.assertTrue(snap["states"]["sleep"].startswith("Running · off at "))        # (the clock is local time)
         self.assertEqual(snap["states"]["sound"], "Listening")
         self.assertEqual(snap["states"]["looks"], "Fire")
-        self.assertEqual(snap["running"], ["show", "countdown", "focus", "sleep", "breathe", "busy"])
+        self.assertEqual(snap["running"], ["show", "busy", "sound", "countdown", "focus", "sleep", "breathe"])
 
     def test_several_countdowns_a_ringing_one_and_the_other_states(self):
         two = {"countdown": {"items": [{"id": 1, "name": "A", "state": "running", "clock": "", "left": 120},
@@ -164,6 +166,77 @@ class PageRuns(unittest.TestCase):
         self.assertEqual(snaps[2]["open"], ["busy"])
         self.assertEqual(snaps[1]["scrollBys"], [])                         # (nothing above it moved: no correction)
         self.assertEqual(snaps[2]["scrollBys"], [[0, 150]])                 # (Looks folded: the row is moved back to where it was)
+
+    def test_what_is_on_comes_first_and_the_rest_keeps_its_order_in_two_groups(self):
+        snap = self.run_page(state=self.RUNNING)[0]
+        self.assertEqual(snap["order"], {"on": ["show", "busy", "sound", "countdown", "focus", "sleep", "breathe"],
+                                         "lights": ["looks", "photo", "find", "auto"], "timers": []})
+        self.assertEqual(snap["groupsHidden"], {"lights": False, "timers": True})
+        idle = self.run_page()[0]
+        self.assertEqual(idle["order"], {"on": [], "lights": LIGHTS_AND_LOOKS, "timers": TIMERS})
+
+    def test_nothing_moves_while_you_look_and_the_next_opening_of_the_tab_sorts_again(self):
+        sleeping = "state:" + json.dumps({"sleep": {"until": 1_900_000_000}})
+        snaps = self.run_page(steps=["tab:more", "open:sleep", sleeping, "poll", "tab:home", "tab:more"])
+        self.assertEqual(snaps[4]["order"], snaps[0]["order"])
+        self.assertEqual(snaps[4]["states"]["sleep"][:7], "Running")
+        self.assertEqual(snaps[4]["stops"]["sleep"], ["Stop", "Stop the sleep timer"])
+        self.assertEqual(snaps[-1]["order"]["on"], ["sleep"])
+        self.assertEqual(snaps[-1]["order"]["timers"], ["countdown", "focus", "breathe"])
+
+    def test_what_stopped_goes_back_to_its_group_the_next_time(self):
+        # (its row was once taken off the page with the ones that are on, and looked up after that: gone until a reload)
+        off = {"show": False, "sleep": None, "busy": {"on": True, "state": "", "text": ""}, "sound": {"on": False, "last": ""},
+               "focus": {"phase": "", "label": "", "text": "", "last": ""}, "countdown": {"items": [], "choices": [3], "full": False},
+               "breathe": {"phase": "", "label": "", "text": "", "last": "", "minutes": 3, "lengths": [1], "patterns": []}}
+        snaps = self.run_page(state=self.RUNNING, steps=["tab:more", "state:" + json.dumps(off), "poll", "tab:home", "tab:more", "poll"])
+        self.assertEqual(snaps[-1]["order"], {"on": [], "lights": LIGHTS_AND_LOOKS, "timers": TIMERS})
+        self.assertEqual(snaps[-1]["states"]["show"], "Off")
+
+    def test_two_quick_taps_answered_the_other_way_round_show_what_is_true(self):
+        both = {"show": True, "sleep": {"until": 1_900_000_000}}
+        gone = "state:" + json.dumps({"show": False, "sleep": None})
+        snaps = self.run_page(state=both, steps=["tab:more", "late:show", "stop:sleep", gone, "arrive"])
+        self.assertEqual(snaps[3]["states"]["show"], "Running")              # (the answer to the second tap was made before the first was done)
+        self.assertEqual(snaps[-1]["states"]["show"], "Off")
+        self.assertEqual(snaps[-1]["states"]["sleep"], "Off")
+
+    def test_the_show_button_asks_for_what_it_says(self):
+        self.assertEqual(self.run_page(steps=["press:show"])[-1]["requests"], [{"do": "show", "on": True}])
+        self.assertEqual(self.run_page(state={"show": True}, steps=["press:show"])[-1]["requests"], [{"do": "show", "on": False}])
+
+    def test_every_row_that_is_on_has_its_button_and_no_other(self):
+        snap = self.run_page(state=self.RUNNING)[0]
+        self.assertEqual(snap["stops"], {
+            "show": ["Stop", "Stop the light show"], "busy": ["Off", "Off: busy"], "sound": ["Off", "Off: sound alerts"],
+            "countdown": ["Stop", "Stop Tea"], "focus": ["Stop", "Stop the focus timer"], "sleep": ["Stop", "Stop the sleep timer"],
+            "breathe": ["Stop", "Stop breathing"]})
+        self.assertEqual(self.run_page()[0]["stops"], {})
+
+    def test_one_tap_on_the_button_stops_it_and_the_row_stays_where_it_is(self):
+        stops = ["show", "busy", "sound", "countdown", "focus", "sleep", "breathe"]
+        snaps = self.run_page(state=self.RUNNING, steps=["tab:more"] + ["stop:" + s for s in stops])
+        self.assertEqual(snaps[-1]["requests"], [
+            {"do": "show", "on": False}, {"do": "busy", "action": "free"}, {"do": "soundalerts", "on": False}, {"do": "countdown", "action": "stop", "id": 7},
+            {"do": "focus", "action": "stop"}, {"do": "sleep", "minutes": 0}, {"do": "breathe", "action": "stop"}])
+        self.assertEqual(snaps[-1]["open"], [])                    # (stopping opens nothing)
+
+    def test_the_countdown_button_says_done_or_stop_all(self):
+        def countdown(*states):
+            return {"countdown": {"items": [{"id": n, "name": f"C{n}", "state": s, "clock": "", "left": 60} for n, s in enumerate(states, 1)],
+                                  "choices": [3], "full": False}}
+        two = self.run_page(state=countdown("running", "running"), steps=["stop:countdown"])
+        self.assertEqual(two[0]["stops"]["countdown"], ["Stop all", "Stop all countdowns"])
+        self.assertEqual(two[-1]["requests"], [{"do": "countdown", "action": "stop"}])
+        ring = self.run_page(state=countdown("ringing"), steps=["stop:countdown"])
+        self.assertEqual(ring[0]["stops"]["countdown"], ["Done", "Done, C1"])
+        self.assertEqual(ring[-1]["requests"], [{"do": "countdown", "action": "done"}])
+
+    def test_the_button_is_beside_the_row_not_inside_it_and_big_enough(self):
+        for pid in ("show", "busy", "sound", "countdown", "focus", "sleep", "breathe"):
+            self.assertRegex(more(), rf'</details>\n    <button class="chip part-stop" id="stop-{pid}" type="button" aria-label="[^"]+" hidden>')
+        self.assertRegex(STYLE, r"\.chip \{[^}]*min-height: 44px")
+        self.assertIn(".part-stop[hidden] { display: none; }", STYLE)
 
 
 if __name__ == "__main__":

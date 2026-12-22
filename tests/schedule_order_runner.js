@@ -52,9 +52,10 @@ const ctx = {
   icon: () => h("svg"), mark: (el, key) => { el.attrs["data-find"] = key; return el; }, toast: () => {}, refresh: async () => {},
   callRaw: async (...a) => { log.calls.push(JSON.parse(JSON.stringify(a))); return { ok: true, result: { skip: "2026-12-01" } }; },
   call: async () => undefined, actionMenu: null, closeActionMenu: () => {}, openActionMenu: (anchor, items) => { menu = items; },
-  setTimeout: f => log.timers.push(f), $: sel => ({ sel, closest: () => ({}) }), landOn: (el, control) => log.landed.push(control.sel),
+  setTimeout: f => log.timers.push(f), $: sel => ({ sel, closest: () => ({ closest: () => null }), focus: () => {} }), landOn: (el, control) => log.landed.push(control.sel),
 };
-if (input.upcoming) ctx.loadUpcoming = async () => { log.asked = (log.asked || 0) + 1; S.upcoming = input.upcoming; };
+if (input.upcoming) ctx.loadUpcoming = async () => { log.asked = (log.asked || 0) + 1; await null; S.upcoming = input.upcoming; S.upcomingFor = JSON.stringify(S.data.schedules || []); };
+if (input.known) { S.upcoming = input.upcoming; S.upcomingFor = JSON.stringify(S.data.schedules); }      // (asked for on Home)
 vm.createContext(ctx);
 vm.runInContext([
   cut("function foldable(", "}"), cut("function foldableIf(", "}"), cut("function moreInfo(", "}"),
@@ -63,7 +64,7 @@ vm.runInContext([
   cut("function scheduleKeys(", "}"), cut("function schedulePresetLike(", "}"), cut("function scheduleBlankAction(", "}"),
   cut("function schedulePicks(", "}"), cut("function scheduleOrder(", "}"), cut("function scheduleNextMarks(", "}"),
   cut("function scheduleNext(", "}"), cut("function scheduleSection(", "}"),
-  cut("function partHead(", "}"), cut("function partSwitch(", "}"),
+  cut("function partHead(", "}"), cut("function partRow(", "}"), cut("function partSwitch(", "}"),
   ...["newYearPart", "awayPart", "nightPart", "quietPart", "okToWakePart", "breakRemindersPart"].map(f => cut("function " + f + "(", "}")),
   "this.scheduleSection = scheduleSection; this.scheduleNextMarks = scheduleNextMarks;",
 ].join("\n"), ctx);
@@ -77,9 +78,11 @@ function seen() {
     if (!n || typeof n !== "object") return;
     if (cls(n).includes("sched-row")) return out.push(n.attrs["aria-label"].replace(/^Schedule entry \d+, /, ""));
     if (cls(n).includes("sched-head")) out.push("# " + n.textContent);
-    if (n.tag === "details" && n.attrs["data-fold"] === "sched-off") {
-      out.push(`> ${n.kids[0].kids[0]}` + (n.attrs.open === "" ? " (open)" : ""));
+    if (n.tag === "details" && ["sched-off", "sched-past"].includes(n.attrs["data-fold"])) {      // (the line of a fold: its words and tags)
+      const say = k => typeof k === "string" ? k : [k.textContent, ...(k.kids || []).map(say)].filter(Boolean).join(" ");
+      out.push(`> ${say(n.kids[0])}` + (n.attrs.open === "" ? " (open)" : ""));
     }
+    if (cls(n).includes("sched-parts")) return;
     (n.kids || []).forEach(walk);
   };
   walk(all(tree, n => cls(n).includes("sched-list"))[0]);

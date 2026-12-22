@@ -41,13 +41,14 @@ class Markup(unittest.TestCase):
         self.assertEqual(titles("lights"), ["Lights"])
 
     def test_more_has_everything_else_in_the_order_people_use_it(self):
-        self.assertEqual(titles("more"), ["Looks", "Light show", "Countdown", "Focus timer", "Sleep timer", "Breathe", "Busy", "Sound alerts",
-                                          "From a photo", "Find my lights", "Automatic looks"])
+        self.assertEqual(titles("more"), ["Looks", "Light show", "Busy", "Sound alerts", "From a photo", "Find my lights", "Automatic looks",
+                                          "Countdown", "Focus timer", "Sleep timer", "Breathe"])
         more = panel("more")
         for needle in ('id="looks"', 'id="show"', 'id="photo-btn"', 'id="find"', 'id="auto-box"', 'id="sleep"', 'id="busy"', 'id="sound"'):
             self.assertIn(needle, more)
         self.assertLess(more.index('id="looks"'), more.index('id="show"'))
         self.assertLess(more.index('id="show"'), more.index('id="countdown-list"'))
+        self.assertLess(more.index(">Lights and looks<"), more.index(">Timers<"))
 
     def test_every_section_sits_in_exactly_one_panel(self):
         self.assertEqual(PHONE.count("<section"), sum(panel(n).count("<section") for n in ("home", "lights", "more")))
@@ -175,10 +176,10 @@ class PageRuns(unittest.TestCase):
         self.assertTrue(snap["runningHidden"])
         self.assertEqual(snap["running"], [])
 
-    def test_what_runs_shows_on_every_tab_with_its_stop(self):
-        snaps = self.run_page(state=self.RUNNING, steps=["click:lights", "click:more"])
-        for snap in snaps:                                   # (the line is outside the panels: it is there on each tab)
-            self.assertFalse(snap["runningHidden"])
+    def test_what_runs_shows_above_home_and_lights_with_its_stop(self):
+        snaps = self.run_page(state=self.RUNNING, steps=["click:lights", "click:more", "click:home"])
+        self.assertEqual([s["runningHidden"] for s in snaps], [False, False, True, False])     # (More says it on its rows)
+        for snap in snaps:
             self.assertEqual([r["key"] for r in snap["running"]], ["focus", "breathe", "cd7", "busy", "show"])
         row = {r["key"]: r for r in snaps[0]["running"]}
         self.assertEqual(row["focus"]["text"], "Focus: Work, round 1 of 4")
@@ -192,7 +193,7 @@ class PageRuns(unittest.TestCase):
         snaps = self.run_page(state=self.RUNNING, steps=[f"stop:{k}" for k in keys])
         self.assertEqual(snaps[-1]["requests"], [
             {"do": "focus", "action": "stop"}, {"do": "breathe", "action": "stop"}, {"do": "countdown", "action": "stop", "id": 7},
-            {"do": "busy", "action": "free"}, {"do": "show"}])
+            {"do": "busy", "action": "free"}, {"do": "show", "on": False}])
 
     def test_a_breathe_that_just_ended_is_not_running(self):
         state = dict(self.RUNNING, breathe={"phase": "done", "label": "Done", "text": "", "last": "", "minutes": 3, "lengths": [1], "patterns": []})

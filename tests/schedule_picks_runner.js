@@ -50,7 +50,7 @@ vm.runInContext([
   cut("function scheduleKeys(", "}"), cut("function schedulePresetLike(", "}"), cut("function scheduleBlankAction(", "}"),
   cut("function schedulePicks(", "}"), cut("function scheduleOrder(", "}"), cut("function scheduleNextMarks(", "}"),
   cut("function scheduleNext(", "}"), cut("function scheduleSection(", "}"), cut("function foldableIf(", "}"),
-  cut("function partHead(", "}"), cut("function partSwitch(", "}"),
+  cut("function partHead(", "}"), cut("function partRow(", "}"), cut("function partSwitch(", "}"),
   ...["newYearPart", "awayPart", "nightPart", "quietPart", "okToWakePart", "breakRemindersPart"].map(f => cut("function " + f + "(", "}")),
   "this.scheduleSection = scheduleSection;",
 ].join("\n"), ctx);

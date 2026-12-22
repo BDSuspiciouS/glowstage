@@ -56,7 +56,7 @@ vm.runInContext([
   cut("function scheduleKeys(", "}"), cut("function schedulePresetLike(", "}"), cut("function scheduleBlankAction(", "}"),
   cut("function schedulePicks(", "}"), cut("function scheduleOrder(", "}"), cut("function scheduleNextMarks(", "}"),
   cut("function scheduleNext(", "}"), cut("function scheduleSection(", "}"), cut("function foldableIf(", "}"),
-  cut("function partHead(", "}"), cut("function partSwitch(", "}"),
+  cut("function partHead(", "}"), cut("function partRow(", "}"), cut("function partSwitch(", "}"),
   ...["newYearPart", "awayPart", "nightPart", "quietPart", "okToWakePart", "breakRemindersPart"].map(f => cut("function " + f + "(", "}")),
   "this.scheduleSection = scheduleSection; this.nightPart = nightPart; this.quietPart = quietPart; this.okToWakePart = okToWakePart;",
   "this.breakRemindersPart = breakRemindersPart; this.awayPart = awayPart; this.newYearPart = newYearPart;",
@@ -69,6 +69,7 @@ function rowsOf(tree) {
     const sum = all(det, n => n.tag === "summary")[0];
     return {
       time: row.attrs["aria-label"].replace(/^[^,]*, /, ""),
+      clock: words(all(sum, n => cls(n).includes("sched-clock"))[0]),
       line: words(all(sum, n => cls(n).includes("sched-sum-text"))[0]),
       tags: all(sum, n => cls(n).includes("sched-tag")).map(words),
       warns: all(sum, n => cls(n).includes("is-warn")).map(words),
@@ -120,11 +121,13 @@ if (input.case === "rows") {
 } else if (input.case === "part") {
   const tree = ctx[input.part]();
   const head = all(tree, n => cls(n).includes("part-head"))[0];
+  const ctl = all(tree, n => cls(n).includes("part-ctl"))[0];      // (the switch: beside the line, not inside it)
   console.log(JSON.stringify({
     title: words(all(head, n => n.tag === "h4")[0]),
     state: words(all(head, n => cls(n).includes("part-state"))[0]),
-    switches: all(head, n => n.tag === "input").map(n => ({ label: n.attrs["aria-label"], on: n.checked })),
-    controls: all(tree, n => ["input", "select", "button"].includes(n.tag)).length - all(head, n => n.tag === "input").length,
+    switches: all(ctl, n => n.tag === "input").map(n => ({ label: n.attrs["aria-label"], on: n.checked })),
+    controls: all(tree, n => ["input", "select", "button"].includes(n.tag)).length - all(ctl, n => n.tag === "input").length,
+    inLine: all(head, n => ["input", "select", "button"].includes(n.tag)).length,
     folds: all(tree, n => n.tag === "details").map(d => d.attrs["data-fold"]),
     find: all(tree, n => n.attrs["data-find"]).map(n => n.attrs["data-find"]),
   }));

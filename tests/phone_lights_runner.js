@@ -5,7 +5,7 @@
 // Usage: node phone_lights_runner.js <phone.html> '<options as JSON>'
 // Options: state (parts of the PC's answer to replace), steps (a list: "open:light:kb" (a tap on the row), "switch:light:kb" (a tap on its
 //   switch), "slide:light:kb:70" (the slider moves), "focus:light:kb:range", "state:{json}" (the PC's answer changes), "poll" (the page
-//   asks the PC and redraws)).
+//   asks the PC and redraws), "tab:home" (a tap on a tab)).
 // Prints one JSON object: a snapshot after the start and after every step.
 const fs = require("fs"), vm = require("vm");
 const [file, optionsJson] = process.argv.slice(2);
@@ -76,6 +76,8 @@ function rowsOf(boxId) {
     const range = body.children[0].children[0], num = body.children[0].children[1];
     const colorBtn = body.children.find(x => x.className === "chip");
     return {
+      reason: (body.children.find(x => x.className === "hint") || {}).hidden === false ? textOf(body.children.find(x => x.className === "hint")) : "",
+      slider: !body.children[0].hidden,
       cls: item.className, name: named("name").textContent, state: named("state").textContent, stateClass: [...named("state").classes],
       dot: named("dot") ? named("dot").style.background : null, main: { type: main.type, cls: main.className, expanded: main.attrs["aria-expanded"], controls: main.attrs["aria-controls"], label: main.attrs["aria-label"] || null, text: main.textContent },
       sw: { type: sw.type, role: sw.attrs.role, checked: sw.attrs["aria-checked"], label: sw.attrs["aria-label"], disabled: sw.disabled },
@@ -88,8 +90,7 @@ function rowsOf(boxId) {
 const find = (boxId, key) => {
   const [kind, id] = [key.split(":")[0], key.split(":").slice(1).join(":")];
   const box = kind === "group" ? "groups" : "lights";
-  const i = getEl(box).children.findIndex((_, n) => n === (kind === "group" ? state.groups.findIndex(g => g.key === id) : state.lights.findIndex(l => l.id === id)));
-  return rowsOf(box)[i];
+  return rowsOf(box).find(r => r.bodyId === `body-${kind}-${id.replace(/[^\w-]/g, "_")}`);
 };
 const snapshot = what => {
   const strip = r => { const { nodes, ...rest } = r; return rest; };
@@ -113,7 +114,8 @@ const snapshot = what => {
       else if (kind === "switch") r.nodes.sw.onclick();
       else if (kind === "slide") { r.nodes.range.value = parts[3]; r.nodes.range.oninput(); r.nodes.range.dataset.drag = "1"; timers.splice(0).forEach(fn => fn()); }
       else if (kind === "focus") r.nodes[parts[3]].focus();
-    } else if (kind === "state") Object.assign(state, JSON.parse(step.slice(6)));
+    } else if (kind === "tab") getEl("tab-" + parts[1]).onclick();
+    else if (kind === "state") Object.assign(state, JSON.parse(step.slice(6)));
     else if (kind === "poll") vm.runInContext("poll()", ctx);
     await ticks();
     out.snapshots.push(snapshot(step));

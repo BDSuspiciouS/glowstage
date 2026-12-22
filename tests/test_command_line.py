@@ -116,7 +116,7 @@ class Parsing(unittest.TestCase):
 
 class HandOver(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)      # (Windows can hold a file that was just removed)
         self.folder = Path(self.tmp.name) / "commands"
         self.event = unique_event()
         self.boxes = []

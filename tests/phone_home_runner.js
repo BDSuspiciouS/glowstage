@@ -3,7 +3,7 @@
 // to see Home: which presets it shows, the full list, the last change with Undo and Redo, and the power button.
 // Usage: node phone_home_runner.js <phone.html> '<options as JSON>'
 // Options: state (parts of the PC's answer to replace), steps (a list of [kind, value]: ["tap", name] taps a preset, ["more"],
-//   ["pc", {parts}] (the PC's answer changes), ["poll"], ["front"] (the page goes to the back and comes to the front)).
+//   ["find", text] types in "Find a preset", ["clear"] empties it, ["pc", {parts}] (the PC's answer changes), ["poll"], ["front"] (the page goes to the back and comes to the front)).
 // Prints one JSON object: a snapshot after the start and after every step.
 const fs = require("fs"), vm = require("vm");
 const [file, optionsJson] = process.argv.slice(2);
@@ -70,6 +70,7 @@ const snapshot = () => {
     row: !getEl("change-row").hidden, last: getEl("last-change").hidden ? "" : textOf(getEl("last-change")),
     undo: !getEl("undo").disabled, redo: !getEl("redo").disabled,
     power: { pressed: power.getAttribute("aria-pressed"), on: power.classList.contains("is-on"), some: power.classList.contains("is-some") },
+    find: { hidden: !!getEl("preset-find").hidden, value: getEl("preset-find").value, status: textOf(getEl("preset-find-status")), none: !getEl("preset-none").hidden },
     focusedHeading: focusedEl && focusedEl.className === "sub-title" ? textOf(focusedEl) : "",
     requests: requests.slice(),
   };
@@ -84,6 +85,8 @@ const snapshot = () => {
       const shown = [...getEl("presets").children, ...getEl("presets-all").children.flatMap(c => c.children)];
       shown.find(b => textOf(b) === value).onclick();
     } else if (kind === "more") getEl("presets-more").onclick();
+    else if (kind === "find") { getEl("preset-find").value = value; getEl("preset-find").oninput({ target: getEl("preset-find") }); }
+    else if (kind === "clear") getEl("preset-find-clear").onclick();
     else if (kind === "pc") Object.assign(state, value);
     else if (kind === "poll") { later += 60000; pollFn(); }
     else if (kind === "front") { later += 60000; document.hidden = true; listeners.visibilitychange(); document.hidden = false; listeners.visibilitychange(); }

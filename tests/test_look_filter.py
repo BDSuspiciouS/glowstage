@@ -47,7 +47,7 @@ class LookFilterTests(unittest.TestCase):
     def test_no_text_shows_every_look_and_says_nothing(self):
         r = run([{"redraw": 1}])
         self.assertEqual(len(r[0]["cards"]), 8)
-        self.assertEqual(r[0]["groups"], ["anim", "music"])
+        self.assertEqual(r[0]["groups"], ["anim", "pc", "music"])
         self.assertEqual((r[0]["status"], r[0]["emptyShown"]), ("", False))
 
     def test_typing_filters_the_cards_and_hides_groups_with_no_match(self):
@@ -155,8 +155,9 @@ class LookFilterPageTests(unittest.TestCase):
 
     def test_the_cards_keep_their_ids_and_get_a_group(self):
         self.assertIn('"data-fx": e.id, "data-fxgroup":', APP)
-        self.assertIn('class: "fx-group", "data-fxgroup": "anim"', APP)
-        self.assertIn('class: "fx-group", "data-fxgroup": "music"', APP)
+        self.assertIn('class: "fx-group", "data-fxgroup": group', APP)
+        self.assertIn('title("anim",', APP)
+        self.assertIn('title("music",', APP)
 
     def test_the_filter_is_drawn_after_the_cards_that_hide_for_the_target_and_has_its_own_mark(self):
         body = APP[APP.index("function renderEffects()"):APP.index("function renderFollowCard")]

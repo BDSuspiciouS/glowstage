@@ -261,6 +261,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .page { max-width: 1180px; margin: 0 auto; padding: 26px 32px 40px; }
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 16px; margin-bottom: 20px; }
 .page-head > div:first-child { flex: 1 1 260px; min-width: 0; }
+#page-home .page-head > div:first-child { flex-basis: 220px; }       /* (its buttons stay beside the title when a light's panel is open) */
 .page-head h1 { margin: 0; font-family: var(--f-display); font-size: 28px; font-weight: 600; letter-spacing: -.015em; line-height: 1.15; }
 .page-sub { margin: 4px 0 0; color: var(--muted); font-size: 13.5px; }
 .head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -441,15 +442,26 @@ body.cb .note-ringing { border-left-width: 9px; }
 .support-free { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 14px; font-size: 13.5px; }
 /* schedule */
 .sched-list { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 12px; }
-.sched-add { margin: 0 0 10px; }      /* (above the list: a long list doesn't hide it) */
-.sched-head { margin: 8px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); }
-.sched-more > .fold > .fold-body { display: flex; flex-direction: column; gap: 8px; }
+.sched-add { margin: 0 0 8px; align-items: center; flex-wrap: wrap; }      /* (above the list: a long list doesn't hide it) */
+.sched-add > .fold[open] { flex-basis: 100%; }      /* ("How it works" beside the button; open it takes the whole width) */
+.sched-head { margin: 10px 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.sched-more > .fold > .fold-body { display: flex; flex-direction: column; margin-top: 2px; }
+.sched-more { padding: 4px 0; border-top: 1px solid var(--line); }
+.sched-past-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sched-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 12px; background: var(--card-2); }
 .sched-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sched-line > .switch { margin-left: auto; }      /* (the switch and Remove keep to the right end of the first line) */
 .sched-row { position: relative; }
+/* (the times are one tight list with thin dividers, not a card each; an app look on Automatic keeps its card) */
+#set-schedule .sched-list { gap: 0; margin: 0 0 10px; }
+#set-schedule .sched-row { flex: none; gap: 0; padding: 3px 0; border-radius: 0; background: none; border-top: 1px solid var(--line); }
+#set-schedule .sched-ctl { top: 3px; right: 0; }
+#set-schedule .sched-row > .fold > .fold-body { padding: 0 0 8px 12px; }
+#set-schedule .sched-tag { background: var(--card-2); }
 .sched-row > .fold > summary { display: flex; width: auto; min-height: 34px; padding: 0 84px 0 0; color: var(--text); font-size: 14px; }      /* (the one line of a time; room on the right for its switch and Remove) */
-.sched-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.sched-sum { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.sched-clock { flex: none; width: 3.1em; font-weight: 600; font-variant-numeric: tabular-nums; }      /* (the times stand under each other) */
+.sched-rest { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
 .sched-tag { font-size: 12px; color: var(--muted); padding: 1px 7px; border-radius: 999px; background: var(--card); }
 .sched-tag.is-warn { color: var(--text); box-shadow: inset 0 0 0 1px currentColor; }
 .sched-tag.is-next { color: var(--text); }
@@ -519,9 +531,11 @@ body.cb .note-ringing { border-left-width: 9px; }
 }
 .last-change:hover { color: var(--text); text-decoration: underline; }
 /* Home's one status line: the count and the parts that lead somewhere, a dot between them (when there is a count) */
-.home-status { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
-.home-status .last-change { display: inline-block; width: auto; max-width: 100%; margin: 0; min-height: 28px; padding: 0 2px; }
-.home-status.has-count .last-change:not([hidden])::before { content: "\00b7"; display: inline-block; margin-right: 8px; text-decoration: none; }
+/* (every part has its dot in the space before it; at the start of a line that space falls outside the line and is cut off, so no line starts with a dot) */
+.home-status { display: flex; flex-wrap: wrap; align-items: center; margin-left: -18px; clip-path: inset(-6px -6px -6px 13px); }
+.home-status > * { margin-left: 18px; }
+.home-status .last-change { position: relative; display: inline-block; width: auto; max-width: calc(100% - 18px); overflow: visible; margin: 0 0 0 16px; min-height: 28px; padding: 0 2px; }
+.home-status.has-count .last-change:not([hidden])::before { content: "\00b7"; position: absolute; left: -9px; }
 .last-change:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 3px; }
 .automatic-list { display: flex; flex-direction: column; gap: 6px; max-height: calc(60 * var(--vh, 1vh)); overflow-y: auto; }
 .automatic-row {
@@ -855,6 +869,20 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 #fx-weather-note { margin-top: 0; }
 .fx-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: -1px; box-shadow: 0 0 0 1px var(--ring); background: transparent; }
 #fx-appcolor-pick { width: 36px; height: 30px; padding: 0; flex: none; }
+/* "Find a look" and the jumps stay in view while the looks scroll under them */
+.fx-head { position: sticky; top: 0; z-index: 2; margin: 0 -18px 10px; padding: 0 18px 8px; background: var(--side); }
+.fx-jumps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.fx-jumps[hidden] { display: none; }
+.fx-jumps button { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 500; }
+.fx-jumps button:hover { color: var(--text); }
+.fx-jumps button[aria-current="true"] { background: var(--hover); border-color: var(--line-2); color: var(--text); }
+/* the look's short line, with "How it works" beside it (open, it takes the whole width) */
+.fx-about { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: -4px 0 12px; }
+.fx-about .fx-note, .fx-about .note-more { margin: 0; }
+.fx-about .note-more:has(details[open]) { flex-basis: 100%; }
+.pulse[hidden] { display: none; }
+#tab-effects .field-row { margin-bottom: 10px; }
+#tab-effects .fx-now { margin-bottom: 10px; }
 .fx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .fx-group { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin: 10px 0 2px; font-weight: 600; font-size: 13.5px; }
 .fx-group:first-child { margin-top: 0; }
@@ -874,7 +902,7 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .fx-card[hidden] { display: none; }
 .fx-card[data-fx-off], .fx-group[data-fx-off] { display: none; }      /* (not matching "Find a look") */
 .preset-find-empty[hidden] { display: none; }
-.fx-find { flex: none; min-width: 0; margin: 0 0 12px; }              /* (find a look, top of the Effects tab: full width) */
+.fx-find { flex: none; min-width: 0; margin: 0; }                     /* (find a look, top of the Effects tab: full width) */
 .fx-card:hover { background: var(--card-2); }
 .fx-card[aria-pressed="true"] { border-color: var(--line-2); background: var(--hover); }
 /* the look that plays now says "On" in its card too (a ring alone is not enough; a screen reader has aria-pressed) */
@@ -1167,7 +1195,7 @@ html[data-fit~="w1180"] { --side-w: 64px; --sheet-w: 352px; }
 input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; margin: 0; flex: none; accent-color: var(--text); }
 /* Windows' high-contrast colors: the custom controls keep an edge and a visible state */
 @media (forced-colors: active) {
-  .slider, .kelvin-track, .switch, .seg button[aria-checked="true"], .fx-card[aria-pressed="true"], .preset.is-active { outline: 1px solid CanvasText; }
+  .slider, .kelvin-track, .switch, .seg button[aria-checked="true"], .fx-card[aria-pressed="true"], .preset.is-active, .fx-jumps button[aria-current="true"] { outline: 1px solid CanvasText; }
   .switch:checked { background: Highlight; }
   .switch::after { background: ButtonText; }
   .slider-fill { background: Highlight; }
@@ -1199,7 +1227,7 @@ input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; margin: 0; flex
   /* pressed and selected: Highlight */
   .tabs button[aria-selected="true"], .seg button[aria-checked="true"], .native-item[aria-pressed="true"], #arrange[aria-pressed="true"],
   .nav-item[aria-current="page"] { background: Highlight; color: HighlightText; }
-  .fx-card[aria-pressed="true"], .native-item[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .fx-card[aria-pressed="true"], .native-item[aria-pressed="true"], .fx-jumps button[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .nav-item[aria-current="page"]::before { background: Highlight; }
   .qs-row[aria-selected="true"] { background: Highlight; color: HighlightText; }
   .qs-row[aria-selected="true"] * { color: HighlightText; }
@@ -1238,13 +1266,17 @@ input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; margin: 0; flex
 }
 
 /* Setup → Schedule → Night limit */
-.sched-parts { margin-top: 16px; }
-.night-part { padding: 10px 0; border-top: 1px solid var(--line); }      /* (a part of Schedule is a row: title, state, switch; its options come under it) */
+.sched-parts { margin-top: 10px; }
+.night-part { position: relative; padding: 3px 0; border-top: 1px solid var(--line); }      /* (a part of Schedule is one row: title, what, state, switch; its options open under it) */
 .night-part h4 { margin: 0; }
-.part-head { display: flex; align-items: center; gap: 12px; }
-.part-name { flex: 1 1 auto; min-width: 0; }
+.night-part > .fold { display: block; }
+.night-part > .fold > summary { display: flex; width: auto; min-height: 34px; padding: 0 52px 0 0; color: var(--text); font-size: 14px; }
+.night-part > .fold > .fold-body { margin-top: 4px; padding: 0 0 8px 12px; }
+.sched-rest-parts > .fold > summary { padding-right: 0; color: var(--muted); font-size: 13px; }
+.part-head { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; }
 .part-what { font-size: 12.5px; }
-.part-state { flex: none; font-size: 12.5px; text-align: right; }
+.part-ctl { position: absolute; top: 3px; right: 0; height: 34px; display: flex; align-items: center; }      /* (beside the line, outside the summary) */
+.part-state { margin-left: auto; font-size: 12.5px; text-align: right; }
 .part-state.is-on { color: var(--text); }
 .break-kind .break-title { flex: 1 1 8em; }
 .break-kind .switch { margin-left: auto; }

@@ -69,6 +69,9 @@
     { name: "Music show", effects: ["music_show"], colors: [], off: false },
     { name: "Music ripple", effects: ["music_ripple"], colors: [], off: false },
   ];
+  // (the ones you saved yourself: Glowstage says which, as "yours")
+  const saved = ["Movie night", "Late night", "Deep work"];
+  for (const p of presets) p.yours = saved.includes(p.name);
   const looks = [["rainbow", "Rainbow wave", ["#ff3b5c", "#ffb03b", "#3bff8a", "#3bc8ff", "#8a5bff"]], ["wave", "Color wave", ["#00e5ff", "#7c4dff", "#ff3bd2"]],
     ["gradient", "Gradient", ["#7c4dff", "#00e5ff"]], ["breathing", "Breathing", ["#7c4dff", "#1d1530"]], ["aurora", "Aurora", ["#2bff9a", "#2bd3ff", "#8a4bff"]],
     ["ocean", "Ocean", ["#001255", "#0046a0", "#0096a5"]], ["fire", "Fire", ["#ffd25a", "#ff5a00", "#8a1500"]], ["candle", "Candle", ["#ffbe3c", "#eb6406", "#3c0c00"]],
@@ -223,7 +226,7 @@
       if (p.off) return setAll(free(), { on: false });
       setAll(free(), { on: true, color: p.colors[0] || "#7c4dff", effect: p.effects[0] && !p.effects[0].startsWith("music_") ? p.effects[0] : "" });
     },
-    show: () => { remember("Light show"); S.show = !S.show; if (S.show) { setAll(free(), { on: true }); S.active = ""; } },
+    show: r => { if ("on" in r && !!r.on === S.show) return; remember("Light show"); S.show = !S.show; if (S.show) { setAll(free(), { on: true }); S.active = ""; } },
     group: r => { const g = lightsOf(r.group).filter(l => !l.locked); remember(`${r.on ? "On" : "Off"}: ${r.group}`); setAll(g, { on: !!r.on }); },
     group_brightness: r => {
       const v = whole(r.value); if (v === null || v < 1 || v > 100) fail("Brightness goes from 1 to 100");
@@ -279,7 +282,7 @@
       if (name.length > 40) fail("That name is too long");
       const colors = [...new Set(free().filter(l => l.on).map(l => l.color))].slice(0, 3);
       const found = presets.find(p => p.name === name);
-      if (found) Object.assign(found, { colors, effects: [], off: false }); else presets.push({ name, effects: [], colors, off: false });
+      if (found) Object.assign(found, { colors, effects: [], off: false, yours: true }); else presets.push({ name, effects: [], colors, off: false, yours: true });
       S.active = name; note(`Saved preset ${name}`);
     },
     focus: r => {
