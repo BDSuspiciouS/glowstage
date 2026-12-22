@@ -14,12 +14,28 @@ from .paths import VERSION
 # go: "setup:<section>" (that part of Setup: automatic, phone, schedule, backups, games, lights, app),
 # "effect:<id>" (the effects panel, at that look), "sleep" (the sleep timer), "focus" (the focus
 # timer), "breathe" (the breathing exercise), "countdown" (a new countdown), "automatic" (What's
-# switched on), "search" (the quick search), "presets:<button>" (the Presets page, at that button:
+# switched on), "search" (the quick search), "presets" (the Presets page), "presets:<button>" (that page, at that button:
 # picture, turns), "show:colors" (the Light show page, at its colors).
 GOES = ("sleep", "focus", "breathe", "countdown", "automatic", "search", "pulse", "setup:pc", "show:colors", "setup:automatic", "setup:phone", "setup:mqtt", "setup:schedule", "setup:backups",
-        "setup:games", "setup:lights", "setup:app", "presets:picture", "presets:turns")
+        "setup:games", "setup:lights", "setup:app", "presets", "presets:picture", "presets:turns")
 
 NOTES: dict[str, list[dict]] = {
+    "0.9.16": [
+        {"title": "Short freezes fixed", "go": "setup:app",
+         "text": "The window no longer waits for the disk or the network. When those were busy, Glowstage could stop responding for a few seconds."},
+        {"title": "A calmer Setup", "go": "setup:lights",
+         "text": "One line per light, game and time, what needs you first, and the rest behind one line that names it."},
+        {"title": "Switch it off right there", "go": "automatic",
+         "text": "What's switched on has a switch on almost every row, and tabs for what changed and what you can undo."},
+        {"title": "Your presets first", "go": "presets",
+         "text": "The ones you saved come first everywhere, and one you saved over or deleted comes back with Undo."},
+        {"title": "Timers in one click", "go": "countdown",
+         "text": "Pick a tile and it runs. The tile says when it ends, and a running timer is at the top with Stop."},
+        {"title": "Search answers first", "go": "search",
+         "text": "Ctrl+K: type bright, color or the name of a brand, and the right answer is on top."},
+        {"title": "A shorter phone remote", "go": "setup:phone",
+         "text": "Your presets, Undo and what runs fit on about one screen, with a field to find a preset."},
+    ],
     "0.9.15": [
         {"title": "Your lights first", "go": "setup:lights",
          "text": "Home shows your lights without scrolling, under one status line, and Setup → Lights starts with them too."},

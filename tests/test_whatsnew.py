@@ -73,6 +73,13 @@ class WhatsNew(unittest.TestCase):
         for button in ("from-picture", "take-turns"):
             self.assertIn(f'id="{button}"', page)
 
+    def test_every_plain_word_opens_something(self):
+        app = (Path(__file__).parent.parent / "glowstage" / "ui" / "app.js").read_text(encoding="utf-8")
+        body = app[app.index("function showNew("):app.index('if (where.startsWith("setup:"))')]
+        for go in whatsnew.GOES:
+            if not go.startswith(("setup:", "presets:")):
+                self.assertIn(f'if (where === "{go}")', body, go)
+
     def test_setup_places_are_real_sections(self):
         setup = (Path(__file__).parent.parent / "glowstage" / "ui" / "setup.js").read_text(encoding="utf-8")
         for go in whatsnew.GOES:

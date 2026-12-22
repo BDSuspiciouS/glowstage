@@ -1,45 +1,49 @@
-**Coming in the next version**
+Glowstage 0.9.16: shorter and calmer everywhere, and a fix for a window that could stop for a few seconds. Setup, the Light show page and the phone remote show what matters first, your own presets and the looks you used last come first, a preset you saved over or deleted can be brought back, and the welcome tour lets you try your lights.
 
-- A light's tile on Home shows its whole status ("Light show · 100%" instead of "Light show · 10…"): the lock is only on the tile while the light is left alone, and *Leave alone* is in the light's own panel, next to *Copy to other lights…*.
-- Every dropdown that offers a preset (Automatic, the looks per app and per OBS scene, the schedule, the Nanoleaf touch actions, the hotkeys) lists its own choices first and then the presets under *Lighting* and *Moves to the music*, like the Presets page.
-- The Effects tab says which look plays now ("Now: Light show", "Now: a color. Pick a look below.") with its settings right under it, and the look that plays is marked *On* in the list. The Color tab says when picking a color replaces a look.
-- *Check my setup* shows what needs you first (problems, then what to look at) and folds the rest under "6 things are fine". After a button, the keyboard stays on that row instead of jumping to another button.
-- Home's presets start with the ones you used last. They stay where they are while you click, and the order is made again when you open Home. Moving presets into your own order is done on the Presets page, whose head is one tidy line now, with one *Save current as preset*.
-- Setup → Games is a short list: one line per game with its state and its button or switch; a click on the line opens the rest. Games that are on, found on this PC or need you come first, the others are under *N more games*.
-- The Light show page's stage is readable: no name covers another name or a light any more, also in a small window, and "You" is always clear of the lights. Choosing the show's lights is in one place (*Lights in the show*), *How it works* is under the title, and *Let it hear 400 music styles* is in *Listen to*.
-- The phone remote's Home fits on about one screen: six presets (the one that's on, then the ones you used last) with *All N presets* below them, Undo and Redo next to the last change, names you can read on pale presets too, and a power button that shows whether all, some or none of the lights are on.
-- Search (Ctrl+K) gives the right answer first: "bright" sets the brightness, "color" sets a color, "hue" or "wled" finds those lights and where to add one. With an empty box it shows the presets you used last, a few things to do and where to go. A setting found by a hidden word says which one.
-- Setup → Automatic shows what is on; the rest of each group is behind one line that names it ("More: program alerts, doorbell and sounds, clapping, internet, rain…"). About half as long as before.
-- Setup → Schedule is in order of time, so it reads like a day: what repeats first, then the dates, then what is switched off. The one that runs next says so ("Next · today 17:00"), and the button to add a time is at the top.
-- The panel of a light only has the tab with the light's own effects when that light has some. It is called *Built-in effects* now (it was *On the light*).
-- No lights yet? Home shows what you can do for each kind: look on your network, set up the RGB in your PC, add a light by its address, or take the welcome tour.
-- The Light show page fits on one screen: the stage, one line with what the AI hears, Intensity in one row and the settings in two columns. *Sync* is one line that says what it does now ("+200 ms, for Bluetooth") and opens when you want to change it.
-- Your own presets come first: the ones you saved are under *Yours* on the Presets page, in every dropdown and in the tray's menu. The preset that is on has a clear ring around it, and while you drag a preset you see where it will land.
-- Setup → Lights: bridges and hubs, PC lighting, Razer and SteelSeries take a little over half the room they did. What needs you and what is connected comes first, the rest is under *More to connect*. *Forget…* asks first.
-- Setup → App is about a third shorter: what you use most is in view, the rest is behind one line that names it, and a setting you changed always shows. *Check for updates* looks right there and says what it found, instead of opening a web page.
-- *Find a setting* in Setup also finds the connections ("razer", "bridge", "openrgb") and where to add a light by its address.
-- Setup → Schedule is about half as long: one tight list with the time in a column of its own, dates that are over behind one line, and night limit, quiet hours, OK to wake, break reminders and the others as one row each (what is on is in view, the rest under *More*).
-- Open a light on Home and it stays where you clicked it; before, the page could push it out of sight when the panel opened.
-- The phone remote: your own presets come first in *All N presets*, with a *Find a preset* field for a long list. On *More*, what runs is at the top with a *Stop* on the row. A light that doesn't answer is last on *Lights* and says so instead of showing a slider that does nothing.
-- Finding a look goes faster on the Effects tab: the four you picked last are at the top under *Used last*, and one click takes you to *Animations*, *Your PC* or *Music*. The looks that follow your PC and screen have a group of their own. A light's panel always opens at its top.
-- Saved over a preset or deleted one by mistake? *Undo* in the message brings it back: its look, its place, its key and where else you had chosen it. Your lights don't change.
-- Setup → Lights is about a quarter shorter: one line per light, your groups and the settings under them. What needs you comes first with the reason, also a light that keeps dropping off (with *What to do*); LEDs per channel and touch actions open under the light, and the address is in its *…* menu.
-- Picking lights is the same everywhere (a preset, a group, the light show, copying a look): ticks, each light with its color, quick choices for your PC, your room and your groups, and a line that counts. *Save as preset* is just a name, unless you want to choose the lights, and it asks before it saves over a preset you have.
-- *Presets in turn* shows your presets as small colored tiles, the ticked ones first, with a field to find one.
-- A preset's menu is calm: rename it, save your lights into it, make a copy or move it, each on a row of its own. It stays open while you move a preset, and *Delete…* is apart from the rest.
-- *Change keys* fits on one screen: the switch for hotkeys, a field to find an action, and your keys; actions without a key are behind one line. The list of keyboard shortcuts opens at its start, in two columns.
-- Home's next scheduled change and *N more* share one line. A message never covers the buttons of an open window.
+**Install:** download `GlowstageSetup-0.9.16.exe` and run it: one Windows prompt, and Glowstage is in Program Files, the Start menu and Windows' list of apps. Windows may say the publisher is unknown: choose *More info → Run anyway*. For a portable copy, download `Glowstage-0.9.16-windows.zip` instead, unzip it anywhere and run `Glowstage.exe`. **Updating?** From 0.9.4, click *Update now* on Home; with the installed app, Glowstage Service puts it in place. To move a copy from the zip to the installed app, run the setup: your lights and settings stay.
+
+**Fixed: the window could stop for a few seconds**
+- The window no longer waits for the disk or the network every second: when those were busy, Glowstage could stop responding for a few seconds.
 - *Stop* for the light show on the phone always stops it. When the show had just ended on the PC, that button could start it again.
+- Open a light on Home and it stays where you clicked it; before, the page could push it out of sight when the panel opened. A message never covers the buttons of an open window.
+
+**Home, search and getting started**
 - The welcome tour has three steps in which you do things: see your lights and flash one with *Find*, say where each one is (left, middle, right or the back wall), and try a preset or the light show while the tour stays open.
+- No lights yet? Home shows what you can do for each kind: look on your network, set up the RGB in your PC, add a light by its address, or take the welcome tour.
+- A light's tile shows its whole status ("Light show · 100%"), and the next scheduled change and *N more* share one line.
+- Search (Ctrl+K) gives the right answer first: "bright" sets the brightness, "color" sets a color, "hue" or "wled" finds those lights and where to add one. With an empty box it shows the presets you used last, a few things to do and where to go.
 - *What's switched on* has a switch on almost every row, so you can switch something automatic off right there and put it back; what runs now has a *Stop*. *What changed* and *Undo history* are tabs in the same window, and a change says where its setting is.
 - Sleep timer, Countdown, Focus timer and Breathe start with one click on a tile, and the timer that runs is at the top with *Stop*. A tile for a time says when it ends, and the sleep timer and the countdown take a time of your own under *Other…*.
-- *Balance* fits in one small window: match a light to your others with two sliders, and *Wrong colors?* opens only when you need it. A light's panel says how many of your lights can pulse with the music.
-- *Report a problem* wraps long lines, and text in Setup and in windows no longer sticks to what is under it.
-- The window no longer waits for the disk or the network every second: when those were busy, Glowstage could stop responding for a few seconds.
 
-Glowstage 0.9.15: easier to find your way. Home shows your lights first under one status line, Setup → Lights starts with your lights, every on/off setting is the same switch, and the dot on Setup says what needs you. Glowstage Service now starts a frozen Glowstage again, and the PC's lights before you sign in wait for the slow ones.
+**Presets**
+- Your own presets come first, under *Yours*: on the Presets page, in every dropdown, in the tray's menu and on the phone. Then come *Lighting* and *Moves to the music*. Home starts with the ones you used last.
+- Saved over a preset or deleted one by mistake? *Undo* in the message brings it back: its look, its place, its key and where else you had chosen it. Your lights don't change.
+- *Save as preset* is just a name, unless you want to choose the lights, and it asks before it saves over a preset you have.
+- A preset's menu is calm: rename it, save your lights into it, make a copy or move it, each on a row of its own, with *Delete…* apart from the rest. The preset that is on has a clear ring, and while you drag one you see where it will land.
+- *Presets in turn* shows your presets as small colored tiles, the ticked ones first, with a field to find one.
 
-**Install:** download `GlowstageSetup-0.9.15.exe` and run it: one Windows prompt, and Glowstage is in Program Files, the Start menu and Windows' list of apps. Windows may say the publisher is unknown: choose *More info → Run anyway*. For a portable copy, download `Glowstage-0.9.15-windows.zip` instead, unzip it anywhere and run `Glowstage.exe`. **Updating?** From 0.9.4, click *Update now* on Home; with the installed app, Glowstage Service puts it in place. To move a copy from the zip to the installed app, run the setup: your lights and settings stay.
+**Looks, colors and the light show**
+- The Effects tab says which look plays now, with its settings right under it. The four you picked last are at the top under *Used last*, and one click takes you to *Animations*, *Your PC* or *Music*. The Color tab says when picking a color replaces a look.
+- A light's panel only has *Built-in effects* (it was *On the light*) when that light has some, says how many of your lights can pulse with the music, and has *Leave alone* next to *Copy to other lights…*.
+- The Light show page fits on one screen: the stage, one line with what the AI hears, Intensity in one row and the settings in two columns. No name on the stage covers another name or a light any more, and *Sync* is one line that opens when you want to change it.
+- Picking lights is the same everywhere (a preset, a group, the light show, copying a look): ticks, each light with its color, quick choices for your PC, your room and your groups, and a line that counts.
+- *Balance* fits in one small window: match a light to your others with two sliders, and *Wrong colors?* opens only when you need it.
+
+**A much shorter Setup**
+- Lights: one line per light, with what needs you first and the reason, also for a light that keeps dropping off (with *What to do*). Bridges, PC lighting, Razer and SteelSeries take a little over half the room they did. *Forget…* asks first.
+- Games: one line per game with its state and its button or switch. Games that are on, found on this PC or need you come first.
+- Automatic shows what is on; the rest of each group is behind one line that names it.
+- Schedule is one tight list in order of time, so it reads like a day, and the one that runs next says so ("Next · today 17:00"). Night limit, quiet hours, OK to wake, break reminders and the others are one row each.
+- App is about a third shorter, and a setting you changed always shows. *Check for updates* looks right there and says what it found, instead of opening a web page.
+- *Find a setting* also finds the connections ("razer", "bridge", "openrgb") and where to add a light by its address.
+- *Check my setup* shows what needs you first and folds the rest under "6 things are fine". *Report a problem* wraps long lines.
+- *Change keys* fits on one screen: the switch for hotkeys, a field to find an action, and your keys; actions without a key are behind one line.
+
+**The phone remote**
+- Home fits on about one screen: six presets (the one that's on, then the ones you used last) with *All N presets* below them, Undo and Redo next to the last change, and a power button that shows whether all, some or none of the lights are on.
+- *All N presets* has a *Find a preset* field for a long list. On *More*, what runs is at the top with a *Stop* on the row. A light that doesn't answer is last on *Lights* and says so.
+
+**New in 0.9.15**
 
 **Easier to find your way**
 - Home shows your lights without scrolling: one status line (lights on, the light show, what's automatic, the last change), the next scheduled change as one line with *Skip* and the rest under *N more*, then your lights, then the presets.

@@ -874,6 +874,7 @@ function showNew(where) {
     return;
   }
   if (where === "search") return openSearch();
+  if (where === "presets") return go("presets");
   if (where === "pulse") {                // Color & effects for all lights, at the "Pulse with the music" switch
     $("#all-color").click();
     switchTab("effects");
