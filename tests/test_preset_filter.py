@@ -110,11 +110,9 @@ class PresetFilterTests(unittest.TestCase):
         self.assertTrue(r[1]["cards"] and not any(r[1]["draggable"]))
         self.assertTrue(all(r[2]["draggable"]))
 
-    def test_save_current_is_left_out_while_filtering(self):
-        r = run(many(), [{"draw": 1}, {"type": "o"}, {"type": ""}])
-        self.assertTrue(r[0]["hasSaveCurrent"])
-        self.assertFalse(r[1]["hasSaveCurrent"])
-        self.assertTrue(r[2]["hasSaveCurrent"])
+    def test_the_list_holds_only_presets(self):
+        r = run(many(), [{"draw": 1}, {"type": "o"}, {"type": ""}])     # (saving is the button in the page's head)
+        self.assertEqual([s["buttons"] for s in r], [[], [], []])
 
     def test_the_status_counts_and_only_changes_with_the_count(self):
         r = run(many(), [{"draw": 1}, {"type": "warm"}, {"type": "warm "}, {"type": "e"}, {"type": ""}])

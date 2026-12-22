@@ -55,6 +55,19 @@
     { name: "Northern lights", effects: ["aurora"], colors: [], off: false },
     { name: "Reading", effects: [], colors: ["#ffe6cc"], off: false },
     { name: "Lights out", effects: [], colors: [], off: true },
+    { name: "Cream", effects: [], colors: ["#fff4d6"], off: false },
+    { name: "Daylight white", effects: [], colors: ["#ffffff"], off: false },
+    { name: "Sunrise", effects: [], colors: ["#ff8a3a", "#ffd25a"], off: false },
+    { name: "Ocean calm", effects: ["ocean"], colors: [], off: false },
+    { name: "Fireside", effects: ["fire"], colors: [], off: false },
+    { name: "Rainbow", effects: ["rainbow"], colors: [], off: false },
+    { name: "Screen match", effects: ["screen"], colors: [], off: false },
+    { name: "Candlelight", effects: ["candle"], colors: ["#ffbe3c"], off: false },
+    { name: "Forest", effects: [], colors: ["#00e05a", "#0b5d3b"], off: false },
+    { name: "Late night", effects: [], colors: ["#3c0c60"], off: false },
+    { name: "Deep work", effects: [], colors: ["#cfe4ff"], off: false },
+    { name: "Music show", effects: ["music_show"], colors: [], off: false },
+    { name: "Music ripple", effects: ["music_ripple"], colors: [], off: false },
   ];
   const looks = [["rainbow", "Rainbow wave", ["#ff3b5c", "#ffb03b", "#3bff8a", "#3bc8ff", "#8a5bff"]], ["wave", "Color wave", ["#00e5ff", "#7c4dff", "#ff3bd2"]],
     ["gradient", "Gradient", ["#7c4dff", "#00e5ff"]], ["breathing", "Breathing", ["#7c4dff", "#1d1530"]], ["aurora", "Aurora", ["#2bff9a", "#2bd3ff", "#8a4bff"]],
@@ -66,6 +79,7 @@
   // ---- everything else the page shows ----
   const S = {
     active: "Warm evening", show: false,
+    recent: ["Warm evening", "Music show", "Cream", "Movie night"],      // (the presets used last, newest first)
     focus: has("focus") ? { phase: "work", round: 1, work: 25, rest: 5, rounds: 4, since: now() - 7 * 60 } : null,
     focusLast: { work: 25, rest: 5, rounds: 4 },
     breathe: has("breathe") ? { pattern: "calm", minutes: 3, until: now() + 140 } : null, breatheLast: { pattern: "calm", minutes: 3 },
@@ -160,7 +174,7 @@
     const last = !real || (newest !== real && now() - newest.at < 60) ? newest : real;     // (what the PC says: the last real change, or a pulse that just happened)
     return { on: on.length, count: online.length, free: fr.length, brightness: average(fr), groups,
       lights: lights.map(l => ({ id: l.id, name: l.name, group: l.group, on: l.on, brightness: l.brightness, color: l.color, online: l.online, locked: l.locked })),
-      presets, active: S.active, show: S.show, current: current(fr),
+      presets, recent: S.recent.filter(n => presets.some(p => p.name === n)), active: S.active, show: S.show, current: current(fr),
       looks: looks.map(([id, name, colors]) => ({ id, name, colors })),
       focus: focusState(), breathe: breatheState(), countdown: countdownState(),
       sound: { on: S.sound.on, last: S.sound.last, problem: S.sound.on && FLAGS.soundproblem ? "The microphone isn't there" : "" },
@@ -205,6 +219,7 @@
       const p = presets.find(x => x.name === r.name) || fail("There's no such preset");
       remember(`Preset ${p.name}`);
       S.active = p.name; S.show = false;
+      S.recent = [p.name, ...S.recent.filter(n => n !== p.name)].slice(0, 6);
       if (p.off) return setAll(free(), { on: false });
       setAll(free(), { on: true, color: p.colors[0] || "#7c4dff", effect: p.effects[0] && !p.effects[0].startsWith("music_") ? p.effects[0] : "" });
     },

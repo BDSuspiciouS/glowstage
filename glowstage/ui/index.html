@@ -165,7 +165,7 @@
 
     <!-- Presets -->
     <section id="page-presets" class="page" aria-labelledby="presets-title" hidden>
-      <header class="page-head">
+      <header class="page-head presets-head">
         <div>
           <h1 id="presets-title">Presets</h1>
           <p class="page-sub">One click sets every light.</p>
@@ -196,9 +196,9 @@
         <div>
           <h1 id="show-title">Light show</h1>
           <p id="show-sub" class="page-sub"></p>
+          <details class="fold page-fold" data-fold="info:show-how"><summary>How it works</summary><div class="fold-body"><p id="show-how" class="hint">Listens to what your PC plays (no microphone), hears the genre with a small AI model on this PC, and follows the beat, build-ups and drops.</p></div></details>
         </div>
         <div class="head-actions">
-          <button id="show-lights" class="btn btn-lg" type="button">Choose lights</button>
           <button id="show-start" class="btn btn-primary btn-lg" type="button">Start the show</button>
         </div>
       </header>
@@ -282,6 +282,7 @@
                     <span id="show-mic-note" class="muted"></span>
                   </div>
                   <div id="show-listen-more" class="note-more" hidden></div>
+                  <button id="show-ai-get" class="link-btn" type="button" hidden>Let it hear 400 music styles</button>
                 </div>
               </details>
             </div>
@@ -321,13 +322,6 @@
               </div>
             </div>
           </div>
-        </div>
-        <div class="card control control-note">
-          <details class="fold" data-fold="info:show-how">
-            <summary><span class="control-title" role="heading" aria-level="2">How it works</span></summary>
-            <div class="fold-body"><span id="show-how" class="muted">Listens to what your PC plays (no microphone), hears the genre with a small AI model on this PC, and follows the beat, build-ups and drops.</span></div>
-          </details>
-          <button id="show-ai-get" class="link-btn" type="button" hidden>Let it hear 400 music styles</button>
         </div>
       </div>
     </section>

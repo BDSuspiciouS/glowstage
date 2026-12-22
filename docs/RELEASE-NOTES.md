@@ -3,7 +3,11 @@
 - A light's tile on Home shows its whole status ("Light show · 100%" instead of "Light show · 10…"): the lock is only on the tile while the light is left alone, and *Leave alone* is in the light's own panel, next to *Copy to other lights…*.
 - Every dropdown that offers a preset (Automatic, the looks per app and per OBS scene, the schedule, the Nanoleaf touch actions, the hotkeys) lists its own choices first and then the presets under *Lighting* and *Moves to the music*, like the Presets page.
 - The Effects tab says which look plays now ("Now: Light show", "Now: a color. Pick a look below.") with its settings right under it, and the look that plays is marked *On* in the list. The Color tab says when picking a color replaces a look.
-- *Check my setup* shows what needs you first (problems, then what to look at) and folds the rest under "6 things are fine".
+- *Check my setup* shows what needs you first (problems, then what to look at) and folds the rest under "6 things are fine". After a button, the keyboard stays on that row instead of jumping to another button.
+- Home's presets start with the ones you used last. They stay where they are while you click, and the order is made again when you open Home. Moving presets into your own order is done on the Presets page, whose head is one tidy line now, with one *Save current as preset*.
+- Setup → Games is a short list: one line per game with its state and its button or switch; a click on the line opens the rest. Games that are on, found on this PC or need you come first, the others are under *N more games*.
+- The Light show page's stage is readable: no name covers another name or a light any more, also in a small window, and "You" is always clear of the lights. Choosing the show's lights is in one place (*Lights in the show*), *How it works* is under the title, and *Let it hear 400 music styles* is in *Listen to*.
+- The phone remote's Home fits on about one screen: six presets (the one that's on, then the ones you used last) with *All N presets* below them, Undo and Redo next to the last change, names you can read on pale presets too, and a power button that shows whether all, some or none of the lights are on.
 
 Glowstage 0.9.15: easier to find your way. Home shows your lights first under one status line, Setup → Lights starts with your lights, every on/off setting is the same switch, and the dot on Setup says what needs you. Glowstage Service now starts a frozen Glowstage again, and the PC's lights before you sign in wait for the slow ones.
 

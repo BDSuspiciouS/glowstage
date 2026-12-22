@@ -17,7 +17,7 @@ APP = (UI / "app.js").read_text(encoding="utf-8")
 CSS = (UI / "style.css").read_text(encoding="utf-8")
 
 PAGE = HTML[HTML.index('<section id="page-show"'):HTML.index("<!-- Setup -->")]
-SETTINGS = PAGE[PAGE.index('id="show-settings"'):PAGE.index('class="card control control-note"')]
+SETTINGS = PAGE[PAGE.index('id="show-settings"'):]
 ROWS = ["Strobe", "Calmer at night", "Start by itself", "Listen to", "Colors", "Lights in the show"]
 
 
@@ -30,7 +30,7 @@ def run(case):
 class Order(unittest.TestCase):
     def test_what_you_watch_comes_first_and_the_settings_after(self):
         order = [PAGE.index(m) for m in ('id="show-sub"', 'class="stage card"', 'id="plot-hud"', 'id="show-intensity"',
-                                         'id="show-sync"', 'id="show-settings"', 'class="card control control-note"')]
+                                         'id="show-sync"', 'id="show-settings"')]
         self.assertEqual(order, sorted(order))
 
     def test_intensity_and_sync_stay_out_of_the_settings_card(self):
@@ -51,7 +51,7 @@ class Order(unittest.TestCase):
                       "show-colors-paste", "show-colors-more", "show-colors-album-box", "show-colors-box", "show-colors", "show-colors-tray",
                       "show-colors-recent", "show-colors-pick", "show-album-now", "show-album-dots", "show-lights-pick"):
             self.assertEqual(HTML.count(f'id="{ident}"'), 1, ident)
-        self.assertIn('id="show-lights"', HTML)      # (the Choose lights button of the header stays)
+        self.assertNotIn('id="show-lights"', HTML)      # (one way to choose the lights: the row)
         self.assertIn('data-find="show_calmer_night"', SETTINGS)
 
 

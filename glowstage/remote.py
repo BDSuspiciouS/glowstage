@@ -455,6 +455,11 @@ class Remote:
                      "locked": i in locked} for i in visible]
         on = [st for st in lights if st.on]
         on_free = [st for st in free if st.on]
+        previews = m.preset_previews()
+        names = {p["name"] for p in previews}
+        # (the presets you used last, newest first, for the six on Home: names that still exist, nothing else)
+        recent = list(dict.fromkeys(n for n in (m.config["settings"].get("recent_presets") or [])
+                                    if isinstance(n, str) and n in names))[:m.RECENT_PRESETS]
         focus = m.focus.describe() or {}
         breathe = m.breathe.describe() or {}
         groups = []
@@ -477,7 +482,8 @@ class Remote:
             "on": len(on), "count": len(lights), "free": len(on_free),
             "brightness": round(sum(st.brightness for st in on_free) / len(on_free)) if on_free else 0,
             "groups": groups, "lights": rows,
-            "presets": [{k: p[k] for k in ("name", "effects", "colors", "off")} for p in m.preset_previews()],
+            "presets": [{k: p[k] for k in ("name", "effects", "colors", "off")} for p in previews],
+            "recent": recent,
             "active": m.config["settings"].get("active_preset", ""),
             "show": m.show_running(),
             "current": _current(on_free),

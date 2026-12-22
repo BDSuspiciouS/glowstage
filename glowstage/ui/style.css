@@ -650,11 +650,6 @@ body.cb .note-ringing { border-left-width: 9px; }
 .preset:hover .preset-x, .preset:focus-within .preset-x, .preset-x:focus-visible { opacity: 1; }
 .preset-x:focus-visible { outline-color: #fff; outline-offset: 1px; }
 .preset-x:hover { background: rgba(10,10,12,.85); }
-.preset-add {
-  height: 92px; border-radius: 14px; border: 1.5px dashed var(--line-2); background: transparent; color: var(--muted);
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 13px;
-}
-.preset-add:hover { color: var(--text); border-color: var(--muted); }
 
 /* ---------- light show ---------- */
 .page-show { display: flex; flex-direction: column; min-height: 100%; }
@@ -679,14 +674,14 @@ body.cb .note-ringing { border-left-width: 9px; }
 .readout-value { font-family: var(--f-display); font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .readout-value.is-hot { color: var(--warn); }
 .readout-sub { color: var(--faint); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.show-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }      /* (Intensity and Sync side by side; Settings and How it works under them) */
+.show-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }      /* (Intensity and Sync side by side; Settings under them) */
 .control { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .control-head { display: flex; justify-content: space-between; }
 .control-title { font-weight: 600; display: block; }
 .control-text { display: flex; flex-direction: column; }
 .control.control-switch { flex-direction: row; align-items: center; justify-content: space-between; cursor: pointer; }
 /* The Light show's Settings card: one row per setting like the rows of Setup (the .game-* parts), the details folded under the row */
-.control-settings, .control-note { grid-column: 1 / -1; }
+.control-settings { grid-column: 1 / -1; }
 .control-settings { gap: 2px; }
 .show-row { padding: 10px 0; border-top: 1px solid var(--line); }
 .show-rows > .show-row:first-child { border-top: 0; }
@@ -696,15 +691,14 @@ body.cb .note-ringing { border-left-width: 9px; }
 .show-row .game-main .muted { font-size: 14px; }
 .show-row > .fold > .fold-body { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
 .show-row .control-hint { margin-top: 2px; }
-.control-note .muted { font-size: 12.5px; }
 /* The rest of a short note, folded under "How it works" (the Effects tab, the Light show cards, Presets); no gap while it is empty */
 .note-more[hidden] { display: none; }
 .note-more .fold > summary { font-size: 12.5px; }
 .fx-note + .note-more, .pulse-note + .note-more { margin: -10px 0 12px; }
 .control .note-more { margin-top: -4px; }
 .page-fold { margin-top: 2px; }
-.control-note .fold > summary { color: var(--text); }
 .control-listen .muted { font-size: 12.5px; }
+.control-listen .link-btn { align-self: flex-start; font-size: 12.5px; }
 .listen-box { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .listen-box select { width: min(420px, 100%); }
 .listen-box .is-warn { color: var(--warn); }
@@ -733,7 +727,6 @@ body.cb .note-ringing { border-left-width: 9px; }
 .chip-add:hover { color: var(--text); border-color: var(--muted); }
 .colors-tray { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .colors-tray .swatches { grid-template-columns: repeat(8, 30px); margin-bottom: 0; }
-.control-note .link-btn { align-self: flex-start; font-size: 12.5px; margin-top: -4px; }
 .range-ends { display: flex; justify-content: space-between; color: var(--faint); font-size: 12px; }
 #show-intensity, #show-sync { flex: none; }
 /* a slider with a "0" in the middle (sync): a notch marks it */
@@ -935,9 +928,18 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .fold > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .fold-body { margin-top: 6px; }
 .fold-body > .hint + .hint { margin-top: 6px; }
-/* Setup → Games: one row per game (name and status, one line, the main control on the right), its folds under it */
-.game-card { padding: 12px 0; border-top: 1px solid var(--line); }
+/* Setup → Games: one line per game (arrow, dot, name, status; its button or switch beside the line, outside the summary), which opens
+   to the rest. The .game-row, .game-main and .game-control parts below are also used by Connections and the Light show's settings. */
+.game-card { position: relative; padding: 8px 0; border-top: 1px solid var(--line); }
 .game-card:first-of-type { border-top: 0; }
+.game-card > .fold > summary { display: flex; width: auto; min-height: 34px; padding: 0 130px 0 0; color: var(--text); font-size: 14px; }
+.game-card > .fold > summary > .status-line { margin: 0; min-width: 0; font-size: 14px; }
+.game-card > .fold > summary > .status-line > strong { flex: none; }      /* (a long status wraps beside the name) */
+.game-card > .fold > summary > .status-line > .muted { min-width: 0; }
+.game-card > .game-note { margin: 0; padding-left: 12px; }
+.game-card > .fold > .fold-body { margin-top: 4px; padding-left: 12px; }
+.game-card > .game-control { position: absolute; top: 8px; right: 0; height: 34px; }
+.games-more { padding-top: 8px; border-top: 1px solid var(--line); }
 .game-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .game-main { min-width: 0; }
 .game-main .status-line { margin: 0 0 2px; flex-wrap: wrap; }
@@ -945,7 +947,6 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .game-control { flex: none; display: flex; align-items: center; gap: 8px; }
 .game-note { margin-top: 6px; font-size: 12.5px; }
 .game-extra { margin-top: 6px; }
-.game-card > .fold { margin-top: 4px; }
 /* Setup → Lights → Connections: one row per connection, drawn like a game row (the .game-* parts), its folds under it */
 .conn-row { padding: 12px 0; border-top: 1px solid var(--line); }
 .set-section > h3 + .conn-row, .set-section > .hint + .conn-row, .set-section > .hint + .conn-group > .conn-row:first-child { border-top: 0; }
@@ -1056,6 +1057,11 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .setup-find-hint { margin: 0; padding: 8px 18px 10px; border-top: 1px solid var(--line); font-size: 12px; }
 /* find a preset (Presets header): the same field as Setup's, only shown with more than 8 presets */
 .preset-find[hidden] { display: none; }
+/* (the title takes the room left over, so the field and buttons stay on its line, at the right. When they no longer fit
+   there, they get a line of their own: the field fills it, the buttons together at its end) */
+.presets-head > div:first-child { flex: 999 1 200px; }
+.presets-head .head-actions { flex: 1 1 auto; justify-content: flex-end; }
+.presets-head .preset-find { flex: 1 1 170px; width: 260px; min-width: 170px; }
 .preset-find-empty { margin: 8px 0 0; display: flex; align-items: center; gap: 10px; }
 
 /* ---------- modal & toasts ---------- */
@@ -1095,7 +1101,6 @@ html[data-fit~="w1180"] { --side-w: 64px; --sheet-w: 352px; }
 :where(html[data-fit~="w1180"]) .brand { justify-content: center; padding: 2px 0; }
 :where(html[data-fit~="w1180"]) .page { padding: 22px 24px 32px; }
 :where(html[data-fit~="w1100"]) .show-controls { grid-template-columns: 1fr 1fr; }
-:where(html[data-fit~="w1100"]) .control-note { display: none; }
 :where(html[data-fit~="h760"]) .page { padding-top: 18px; }
 :where(html[data-fit~="h760"]) .page-head { margin-bottom: 14px; }
 :where(html[data-fit~="h760"]) .page-head h1 { font-size: 24px; }
@@ -1129,7 +1134,7 @@ input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; margin: 0; flex
   .qs-input:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }      /* (its own mark is a shadow under the text, which Windows drops) */
   /* hover shows by an edge, not a background */
   .btn:hover, .icon-btn:hover, .nav-item:hover, .upcoming-open:hover, .history-row:hover, .app-pick:hover, .hk-key:hover, .chip-add:hover,
-  .preset-add:hover, .native-item:hover, .fx-card:hover, .tile-power:hover, .tile-lock:hover, .pop-item:hover, .tile:hover, .set-tabs button:hover, .toast-action:hover { outline: 1px solid Highlight; }
+  .native-item:hover, .fx-card:hover, .tile-power:hover, .tile-lock:hover, .pop-item:hover, .tile:hover, .set-tabs button:hover, .toast-action:hover { outline: 1px solid Highlight; }
   /* disabled looks disabled without the faded background */
   .btn:disabled, .pop-item:disabled { color: GrayText; border-color: GrayText; }
   /* buttons that were only a background get an edge */

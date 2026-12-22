@@ -238,11 +238,13 @@ function icon(name) {
 /* ============================== pages ============================== */
 
 function go(page) {
+  if (page !== S.page) S.gamesFirst = null;                // (Setup → Games puts its games in order again on each visit)
   S.page = page;
   for (const id of ["home", "presets", "show", "setup"]) $(`#page-${id}`).hidden = id !== page;
   if (page !== "show") S.arrange = false;
   $(".main").scrollTop = 0;
   if (page === "setup") S.settingsSig = "";
+  if (page === "home") S.quickOrder = null;   // (Home's presets: the ones used last first, as of now)
   render();
   if (page === "home") loadUpcoming();         // (Home is shown: what is coming up is asked for, then once a minute: start())
 }
@@ -1798,7 +1800,7 @@ function openPresetMenu(p) {
     refresh(true);
     return true;
   };
-  const place = `Number ${at + 1} of ${names.length} on Home and in the tray`
+  const place = `Number ${at + 1} of ${names.length} in your list`
     + (presetKey(p.name, at) ? `. ${presetKey(p.name, at)} switches it on${hotkeys ? "" : " (with hotkeys on, in Setup → App)"}.` : ".");
   openModal({
     title: p.name,
@@ -1808,7 +1810,7 @@ function openPresetMenu(p) {
       h("p", { class: "hint", text: presetSets(p) }),
       h("div", { class: "form-actions" },
         h("button", { class: "btn", type: "button", text: "To the top", disabled: at === 0,
-          title: "First on Home and in the tray, and Ctrl+Alt+Shift+1",
+          title: "First in your list, and Ctrl+Alt+Shift+1",
           onclick: async () => { if (await act("move_preset", p.name, -at)) { closeModal(); toast(`${p.name} is now number 1`); } } }),
         h("button", { class: "btn", type: "button", text: "Move earlier", disabled: at === 0,
           onclick: async () => { if (await act("move_preset", p.name, -1)) { closeModal(); toast(`${p.name} is now number ${at}`); } } }),
@@ -2029,14 +2031,47 @@ async function openHueScenes() {
   setTimeout(() => { const first = [...boxes.values()].find(b => !b.disabled); if (first) first.focus(); }, 30);
 }
 
+/* ===== Home's presets: the ones you used last come first ===== */
+/** Their names in Home's order: used last (newest first), then the rest as your list has them. */
+function quickOrder(presets, recent) {
+  const names = presets.map(p => p.name);
+  const used = [...new Set(recent || [])].filter(n => names.includes(n));
+  return used.concat(names.filter(n => !used.includes(n)));
+}
+/* The order is kept in S.quickOrder, so a card doesn't move from under the pointer when you click it. It is worked out
+   anew when Home is opened (go), when the window comes back (windowShownAgain) and when a name is added or gone. */
 function renderQuickPresets() {
   const host = $("#quick-presets");
-  const sig = JSON.stringify([S.data.presets, S.data.activePreset]);
+  const names = JSON.stringify(S.data.presets.map(p => p.name).sort());
+  if (!S.quickOrder || S.quickNames !== names) {
+    S.quickNames = names;
+    S.quickOrder = quickOrder(S.data.presets, (S.data.settings || {}).recent_presets);
+  }
+  const sig = JSON.stringify([S.data.presets, S.data.activePreset, S.quickOrder]);
   if (host.dataset.sig === sig) return;
   host.dataset.sig = sig;
-  fill(host, S.data.presets.map(presetCard));
+  // (the cards are drawn anew: the one that had the keyboard's focus gets it back, wherever it stands now)
+  const held = document.activeElement;
+  const at = Array.from(host.children).findIndex(c => c.contains(held));
+  const name = at < 0 ? null : JSON.parse(host.dataset.order)[at];
+  const part = at >= 0 && held.classList.contains("preset-x") ? ".preset-x" : ".preset-main";
+  host.dataset.order = JSON.stringify(S.quickOrder);
+  // (no dragging here: this is not the order of your list)
+  fill(host, S.quickOrder.map(n => presetCard(S.data.presets.find(p => p.name === n), { noDrag: true })));
+  if (at >= 0 && S.quickOrder.length) {
+    const now = S.quickOrder.indexOf(name);
+    host.children[now < 0 ? Math.min(at, S.quickOrder.length - 1) : now].querySelector(part).focus();
+  }
   $("#see-presets").firstChild.textContent = seePresetsText(S.data.presets.length);
 }
+/** The window is back (from the tray, or restored): what was used meanwhile comes first. */
+async function windowShownAgain() {
+  if (document.hidden) return;
+  await refresh(true);
+  S.quickOrder = null;
+  render();
+}
+/* ===== end of Home's presets ===== */
 /** The link above the presets on Home: how many there are, or where to save the first one. */
 function seePresetsText(n) {
   return n ? `All ${n} preset${n === 1 ? "" : "s"}` : "Save your first preset";
@@ -2112,10 +2147,10 @@ function renderPresetPage() {
       h("div", { class: "empty-actions" }, h("button", { class: "btn btn-primary", type: "button", text: "Save your first preset", onclick: openSavePreset }))));
     return;
   }
-  const group = (title, ic, list, extra) => [
+  const group = (title, ic, list) => [
     h("h2", { class: "preset-group-title" }, icon(ic), title, h("span", { class: "count", text: list.length })),
-    h("div", { class: "preset-grid" }, list.map(p => presetCard(p, { noDrag: !!q })), extra)];
-  if (q) {                                 // (filtering: only the groups with a match, no "Save current", no drag)
+    h("div", { class: "preset-grid" }, list.map(p => presetCard(p, { noDrag: !!q })))];
+  if (q) {                                 // (filtering: only the groups with a match, no drag)
     const f = list => list.filter(p => presetNameMatches(p.name, q));
     const a = f(lighting), b = f(music);
     if (!a.length && !b.length) {
@@ -2127,9 +2162,7 @@ function renderPresetPage() {
     fill(host, a.length ? group("Lighting", "palette", a) : null, b.length ? group("Moves to the music", "music", b) : null);
     return;
   }
-  fill(host,
-    group("Lighting", "palette", lighting, h("button", { class: "preset-add", type: "button", onclick: openSavePreset },
-      icon("plus"), "Save current")),
+  fill(host, lighting.length ? group("Lighting", "palette", lighting) : null,
     music.length ? group("Moves to the music", "music", music) : null);
 }
 
@@ -4018,7 +4051,7 @@ const runningShow = () => visible().filter(d => d.state.on && d.state.mode === "
 /** Why Start the show can't do anything right now ("" when it can): none answering, or every light sits it out (no lights at all is noLights()). */
 function showStartProblem() {
   if (!visible().length || showLights().length) return "";
-  return visible().some(d => d.online) ? "Every light sits this show out. Press Choose lights to bring some back."
+  return visible().some(d => d.online) ? "Every light sits this show out. Press Choose next to Lights in the show to bring some back."
     : "No light is answering right now, so the show has nothing to run on.";
 }
 /** The Start the show button: stops the show when it runs, otherwise starts it on the lights that join (or says why it can't). */
@@ -4938,12 +4971,12 @@ function bindStatic() {
   $("#presets-more").addEventListener("click", togglePresetsMenu);
   $("#presets-more").addEventListener("keydown", e => { if (e.key === "ArrowDown") { e.preventDefault(); if (!(actionMenu && actionMenu.anchor === $("#presets-more"))) togglePresetsMenu(); } });
   $("#save-preset").addEventListener("click", openSavePreset);
+  document.addEventListener("visibilitychange", windowShownAgain);
   $("#from-code").addEventListener("click", openFromCode);
   $("#take-turns").addEventListener("click", openCycle);
   $("#from-picture").addEventListener("click", fromPicture);
   $("#hue-scenes").addEventListener("click", openHueScenes);
   $("#show-start").addEventListener("click", toggleShow);
-  $("#show-lights").addEventListener("click", openShowLights);
   $("#show-lights-pick").addEventListener("click", openShowLights);
   bindSlider($("#show-intensity"), "__intensity", v => {
     $("#show-int-val").textContent = `${v}%`;
@@ -5332,7 +5365,7 @@ function landOn(el, control) {
   if (!el) return false;
   if (el.closest("#settings-body") && typeof unfoldTo === "function") unfoldTo(el);    // (a setting folded away on Setup opens first)
   el.scrollIntoView({ block: "center", behavior: smoothScroll() });
-  const focus = control || (el.matches("input, select, button, textarea, [tabindex]") ? el
+  const focus = control || (typeof gameFocus === "function" && gameFocus(el)) || (el.matches("input, select, button, textarea, [tabindex]") ? el
     : el.querySelector("input:not([type=hidden]):not(:disabled), select:not(:disabled), button:not(:disabled), textarea:not(:disabled)"));
   if (focus) focus.focus({ preventScroll: true });
   foundFlash(el);
@@ -5398,8 +5431,8 @@ function refindSetting(body) {
   if (!S.findKey) return;
   const row = body.querySelector(`[data-find="${S.findKey}"]`);
   if (!row) return;
-  const control = row.matches("input, select, button, textarea, [tabindex]") ? row
-    : row.querySelector("input:not([type=hidden]):not(:disabled), select:not(:disabled), button:not(:disabled), textarea:not(:disabled)");
+  const control = (typeof gameFocus === "function" && gameFocus(row)) || (row.matches("input, select, button, textarea, [tabindex]") ? row
+    : row.querySelector("input:not([type=hidden]):not(:disabled), select:not(:disabled), button:not(:disabled), textarea:not(:disabled)"));
   if (control && !body.contains(document.activeElement)) control.focus({ preventScroll: true });
   foundFlash(row);
 }

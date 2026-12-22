@@ -100,12 +100,9 @@ class LightShowPage(unittest.TestCase):
         self.assertIn('id="show-sync-more"', HTML)
 
     def test_how_it_works_is_a_fold_and_keeps_its_ids(self):
-        card = HTML[HTML.index('class="card control control-note"'):HTML.index("</section>", HTML.index('class="card control control-note"'))]
-        self.assertIn('<details class="fold" data-fold="info:show-how">', card)
-        self.assertIn('id="show-how"', card)
-        self.assertIn('id="show-ai-get"', card)
-        self.assertLess(card.index("<details"), card.index('id="show-how"'))            # (the long text sits inside the fold)
-        self.assertLess(card.index('id="show-how"'), card.index("</details>"))
+        fold = HTML[HTML.index('<details class="fold page-fold" data-fold="info:show-how">'):]
+        fold = fold[:fold.index("</details>")]
+        self.assertIn('id="show-how"', fold)                                           # (the long text sits inside the fold)
 
     def test_the_calmer_at_night_row_keeps_its_mark_and_says_where_quiet_hours_are_set(self):
         self.assertIn('data-find="show_calmer_night"', HTML)

@@ -32,7 +32,7 @@ class Markup(unittest.TestCase):
         home = panel("home")
         for needle in ('id="sub"', 'id="power"', 'id="bright"', 'id="presets"', 'id="colors"', 'id="undo"', 'id="redo"'):
             self.assertIn(needle, home)
-        self.assertEqual(titles("home"), ["Why did my lights change?", "Brightness", "Presets", "Color", "Change your mind"])
+        self.assertEqual(titles("home"), ["Why did my lights change?", "Brightness", "Presets", "Color"])
 
     def test_lights_has_the_groups_and_the_lights(self):
         lights = panel("lights")

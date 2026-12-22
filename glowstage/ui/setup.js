@@ -60,6 +60,8 @@ function moreInfo(key, ...body) {
 
 /** Opens what hides `el` on Setup, so a jump to it (Ctrl+K, a link) can land: every fold around it, and its tab. */
 function unfoldTo(el) {
+  const ownRow = el && el.classList && el.classList.contains("game-card") && el.querySelector(":scope > details");
+  if (ownRow) ownRow.open = true;                        // (a game's settings are inside its row)
   for (let d = el && el.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
   // (and its tab: a section of another tab is hidden)
   const body = $("#settings-body");
@@ -92,11 +94,11 @@ S.addForm = { kind: "wled", values: {} };
 /** The keys of a block that Setup draws, and nothing else: the live numbers next to them (health, boost, scenes in use) change
     every second and must not rebuild the page while you type in it. Add a key here when a card starts to draw it. */
 const SIG_KEYS = {
-  cs2: ["found", "connected", "inMatch", "team", "receiving"],
+  cs2: ["found", "connected", "fileThere", "inMatch", "team", "receiving"],
   lol: ["on", "inMatch", "team"],
-  dota: ["found", "connected", "inMatch", "team", "receiving"],
-  rl: ["found", "connected", "inMatch", "team", "receiving"],
-  elite: ["on", "running", "where"],
+  dota: ["found", "connected", "fileThere", "inMatch", "team", "receiving"],
+  rl: ["found", "connected", "fileThere", "inMatch", "team", "receiving"],
+  elite: ["on", "found", "running", "where"],
   racing: ["on", "problem", "inRace", "game", "seen", "forzaPort", "f1Port", "outgaugePort", "gt7Address"],
   wt: ["on", "inVehicle", "kind", "inGame", "port", "name"],
   obs: ["on", "port", "when", "hasPassword", "status", "text", "scenes"],
@@ -253,6 +255,7 @@ function paintSetupTabs(body) {
 /** Shows a tab; `top` also scrolls the page to the top of its content (a click on a tab: not a jump to a row, which scrolls to the row). */
 function showSetupTab(id, top = false) {
   if (!SETUP_TABS.some(t => t.id === id)) return false;
+  if (S.setupTab === "games" && id !== "games") { S.gamesFirst = null; S.settingsSig = ""; }     // (the games are put in order again, out of sight)
   S.setupTab = id;
   try { localStorage.setItem(SETUP_TAB_KEY, id); }
   catch (e) { /* no storage: it stays chosen until the window closes */ }
@@ -1016,19 +1019,35 @@ function genreSection() {
 /* Schedule: a preset, on, off or the light show at set times on chosen days. */
 const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-/* Setup → Games: every game is one row of the same shape: its name and status, one short line of what the lights do, and its main control
-   on the right. How it works for that game (the game's data, what changes on the PC, safety) is folded under it; `extra` is for settings
-   that only matter while the game is on or connected. */
-function gameCard(find, name, lit, status, line, control, extra, ...info) {
+/* Setup → Games: every game is one line: its fold arrow, dot, name and status, and its main control on the right. The row opens to
+   what the lights do, how it works for that game (the game's data, what changes on the PC, safety) and its settings. A `note` (something
+   still to do, or missing) stays under the closed row. A `problem` marks the dot; with no note to say what it is, it also opens the row
+   (until you close it), where the settings that fix it are. */
+function gameCard(find, name, lit, status, line, control, { extra, note, problem } = {}, ...info) {
+  const dot = "dev-dot" + (problem ? " is-warn" : lit ? " is-on" : "");
   return h("div", { class: "league-card game-card", "data-find": find },
-    h("div", { class: "game-row" },
-      h("div", { class: "game-main" },
-        h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (lit ? " is-on" : "") }), h("strong", { text: name }), h("span", { class: "muted", text: " · " + status })),
-        h("p", { class: "hint game-line", text: line })),
-      h("div", { class: "game-control" }, control)),
-    extra,
-    moreInfo(find, ...info));
+    foldableIf("game:" + find,
+      h("span", { class: "status-line" }, h("span", { class: dot }), h("strong", { text: name }), h("span", { class: "muted", text: " · " + status })),
+      !!problem && !note,
+      h("p", { class: "hint game-line", text: line }),
+      ...info.map(text => h("p", { class: "hint", text })),
+      extra),
+    h("div", { class: "game-control" }, control),            // (outside the line: a summary holds no controls)
+    note ? h("p", { class: "hint game-note", text: note }) : null);
 }
+
+/** Where a jump to a game's row puts the keyboard: its button or switch, or the line itself while that can't be used. */
+function gameFocus(el) {
+  if (!el || !el.matches || !el.matches(".game-card")) return null;
+  return el.querySelector(":scope > .game-control > :not(:disabled)") || el.querySelector(":scope > details > summary");
+}
+
+/** A game whose file in the game's own folder has gone missing while it is connected. */
+const gameFileGone = g => !!g.connected && g.fileThere === false;
+/** A game that needs something from you: it says it has a problem, or its file is gone. */
+const gameProblem = g => !!g.problem || gameFileGone(g);
+/** A game that comes first on the tab: connected or switched on, found on this PC, or with a problem. */
+const gameInUse = g => !!(g.found || g.connected || g.on || gameProblem(g));
 
 /** The switch of a game that needs nothing on the PC (League, Elite, racing, War Thunder). */
 function gameSwitch(label, on, onchange) {
@@ -1042,24 +1061,41 @@ function gameConnect(g, connect, disconnect) {
     : h("button", { class: "btn btn-primary", type: "button", text: "Connect", disabled: !g.found, onclick: connect });
 }
 
+/* The games in use come first, the rest under "N more games" (all of them when none is in use). Which come first is decided when the
+   tab is drawn anew and then held while you look at it (S.gamesFirst), so a row never moves away from under the pointer. */
 function gamesSection() {
+  const data = S.data.games || {};
+  const cards = [["cs2", csCard], ["lol", leagueCard], ["dota", dotaCard], ["rl", rocketLeagueCard], ["racing", racingCard],
+    ["elite", eliteCard], ["wt", warThunderCard]];
+  if (!S.gamesFirst || S.page !== "setup" || S.setupTab !== "games") {
+    const used = cards.filter(([key]) => gameInUse(data[key] || {}));
+    S.gamesFirst = (used.length ? used : cards).map(([key]) => key);
+  }
+  const first = cards.filter(([key]) => S.gamesFirst.includes(key));
+  const rest = cards.filter(([key]) => !S.gamesFirst.includes(key));
+  return h("section", { class: "set-section", id: "set-games" },
+    h("h3", { text: "Games" }),
+    first.map(([, card]) => card()),
+    rest.length ? h("div", { class: "games-more" }, foldableIf("games:more", `${rest.length} more ${rest.length === 1 ? "game" : "games"}`,
+      rest.some(([key]) => gameProblem(data[key] || {})), ...rest.map(([, card]) => card()))) : null);
+}
+
+/* Setup → Games: Counter-Strike 2. Valve's game state integration: one small file in the game's cfg folder (games.py). */
+function csCard() {
   const c = ((S.data.games || {}).cs2) || {};
   const status = !c.found ? "Not found on this PC"
     : !c.connected ? "Found on this PC"
     : c.inMatch ? `Playing along · ${c.team === "CT" ? "Counter-Terrorists" : c.team === "T" ? "Terrorists" : "in a match"}`
     : c.receiving ? "Connected · waiting for a match"
     : "Connected · starts when you open CS2";
-  return h("section", { class: "set-section", id: "set-games" },
-    h("h3", { text: "Games" }),
-    gameCard("game-cs2", "Counter-Strike 2", c.connected, status, "Your team's color, health, flashes, the bomb and every kill.",
-      gameConnect(c,
-        async () => { if (await call("games_connect") !== undefined) toast("Connected: start CS2 and play"); refresh(true); },
-        async () => { if (await callDone("games_disconnect")) toast("CS2 is disconnected"); refresh(true); }),
-      null,
-      "Your team's color, your health across the lights, white when you're flashed, the bomb blinking ever faster, a flash for every kill. When you leave the match your own look comes back.",
-      "Uses Valve's own game state integration, the way RGB makers and stream overlays do: the game sends what happens to Glowstage on this PC, and nothing reads or changes the game, so it's safe for VAC.",
-      "Connecting puts one small file in CS2's cfg folder. If CS2 was already running when you connected, restart it once."),
-    leagueCard(), dotaCard(), rocketLeagueCard(), racingCard(), eliteCard(), warThunderCard());
+  return gameCard("game-cs2", "Counter-Strike 2", c.connected, status, "Your team's color, health, flashes, the bomb and every kill.",
+    gameConnect(c,
+      async () => { if (await call("games_connect") !== undefined) toast("Connected: start CS2 and play"); refresh(true); },
+      async () => { if (await callDone("games_disconnect")) toast("CS2 is disconnected"); refresh(true); }),
+    { problem: gameFileGone(c), note: gameFileGone(c) ? "The small file in its cfg folder is gone. Disconnect, then Connect to put it back, and restart the game." : "" },
+    "Your team's color, your health across the lights, white when you're flashed, the bomb blinking ever faster, a flash for every kill. When you leave the match your own look comes back.",
+    "Uses Valve's own game state integration, the way RGB makers and stream overlays do: the game sends what happens to Glowstage on this PC, and nothing reads or changes the game, so it's safe for VAC.",
+    "Connecting puts one small file in CS2's cfg folder. If CS2 was already running when you connected, restart it once.");
 }
 
 /* Setup → Games: League of Legends. Nothing to install: the game answers Riot's own live data API on this PC (lol.py). */
@@ -1075,7 +1111,7 @@ function leagueCard() {
       S.settingsSig = "";
       refresh(true);
     }),
-    null,
+    {},
     "Your side's color, your health across the lights, grey while you wait to respawn, a flash for your kills, your team's dragons, the baron and the herald, and gold when you win.",
     "Nothing to install. It uses Riot's own Live Client Data API: while you play, the game tells Glowstage on this PC your health and what happens in the match. Nothing reads or changes the game.");
 }
@@ -1092,7 +1128,8 @@ function dotaCard() {
     gameConnect(d,
       async () => { if (await call("games_dota_connect") !== undefined) toast("Connected: add the launch option, then start Dota 2"); refresh(true); },
       async () => { if (await callDone("games_dota_disconnect")) toast("Dota 2 is disconnected"); refresh(true); }),
-    d.connected && !d.receiving && !d.inMatch ? h("p", { class: "hint game-note", text: "Still to do: add the launch option -gamestateintegration in Steam, then restart Dota 2." }) : null,
+    { problem: gameFileGone(d), note: gameFileGone(d) ? "The small file in its cfg folder is gone. Disconnect, then Connect to put it back, and restart the game."
+      : d.connected && !d.receiving && !d.inMatch ? "Still to do: add the launch option -gamestateintegration in Steam, then restart Dota 2." : "" },
     "Your side's color, the day and night of the map, your health across the lights, grey while you wait to respawn, a flash for your kills and for Roshan, and gold when you win.",
     "Uses Valve's own game state integration, like for CS2: the game sends what happens, nothing reads or changes the game. Connecting puts one small file in Dota 2's cfg folder.",
     "Dota 2 only sends once you add one launch option: in Steam, right-click Dota 2, choose Properties, and under Launch options type -gamestateintegration. Glowstage doesn't change Steam for you. Restart Dota 2 after that.");
@@ -1110,7 +1147,7 @@ function rocketLeagueCard() {
     gameConnect(r,
       async () => { if (await call("games_rl_connect") !== undefined) toast("Connected: restart Rocket League if it's open, then play"); refresh(true); },
       async () => { if (await callDone("games_rl_disconnect")) toast("Rocket League is disconnected: restart it if it's open"); refresh(true); }),
-    null,
+    { problem: gameFileGone(r), note: gameFileGone(r) ? "The Stats API setting in its ini file is gone. Disconnect, then Connect to put it back, and restart the game." : "" },
     "Your team's color, your boost as a bar across the lights, a ripple while you're supersonic, a sweep when your team scores, a flash for your saves and demolitions, grey while your car is demolished, a slow pulse in overtime, and your color when you win. The lights follow the car your camera follows: when you watch someone else, they play along with that player.",
     "Uses Psyonix's own Stats API, the one stream overlays use: the game tells this PC what happens, nothing reads the game's memory.",
     "Connecting changes one line in one file of the game (PacketSendRate in TAGame/Config/DefaultStatsAPI.ini), and disconnecting puts it back. Restart Rocket League if it's open, so it reads its settings file again.");
@@ -1124,7 +1161,7 @@ function eliteCard() {
     : "Starts when you open the game";
   return gameCard("game-elite", "Elite Dangerous", e.on && e.running, status, "Cockpit glow, drive charge, jumps, shield and danger warnings.",
     gameSwitch("Play along with Elite Dangerous", e.on, async ev => { await call("games_elite", ev.target.checked); S.settingsSig = ""; refresh(true); }),
-    null,
+    {},
     "The dim orange of your cockpit, redder with your hardpoints out, deep blue in supercruise and warm white when you're docked. A blue swell as the drive charges and streaks of light across the room for a hyperspace jump. A red flash when your shields go down, a gold one for a kill, and slow pulses for overheating, low fuel and danger. Everything goes dark when your ship is destroyed.",
     "Elite Dangerous needs nothing set up. Glowstage only reads the files the game writes itself, in Saved Games, and only while the game runs. It never changes the game or its files.");
 }
@@ -1156,8 +1193,9 @@ function racingCard() {
     style: "width:130px", "aria-label": "Your PlayStation's address", onchange: () => apply(st.on, forza.value, f1.value, gauge.value, gt7.value) });
   const cb = !!(S.data.settings || {}).colorblind_signals;
   const step = (game, text) => h("p", { class: "hint", style: "font-size:12px", text: `${game}: ${text}` });
-  // (the ports and each game's steps are one fold that is always there, so a jump to the PlayStation's address can open it)
-  const setup = foldable("game-racing-setup", "Ports and setup for each game",
+  // (the ports and each game's steps are one fold that is always there, so a jump to the PlayStation's address can open it;
+  // it starts open when there is a problem, since the fix is in there)
+  const setup = foldableIf("game-racing-setup", "Ports and setup for each game", !!r.problem,
     h("p", { class: "hint", style: "font-size:12px", text: "Works with Forza, the F1 games, BeamNG.drive, Live for Speed, DiRT Rally, DiRT 4, GRID, iRacing, Assetto Corsa, Assetto Corsa Competizione, Automobilista 2, Project CARS 2 and 3, and Gran Turismo 7." }),
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Forza port" }), forza),
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "F1 and DiRT port" }), f1),
@@ -1175,7 +1213,7 @@ function racingCard() {
     step("Gran Turismo 7", "type your PlayStation's address above (on a PS5: Settings, Network, Connection Status) and keep the console on the same network as this PC. Glowstage asks it for the game's telemetry, and nothing is sent anywhere else. The first time, Windows Firewall may ask if Glowstage may use the network: say yes."));
   return gameCard("game-racing", "Racing games", r.on && !r.problem, status, "Your revs as the rev lights of a real wheel, plus race flags.",
     gameSwitch("Play along with racing games", r.on, e => apply(e.target.checked, forza.value, f1.value, gauge.value, gt7.value)),
-    setup,
+    { extra: setup, problem: !!r.problem },
     `The revs fill the stage from left to right in ${cb ? "blue, yellow and orange" : "green, yellow and red"}, and pulse blue at the limiter. In the F1 games the start lights come on, a yellow flag or the safety car shows as an amber band, DRS as ${cb ? "an ice white" : "a green"} edge, your fastest lap as a purple sweep and the chequered flag as a slow black and white checker.`,
     "Uses the telemetry these games share on purpose: the game tells this PC how the car is doing, by UDP to an address typed into the game or from shared memory (read-only). Nothing reads or changes the game, and Glowstage only listens while this is on. These games send only while you drive.");
 }
@@ -1202,9 +1240,9 @@ function warThunderCard() {
     style: "width:90px", "aria-label": "War Thunder port", onchange: () => apply(st.on, port.value, name.value) });
   return gameCard("game-wt", "War Thunder", w.on, status, "Your throttle or revs as a bar, plus flashes for fuel, kills and losses.",
     gameSwitch("Play along with War Thunder", w.on, e => apply(e.target.checked, port.value, name.value)),
-    w.on ? h("div", { class: "game-extra" },                         // (the name and the port only matter while it is on)
+    { extra: w.on ? h("div", { class: "game-extra" },                // (the name and the port only matter while it is on)
       h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Your name in the game (optional)" }), name),
-      h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Port" }), port)) : null,
+      h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Port" }), port)) : null },
     "Your throttle in an aircraft or your engine's revs in a tank as a bar across the room, olive when it's low, warmer as it rises, with a red edge at the top and a white-hot top in afterburner. Low fuel blinks amber, your kills flash gold, and being shot down flashes red.",
     "Nothing to set up. While you play, the game shares its state on this PC, the same way its own browser map works. Glowstage only asks, and only while War Thunder is open. Nothing reads or changes the game.",
     "Lines in the battle log that start with your name count as your kills, and lines that end with it as your losses. A squadron tag in front doesn't matter. Without your name there's no gold flash for your kills and no red flash when you're shot down.",
@@ -3135,11 +3173,20 @@ function checkSummary(st) {
     unsure ? `${unsure} couldn't be checked.` : ""].filter(Boolean).join(" ");
 }
 
+/** Where the keyboard goes when the list is drawn again: back to the button of the row it was on, else to the list itself.
+    Never to another row's button (a second press of Enter would start something nobody asked for). */
+function checkFocus(list, key) {
+  const row = [...list.querySelectorAll("[data-check]")].find(li => li.getAttribute("data-check") === key);
+  const button = row && row.querySelector("button");
+  if (button) button.focus({ preventScroll: true });
+  if (!button || document.activeElement !== button) list.focus({ preventScroll: true });      // (gone, or folded away)
+}
+
 function openCheck() {
   let timer = null, closed = false, sig = "", text = "";
   const summary = h("p", { class: "hint check-summary", role: "status" });
   const list = h("ul", { class: "check-list", role: "list", "aria-label": "What was checked", tabindex: "-1" });
-  let lost = false, lostKey = "";      // (the focus was on a row that is drawn again: it goes back to its button, or to the first one)
+  let held = false, heldKey = "";      // (the keyboard is on the list or on a row of it: see checkFocus)
   S.unfolded = S.unfolded || new Set();
   S.unfolded.delete("check:fine");     // (the fine rows start folded every time the dialog opens)
   const spare = h("div", {});
@@ -3163,16 +3210,11 @@ function openCheck() {
     if (now === sig) return;      // (nothing new: a button someone is on stays where it is)
     sig = now;
     const at = document.activeElement;
-    if (at && list.contains(at)) { const li = at.closest("[data-check]"); lost = true; lostKey = li ? li.getAttribute("data-check") : lostKey; }
-    else if (at === list) lost = true;
+    if (at && list.contains(at)) { const li = at.closest("[data-check]"); held = true; if (li) heldKey = li.getAttribute("data-check"); }
+    else if (at && at !== document.body) held = false;      // (moved on in the meantime: leave it there)
     fill(list, checkItems(st.rows, st.running, onAction));
-    if (lost) {
-      const mine = [...list.querySelectorAll("[data-check]")].find(li => li.getAttribute("data-check") === lostKey);
-      const target = (mine && mine.querySelector("button")) || list.querySelector(".check-row button");
-      if (target) { target.focus(); lost = false; }
-      else if (!st.running) { lost = false; again.disabled ? list.focus() : again.focus(); }
-      else list.focus();
-    }
+    if (held) checkFocus(list, heldKey);
+    if (!st.running) { held = false; heldKey = ""; }
   };
   const poll = async () => {
     if (closed) return;
@@ -3192,14 +3234,16 @@ function openCheck() {
     poll();
   };
   const onAction = async (r, button) => {
-    if (document.activeElement === button) { lost = true; lostKey = checkKey(r); }
+    const here = document.activeElement === button;
+    if (here) { held = true; heldKey = checkKey(r); list.focus({ preventScroll: true }); }      // (a disabled button would drop it)
     button.disabled = true;
+    const back = () => { button.disabled = false; if (here && document.activeElement === list) button.focus({ preventScroll: true }); };
     const res = await callRaw("setup_check_do", r.action.do);
-    if (!res || res.ok === false) { button.disabled = false; toast((res && res.error) || "That didn't work", true); return; }
+    if (!res || res.ok === false) { back(); toast((res && res.error) || "That didn't work", true); return; }
     if (r.action.do in CHECK_SETTLE) {
       toast("Done: looking again in a moment");
       setTimeout(() => { if (!closed) run(); }, CHECK_SETTLE[r.action.do]);
-    } else button.disabled = false;
+    } else back();
   };
 
   openModal({

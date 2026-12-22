@@ -68,7 +68,7 @@ const state = extra => {
     cards: cards.map(c => c.find(n => cls(n).split(" ").includes("preset-name"))[0].textContent),
     draggable: cards.map(c => !!c.draggable),
     empty: host.find(n => cls(n).includes("preset-find-empty")).map(n => n.children[0]),
-    hasSaveCurrent: buttons.some(b => cls(b).includes("preset-add")),
+    buttons: buttons.map(b => cls(b)).filter(c => c !== "preset-main" && c !== "preset-x"),
     focus: doc.activeElement === input ? "field" : doc.activeElement ? (doc.activeElement.attrs["aria-label"] || "").split(",")[0] : "",
     calls: calls.slice(), ...extra,
   };

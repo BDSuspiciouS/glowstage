@@ -71,6 +71,25 @@ class Window(unittest.TestCase):
         self.assertIn("OpenRGB", after["fine"])
 
 
+@unittest.skipUnless(shutil.which("node"), "Node is needed")
+class Keyboard(unittest.TestCase):
+    """The list is drawn again after a button: the keyboard goes back to that row, never to another row's button."""
+
+    def after(self, key, *rows):
+        r = subprocess.run(["node", str(RUNNER)], input=json.dumps({"focus": {"rows": rows, "key": key}}),
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_the_same_rows_button_when_it_is_still_there(self):
+        self.assertEqual(self.after("cs2", ["openrgb", "button"], ["cs2", "button"]), "cs2")
+
+    def test_the_list_when_the_row_is_fixed_gone_or_folded_away(self):
+        self.assertEqual(self.after("cs2", ["openrgb", "button"], ["cs2", ""]), "the list")
+        self.assertEqual(self.after("cs2", ["openrgb", "button"]), "the list")
+        self.assertEqual(self.after("cs2", ["openrgb", "button"], ["cs2", "folded"]), "the list")
+
+
 class CopiedText(unittest.TestCase):
     def test_every_row_is_in_the_text_in_the_new_order(self):
         results = [Result(k, t, lv, t + " text.") for (t, lv), k in zip(SAMPLE, "abcdefghij")]

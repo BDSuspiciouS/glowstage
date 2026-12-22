@@ -5,6 +5,9 @@
    lights can be dragged into place (that's stored as the show layout). */
 
 const LABEL_FONT = "600 12px 'Segoe UI Variable Text', 'Segoe UI', sans-serif";
+const WORD_FONT = "500 11.5px 'Segoe UI Variable Text', 'Segoe UI', sans-serif";      // ("Back wall", "Left", "Right", "You")
+const EMPTY_FONT = "12px 'Segoe UI Variable Text', 'Segoe UI', sans-serif";
+const TAPE_H = 15, EDGE = 4;      // a name's height, and how close to the canvas edge it may come
 const OFF_RGB = [29, 28, 34];
 
 const ST = {
@@ -18,6 +21,7 @@ const ST = {
   focus: null,         // the light picked in Arrange mode
   lastDraw: 0,
   hudSig: "",
+  text: null,          // where the names and "You" go: {sig, tapes, you}, placed again only when the layout changes
 };
 
 /** The light picked in Arrange mode, while it is still a light you can see (a hidden or removed one has no place to move). */
@@ -133,6 +137,8 @@ function drawStage(ts) {
   ctx.clearRect(0, 0, W, H);
 
   const arranging = S.arrange;
+  const wallText = ST.fixtures.some(f => f.layer === "back") ? "" : arranging ? "Drop lights here that are behind you" : "Nothing on the wall behind you";
+  const words = stageText(ctx, wallText);
   // back wall
   ctx.fillStyle = "rgba(255, 255, 255, 0.025)";
   roundRect(ctx, 10, 10, W - 20, B.backBottom - 4, 8);
@@ -144,11 +150,11 @@ function drawStage(ts) {
     ctx.setLineDash([]);
   }
   label(ctx, "Back wall", 20, 26, "rgba(156, 156, 165, 0.75)");
-  if (!ST.fixtures.some(f => f.layer === "back")) {
+  if (wallText) {
     ctx.fillStyle = "rgba(155, 150, 163, 0.5)";
-    ctx.font = "12px 'Segoe UI Variable Text', 'Segoe UI', sans-serif";
+    ctx.font = EMPTY_FONT;
     ctx.textAlign = "center";
-    ctx.fillText(arranging ? "Drop lights here that are behind you" : "Nothing on the wall behind you", W / 2, (B.backTop + B.backBottom) / 2 + 8);
+    ctx.fillText(wallText, W / 2, (B.backTop + B.backBottom) / 2 + 8);
     ctx.textAlign = "left";
   }
 
@@ -161,7 +167,7 @@ function drawStage(ts) {
   label(ctx, "Right", W - 16, B.seatY + 8, "rgba(156, 156, 165, 0.5)", "right");
   ctx.fillStyle = "rgba(243, 241, 237, 0.75)";
   ctx.beginPath(); ctx.moveTo(W / 2, B.seatY - 2); ctx.lineTo(W / 2 - 7, B.seatY + 8); ctx.lineTo(W / 2 + 7, B.seatY + 8); ctx.closePath(); ctx.fill();
-  label(ctx, "You", W / 2 + 12, B.seatY + 8, "rgba(243, 241, 237, 0.75)", "left");
+  if (words.you) label(ctx, "You", words.you.x, words.you.y + 11, "rgba(243, 241, 237, 0.75)");
 
   // pass 1: light spilling onto the floor and wall
   const colorsOf = new Map();
@@ -195,32 +201,94 @@ function drawStage(ts) {
     if (picked) brackets(ctx, f);
     if (arranging) handles(ctx, f, ST.focus === f.d.id);
   }
-  for (const t of placeTapes(ctx)) tape(ctx, t);
+  for (const t of words.tapes) tape(ctx, t);
 }
 
-/* Where each light's tape label goes: under the light, nudged down or sideways when it would
-   cover another label. */
-function placeTapes(ctx) {
-  ctx.save();
-  ctx.font = LABEL_FONT;
-  const placed = [];
-  const order = ST.fixtures.slice().sort((p, q) => p.x0 - q.x0);
-  for (const f of order) {
-    const text = f.d.name + (f.d.online ? "" : " · offline");
-    const tw = Math.min(ctx.measureText(text).width + 4, Math.max(60, ST.w - 40));
-    let ty = f.layer === "back" ? f.y + 13 : f.y + (f.type === "keys" ? 21 : f.type === "pc" ? 19 : 14);
-    let tx = f.type === "bulb" ? (f.x0 + f.x1) / 2 - tw / 2 : f.x0;
-    tx = clamp(tx, 6, ST.w - tw - 6);
-    const hits = (x, y) => placed.some(o => x < o.tx + o.tw + 4 && o.tx < x + tw + 4 && y < o.ty + 16 && o.ty < y + 16);
-    for (let k = 0; k < 3 && hits(tx, ty); k++) {
-      const prev = placed.filter(o => o.ty < ty + 16 && ty < o.ty + 16).reduce((m, o) => Math.max(m, o.tx + o.tw + 6), tx);
-      if (prev + tw <= Math.max(f.x1, f.x0 + tw) + 40 && prev + tw < ST.w - 6) tx = prev;
-      else ty += 16;
+/* ---- where the names go ---- */
+
+const overlaps = (p, q) => p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h;
+const grown = (r, dx, dy) => ({ x: r.x - dx, y: r.y - dy, w: r.w + 2 * dx, h: r.h + 2 * dy });
+/** Is a text box at (x, y) inside the canvas and clear of everything in `taken`? */
+const isFree = (x, y, w, taken, W, H) => x >= EDGE && y >= 0 && x + w <= W - EDGE && y + TAPE_H <= H
+  && !taken.some(o => overlaps({ x, y, w, h: TAPE_H }, o));
+
+/** Places each light's name, and changes nothing else: pure, so the same boxes always give the same places.
+    labels: [{w, box: {x, y, w, h} of the drawn light, home: {x, y} where the name goes when there is room}];
+    blocked: boxes no name may cover (fixed words, marks). Every light's own drawing is blocked too.
+    A name is tried below its light, then above, then beside it, then in the free spot nearest to it. */
+function placeLabels(labels, blocked, W, H) {
+  const taken = [...blocked, ...labels.map(l => grown(l.box, 2, 1))];
+  const out = [];
+  for (const { w, box, home } of labels) {
+    const fit = x => clamp(x, EDGE, Math.max(EDGE, W - EDGE - w));
+    const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+    const along = [home.x, cx - w / 2, box.x + box.w - w].map(fit);
+    const below = box.y + box.h + 1, above = box.y - 1 - TAPE_H;
+    const near = [
+      ...[home.y, below].flatMap(y => along.map(x => [x, y])),
+      ...along.map(x => [x, above]),
+      ...[0, -8, 8].flatMap(dy => [[box.x + box.w + 6, cy - TAPE_H / 2 + dy], [box.x - 6 - w, cy - TAPE_H / 2 + dy]]),
+    ];
+    let spot = near.find(([x, y]) => isFree(x, y, w, taken, W, H));
+    if (!spot) {      // (crowded: any free spot touches an edge of something, so those are the ones to look at)
+      const xs = [...along, EDGE, W - EDGE - w, ...taken.flatMap(o => [o.x + o.w, o.x - w])];
+      const ys = [home.y, above, 0, H - TAPE_H, ...taken.flatMap(o => [o.y + o.h, o.y - TAPE_H])];
+      let best = Infinity;
+      for (const y of ys) for (const x of xs) {
+        const dist = Math.hypot(x + w / 2 - cx, (y + TAPE_H / 2 - cy) * 2);      // (up or down reads as another light's sooner than sideways)
+        if (dist < best && isFree(x, y, w, taken, W, H)) { best = dist; spot = [x, y]; }
+      }
     }
-    placed.push({ f, text, tx, ty, tw });
+    const [x, y] = spot || [fit(home.x), clamp(home.y, 0, H - TAPE_H)];      // (no room anywhere: still inside the canvas)
+    taken.push({ x: x - 3, y, w: w + 6, h: TAPE_H });
+    out.push({ x, y });
   }
+  return out;
+}
+
+/** What a light's drawing covers (drawFixture), without its glow. */
+function fixtureBox(f) {
+  if (f.type === "bulb") return { x: (f.x0 + f.x1) / 2 - 12, y: f.y - 12, w: 24, h: 24 };
+  const [up, down] = { strip: [5, 5], pc: [11, 11], keys: [12, 14], panels: [14, 12] }[f.type];
+  return { x: f.x0, y: f.y - up, w: f.x1 - f.x0, h: up + down };
+}
+
+/* The names under the lights and the word "You" by your seat. Placed again only when the size, a light's place or a
+   name changes, never for the colors: the names stand still while the lights move. */
+function stageText(ctx, wallText) {
+  const W = ST.w, H = ST.h, B = ST.bands;
+  const sig = JSON.stringify([W, H, wallText, ...ST.fixtures.map(f => [f.d.name, f.d.online, f.type, f.layer, f.x0, f.x1, f.y])]);
+  if (ST.text && ST.text.sig === sig) return ST.text;
+  ctx.save();
+  const width = (font, text) => { ctx.font = font; return ctx.measureText(text).width; };
+  const word = (text, x) => ({ x, y: B.seatY - 3, w: width(WORD_FONT, text), h: 14 });
+  const back = width(WORD_FONT, "Back wall"), right = width(WORD_FONT, "Right");
+  const blocked = [
+    { x: 20, y: 15, w: back, h: 14 }, word("Left", 16), word("Right", W - 16 - right),
+    { x: W / 2 - 7, y: B.seatY - 2, w: 14, h: 10 },      // (the mark where you sit)
+  ];
+  if (wallText) {
+    const w = width(EMPTY_FONT, wallText);
+    blocked.push({ x: (W - w) / 2, y: (B.backTop + B.backBottom) / 2 - 3, w, h: 14 });
+  }
+  // "You": beside its mark, or close by when a light is there; left out when there is no free spot near it
+  const you = width(WORD_FONT, "You"), drawn = [...blocked, ...ST.fixtures.map(fixtureBox)];
+  const at = [0, -14, 10].flatMap(dy => [0, 30, 60].flatMap(dx => [W / 2 + 12 + dx, W / 2 - 12 - you - dx].map(x => ({ x, y: B.seatY - 3 + dy }))))
+    .find(p => p.y + 14 <= H && !drawn.some(o => overlaps({ x: p.x, y: p.y, w: you, h: 14 }, o))) || null;
+  if (at) blocked.push({ x: at.x - 3, y: at.y, w: you + 6, h: 14 });
+
+  const order = ST.fixtures.slice().sort((p, q) => p.x0 - q.x0);
+  const labels = order.map(f => {
+    const text = f.d.name + (f.d.online ? "" : " · offline");
+    const tw = Math.min(width(LABEL_FONT, text) + 4, Math.max(60, W - 40));
+    const home = { x: f.type === "bulb" ? (f.x0 + f.x1) / 2 - tw / 2 : f.x0,
+      y: f.layer === "back" ? f.y + 13 : f.y + (f.type === "keys" ? 21 : f.type === "pc" ? 19 : 14) };
+    return { f, text, w: tw, box: fixtureBox(f), home };
+  });
   ctx.restore();
-  return placed;
+  const tapes = placeLabels(labels, blocked, W, H).map((p, i) => ({ f: labels[i].f, text: labels[i].text, tx: p.x, ty: p.y, tw: labels[i].w }));
+  ST.text = { sig, tapes, you: at };
+  return ST.text;
 }
 
 
@@ -296,8 +364,8 @@ function tape(ctx, t) {
   ctx.font = LABEL_FONT;
   ctx.textBaseline = "middle";
   ctx.fillStyle = picked ? "#f3f1ed" : d.online ? "rgba(243, 241, 237, 0.62)" : "rgba(156, 156, 165, 0.45)";
-  ctx.beginPath(); ctx.rect(t.tx, t.ty, t.tw, 16); ctx.clip();
-  ctx.fillText(t.text, t.tx + 2, t.ty + 8);
+  ctx.beginPath(); ctx.rect(t.tx, t.ty, t.tw, TAPE_H); ctx.clip();
+  ctx.fillText(t.text, t.tx + 2, t.ty + TAPE_H / 2);
   ctx.restore();
 }
 
@@ -326,7 +394,7 @@ function handles(ctx, f, focused) {
 
 function label(ctx, text, x, y, color, align = "left") {
   ctx.save();
-  ctx.font = "500 11.5px 'Segoe UI Variable Text', 'Segoe UI', sans-serif";
+  ctx.font = WORD_FONT;
   ctx.fillStyle = color; ctx.textAlign = align;
   ctx.fillText(text, x, y);
   ctx.restore();

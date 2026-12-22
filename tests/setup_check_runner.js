@@ -15,9 +15,18 @@ const h = (tag, attrs = {}, ...kids) => {
 };
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
 const S = { unfolded: new Set() };
-const ctx = { S, h, JSON, Object, Set, Array, String, Math, console, toast: noop, callRaw: async () => ({ ok: true }) };
+const doc = { activeElement: null };
+const ctx = { document: doc, S, h, JSON, Object, Set, Array, String, Math, console, toast: noop, callRaw: async () => ({ ok: true }) };
 vm.createContext(ctx);
-vm.runInContext(src + "\nthis.items = checkItems;", ctx);
+vm.runInContext(src + "\nthis.items = checkItems; this.focusOn = checkFocus;", ctx);
+if (input.focus) {        // ({focus: {rows: [[key, "button" | "folded" | ""]], key}}: where the keyboard goes when the list is drawn again)
+  const node = (name, can = true) => ({ name, focus() { if (can) doc.activeElement = this; } });
+  const lis = input.focus.rows.map(([key, has]) => ({ getAttribute: () => key,
+    querySelector: sel => sel === "button" && has ? node(key, has !== "folded") : null }));
+  ctx.focusOn(Object.assign(node("the list"), { querySelectorAll: () => lis }), input.focus.key);
+  console.log(JSON.stringify(doc.activeElement && doc.activeElement.name));
+  process.exit(0);
+}
 const items = ctx.items(input.rows, !!input.running, noop);
 
 const out = { top: [], fold: null, fine: [], foldOpen: null };

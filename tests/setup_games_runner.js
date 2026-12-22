@@ -60,42 +60,70 @@ const ctx = { S, h, JSON, Object, Set,
   callRaw: async (...a) => { calls.push(["callRaw", ...a]); return { ok: true }; },
   refresh: () => {}, toast: t => toasts.push(t) };
 vm.createContext(ctx);
-const NAMES = ["foldable", "moreInfo", "gameCard", "gameSwitch", "gameConnect", "gamesSection", "leagueCard", "dotaCard", "rocketLeagueCard",
-  "racingCard", "eliteCard", "warThunderCard", "genreSection"];
-vm.runInContext(NAMES.map(n => cut("function " + n + "(")).join("\n") + "\nthis.games = gamesSection; this.genre = genreSection;", ctx);
+const NAMES = ["foldable", "foldableIf", "moreInfo", "gameCard", "gameSwitch", "gameConnect", "gamesSection", "csCard", "leagueCard", "dotaCard",
+  "rocketLeagueCard", "racingCard", "eliteCard", "warThunderCard", "genreSection", "unfoldTo", "gameFocus"];
+/** A one-line arrow from the source, by its name. */
+const line = name => src.split("\n").find(l => l.startsWith("const " + name + " = "));
+vm.runInContext(["gameFileGone", "gameProblem", "gameInUse"].map(line).join("\n") + "\n" + NAMES.map(n => cut("function " + n + "(")).join("\n")
+  + "\nthis.games = gamesSection; this.genre = genreSection; this.unfoldTo = unfoldTo; this.gameFocus = gameFocus;", ctx);
 
 const done = out => console.log(JSON.stringify(out));
+const gameCards = sec => all(sec, n => cls(n).includes("game-card"));
+/** The games "in the open" (a child of the section) and the ones under "N more games". */
+function shape(sec) {
+  const top = sec.kids.filter(k => cls(k).includes("game-card")).map(c => c.attrs["data-find"]);
+  const box = sec.kids.find(k => cls(k).includes("games-more"));
+  const fold = box && box.kids[0];
+  return { top, rest: fold ? gameCards(fold).map(c => c.attrs["data-find"]) : [],
+    more: fold ? fold.kids.find(k => k.tag === "summary").kids[0] : "", moreOpen: !!fold && fold.attrs.open === "" };
+}
 
 if (input.case === "games") {
   const sec = ctx.games();
-  const cards = all(sec, n => cls(n).includes("game-card")).map(c => {
-    const row = c.kids.find(k => cls(k).includes("game-row"));
-    const main = row && row.kids.find(k => cls(k).includes("game-main"));
-    const control = row && row.kids.find(k => cls(k).includes("game-control"));
-    const status = main && main.kids.find(k => cls(k).includes("status-line"));
-    const folds = all(c, n => n.tag === "details");
-    const hints = all(c, n => n.tag === "p" && cls(n).includes("hint"));
-    const open = hints.filter(p => !all(c, d => d.tag === "details" && all(d, x => x === p).length).length);
+  const cards = gameCards(sec).map(c => {
+    const fold = c.kids.find(k => k.tag === "details");
+    const summary = fold.kids.find(k => k.tag === "summary");
+    const body = fold.kids.find(k => cls(k).includes("fold-body"));
+    const control = c.kids.find(k => cls(k).includes("game-control"));
+    const notes = c.kids.filter(k => cls(k).includes("game-note")).map(n => n.textContent);
     return {
-      find: c.attrs["data-find"], inRow: !!(row && main && control),
-      name: status && all(status, n => n.tag === "strong").map(n => n.textContent)[0],
-      state: status && all(status, n => cls(n).includes("muted")).map(n => n.textContent)[0],
-      dot: !!(status && all(status, n => cls(n).includes("dev-dot")).length),
-      lines: main ? all(main, n => n.tag === "p").map(n => n.textContent) : [],
-      controls: control ? control.kids.filter(k => typeof k === "object").map(k => k.tag + ":" + (k.attrs.type || "")) : [],
-      controlFolds: control ? all(control, n => n.tag === "details").length : 0,
-      foldKeys: folds.map(d => d.attrs["data-fold"]),
-      openHints: open.map(p => p.textContent),
-      visibleWords: words(visibleText(c)), totalWords: words(allText(c)),
-      foldWords: folds.reduce((t, d) => t + words(allText(d)) - words(visibleText(d)), 0),
+      find: c.attrs["data-find"], oneLine: !!(fold && summary && control), open: fold.attrs.open === "",
+      name: all(summary, n => n.tag === "strong").map(n => n.textContent)[0],
+      state: all(summary, n => cls(n).includes("muted")).map(n => n.textContent)[0],
+      dot: (all(summary, n => cls(n).includes("dev-dot"))[0] || { attrs: {} }).attrs.class,
+      controlsInSummary: all(summary, n => ["input", "button", "select", "a"].includes(n.tag)).length,
+      line: all(body, n => cls(n).includes("game-line")).map(n => n.textContent),
+      controls: control.kids.map(k => k.tag + ":" + (k.attrs.type || "")),
+      foldsInBody: all(body, n => n.tag === "details").map(d => d.attrs["data-fold"]),
+      bodyWords: words(allText(body)), notes, visibleWords: words(visibleText(c)),
     };
   });
-  done({ cards, visibleWords: words(visibleText(sec)), heading: all(sec, n => n.tag === "h3").map(n => n.textContent),
+  done({ cards, ...shape(sec), visibleWords: words(visibleText(sec)), heading: all(sec, n => n.tag === "h3").map(n => n.textContent),
     sectionHints: sec.kids.filter(k => k && k.tag === "p").length,
     marks: all(sec, n => n.attrs["data-find"]).map(n => n.attrs["data-find"]),
     inFold: all(sec, n => n.tag === "details").map(d => all(d, n => n.attrs["data-find"]).map(n => n.attrs["data-find"])).flat(),
     fields: all(sec, n => n.tag === "input" && n.attrs.type !== "checkbox").map(n => n.attrs["aria-label"]),
     fieldsInFold: all(sec, n => n.tag === "details").map(d => all(d, n => n.tag === "input" && n.attrs.type !== "checkbox").map(n => n.attrs["aria-label"])).flat() });
+} else if (input.case === "order") {
+  // Draw the tab again and again as the person goes on: each step may change the games, the page or the tab.
+  const seen = input.steps.map(step => {
+    Object.assign(S, step.at || {});
+    if (step.games) S.data.games = step.games;
+    return shape(ctx.games());
+  });
+  done({ seen });
+} else if (input.case === "jump") {
+  // A jump to a game (Ctrl+K, a link) opens the game's own row and names what takes the keyboard.
+  const card = gameCards(ctx.games()).find(c => c.attrs["data-find"] === input.find);
+  const fold = card.kids.find(k => k.tag === "details"), control = card.kids.find(k => cls(k).includes("game-control")).kids[0];
+  const summary = fold.kids.find(k => k.tag === "summary");
+  const el = { classList: { contains: c => cls(card).includes(c) }, matches: s => s === ".game-card", closest: () => null, parentElement: null,
+    querySelector: s => s === ":scope > details" ? fold : s === ":scope > details > summary" ? summary
+      : s === ":scope > .game-control > :not(:disabled)" && !control.attrs.disabled ? control : null };
+  ctx.$ = () => null; ctx.SETUP_TABS = [];
+  ctx.unfoldTo(el);
+  const focus = ctx.gameFocus(el);
+  done({ opened: fold.open === true, focus: focus === control ? "control" : focus === summary ? "summary" : "" });
 } else if (input.case === "genre") {
   const sec = ctx.genre();
   const folds = all(sec, n => n.tag === "details");
@@ -107,7 +135,7 @@ if (input.case === "games") {
   // The controls do what they did: the button or switch of the game `find` is used, and the app is called as before.
   const sec = ctx.games();
   const card = all(sec, n => n.attrs["data-find"] === input.find && cls(n).includes("game-card"))[0];
-  const control = all(card, n => cls(n).includes("game-control"))[0].kids[0];
+  const control = card.kids.find(k => cls(k).includes("game-control")).kids[0];
   const run = control.tag === "button" ? control.on.click() : control.on.change({ target: { checked: input.checked } });
   Promise.resolve(run).then(() => done({ calls, toasts, label: control.attrs["aria-label"] || control.textContent, disabled: !!control.attrs.disabled }));
 }

@@ -82,7 +82,7 @@ class LightShowStart(unittest.TestCase):
         # (an empty list of lights means every light to the app: it would start the show on the ones left out)
         r = run({"case": "showStart", "devices": [["a", True, True, None], ["b", True, True, None]], "excluded": ["a", "b"]})
         self.assertEqual(r["calls"], [])
-        self.assertEqual(r["toasts"], ["Every light sits this show out. Press Choose lights to bring some back."])
+        self.assertEqual(r["toasts"], ["Every light sits this show out. Press Choose next to Lights in the show to bring some back."])
 
     def test_no_light_answering_starts_nothing(self):
         r = run({"case": "showStart", "devices": [["a", False, True, None]], "excluded": []})
