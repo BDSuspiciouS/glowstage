@@ -17,13 +17,15 @@ const line = start => app.split("\n").find(l => l.startsWith(start));
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
 const calls = [], buttons = [];
 const h = (tag, attrs = {}) => {
-  if (tag === "button") buttons.push(attrs);
-  return { addEventListener() {} };
+  const node = { attrs, value: attrs.value, addEventListener() {}, classList: { add() {} } };
+  if (tag === "button") buttons.push(node);
+  return node;
 };
 const ctx = {
   S: { data: { presets: input.presets, settings: {} } }, h, JSON, Object,
   callRaw: async (...args) => { calls.push(args); return { ok: true }; },
   openModal: () => {}, closeModal: () => {}, toast: () => {}, refresh: () => {}, presetKey: () => "", presetSets: () => "",
+  setText: () => {}, $: () => ({}),
   document: { querySelectorAll: () => [] },
 };
 vm.createContext(ctx);
@@ -50,8 +52,8 @@ const event = () => ({ preventDefault() {}, dataTransfer: { setData() {} } });
     return;
   }
   ctx.api.openPresetMenu(input.presets.find(p => p.name === input.menu));
-  const moves = buttons.filter(b => /^Move /.test(b.text));
+  const moves = buttons.filter(b => /^Move (earlier|later)$/.test(b.attrs["aria-label"]));
   const disabled = moves.map(b => !!b.disabled);
-  if (input.press) await moves.find(b => b.text === input.press).onclick();
+  if (input.press) await moves.find(b => b.attrs["aria-label"] === input.press).attrs.onclick();
   process.stdout.write(JSON.stringify({ calls, disabled }));
 })();

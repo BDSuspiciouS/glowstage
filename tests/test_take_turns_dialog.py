@@ -21,18 +21,19 @@ def run(case):
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")
 class TakeTurnsDialog(unittest.TestCase):
-    def test_every_preset_is_a_row_in_its_group(self):
-        r = run({"presets": PRESETS})
-        self.assertEqual(r["groups"], ["Yours", "Lighting", "Moves to the music"])
-        self.assertEqual(r["names"], ["My desk", "Focus", "Movie", "Beat"])
+    def test_every_preset_is_a_tile_in_its_group(self):
+        r = run({"presets": PRESETS, "last": ["Focus", "Movie"]})
+        self.assertEqual(r["groups"], ["In turn", "Yours", "Moves to the music"])
+        self.assertEqual(r["names"], ["Focus", "Movie", "My desk", "Beat"])
         self.assertNotIn("[object", r["text"])
 
     def test_no_heading_without_presets_of_your_own(self):
-        self.assertEqual(run({"presets": PRESETS[:3]})["groups"], ["Lighting", "Moves to the music"])
+        self.assertEqual(run({"presets": PRESETS[:3], "last": ["Focus", "Beat"]})["groups"], ["In turn", "Lighting"])
 
     def test_the_ones_you_had_last_are_ticked(self):
         r = run({"presets": PRESETS, "last": ["My desk", "Beat"]})
-        self.assertEqual((r["ticked"], r["canStart"]), (["My desk", "Beat"], True))
+        self.assertEqual((r["ticked"], r["canStart"]), (["Beat", "My desk"], True))
+        self.assertEqual(r["names"][:2], ["Beat", "My desk"])      # (the ticked ones come first, in the order of your list)
 
     def test_the_page_builds_nodes_from_lists_in_lists(self):
         # (h() itself: every dialog and page is built with it; null and false are "nothing here")

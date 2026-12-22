@@ -28,12 +28,13 @@ class Node {
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
 const ok = {};
 let shown = null;
-const ctx = { document: { createElement: tag => new Node(tag) }, Node, Map, Set, Object, String, Infinity, setTimeout() {},
+const ctx = { document: { createElement: tag => new Node(tag) }, Node, Map, Set, Object, String, Infinity, setTimeout() {}, presetArt: () => "",
   S: { data: { presets: input.presets || [], cycle: null, settings: { cycle_last: { names: input.last || [] } } } },
   visible: () => [{}], noLights() {}, toast() {}, isMusicPreset: p => (p.effects || []).some(e => e.startsWith("music_")),
   $: () => ok, openModal: m => { shown = m; } };
 vm.createContext(ctx);
-vm.runInContext(cut("function h(tag") + cut("function presetSections(") + cut("function openCycle(")
+const line = start => src.slice(src.indexOf(start), src.indexOf("\n", src.indexOf(start)) + 1);
+vm.runInContext(cut("function h(tag") + line("function setText(") + line("const TURN_FIND_MIN") + cut("function presetSections(") + cut("function openCycle(")
   + "\nthis.h = h; this.openCycle = openCycle;", ctx);
 
 const out = { nested: ctx.h("div", {}, [[ctx.h("p", { text: "a" }), [ctx.h("p", { text: "b" })]], null, false, "c"]).textContent };
@@ -41,7 +42,7 @@ if (input.presets) {
   ctx.openCycle();
   const of = cls => shown.body.all(n => n.classList.contains(cls));
   out.text = shown.body.textContent;
-  out.groups = of("field-label").map(n => n.textContent).filter(t => t !== "Every");
+  out.groups = of("pick-title").map(n => n.textContent);
   out.names = of("check-name").map(n => n.textContent);
   out.ticked = shown.body.all(n => n.tag === "input" && n.attrs["aria-label"] && n.checked).map(n => n.attrs["aria-label"]);
   out.canStart = !ok.disabled;

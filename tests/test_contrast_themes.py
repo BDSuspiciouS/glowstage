@@ -87,6 +87,7 @@ STYLE_NONE_OK = {
     ".swatch", ".chip", ".pic-swatch", ".preset", ".preset-art", ".paint-key", ".kelvin-track", ".wheel-handle", ".brand-lamp",
     ".phone-qr", "input[type=\"color\"]",
     ".fx-dot", ".code-strip", ".code-run",       # (already there: a cover's dots, a scene's strip)
+    ".pick-dot", ".turn-swatch",                 # (a light's color and a preset's cover in the lists you tick)
 }
 
 PHONE_COMPONENTS = {

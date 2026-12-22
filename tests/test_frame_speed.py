@@ -7,6 +7,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -37,15 +38,34 @@ class DimmingByTable(unittest.TestCase):
 
 
 class SlowLight(lk.Keyboard):
+    clock = None        # the test's own clock (Clock)
+
     def send_frame(self, colors):
-        time.sleep(0.04)
+        self.clock.now += 0.04
         super().send_frame(colors)
+
+
+class Clock:
+    """The engine's clock, moved on by the test alone: a busy PC doesn't make a quick light look slow."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+    def __getattr__(self, name):        # (everything else is the real time)
+        return getattr(time, name)
 
 
 class ASlowLight(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.m = DeviceManager(Config(Path(self.tmp.name) / "config.json"))
+        self.clock = SlowLight.clock = Clock()
+        p = mock.patch("glowstage.engine.time", self.clock)
+        p.start()
+        self.addCleanup(p.stop)
         self.slow, self.fast = SlowLight("slow", "openrgb", 10), lk.Keyboard("fast", "wled", 10)
         for d in (self.slow, self.fast):
             d.max_fps = 30
@@ -58,7 +78,7 @@ class ASlowLight(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_gets_fewer_frames_and_the_others_all_of_theirs(self):
-        start = time.monotonic() + 100
+        start = self.clock.now + 100
         for k in range(30):                          # (a second, at 30 frames a second)
             self.m.engine._frame(start + k / 30)
         self.assertEqual(len(self.fast.frames), 30)
@@ -66,7 +86,7 @@ class ASlowLight(unittest.TestCase):
         self.assertGreaterEqual(len(self.slow.frames), 3)      # (but it isn't dropped)
 
     def test_one_that_is_quick_again_gets_every_frame_again(self):
-        start = time.monotonic() + 100
+        start = self.clock.now + 100
         self.m.engine._frame(start)
         self.assertIn("slow", self.m.engine._rest)
         self.slow.send_frame = lambda colors: self.slow.frames.append(list(colors))

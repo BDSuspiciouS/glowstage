@@ -135,7 +135,7 @@ function settingsSignature() {
   const d = S.data;
   const g = d.games || {};
   const genre = d.genreAi ? { ...d.genreAi, active: undefined, progress: Math.round((d.genreAi.progress || 0) * 20) } : null;    // (the bar moves in steps of 5 %)
-  return JSON.stringify([d.devices.map(x => [x.id, x.name, x.online, x.error, x.paired, x.hidden, x.zones, x.label, x.balance, x.segments, x.touch]), d.locked, d.touchChoices,
+  return JSON.stringify([d.devices.map(x => [x.id, x.name, x.online, x.error, x.paired, x.hidden, x.zones, x.label, x.balance, x.segments, x.touch, x.host, x.version, x.firmware, x.drops]), d.locked, d.touchChoices,
     d.hubs, d.openrgb, d.razer, d.steelseries, genre, d.settings,
     Object.keys(SIG_KEYS).filter(k => k !== "obs" && k !== "mqtt").map(k => sigPick(g[k], SIG_KEYS[k])),
     sigPick(d.obs, SIG_KEYS.obs), sigPick(d.mqtt, SIG_KEYS.mqtt), (d.drivers || []).length, d.stage, d.schedules, d.scheduleToday,
@@ -336,11 +336,16 @@ function closeActionMenu(back = true) {
 }
 
 /** Opens a menu of `items` under `anchor`. An item is { text, icon, label, title, hint, disabled, quiet, rule, run }; one with
-    `rule: true` has a line above it. Choosing one closes the menu, puts the focus back on `anchor`, then runs it. */
+    `rule: true` has a line above it, and { note } is a line of words to read. Choosing one closes the menu, puts the focus back on `anchor`, then runs it. */
 function openActionMenu(anchor, items, name) {
   closeActionMenu(false);
   const menu = h("div", { class: "pop-menu", role: "menu", "aria-label": name, tabindex: "-1" });
   for (const it of items) {
+    if (it.note) {                                         // (words above the items, nothing to choose: read with the menu's name)
+      menu.append(h("p", { class: "pop-note", id: "pop-note", role: "none", text: it.note }));
+      menu.setAttribute("aria-describedby", "pop-note");
+      continue;
+    }
     menu.append(h("button", {
       class: "pop-item" + (it.quiet ? " is-quiet" : "") + (it.rule ? " has-rule" : "") + (it.icon ? " has-icon" : ""), type: "button", role: "menuitem", tabindex: "-1",
       disabled: !!it.disabled, title: it.title, "aria-label": it.label,
@@ -403,8 +408,9 @@ function moreButton(name, items) {
 function lightActions(d) {
   const dr = driverOf(d.kind), child = hubOf(d);
   const balance = balanceHint(d);
-  const kept = isLocked(d.id);
+  const kept = isLocked(d.id), address = lightAddress(d);
   return [
+    address ? { note: address } : null,
     { text: "Rename…", label: `Rename ${d.name}`, title: "Change the name of this light", run: () => openRenameDialog(d) },
     { text: "Balance…", label: `Balance ${d.name}: its white and its brightness at full`, hint: balance || null,
       title: "Make this light match the others: its white, and how bright it is at full", run: () => openBalanceDialog(d) },
@@ -437,26 +443,120 @@ function openRenameDialog(d) {
   input.addEventListener("keydown", e => { if (e.key === "Enter") $("#modal-ok").click(); });
 }
 
+/** A light's address and firmware version: not what most people look for, so they're at the top of its More menu
+    (and in the hover text of its row). */
+function lightAddress(d) {
+  const version = d.version || d.firmware || (/^WLED (\d\S*)$/.exec(d.label || "") || [])[1];
+  return [d.host ? "Address " + d.host : "", version ? "Firmware " + version : ""].filter(Boolean).join(" · ");
+}
+
+/** What a light says it is, after its brand on the row: without the brand said twice and without a firmware version. */
+function lightModel(d, brand) {
+  const label = d.label || "";
+  if (/^WLED( \d\S*)?$/.test(label)) return "";
+  const again = label.toLowerCase().startsWith(brand.toLowerCase()) && /^([ ·]|$)/.test(label.slice(brand.length));
+  return again ? label.slice(brand.length).replace(/^[ ·]+/, "") : label;
+}
+
+/** The LED counts of a controller's channels, for one light: what the row says of them, what needs a look (a fan that is
+    found on a channel set to 0, or no LEDs on any channel), and the block with the boxes. */
+function channelsOf(d) {
+  const zones = (d.zones || []).filter(z => z.resizable);
+  if (!zones.length) return null;
+  const fans = zones.filter(z => z.detected > 0 || (z.detected === -1 && z.leds > 0)).length;
+  const missed = zones.filter(z => z.detected > 0 && !z.leds);
+  const warn = missed.length ? `A fan is found on ${missed.map(z => z.name).join(", ")}, which is set to 0 LEDs`
+    : (d.zones || []).every(z => !z.leds) ? "No LEDs are set on its channels" : "";
+  const said = `${plural(zones.length, "channel")}${fans ? `, ${fans} in use` : ""}`;
+  const grid = h("div", { class: "zone-grid" },
+    zones.flatMap(z => {
+      const inp = h("input", { class: "text-input mono", type: "number", min: z.min, max: z.max, value: z.leds, "aria-label": `${z.name} LED count` });
+      inp.addEventListener("change", async () => {
+        await call("resize_zone", d.id, z.index, clamp(Number(inp.value) || 0, z.min, z.max));
+        await refresh(true);
+        const now = byId(d.id), zone = now && (now.zones || []).find(q => q.index === z.index);
+        inp.value = zone ? zone.leds : z.leds;                 // (what was kept, not what was typed)
+      });
+      const found = z.detected === -1 ? null : z.detected === null ? "Nothing connected" : `Fan with ${z.detected} LEDs found`;
+      return [h("span", {}, z.name, found ? h("span", { class: "zone-found", text: found }) : null), inp];
+    }),
+    h("p", { class: "hint", style: "grid-column: 1 / -1; font-size: 12px",
+      text: zones.some(z => z.detected !== -1)
+        ? "Filled in from what the controller detects. Only change a number if a fan lights up wrong."
+        : `How many LEDs are on this channel, 0 if nothing is plugged in. Add up everything daisy-chained on it. Max ${zones[0].max}.` }));
+  return { said, warn, grid };
+}
+
+/** What a light has to set up (LED counts, segments, touch actions): a quiet button on its row that opens the block under
+    it. The block is a fold without a line of its own, so it stays open through a redraw and a jump to a setting in it
+    (unfoldTo) opens it. `name` is the button's full name and holds the word `text` it shows. */
+function rowFold(key, text, name, { title, warn, on } = {}, ...body) {
+  const fold = foldable(key, name, ...body);
+  const id = "row-" + key.replace(/[^\w-]/g, "-");
+  fold.setAttribute("class", "fold light-fold");
+  fold.setAttribute("id", id);
+  const button = h("button", { class: "btn btn-quiet light-open" + (warn ? " is-warn" : on ? " is-on" : ""), type: "button", id: "open-" + id,
+    text, title: title || null, "aria-label": name, "aria-expanded": String(S.unfolded.has(key)), "aria-controls": id,
+    onclick: () => { fold.open = !fold.open; button.setAttribute("aria-expanded", String(!!fold.open)); } });
+  fold.addEventListener("toggle", () => button.setAttribute("aria-expanded", String(!!fold.open)));
+  return { button, fold };
+}
+
+/** The settings under the lights that aren't at how Glowstage starts out: those stay in view (as on the App tab). */
+const lightsChanged = s => [s.glide && s.glide !== "smooth" ? "glide" : "", s.white_leds === false ? "white_leds" : ""].filter(Boolean);
+
 function lightsSection() {
-  // (a light that needs you comes first: not paired, or offline with an error; the rest keep their order)
-  const needsYou = d => d.paired === false || (!d.online && !!d.error);
+  // (a light that needs you comes first: not paired, offline with an error, or one that keeps dropping off; the rest keep their order)
+  const drops = d => !d.hidden && !!d.drops && d.drops.until > Date.now() / 1000;
+  const needsYou = d => d.paired === false || (!d.online && !!d.error) || drops(d);
   const all = S.data.devices;
   const sorted = all.filter(needsYou).concat(all.filter(d => !needsYou(d)));
   const unpaired = all.filter(d => d.paired === false).length;
   const silent = all.filter(d => d.paired !== false && !d.online && d.error).length;
+  const dropping = all.filter(d => d.paired !== false && d.online && drops(d)).length;
   const countLine = all.length
-    ? [`${all.length} light${all.length === 1 ? "" : "s"}`, unpaired ? `${unpaired} needs pairing` : "", silent ? `${silent} not answering` : ""].filter(Boolean).join(" · ")
+    ? [`${all.length} light${all.length === 1 ? "" : "s"}`, unpaired ? `${unpaired} needs pairing` : "", silent ? `${silent} not answering` : "",
+      dropping ? `${dropping} keep${dropping === 1 ? "s" : ""} dropping off` : ""].filter(Boolean).join(" · ")
     : "";
   const rows = sorted.map(d => {
     const meta = stripMeta(d);
-    const dotClass = "dev-dot" + (d.online ? " is-on" : meta.warn ? " is-warn" : "");
-    const dotWord = d.online ? "Connected" : meta.warn ? "Needs attention" : "Not connected";
-    const dr = driverOf(d.kind);
-    const sub = [kindTitle(d) + (dr && dr.beta ? " (beta)" : ""), d.host, d.online ? d.label : meta.text, isLocked(d.id) ? "Left alone" : "", d.hidden ? "Hidden" : ""]
-      .filter(Boolean).join(" · ");
+    const dropped = drops(d);
+    const dr = driverOf(d.kind), brand = kindTitle(d);
+    const channels = channelsOf(d);
+    // A WLED can run several strips as segments: "Use its segments as separate lights" (on the first of its rows).
+    const firstOfWled = d.controller && S.data.devices.find(x => x.controller === d.controller) === d;
+    const warnDot = (!d.online && meta.warn) || dropped;
+    const dotClass = "dev-dot" + (warnDot ? " is-warn" : d.online ? " is-on" : "");
+    const dotWord = !d.online ? (meta.warn ? "Needs attention" : "Not connected") : dropped ? "Keeps dropping off" : "Connected";
+    // (one line: the brand and what matters; what you set comes before the model, which is cut off first)
+    const sub = [brand + (dr && dr.beta ? " (beta)" : ""), isLocked(d.id) ? "Left alone" : "", d.hidden ? "Hidden" : "",
+      d.touch && d.touch.on ? "Touch actions on" : "", d.online ? lightModel(d, brand) : "", channels ? channels.said : ""].filter(Boolean).join(" · ");
+    const why = [!d.online ? meta.text : "",
+      dropped ? `Dropped ${d.drops.count} times ${dropWhen(d)}, last at ${clockTime(d.drops.last)}` : "",
+      channels ? channels.warn : ""].filter(Boolean).join(" · ");
+    const folds = [];
+    if (channels) folds.push(rowFold("zones:" + d.id, channels.warn ? "Set LEDs" : "LEDs",
+      `${channels.warn ? "Set LEDs" : "LEDs"} per channel of ${d.name}`, { title: `LEDs per channel · ${channels.said}`, warn: !!channels.warn }, channels.grid));
+    if (firstOfWled) folds.push(rowFold("seg:" + d.controller, "Segments", `Segments of ${d.name}`,
+      { title: `Segments · ${d.segments ? "separate lights" : "one light"}` },
+      h("label", { class: "toggle-row", "data-find": "wled_segments" },
+        h("span", { text: "Use its segments as separate lights" }),
+        h("input", { type: "checkbox", class: "switch", checked: !!d.segments, "aria-label": `Use the segments of ${d.name} as separate lights`,
+          onchange: async e => {
+            const r = await callRaw("set_wled_segments", d.controller, e.target.checked);
+            if (!r || r.ok === false) toast((r && r.error) || "Couldn't change that", true);
+            S.settingsSig = ""; refresh(true); } })),
+      h("p", { class: "hint", style: "font-size: 12px",
+        text: d.segments ? "Each segment is a light of its own." : "Off: the whole WLED is one light." })));
+    if (d.touch) folds.push(rowFold("touch:" + d.id, d.touch.on ? "Touch on" : "Touch",
+      d.touch.on ? `Touch on: touch actions of ${d.name} (beta)` : `Touch actions of ${d.name} (beta)`,
+      { title: `Touch actions (beta) · ${d.touch.on ? "on" : "off"}`, on: d.touch.on }, touchBlock(d)));
     // (a light that needs you keeps its call to action on the row; the rest is under More)
     const side = h("div", { class: "dev-side" }, placeTape(d),
       d.paired === false ? h("button", { class: "btn btn-primary", type: "button", text: "Pair", "aria-label": `Pair ${d.name}`, onclick: () => openPairDialog(d) }) : null,
+      dropped ? h("button", { class: "btn", type: "button", text: "What to do", "aria-label": `What to do about ${d.name} dropping off`,
+        onclick: () => openDropAdvice([d]) }) : null,
+      folds.map(f => f.button),
       h("button", {
         class: "btn", type: "button", text: "Find", disabled: !d.online,
         title: "Flash this light for a few seconds so you can see which one it is",
@@ -464,71 +564,40 @@ function lightsSection() {
         onclick: async () => { const r = await callRaw("identify", d.id); if (r && r.ok !== false) toast(`${d.name} is flashing`); else toast((r && r.error) || "Couldn't make it flash", true); },
       }),
       moreButton(d.name, () => lightActions(d)));
-    const zones = (d.zones || []).filter(z => z.resizable);
-    const fans = zones.filter(z => z.detected > 0 || (z.detected === -1 && z.leds > 0)).length;
-    const zoneGrid = zones.length ? h("details", { class: "zones fold", open: S.openZones && S.openZones.has(d.id) ? "" : null,
-      ontoggle: e => { S.openZones = S.openZones || new Set(); e.target.open ? S.openZones.add(d.id) : S.openZones.delete(d.id); } },
-      h("summary", { text: `LEDs per channel · ${zones.length} channels${fans ? `, ${fans} in use` : ""}` }),
-      h("div", { class: "zone-grid" },
-      zones.flatMap(z => {
-        const inp = h("input", { class: "text-input mono", type: "number", min: z.min, max: z.max, value: z.leds, "aria-label": `${z.name} LED count` });
-        inp.addEventListener("change", async () => {
-          await call("resize_zone", d.id, z.index, clamp(Number(inp.value) || 0, z.min, z.max));
-          await refresh(true);
-          const now = byId(d.id), zone = now && (now.zones || []).find(q => q.index === z.index);
-          inp.value = zone ? zone.leds : z.leds;                 // (what was kept, not what was typed)
-        });
-        const found = z.detected === -1 ? null : z.detected === null ? "Nothing connected" : `Fan with ${z.detected} LEDs found`;
-        return [h("span", {}, z.name, found ? h("span", { class: "zone-found", text: found }) : null), inp];
-      }),
-      h("p", { class: "hint", style: "grid-column: 1 / -1; font-size: 12px",
-        text: zones.some(z => z.detected !== -1)
-          ? "Filled in from what the controller detects. Only change a number if a fan lights up wrong."
-          : `How many LEDs are on this channel, 0 if nothing is plugged in. Add up everything daisy-chained on it. Max ${zones[0].max}.` }))) : null;
-    // A WLED can run several strips as segments: "Use its segments as separate lights" (on the first of its rows).
-    const firstOfWled = d.controller && S.data.devices.find(x => x.controller === d.controller) === d;
-    const segToggle = firstOfWled ? h("label", { class: "toggle-row", "data-find": "wled_segments" },
-      h("span", { text: "Use its segments as separate lights" }),
-      h("input", { type: "checkbox", class: "switch", checked: !!d.segments, "aria-label": `Use the segments of ${d.name} as separate lights`,
-        onchange: async e => {
-          const r = await callRaw("set_wled_segments", d.controller, e.target.checked);
-          if (!r || r.ok === false) toast((r && r.error) || "Couldn't change that", true);
-          S.settingsSig = ""; refresh(true); } })) : null;
-    const segHint = firstOfWled ? h("p", { class: "hint", style: "font-size: 12px",
-      text: d.segments ? "Each segment is a light of its own." : "Off: the whole WLED is one light." }) : null;
-    const segFold = firstOfWled ? foldable("seg:" + d.controller, `Segments · ${d.segments ? "separate lights" : "one light"}`, segToggle, segHint) : null;
-    const touchFold = d.touch ? foldable("touch:" + d.id, `Touch actions (beta) · ${d.touch.on ? "on" : "off"}`, touchBlock(d)) : null;
     return h("div", { class: "dev-row" },
       h("div", { class: "dev-head" },
         h("div", { class: "dev-main" },
           h("div", { class: "dev-line" }, h("span", { class: dotClass, role: "img", "aria-label": dotWord, title: dotWord }), h("span", { class: "dev-name", text: d.name })),
-          h("div", { class: "dev-sub" + (!d.online && meta.warn ? " is-warn" : ""), text: sub })),
+          h("div", { class: "dev-sub", text: sub, title: [sub, lightAddress(d)].filter(Boolean).join(" · ") }),
+          why ? h("div", { class: "dev-sub is-warn dev-why", text: why }) : null),
         side),
-      zoneGrid, segFold, touchFold);
+      folds.map(f => f.fold));
   });
+  const settings = S.data.settings;
+  if (!S.lightsFirst || S.page !== "setup" || S.setupTab !== "lights") S.lightsFirst = lightsChanged(settings);
+  const glide = h("label", { class: "toggle-row" }, h("span", { text: "When a light changes to a new color or preset" }),
+    h("select", { "aria-label": "How lights change", onchange: async e => {
+        const r = await callRaw("set_setting", "glide", e.target.value);
+        if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+        S.settingsSig = ""; refresh(true); } },
+      [["instant", "Change at once"], ["smooth", "Glide (a third of a second)"], ["slow", "Fade slowly (two seconds)"]]
+        .map(([v, t]) => h("option", { value: v, text: t, selected: v === (settings.glide || "smooth") }))));
+  const white = h("label", { class: "toggle-row", "data-find": "white_leds" }, h("span", { text: "Use the white LEDs of lights that have them" }),
+    h("input", { type: "checkbox", class: "switch", checked: settings.white_leds !== false,
+      onchange: async e => { await call("set_setting", "white_leds", e.target.checked); S.settingsSig = ""; refresh(true); } }));
   return h("section", { class: "set-section", id: "set-lights" },
     h("h3", {}, "Lights", h("span", { class: "section-tools" },
       h("button", { class: "btn", type: "button", id: "find-lights", text: "Find new lights",
         title: "Look for lights on your network again",
         onclick: async () => { if (await callDone("search")) toast("Looking for lights on your network…"); } }))),
-    h("p", { class: "hint", text: "Everything Glowstage found, in your PC and on your network." }),
     countLine ? h("p", { class: "hint light-count", text: countLine }) : null,
     rows.length ? rows : h("p", { class: "hint", text: "No lights found yet. Check that they are on and on the same Wi-Fi or network as this PC, then press Find new lights." }),
     rows.length ? groupsPart() : null,
-    h("label", { class: "toggle-row", style: "margin-top:12px" }, h("span", { text: "When a light changes to a new color or preset" }),
-      h("select", { "aria-label": "How lights change", onchange: async e => {
-          const r = await callRaw("set_setting", "glide", e.target.value);
-          if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
-          S.settingsSig = ""; refresh(true); } },
-        [["instant", "Change at once"], ["smooth", "Glide (a third of a second)"], ["slow", "Fade slowly (two seconds)"]]
-          .map(([v, t]) => h("option", { value: v, text: t, selected: v === (S.data.settings.glide || "smooth") })))),
-    h("label", { class: "toggle-row", "data-find": "white_leds" }, h("span", { text: "Use the white LEDs of lights that have them" }),
-      h("input", { type: "checkbox", class: "switch", checked: S.data.settings.white_leds !== false,
-        onchange: async e => { await call("set_setting", "white_leds", e.target.checked); S.settingsSig = ""; refresh(true); } })),
-    moreInfo("lights",
-      "Rename a light, balance it, leave it alone or hide it under More in its row, and set the LED count of a fan channel under LEDs per channel. A light that doesn't show up can be added by its IP address under Add a light.",
+    appTucked("lights-more", [["glide", "how lights change", glide], ["white_leds", "white LEDs", white]], [moreInfo("lights",
+      "Rename a light, balance it, leave it alone or hide it under More in its row, where its address is too. Set the LED count of a fan channel under LEDs on its row. A light that doesn't show up can be added by its IP address under Add a light.",
       "Dragging a slider or the color wheel always follows your hand at once, and effects move by themselves. Some lights (Govee, WiZ, Elgato, Magic Home, Twinkly) change at once whatever you pick.",
-      "Warm white, Reading, Follow the sun and other whites are made by the white LEDs of Hue, LIFX, WiZ, Govee, Yeelight, Nanoleaf and Shelly RGBW lights: brighter and cleaner than a white mixed from red, green and blue. Any other color is sent as before. Switch the white LEDs off if you prefer the mixed white."));
+      "Warm white, Reading, Follow the sun and other whites are made by the white LEDs of Hue, LIFX, WiZ, Govee, Yeelight, Nanoleaf and Shelly RGBW lights: brighter and cleaner than a white mixed from red, green and blue. Any other color is sent as before. Switch the white LEDs off if you prefer the mixed white.")],
+      { shown: S.lightsFirst, also: ["how it works"] }));
 }
 
 /* ---- your own groups: "Desk", "Bed", "Living room"... Home, the phone, the tray and links use them ---- */
@@ -541,11 +610,12 @@ function groupsPart() {
     const names = g.ids.map(id => byId(id)).filter(Boolean).map(d => d.name);
     const away = g.ids.length - names.length;
     const sub = names.length ? `${plural(names.length, "light")}: ${names.join(", ")}` : "No lights right now";
+    const said = sub + (away && names.length ? ` (and ${away} that ${away === 1 ? "isn't" : "aren't"} here now)` : "");
     return h("div", { class: "dev-row" },
       h("div", { class: "dev-head" },
         h("div", { class: "dev-main" },
           h("div", { class: "dev-line" }, h("span", { class: "group-row-name", text: g.name })),
-          h("div", { class: "dev-sub", text: sub + (away && names.length ? ` (and ${away} that ${away === 1 ? "isn't" : "aren't"} here now)` : "") })),
+          h("div", { class: "dev-sub", text: said, title: said })),
         h("div", { class: "dev-side" },
           h("button", { class: "btn", type: "button", text: "Edit", "aria-label": `Edit ${g.name}`, onclick: () => openGroupDialog(g) }),
           moreButton(g.name, () => [
@@ -556,10 +626,10 @@ function groupsPart() {
   });
   return h("section", { class: "your-groups" },
     h("div", { class: "groups-head" },
-      h("h4", {}, "Your groups", h("span", { class: "count", text: groups.length ? ` · ${groups.length} group${groups.length === 1 ? "" : "s"}` : " · No groups yet" })),
+      h("h4", {}, "Your groups", groups.length ? null : h("span", { class: "count", text: " · none yet" })),
       h("button", { class: "btn", type: "button", text: "Make a group", disabled: groups.length >= MAX_GROUPS, onclick: () => openGroupDialog(null) })),
     groups.length >= MAX_GROUPS ? h("p", { class: "hint", text: `You can have ${MAX_GROUPS} groups at most.` }) : null,
-    groups.length ? null : h("p", { class: "hint", text: "Put lights together under a name like Desk or Bed to switch them with one button." }),
+    groups.length ? null : h("p", { class: "hint", text: "Put lights under one name, like Desk or Bed, to switch them with one button." }),
     rows);
 }
 
@@ -573,36 +643,19 @@ function confirmDeleteGroup(name) {
 }
 
 /** The window to make a group (`group` is null) or change one: a name and the lights to tick, in
- *  the same two parts as when saving a preset. Lights that are gone right now stay in the group. */
+ *  the same list as when saving a preset. Lights that are gone right now stay in the group. */
 function openGroupDialog(group) {
   const input = h("input", { class: "text-input", style: "width:100%", placeholder: "e.g. Desk", maxlength: "24", "aria-label": "Group name", value: group ? group.name : "" });
-  const boxes = new Map(), picker = [];
   const ticked = new Set(group ? group.ids : []);
-  for (const [key, title] of [["pc", "In your PC"], ["room", "In your room"]]) {
-    const lights = visible().filter(d => (d.group === "pc") === (key === "pc"));
-    if (!lights.length) continue;
-    const setAll = on => { for (const d of lights) boxes.get(d.id).checked = on; };
-    const rows = lights.map(d => {
-      const box = h("input", { type: "checkbox", class: "switch", checked: ticked.has(d.id), "aria-label": d.name });
-      boxes.set(d.id, box);
-      return h("label", { class: "check-row" }, h("span", { class: "check-text" }, h("span", { class: "check-name", text: d.name })), box);
-    });
-    picker.push(
-      h("div", { class: "pick-group" },
-        h("span", { class: "field-label", text: title }),
-        h("span", { class: "pick-all" },
-          h("button", { class: "btn btn-quiet", type: "button", text: "All", "aria-label": `All lights ${title.toLowerCase()}`, onclick: () => setAll(true) }),
-          h("button", { class: "btn btn-quiet", type: "button", text: "None", "aria-label": `No lights ${title.toLowerCase()}`, onclick: () => setAll(false) }))),
-      h("div", { class: "check-list" }, rows));
-  }
+  const pick = lightPicker(pcFirst(visible()), { ticked: d => ticked.has(d.id), onChange: n => { $("#modal-ok").disabled = !n; } });
   openModal({
     title: group ? `Edit “${group.name}”` : "Make a group",
-    body: h("div", {}, h("p", { class: "hint", style: "margin-bottom:12px", text: "Choose a name and tick the lights that belong in it." }), input, picker),
+    body: h("div", {}, h("p", { class: "hint", style: "margin-bottom:12px", text: "Choose a name and tick the lights that belong in it." }), input, pick.quick, pick.count, pick.list),
     ok: group ? "Save group" : "Make group",
     onOk: async () => {
       const name = input.value.trim();
       if (!name) return "Give the group a name.";
-      const ids = [...boxes].filter(([, b]) => b.checked).map(([id]) => id);
+      const ids = pick.ids();
       if (!ids.length) return "Choose at least one light.";
       let r;
       if (!group) r = await callRaw("create_group", name, ids);
@@ -616,6 +669,7 @@ function openGroupDialog(group) {
       return true;
     },
   });
+  pick.sync();
   setTimeout(() => input.focus(), 30);
   input.addEventListener("keydown", e => { if (e.key === "Enter") $("#modal-ok").click(); });
 }
@@ -3119,12 +3173,13 @@ const HOTKEY_LIST_OPEN = 6;      // (more keys than this go behind one line)
 
 const appChanged = s => Object.keys(APP_NORMAL).filter(k => s[k] !== undefined && !!s[k] !== APP_NORMAL[k]);
 
-/** items: [key, what the fold calls it, its row]. The changed ones in view, the others (and `extra`) in one fold. */
-function appTucked(fold, items, extra = []) {
-  const view = items.filter(([key]) => S.appFirst.shown.includes(key));
+/** items: [key, what the fold calls it, its row]. The changed ones (`shown`) in view, the others (and `extra`, which the
+    line names with `also`) in one fold. Setup → Lights uses it too. */
+function appTucked(fold, items, extra = [], { shown = S.appFirst.shown, also = [] } = {}) {
+  const view = items.filter(([key]) => shown.includes(key));
   const rest = items.filter(item => !view.includes(item));
   const words = [...new Set(rest.map(([, word]) => word))]
-    .map(word => word + (rest.some(([key, w]) => w === word && S.data.settings[key]) ? " (on)" : ""));
+    .map(word => word + (rest.some(([key, w]) => w === word && S.data.settings[key] === true) ? " (on)" : "")).concat(also);
   const inside = [...rest.map(([, , el]) => el), ...extra].filter(Boolean);
   return [...view.map(([, , el]) => el),
     inside.length ? h("div", { class: "auto-more" }, foldable(fold, words.length ? "More: " + words.join(", ")
@@ -3295,7 +3350,9 @@ function appSection() {
 /* "Change keys": every hotkey action with its key (hotkeys.py keeps and checks them). Click a key, or
    press Enter on it, then press the new combination: it shows while you press, Escape cancels,
    Backspace or Delete clears it. Glowstage's own hotkeys are paused while this window is open: they
-   would take the keys before the window sees them. */
+   would take the keys before the window sees them.
+   In view: what has a key now; the actions without one are behind one line. Which part a row is in is
+   worked out when the window opens, so a row never jumps away while you work on it. */
 const HK_CODES = { ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", Home: "Home", End: "End",
   PageUp: "PageUp", PageDown: "PageDown", Insert: "Insert", Delete: "Delete", Space: "Space",
   NumpadMultiply: "Num*", NumpadAdd: "Num+", NumpadSubtract: "Num-", NumpadDecimal: "Num.", NumpadDivide: "Num/" };
@@ -3311,6 +3368,13 @@ function hotkeyName(code) {
 }
 
 let hotkeysOpening = false;
+/* What the line of the folded actions calls them (the first ones that are there are the ones it names). */
+const HK_WORDS = { next_preset: "next preset", focus: "focus timer", breathe: "breathing exercise", pc_power: "PC lights", room_power: "room lights",
+  prev_preset: "previous preset", stop_cycle: "stop presets in turn", wallpaper: "wallpaper colors", pause_auto: "pause automatic looks",
+  mic_mute: "microphone mute", busy: "busy light", lights: "all lights", show: "light show", brighter: "brighter", darker: "darker",
+  sleep: "sleep timer", undo: "undo" };
+const HK_FIND_MIN = 12;           // (the find field shows with more rows than this)
+
 async function openHotkeys() {
   if (hotkeysOpening) return;       // (a second press while the first is on its way would open a second window, and the first one's clean-up would be lost)
   hotkeysOpening = true;
@@ -3387,12 +3451,19 @@ async function openHotkeys() {
       a.key ? h("button", { class: "btn btn-quiet btn-sm hk-clear", type: "button", text: "Clear", "aria-label": `Clear the key for ${a.label}`,
         onclick: async () => { const err = await change("clear_hotkey", a.id); if (err) msgs[a.id] = err; focusAction = a.id; draw(); } }) : h("span", { class: "hk-gap" }),
       a.section === "named" ? h("button", { class: "btn btn-quiet btn-sm", type: "button", text: "Remove", "aria-label": `Remove the row for ${a.label}`,
-        onclick: async () => { const err = await change("remove_preset_hotkey", a.label); if (err) toast(err, true); draw(); } }) : null),
+        onclick: async () => { const err = await change("remove_preset_hotkey", a.label); if (err) toast(err, true); else part.delete(a.id); draw(); } }) : null),
     hasMsg(a)
       ? h("p", { class: "hk-msg", id: msgId(a.id), role: msgs[a.id] ? "alert" : null,
           text: msgs[a.id] || "Another program already has this key, so it doesn't work here. Choose another." }) : null);
 
-  const section = (title, items, extra) => h("div", {}, h("h3", { class: "keys-head", text: title }), items.map(row), extra);
+  // (which part a row is in: "broken" at the top, "yours", or "more" behind the line; set once, when the window opens.
+  // A row that comes later, a preset you add here, is yours)
+  const part = new Map(st.actions.map(a => [a.id, a.taken && a.key ? "broken" : a.key ? "yours" : "more"]));
+  const partOf = a => part.get(a.id) || "yours";
+  const places = st.actions.filter(a => a.section === "positions");
+  // (the first nine presets on their keys out of the box are one line, until you ask for the nine)
+  let nine = places.length === 9 && places.every(a => a.key && a.key === a.default && !a.taken);
+  let query = "";
 
   // (the presets still without a key, grouped; a name the preset list doesn't know yet follows after the groups)
   const freePresets = free => {
@@ -3400,44 +3471,106 @@ async function openHotkeys() {
     const shown = new Set(groups.flatMap(g => g.options.map(([v]) => v)));
     return [...groups, ...free.filter(n => !shown.has(n)).map(n => [n, n])];
   };
+  const addPreset = () => {
+    const free = st.presets.filter(n => !st.actions.some(a => a.id === "preset:" + n));
+    return free.length ? h("div", { class: "hk-add" },
+      h("select", { class: "text-input", "aria-label": "Add a key for a preset",
+        onchange: async e => {
+          const name = e.target.value;
+          if (!name) return;
+          const err = await change("add_preset_hotkey", name);
+          if (err) toast(err, true);
+          else { focusAction = "preset:" + name; part.set(focusAction, "yours"); query = ""; find.value = ""; }
+          draw();
+        } },
+        h("option", { value: "", text: "Add a key for a preset…" }), optionNodes(freePresets(free), null))) : null;
+  };
+  const nineRow = () => h("div", { class: "hk-row hk-nine" },
+    h("div", { class: "hk-what" }, h("span", { text: `Your first nine presets · ${places[0].key.slice(0, -1)}1 to 9` })),
+    h("button", { class: "btn btn-sm", type: "button", text: "Change", "aria-label": "Change the keys of your first nine presets",
+      onclick: () => { nine = false; focusAction = places[0].id; draw(); } }));
+  const heading = text => h("h3", { class: "keys-head", text });
+
+  /** The line of the folded part: some of what is behind it. */
+  const moreLine = rest => {
+    const order = Object.keys(HK_WORDS);
+    const rank = a => { const i = order.indexOf(a.id); return i < 0 ? order.length : i; };
+    const words = [...rest].sort((a, b) => rank(a) - rank(b)).map(a => HK_WORDS[a.id] || (a.section === "positions" ? a.label.toLowerCase() : a.label));
+    return "More: " + words.slice(0, 3).join(", ") + (words.length > 3 ? "…" : "");
+  };
+  // (every word typed has to be somewhere in the action, its preset or its key)
+  const matches = a => presetNameMatches([a.label, a.detail, a.key, HK_WORDS[a.id],
+    a.section === "positions" ? "your first nine presets" : a.section === "named" ? "preset" : ""].filter(Boolean).join(" "), query);
+
+  function paintSwitch() { onSwitch.checked = !!st.enabled; }
 
   function draw() {
-    const of = name => st.actions.filter(a => a.section === name);
-    const free = st.presets.filter(n => !st.actions.some(a => a.id === "preset:" + n));
-    fill(wrap,
-      h("p", { class: "hint", text: "Click a key, then press the new combination. Escape cancels, Delete clears." }),
-      moreInfo("hotkeys-keys",
-        "Use Ctrl, Alt, Shift or Win with a letter, a digit, F1 to F24, an arrow, Home, End, Page Up, Page Down, Insert, Delete, Space or a numpad key. F13 to F24 need no modifier: macro keys often send them.",
-        "Glowstage's own hotkeys are paused while this window is open.",
-        "A preset keeps its key when you rename it, and loses it when you delete it."),
-      !st.enabled ? h("p", { class: "hint", text: "The hotkeys are off now: switch them on in Setup → App." }) : null,
-      section("Lights and timers", of("actions")),
-      section("Presets by place in the list", of("positions")),
-      section("Presets by name", of("named"), h("div", { class: "hk-add" },
-        free.length ? h("select", { class: "text-input", "aria-label": "Add a key for a preset",
-          onchange: async e => {
-            const name = e.target.value;
-            if (!name) return;
-            const err = await change("add_preset_hotkey", name);
-            if (err) toast(err, true); else focusAction = "preset:" + name;
-            draw();
-          } },
-          h("option", { value: "", text: "Add a key for a preset…" }), optionNodes(freePresets(free), null)) : null,
-        null)),
-      h("div", { class: "form-actions", style: "margin-top:16px" },
-        h("button", { class: "btn", type: "button", text: "Reset all", onclick: async () => {
-          Object.keys(msgs).forEach(k => delete msgs[k]);
-          const err = await change("reset_hotkeys");
-          if (err) toast(err, true);
-          draw();
-        } }),
-        h("span", { class: "hint", text: "Back to the default keys." })));
+    paintSwitch();
+    find.hidden = st.actions.length <= HK_FIND_MIN;
+    const searching = !find.hidden && !!query.trim();
+    // (while you search, a row that needs you or has the focus stays, whether it matches or not)
+    const shown = searching ? st.actions.filter(a => matches(a) || partOf(a) === "broken" || msgs[a.id] || a.id === focusAction) : st.actions;
+    const of = name => shown.filter(a => partOf(a) === name);
+    const broken = of("broken"), yours = of("yours"), rest = of("more");
+    const yourRows = [];
+    for (const a of yours) {
+      if (a.section === "positions" && nine && !searching) { if (a.id === places[0].id) yourRows.push(nineRow()); }
+      else yourRows.push(row(a));
+    }
+    const count = searching ? (shown.length ? `${shown.length} action${shown.length === 1 ? "" : "s"}` : "No action is called that") : "";
+    if (found.textContent !== count) found.textContent = count;
+    found.hidden = !searching;
+    fill(list,
+      broken.length ? [heading("Check these keys"), broken.map(row)] : null,
+      yourRows.length || !searching ? [heading("Your keys"), yourRows.length ? yourRows : h("p", { class: "hint", text: "No keys are set." })] : null,
+      searching ? (rest.length ? [heading("Without a key"), rest.map(row)] : null) : [
+        addPreset(),
+        rest.length ? h("div", { class: "auto-more" }, foldableIf("hk-more", moreLine(rest), rest.some(a => msgs[a.id]), rest.map(row))) : null]);
     if (focusAction) {
       const btn = [...wrap.querySelectorAll(".hk-key")].find(b => b.dataset.action === focusAction);
       focusAction = null;
       if (btn) btn.focus();
     }
   }
+
+  // (the same setting, and the same call, as the switch in Setup → App; hotkeys.py keeps them paused while this window is open)
+  const onSwitch = h("input", { type: "checkbox", class: "switch", checked: !!st.enabled, "aria-label": "Hotkeys from any program",
+    onchange: async e => {
+      const r = await callRaw("set_setting", "hotkeys", e.target.checked);
+      if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+      const now = await callRaw("get_hotkeys");
+      if (now && now.ok !== false) st = now.result;
+      paintSwitch();                        // (a refused one: the switch goes back)
+      draw();
+      S.settingsSig = "";
+      refresh(true);
+    } });
+  const find = h("input", { class: "text-input hk-find", type: "search", placeholder: "Find an action", "aria-label": "Find an action",
+    oninput: () => { query = find.value; draw(); },
+    onkeydown: e => {
+      if (e.key === "Escape" && !e.isComposing && find.value) { e.preventDefault(); e.stopPropagation(); find.value = ""; query = ""; draw(); }
+    } });
+  const found = h("p", { class: "hint hk-found", role: "status" });
+  const list = h("div", { class: "hk-list" });
+  fill(wrap,
+    h("label", { class: "toggle-row hk-switch" },
+      h("span", {}, h("span", { text: "Hotkeys from any program" }), h("small", { class: "row-sub", text: "Your lights, presets and timers from a key, also in a game." })),
+      onSwitch),
+    h("p", { class: "hint", text: "Click a key, then press the new combination. Escape cancels, Delete clears." }),
+    moreInfo("hotkeys-keys",
+      "Use Ctrl, Alt, Shift or Win with a letter, a digit, F1 to F24, an arrow, Home, End, Page Up, Page Down, Insert, Delete, Space or a numpad key. F13 to F24 need no modifier: macro keys often send them.",
+      "Glowstage's own hotkeys are paused while this window is open.",
+      "A preset keeps its key when you rename it, and loses it when you delete it."),
+    find, found, list,
+    h("div", { class: "form-actions hk-reset" },
+      h("button", { class: "btn", type: "button", text: "Reset all", onclick: async () => {
+        Object.keys(msgs).forEach(k => delete msgs[k]);
+        const err = await change("reset_hotkeys");
+        if (err) toast(err, true);
+        draw();
+      } }),
+      h("span", { class: "hint", text: "Back to the default keys." })));
+  if (S.unfolded) S.unfolded.delete("hk-more");       // (closed every time the window opens)
   draw();
 
   const paused = await callRaw("pause_hotkeys");
@@ -3445,14 +3578,17 @@ async function openHotkeys() {
   const beat = setInterval(() => callRaw("pause_hotkeys"), 30000);    // (they come back by themselves if this window vanishes)
   const finish = async () => { clearInterval(beat); await callRaw("resume_hotkeys"); refresh(true); };
   try {
-    openModal({ title: "Change keys", wide: true, cancel: false, body: wrap, ok: "Done", onOk: () => true, onClose: finish });
+    openModal({ title: "Change keys", wide: true, cancel: false, top: true, body: wrap, ok: "Done", onOk: () => true, onClose: finish });
   } catch (e) {
     finish();
     throw e;
   } finally {
     hotkeysOpening = false;
   }
-  setTimeout(() => { const first = wrap.querySelector(".hk-key"); if (first) first.focus(); }, 40);
+  setTimeout(() => {      // (the first key in view, or the switch when the hotkeys are off)
+    const key = st.enabled ? wrap.querySelector(".hk-key") : null;
+    (key && !(key.closest && key.closest("details:not([open])")) ? key : onSwitch).focus({ preventScroll: true });
+  }, 40);
 }
 
 /* Report a problem: what goes with it, to read first, then a GitHub issue with it filled in. */
@@ -3517,11 +3653,11 @@ function checkItems(rows, running, onAction) {
 }
 
 function checkRow(r, onAction) {
-  return h("li", { class: "check-row is-" + r.level, "data-check": checkKey(r) },
+  return h("li", { class: "checkup-row is-" + r.level, "data-check": checkKey(r) },
     h("span", { class: "check-mark", "aria-hidden": "true", text: CHECK_MARKS[r.level] || "?" }),
     h("div", { class: "check-body" },
       h("div", { class: "check-title" }, h("span", { class: "sr-only", text: r.word + ": " }), r.title),
-      h("p", { class: "check-text", text: r.text }),
+      h("p", { class: "checkup-text", text: r.text }),
       r.details && r.details.length ? foldable("check:" + r.title, "Details", h("ul", { class: "check-details", role: "list" }, r.details.map(t => h("li", { text: t })))) : null,
       r.tip ? h("p", { class: "check-tip" }, h("strong", { text: "What to do: " }), r.tip) : null),
     r.action ? h("button", { class: "btn", type: "button", text: r.action.label, onclick: e => onAction(r, e.currentTarget) }) : null);

@@ -38,10 +38,12 @@ const ctx = { S, h, JSON, Object, Math, calls, toasts,
   placeTape: stub, lockButton: stub, driverOf: () => null, kindTitle: () => "Light", isLocked: () => false, clamp: Math.min,
   stripMeta: d => d.paired === false ? { text: "Not paired", warn: true } : !d.online ? { text: d.error || "Offline", warn: true } : { text: "Off" },
   moreButton: () => h("button", { text: "More" }), lightActions: () => [], openPairDialog: stub, openGroupDialog: stub, openModal: stub,
-  confirmDeleteGroup: stub, touchBlock: stub, foldable: (k, s, ...b) => h("details", {}, h("summary", { text: s }), b), moreInfo: () => null,
-  visible: () => [], $: stub };
+  confirmDeleteGroup: stub, touchBlock: stub, foldable: (k, s, ...b) => Object.assign(h("details", {}, h("summary", { text: s }), b), { setAttribute() {}, addEventListener() {} }), moreInfo: () => null,
+  appTucked: () => null, visible: () => [], $: stub };
 vm.createContext(ctx);
-vm.runInContext("const MAX_GROUPS = 12;\n" + cut(setup, "function lightsSection() {", "}") + "\n" + cut(setup, "function groupsPart() {", "}")
+const helpers = ["function lightAddress(", "function lightModel(", "function channelsOf(", "function rowFold("].map(f => cut(setup, f, "}")).join("\n")
+  + "\nconst lightsChanged = () => [];\n";
+vm.runInContext("const MAX_GROUPS = 12;\n" + helpers + cut(setup, "function lightsSection() {", "}") + "\n" + cut(setup, "function groupsPart() {", "}")
   + "\nthis.lights = lightsSection; this.groups = groupsPart;", ctx);
 
 (async () => {

@@ -57,36 +57,134 @@ class Rows(unittest.TestCase):
         self.assertEqual(sum(r["nameBoxes"] for r in self.r), 0)    # (renaming is in the More menu)
         self.assertIn(".dev-name { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }", STYLE)
 
-    def test_the_muted_line_has_the_kind_and_the_led_count(self):
-        self.assertEqual(self.r[4]["sub"], "PC · OpenRGB · Cooler · 135 LEDs")
-        self.assertTrue(self.r[0]["sub"].startswith("WLED · 192.168.1.50 · Strip · 60 LEDs"))
+    def test_the_muted_line_has_the_brand_and_what_matters(self):
+        self.assertEqual(self.r[4]["sub"], "PC · OpenRGB · Cooler · 135 LEDs · 1 channel, 1 in use")
+        self.assertEqual(self.r[0]["sub"], "WLED · Left alone · Strip · 60 LEDs")
+        self.assertEqual(self.r[0]["title"], "WLED · Left alone · Strip · 60 LEDs · Address 192.168.1.50")
 
     def test_what_a_light_is_set_to_stays_on_that_line(self):
-        self.assertTrue(self.r[0]["sub"].endswith("Left alone"))
-        self.assertTrue(self.r[1]["sub"].endswith("Hidden"))
+        self.assertIn("Left alone", self.r[0]["sub"])                # (before the model: the end is what gets cut off)
+        self.assertIn("Hidden", self.r[1]["sub"])
+
+    def test_the_address_and_the_version_are_not_on_the_line(self):
+        for r in self.r:
+            self.assertNotIn("192.168", r["sub"])
 
     def test_a_row_has_its_place_find_and_more(self):
+        opens = {"wled:desk": ["Segments"], "openrgb:cooler": ["LEDs"], "nano:1": ["Touch"], "wled:gone": ["Segments"], "wled:long": ["Segments"]}
         for r, d in zip(self.r, DEVICES):
             if d["paired"] is False:
                 continue
             with self.subTest(d["name"]):
-                self.assertEqual([b[0] for b in r["side"]], ["Find", "More"])
-                self.assertEqual(r["side"][0][1], f"Find {d['name']}: flash it for a few seconds")
-                self.assertEqual(r["side"][1][1], f"More for {d['name']}")
+                extra = opens.get(d["id"], [])
+                self.assertEqual([b[0] for b in r["side"]], extra + ["Find", "More"])
+                self.assertEqual(r["side"][-2][1], f"Find {d['name']}: flash it for a few seconds")
+                self.assertEqual(r["side"][-1][1], f"More for {d['name']}")
                 self.assertIn(r["tape"], ("In front of you", "In your PC"))
         self.assertEqual(self.r[4]["tape"], "In your PC")
 
-    def test_a_light_that_needs_pairing_keeps_pair_on_the_row(self):
+    def test_a_light_that_needs_pairing_keeps_pair_on_the_row_and_says_why(self):
         self.assertEqual([b[0] for b in self.r[2]["side"]], ["Pair", "Find", "More"])
         self.assertEqual(self.r[2]["side"][0][1], "Pair Lamp")
+        self.assertEqual((self.r[2]["sub"], self.r[2]["why"]), ("Philips Hue", "Not paired"))
+        self.assertIn("is-warn", self.r[2]["dot"])
 
-    def test_an_offline_light_says_why_on_its_line_and_cannot_be_found(self):
-        self.assertTrue(self.r[3]["sub"].endswith("Not answering"))
+    def test_an_offline_light_says_why_on_a_line_of_its_own(self):
+        self.assertEqual(self.r[3]["why"], "Not answering")
+        self.assertEqual([r["why"] for r in (self.r[0], self.r[4], self.r[5])], ["", "", ""])
 
-    def test_the_long_parts_are_folds_under_the_row(self):
-        self.assertEqual(self.r[4]["folds"], ["LEDs per channel · 1 channels, 1 in use"])
-        self.assertEqual(self.r[0]["folds"], ["Segments · one light"])
-        self.assertEqual(self.r[5]["folds"], ["Touch actions (beta) · off"])
+    def test_what_opens_is_a_button_on_the_row_that_says_which_light(self):
+        self.assertEqual(self.r[4]["opens"], [["LEDs", "LEDs per channel of Cooler", "false", "btn btn-quiet light-open"]])
+        self.assertEqual(self.r[0]["opens"], [["Segments", "Segments of Desk strip", "false", "btn btn-quiet light-open"]])
+        self.assertEqual(self.r[5]["opens"], [["Touch", "Touch actions of Panels (beta)", "false", "btn btn-quiet light-open"]])
+        self.assertEqual(self.r[2]["opens"], [])
+        self.assertIn('.fold.light-fold > summary, .fold.light-fold:not([open]) { display: none; }', STYLE)   # (closed, they take no line)
+
+
+def row_of(dev_id, settings=None, **change):
+    devices = [{**d, **change} if d["id"] == dev_id else d for d in DEVICES]
+    name = next(d["name"] for d in devices if d["id"] == dev_id)
+    return next(r for r in run({"case": "rows"}, devices=devices, settings=settings or {})["rows"] if r["name"] == name)
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is needed")
+class WhatARowSays(unittest.TestCase):
+    def test_touch_actions_that_are_on_show_without_opening_anything(self):
+        r = row_of("nano:1", touch={"on": True, "actions": {"tap": "none"}})
+        self.assertEqual(r["sub"], "WLED · Touch actions on · Panels")
+        self.assertEqual(r["opens"], [["Touch on", "Touch on: touch actions of Panels (beta)", "false", "btn btn-quiet light-open is-on"]])
+
+    def test_a_fan_on_a_channel_set_to_nothing_shows_without_opening_anything(self):
+        zone = {"name": "Channel 1", "index": 0, "resizable": True, "min": 0, "max": 60, "leds": 0, "detected": 30}
+        r = row_of("openrgb:cooler", zones=[zone])
+        self.assertEqual(r["why"], "A fan is found on Channel 1, which is set to 0 LEDs")
+        self.assertEqual(r["opens"][0][:2], ["Set LEDs", "Set LEDs per channel of Cooler"])
+        self.assertIn("is-warn", r["opens"][0][3])
+        r = row_of("openrgb:cooler", zones=[{**zone, "detected": -1}])
+        self.assertEqual(r["why"], "No LEDs are set on its channels")
+
+    def test_the_brand_is_not_said_twice_and_the_firmware_is_under_more(self):
+        r = row_of("wled:desk", label="WLED 0.15.3")
+        self.assertEqual(r["sub"], "WLED")
+        self.assertEqual(r["title"], "WLED · Address 192.168.1.50 · Firmware 0.15.3")
+        self.assertEqual(row_of("wled:desk", label="WLED strip 9")["sub"], "WLED · strip 9")
+        m = run({"case": "menu", "id": "wled:desk"}, devices=[{**DEVICES[0], "label": "WLED 0.15.3"}])
+        self.assertEqual(m["note"], ["Address 192.168.1.50 · Firmware 0.15.3"])
+        self.assertEqual(m["items"][0][0], "Rename…")                 # (the words above are not an item)
+        self.assertEqual(run({"case": "menu", "id": "openrgb:cooler"})["note"], [])
+
+    def test_a_light_that_keeps_dropping_off_says_so_comes_first_and_keeps_its_advice(self):
+        drops = {"count": 7, "last": 1, "today": True, "until": 9_999_999_999}
+        devices = [DEVICES[0], {**DEVICES[5], "drops": drops}]
+        out = run({"case": "rows"}, devices=devices)["rows"]
+        self.assertEqual(out[0]["name"], "Panels")
+        self.assertEqual(out[0]["why"], "Dropped 7 times today, last at 14:20")
+        self.assertIn("is-warn", out[0]["dot"])
+        r = run({"case": "what", "id": "nano:1"}, devices=devices)
+        self.assertEqual(r["label"], "What to do about Panels dropping off")
+        self.assertEqual(r["calls"], [["openDropAdvice", "nano:1"]])
+
+    def test_no_text_is_a_broken_value(self):
+        drops = {"count": 3, "last": 1, "today": False, "until": 9_999_999_999}
+        devices = DEVICES + [{"id": "x:1", "name": "Bare", "kind": "lifx", "online": True, "paired": True, "drops": drops, "zones": [], "state": {"on": True}}]
+        for settings in ({}, {"glide": "slow", "white_leds": False}):
+            out = run({"case": "rows"}, devices=devices, settings=settings)
+            for bad in ("[object", "undefined", "NaN"):
+                self.assertNotIn(bad, out["text"] + out["names"])
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is needed")
+class Folded(unittest.TestCase):
+    def test_the_button_opens_the_block_it_stays_open_and_a_search_jump_opens_it(self):
+        for dev_id, find in (("nano:1", "nanoleaf_touch"), ("wled:desk", "wled_segments")):
+            with self.subTest(dev_id):
+                r = run({"case": "open", "id": dev_id, "find": find})
+                self.assertEqual(r["before"], [False, "false"])
+                self.assertEqual(r["clicked"], [True, "true"])
+                self.assertTrue(r["kept"] and r["redrawn"])
+                self.assertEqual(r["closed"], [False, "false"])
+                self.assertTrue(r["landed"] and r["focused"])
+                self.assertEqual(r["jumped"], [True, "true"])
+
+    def test_the_settings_at_their_default_are_behind_one_line(self):
+        r = run({"case": "settings"})
+        self.assertEqual(r["shown"], [])
+        self.assertEqual(r["summary"], "More: how lights change, white LEDs, how it works")
+        self.assertEqual(r["folded"], ["When a light changes to a new color or preset", "Use the white LEDs of lights that have them"])
+        self.assertEqual(r["how"][-1], "How it works")
+
+    def test_a_setting_you_changed_stays_in_view(self):
+        r = run({"case": "settings"}, settings={"glide": "slow"})
+        self.assertEqual(r["shown"], ["When a light changes to a new color or preset"])
+        self.assertEqual(r["summary"], "More: white LEDs, how it works")
+        r = run({"case": "settings"}, settings={"white_leds": False, "glide": "instant"})
+        self.assertEqual(len(r["shown"]), 2)
+        self.assertEqual(r["summary"], "More: how it works")
+
+    def test_the_settings_are_there_with_no_lights_too(self):
+        r = run({"case": "settings"}, devices=[])
+        self.assertIn("No lights found yet.", r["text"])
+        self.assertIn("More: how lights change", r["summary"])
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")
@@ -102,7 +200,7 @@ class Menu(unittest.TestCase):
         self.assertEqual([i[1] for i in r["items"]][1:], [
             "Balance Desk strip: its white and its brightness at full", "Leave this light alone, Desk strip", "Hide Desk strip", "Forget Desk strip"])
         self.assertTrue(r["focusOnFirst"])
-        self.assertEqual(r["sideAfter"], ["Find", "More"])          # (the menu is not part of the row)
+        self.assertEqual(r["sideAfter"], ["Segments", "Find", "More"])# (the menu is not part of the row)
 
     def test_the_menu_follows_the_state_of_the_light(self):
         r = run({"case": "menu", "id": "wled:long", "locked": ["wled:long"]})

@@ -115,6 +115,7 @@ class Broker:
         self.retained: dict[str, bytes] = {}
         self.subs: list[list[str]] = []
         self.garbage_next = False
+        self.with_welcome = b""      # sent in one go with the CONNACK, once
         self.closed = False
         threading.Thread(target=self._accept, daemon=True).start()
 
@@ -186,7 +187,8 @@ class Broker:
                     code = self.connack
                     if self.user and (info.get("user") != self.user or info.get("password") != self.password):
                         code = 4
-                    c.sendall(bytes([0x20, 2, 0, code]))
+                    first, self.with_welcome = self.with_welcome, b""
+                    c.sendall(bytes([0x20, 2, 0, code]) + first)
                     if code:
                         return
                     if self.garbage_next:
@@ -373,6 +375,18 @@ class Bridge(unittest.TestCase):
         self.assertTrue(wait_for(lambda: len(self.broker.connects) >= 2))       # (it connected again)
         self.assertTrue(wait_for(lambda: self.ha.describe()["status"] == "connected"))
         self.assertTrue(wait_for(lambda: self.broker.state("desk") is not None))
+
+    def test_what_comes_together_with_the_welcome_is_read_too(self):
+        self.broker.with_welcome = publish_packet(f"{BASE}/control/all_off/set", b"PRESS", 0, False)
+        self.on()
+        self.assertTrue(wait_for(lambda: not self.m.states["desk"].on))
+        self.assertEqual(self.ha.describe()["status"], "connected")
+
+    def test_nonsense_together_with_the_welcome_makes_it_connect_again(self):
+        self.broker.with_welcome = b"\xff\xff\xff\xff\xff"
+        self.on()
+        self.assertTrue(wait_for(lambda: len(self.broker.connects) >= 2))
+        self.assertTrue(wait_for(lambda: self.ha.describe()["status"] == "connected"))
 
     def test_an_oversized_packet_closes_the_connection(self):
         self.up()

@@ -50,6 +50,9 @@ const app = read("app.js"), setup = read("setup.js");
 /** foldable() and moreInfo(): run them into a case's context when the section it draws folds things away. */
 const FOLDS = cut(setup, "function foldable(", "}") + "\n" + cut(setup, "function moreInfo(", "}") + "\n" + cut(setup, "function foldableIf(", "}")
   + "\n" + cut(setup, "function connRow(", "}") + "\n" + cut(setup, "function installNeeded(", "}") + "\n" + cut(setup, "function installButton(", "}");
+/** What Setup → Lights draws its rows and settings with. */
+const LIGHT_ROWS = ["function lightAddress(", "function lightModel(", "function channelsOf(", "function rowFold(", "function appTucked("]
+  .map(f => cut(setup, f, "}")).join("\n") + "\nconst lightsChanged = () => [];";
 const done = out => console.log(JSON.stringify(out));
 const dev = (id, o = {}) => ({ id, name: id, online: true, hidden: false, group: "room", state: { on: true, brightness: 100, mode: "color" }, ...o });
 
@@ -135,6 +138,7 @@ if (input.case === "words") {
     groupsPart: () => null, placeTape: () => null, lockButton: () => null, driverOf: () => null, kindTitle: () => "", clamp: Math.min };
   vm.createContext(ctx);
   vm.runInContext(FOLDS, ctx);
+  vm.runInContext(LIGHT_ROWS, ctx);
   vm.runInContext(cut(setup, "function openrgbSection() {", "}") + "\nthis.pc = openrgbSection;\n" + cut(setup, "function lightsSection() {", "}") + "\nthis.lights = lightsSection;", ctx);
   done({ pc: words(ctx.pc()), lights: words(ctx.lights()) });
 }

@@ -158,7 +158,9 @@ class OtherSections(unittest.TestCase):
     def test_lights_keep_their_buttons(self):
         # (a light is one row now: Find and More on it, the rest of its buttons in its More menu (tests/test_setup_lights.py):
         # 4 lights, 2 buttons each, and the search and the choices)
-        self.assertGreaterEqual(draw("lightsSection")["controls"], 12)
+        r = draw("lightsSection")                      # (the two settings at their default are behind one line now)
+        self.assertGreaterEqual(r["controls"] + r["foldedControls"], 12)
+        self.assertEqual(r["foldedControls"], 2)
 
     def test_the_service_line_still_says_what_does_not_work_and_how_to_fix_it(self):
         texts = draw("appSection", "off", dump=True)["texts"]

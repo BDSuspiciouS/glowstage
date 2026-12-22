@@ -110,7 +110,9 @@ class Page(unittest.TestCase):
     def test_one_way_to_choose_the_lights_of_the_show(self):
         self.assertNotIn('id="show-lights"', HTML)
         self.assertNotIn('$("#show-lights")', APP)
-        self.assertNotIn("Choose lights", HTML + APP)
+        # ("Choose lights" is Save as preset's own button, nowhere else)
+        save = APP[APP.index("function openSavePreset() {"):]
+        self.assertNotIn("Choose lights", HTML + APP.replace(save[:save.index("\n}\n")], ""))
         self.assertEqual(PAGE.count('id="show-lights-pick"'), 1)
         self.assertIn('$("#show-lights-pick").addEventListener("click", openShowLights)', APP)
 

@@ -376,6 +376,12 @@ class IndexHtml(unittest.TestCase):
         self.assertEqual(err["attrs"].get("role"), "alert")
         self.assertIn('role: isError ? "alert" : "status"', JS["app.js"])          # an error toast interrupts, others wait
 
+    def test_a_message_never_lies_on_the_buttons_of_an_open_window(self):
+        css = (UI / "style.css").read_text(encoding="utf-8")
+        self.assertIn(".modal:not([hidden]) ~ .toasts, .wizard:not([hidden]) ~ .toasts { top: 14px; bottom: auto; }", css)
+        order = [e["attrs"].get("id") for e in ELEMENTS if e["attrs"].get("id") in ("modal", "wizard", "toasts")]
+        self.assertEqual(order[-1], "toasts")                                       # (the rule looks at what comes before them)
+
     def test_tabs_are_wired(self):
         ids = {e["attrs"].get("id") for e in ELEMENTS}
         tabs = [e for e in ELEMENTS if e["attrs"].get("role") == "tab"]

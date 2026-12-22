@@ -968,6 +968,11 @@ class Api:
         self._m.delete_preset(name)
 
     @_safe
+    def undo_preset(self):
+        """The preset you saved over or deleted last, back as it was. Its name."""
+        return self._m.undo_preset()
+
+    @_safe
     def pair(self, dev_id):
         self._m.pair(dev_id)
 

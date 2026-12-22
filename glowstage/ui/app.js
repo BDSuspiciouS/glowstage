@@ -946,6 +946,7 @@ function openSleepTimer() {
   });
 }
 
+const TURN_FIND_MIN = 12;                  // (the Take turns window gets a find field with more presets than this)
 /** Presets page → Take turns: a few presets, one after the other, every few minutes (cycle.py). */
 function openCycle() {
   if (!visible().length) return noLights();
@@ -956,19 +957,37 @@ function openCycle() {
   let chosen = ((running && running.names) || last.names || []).filter(n => have.has(n));
   if (chosen.length < 2) chosen = presets.filter(p => !isMusicPreset(p)).slice(0, 3).map(p => p.name);
   const boxes = new Map();
-  const hint = h("p", { class: "hint", style: "margin-top:12px" });
+  const hint = h("p", { class: "hint", style: "margin-top:12px", "aria-live": "polite" });
   const sync = () => {
     const n = [...boxes.values()].filter(b => b.checked).length;
     $("#modal-ok").disabled = n < 2;
-    hint.textContent = n < 2 ? "Tick at least two presets." : `${n} presets, one after the other.`;
+    setText(hint, n < 2 ? "Tick at least two presets." : `${n} presets, one after the other.`);
   };
-  const group = (title, list) => list.length ? [
-    h("div", { class: "pick-group" }, h("span", { class: "field-label", text: title })),
-    h("div", { class: "check-list" }, list.map(p => {
-      const box = h("input", { type: "checkbox", class: "switch", checked: chosen.includes(p.name), "aria-label": p.name, onchange: sync });
-      boxes.set(p.name, box);
-      return h("label", { class: "check-row" }, h("span", { class: "check-text" }, h("span", { class: "check-name", text: p.name })), box);
-    }))] : [];
+  const tiles = [];
+  const tile = p => {
+    const box = h("input", { type: "checkbox", checked: chosen.includes(p.name), "aria-label": p.name, onchange: sync });
+    boxes.set(p.name, box);
+    const node = h("label", { class: "turn-tile", title: p.name }, box,
+      h("span", { class: "turn-swatch", style: `background:${presetArt(p)}`, "aria-hidden": "true" }),
+      h("span", { class: "check-name", text: p.name }));
+    tiles.push([p.name, node]);
+    return node;
+  };
+  // (what was ticked when the window opened comes first; a tick after that changes the tile, not its place)
+  const parts = [["In turn", presets.filter(p => chosen.includes(p.name))],
+    ...presetSections(presets.filter(p => !chosen.includes(p.name))).map(([title, , list]) => [title, list])]
+    .filter(([, list]) => list.length)
+    .map(([title, list]) => h("div", { class: "turn-part", role: "group", "aria-label": title },
+      h("span", { class: "field-label pick-title", text: title }), h("div", { class: "turn-grid" }, list.map(tile))));
+  const none = h("p", { class: "hint", hidden: true, text: "No preset is called that" });
+  const filter = () => {
+    for (const [name, node] of tiles) node.hidden = !presetNameMatches(name, find.value);
+    for (const part of parts) part.hidden = tiles.every(([, node]) => node.hidden || !part.contains(node));
+    none.hidden = tiles.some(([, node]) => !node.hidden);
+  };
+  const find = presets.length > TURN_FIND_MIN ? h("input", { class: "text-input turn-find", type: "text", placeholder: "Find a preset", "aria-label": "Find a preset",
+    oninput: () => filter(),
+    onkeydown: e => { if (e.key === "Escape" && find.value) { e.preventDefault(); e.stopPropagation(); find.value = ""; filter(); } } }) : null;
   const every = h("select", { "aria-label": "Every" }, [[1, "1 minute"], [5, "5 minutes"], [10, "10 minutes"], [15, "15 minutes"],
     [30, "30 minutes"], [60, "1 hour"]].map(([m, t]) => h("option", { value: String(m), text: t, selected: m === (running ? running.minutes : last.minutes || 10) })));
   const shuffle = h("input", { type: "checkbox", class: "switch", id: "cycle-shuffle", checked: !!(running ? running.shuffle : last.shuffle) });
@@ -982,9 +1001,11 @@ function openCycle() {
       h("div", { class: "cycle-when" },
         h("label", { class: "field-label", for: "cycle-every", text: "Every" }), every,
         h("label", { class: "cycle-shuffle", for: "cycle-shuffle" }, h("span", { text: "Shuffle" }), shuffle)),
-      h("div", { class: "cycle-list" }, presetSections(presets).flatMap(([title, , list]) => group(title, list))),
+      find,
+      h("div", { class: "cycle-list turn-list" }, parts, none),
       hint),
     ok: "Start",
+    wide: true,
     onOk: async () => {
       const names = presets.map(p => p.name).filter(n => boxes.get(n).checked);
       if (names.length < 2) return "Tick at least two presets.";
@@ -1882,73 +1903,157 @@ function presetSets(p) {
   return `Sets ${n} ${n === 1 ? "light" : "lights"}: ${list}`;
 }
 
-/** A preset's own menu: its name, its lights, its place in the list (tray, Home, hotkeys), delete. */
+/** A preset's own menu: its name, then what you can do with it (most used first), Delete apart at the bottom.
+ *  A name typed but not yet saved goes first with whatever you choose, so it is never dropped without a word. */
 function openPresetMenu(p) {
-  const names = S.data.presets.map(x => x.name), at = names.indexOf(p.name);
+  let name = p.name, renaming = null, moving = false;
+  const current = () => S.data.presets.find(x => x.name === name) || p;
   // (earlier and later go past the neighbour you see, in the preset's own group: its place in your list is that one's)
-  const group = presetSections(S.data.presets).map(([, , list]) => list.map(x => x.name)).find(list => list.includes(p.name)) || [];
-  const before = names.indexOf(group[group.indexOf(p.name) - 1]), after = names.indexOf(group[group.indexOf(p.name) + 1]);
-  const hotkeys = !!(S.data.settings || {}).hotkeys;
-  const input = h("input", { class: "text-input", style: "width:100%", value: p.name, maxlength: "40", "aria-label": "Name" });
+  const places = () => {
+    const names = S.data.presets.map(x => x.name), at = names.indexOf(name);
+    const group = presetSections(S.data.presets).map(([, , list]) => list.map(x => x.name)).find(list => list.includes(name)) || [];
+    return { at, total: names.length, before: names.indexOf(group[group.indexOf(name) - 1]), after: names.indexOf(group[group.indexOf(name) + 1]) };
+  };
+  // (what it sets, and its key only when pressing it would work: hotkeys on, and no other program has it)
+  const about = () => {
+    const key = presetKey(name, places().at);
+    const works = key && (S.data.settings || {}).hotkeys && !(S.data.hotkeysTaken || []).some(t => t.key === key);
+    return presetSets(current()) + (works ? ` · ${key} switches it on` : "");
+  };
+  const complain = text => { const el = $("#modal-error"); el.textContent = text; el.hidden = !text; };
+  const changed = () => input.value.trim() !== name;
+  // (the app's answer can be a moment behind: ask until the list shows what was done)
+  const fresh = async done => { for (let i = 0; i < 10; i++) { await refresh(true); if (done()) return; } };
   const act = async (fn, ...args) => {
     const r = await callRaw(fn, ...args);
     if (!r || r.ok === false) { toast((r && r.error) || "That didn't work", true); return false; }
     refresh(true);
     return true;
   };
-  const place = `Number ${at + 1} of ${names.length} in your list`
-    + (presetKey(p.name, at) ? `. ${presetKey(p.name, at)} switches it on${hotkeys ? "" : " (with hotkeys on, in Setup → App)"}.` : ".");
+  /** Saves the typed name if it is another one: "" when done (or nothing to do), else what is wrong. */
+  const commit = () => renaming || (renaming = (async () => {
+    const to = input.value.trim();
+    if (to === name) return "";
+    if (!to) return "Give the preset a name.";
+    const r = await callRaw("rename_preset", name, to);
+    if (!r || r.ok === false) return (r && r.error) || "That didn't work";
+    name = to;
+    input.value = to;
+    $("#modal-title").textContent = to;
+    toast(`Renamed to ${to}`);
+    await fresh(() => S.data.presets.some(x => x.name === to));
+    return "";
+  })().finally(() => { renaming = null; }));
+  /** commit() before a row does its thing: false (and the reason in view) when the name can't be saved. */
+  const ready = async () => {
+    const err = await commit();
+    complain(err);
+    if (!err) paint();
+    return !err;
+  };
+  const rename = async () => {
+    if (!changed() || !await ready()) return;
+    if (document.activeElement === renameButton) input.focus();      // (the button is off now)
+  };
+
+  const input = h("input", { class: "text-input preset-name-input", value: p.name, maxlength: "40", "aria-label": "Name",
+    oninput: () => { complain(""); renameButton.disabled = !changed(); },
+    onkeydown: e => {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); rename(); }
+      else if (e.key === "Escape" && changed()) {      // (the first Escape puts the old name back; the next one closes)
+        e.preventDefault(); e.stopPropagation();
+        input.value = name; complain(""); renameButton.disabled = true;
+      }
+    } });
+  const renameButton = h("button", { class: "btn", type: "button", text: "Rename", onclick: rename });
+  const aboutLine = h("p", { class: "hint preset-about" });
+  const placeLine = h("span", { class: "preset-row-sub", role: "status" });
+  const saveLine = h("span", { class: "preset-row-sub" });
+  const row = (label, sub, run) => h("button", { class: "preset-row", type: "button", onclick: run },
+    h("span", { class: "preset-row-label", text: label }),
+    typeof sub === "string" ? h("span", { class: "preset-row-sub", text: sub }) : sub);
+
+  const move = async (button, where) => {
+    if (moving) return;
+    moving = true;
+    try {
+      if (!await ready()) return;
+      const now = places(), to = where === "top" ? 0 : where === "earlier" ? now.before : now.after;
+      if (to < 0 || to === now.at) return;
+      const held = document.activeElement === button;
+      if (!await act("move_preset", name, to - now.at)) return;
+      await fresh(() => S.data.presets.findIndex(x => x.name === name) === to);
+      paint();      // (its line says the new number, also to a screen reader)
+      // (a button that can go no further switches off: the focus goes to the one beside it)
+      if (held && button.disabled) {
+        const i = moves.indexOf(button);
+        const next = [i - 1, i + 1, i - 2, i + 2].map(n => moves[n]).find(b => b && !b.disabled);
+        (next || input).focus();
+      } else if (held) button.focus();
+    } finally { moving = false; }
+  };
+  const moveButton = (text, label, where) => {
+    const b = h("button", { class: "btn btn-sm", type: "button", text, "aria-label": label, onclick: () => move(b, where) });
+    return b;
+  };
+  const moves = [moveButton("To the top", "Move to the top", "top"), moveButton("Earlier", "Move earlier", "earlier"), moveButton("Later", "Move later", "later")];
+  /** Everything that follows from the name and the place, written into the dialog that is there (the buttons stay, so does the focus). */
+  function paint() {
+    const now = places();
+    setText(aboutLine, about());
+    setText(placeLine, `Number ${now.at + 1} of ${now.total}`);
+    setText(saveLine, current().ids ? "Its lights get their color as they are now" : "It gets your lights as they are now");
+    moves[0].disabled = now.at === 0;
+    moves[1].disabled = now.before < 0;
+    moves[2].disabled = now.after < 0;
+    renameButton.disabled = !changed();
+  }
+  paint();
+
   openModal({
     title: p.name,
     body: h("div", { class: "preset-menu" },
-      h("label", { class: "field-label", text: "Name" }), input,
-      h("p", { class: "hint", text: place }),
-      h("p", { class: "hint", text: presetSets(p) }),
-      h("div", { class: "form-actions" },
-        h("button", { class: "btn", type: "button", text: "To the top", disabled: at === 0,
-          title: "First in your list, and Ctrl+Alt+Shift+1",
-          onclick: async () => { if (await act("move_preset", p.name, -at)) { closeModal(); toast(`${p.name} is now number 1`); } } }),
-        h("button", { class: "btn", type: "button", text: "Move earlier", disabled: before < 0,
-          onclick: async () => { if (await act("move_preset", p.name, before - at)) { closeModal(); toast(`${p.name} is now number ${before + 1}`); } } }),
-        h("button", { class: "btn", type: "button", text: "Move later", disabled: after < 0,
-          onclick: async () => { if (await act("move_preset", p.name, after - at)) { closeModal(); toast(`${p.name} is now number ${after + 1}`); } } })),
-      h("div", { class: "form-actions" },
-        h("button", { class: "btn", type: "button", text: "Save my lights into it", title: p.ids ? "Its lights get their color as they are now" : "It gets your lights as they are now",
-          onclick: async () => { if (await act("save_preset", p.name)) { closeModal(); toast(p.ids ? `${p.name} now has its lights as they are` : `${p.name} now has your lights as they are`); } } }),
-        h("button", { class: "btn", type: "button", text: "Make a copy", title: "A copy right after it, to change without losing this one",
-          onclick: async () => {
-            const r = await callRaw("duplicate_preset", p.name);
-            if (!r || r.ok === false) { toast((r && r.error) || "That didn't work", true); return; }
-            for (let i = 0; i < 10 && !S.data.presets.some(x => x.name === r.result); i++) await refresh(true);
-            const copy = S.data.presets.find(x => x.name === r.result);
-            if (copy) openPresetMenu(copy);                 // (to name it right away)
-            toast(`Made ${r.result}`);
-          } }),
-        h("button", { class: "btn", type: "button", text: "Copy as a code", title: "A short text to paste on Reddit or Discord: it holds the looks, never your light names",
-          onclick: () => copyPresetCode(p) }),
-        h("button", { class: "btn", type: "button", text: "Desktop shortcut", title: "A shortcut on your Desktop that switches this preset on",
-          onclick: async () => {
-            const r = await callRaw("preset_shortcut", p.name);
-            if (!r || r.ok === false) { toast((r && r.error) || "That didn't work", true); return; }
-            closeModal();
-            toast(`“${r.result}” is on your desktop`);
-          } }),
-        h("button", { class: "btn", type: "button", text: "Copy command", title: "The command line for a Stream Deck, AutoHotkey or a script",
-          onclick: () => copyPresetCommand(p) }),
-        h("button", { class: "btn btn-quiet", type: "button", text: "Delete…", onclick: () => { closeModal(); confirmDeletePreset(p.name); } }))),
-    ok: "Save name",
-    onOk: async () => {
-      const name = input.value.trim();
-      if (!name) return "Give the preset a name.";
-      if (name === p.name) return true;
-      const r = await callRaw("rename_preset", p.name, name);
-      if (!r || r.ok === false) return (r && r.error) || "That didn't work";
-      toast(`Renamed to ${name}`);
-      refresh(true);
-      return true;
-    },
+      h("label", { class: "field-label", text: "Name" }),
+      h("div", { class: "preset-name-row" }, input, renameButton),
+      aboutLine,
+      h("div", { class: "preset-rows" },
+        row("Save my lights into it", saveLine, async () => {
+          if (await ready() && await act("save_preset", name)) { closeModal(); presetGone(current().ids ? `${name} now has its lights as they are` : `${name} now has your lights as they are`); }
+        }),
+        row("Make a copy", "A copy right after it, to change without losing this one", async () => {
+          if (!await ready()) return;
+          const r = await callRaw("duplicate_preset", name);
+          if (!r || r.ok === false) { toast((r && r.error) || "That didn't work", true); return; }
+          await fresh(() => S.data.presets.some(x => x.name === r.result));
+          const copy = S.data.presets.find(x => x.name === r.result);
+          if (copy) openPresetMenu(copy);                 // (to name it right away)
+          toast(`Made ${r.result}`);
+        }),
+        h("div", { class: "preset-row preset-move", role: "group", "aria-label": "Move" },
+          h("span", { class: "preset-row-text" }, h("span", { class: "preset-row-label", text: "Move" }), placeLine),
+          h("span", { class: "preset-move-buttons" }, moves)),
+        h("details", { class: "fold preset-share" },
+          h("summary", { text: "Share or start it from elsewhere" }),
+          h("div", { class: "fold-body preset-rows" },
+            row("Copy as a code", "A short text to paste on Reddit or Discord: it holds the looks, never your light names",
+              async () => { if (await ready()) copyPresetCode(current()); }),
+            row("Desktop shortcut", "A shortcut on your Desktop that switches this preset on", async () => {
+              if (!await ready()) return;
+              const r = await callRaw("preset_shortcut", name);
+              if (!r || r.ok === false) { toast((r && r.error) || "That didn't work", true); return; }
+              closeModal();
+              toast(`“${r.result}” is on your desktop`);
+            }),
+            row("Copy command", "The command line for a Stream Deck, AutoHotkey or a script",
+              async () => { if (await ready()) copyPresetCommand(current()); }))))),
+    aside: h("button", { class: "btn btn-quiet preset-delete", type: "button", text: "Delete…",
+      onclick: async () => { if (await ready()) { closeModal(); confirmDeletePreset(name); } } }),
+    cancel: false,
+    ok: "Done",
+    onOk: async () => (await commit()) || true,
+    // (closed with Escape or by something else while a name was typed and not saved: say so)
+    onClose: () => { if (changed() && !renaming) toast(`Not renamed: it's still ${name}`); },
   });
-  input.addEventListener("keydown", e => { if (e.key === "Enter") $("#modal-ok").click(); });
 }
 
 /** Put text on the clipboard: the browser's way first, then a hidden text box (older web views).
@@ -2098,15 +2203,15 @@ async function openHueScenes() {
   const row = s => {
     const here = s.lights > 0;
     const label = s.room ? `${s.name}, ${s.room}` : s.name;
-    const box = h("input", { type: "checkbox", class: "switch", "aria-label": label, "aria-describedby": `hue-where-${boxes.size}`, disabled: !here, onchange: sync });
+    const box = h("input", { type: "checkbox", "aria-label": label, "aria-describedby": `hue-where-${boxes.size}`, disabled: !here, onchange: sync });
     boxes.set(s.id, box);
     const where = [s.room, s.bridge, here ? nLights(s.lights) : "none of its lights are in Glowstage", s.off ? "switches them off" : ""].filter(Boolean).join(" · ");
-    return h("label", { class: "check-row" }, h("span", { class: "check-text" },
+    return h("label", { class: "check-row scene-row" }, box, h("span", { class: "check-text" },
       h("span", { class: "check-name", text: s.name, title: s.name }),
       s.colors.length ? codeStrip(s.colors.map(color => ({ w: 1, off: false, mode: "color", color }))) : null,
       h("span", { class: "muted", id: `hue-where-${boxes.size - 1}`, text: where }),
       s.skipped.length ? h("span", { class: "muted", text: `Left out, not in Glowstage: ${s.skipped.slice(0, 3).join(", ")}${s.skipped.length > 3 ? ` and ${s.skipped.length - 3} more` : ""}` }) : null,
-      s.renamed && here ? h("span", { class: "muted", text: `Saved as ${s.preset}: you have a preset with that name` }) : null), box);
+      s.renamed && here ? h("span", { class: "muted", text: `Saved as ${s.preset}: you have a preset with that name` }) : null));
   };
   const extra = (r.result.problems || []).map(p => h("p", { class: "hint", role: "status", text: p }));
   if (!scenes.length) {
@@ -2264,60 +2369,115 @@ function renderPresetPage() {
   fill(host, groups.map(([title, ic, list]) => group(title, ic, list)));
 }
 
+/** A preset was saved over or deleted: say so, with the way back (manager.undo_preset). */
+function presetGone(words) {
+  toast(words, false, { label: "Undo", run: async () => {
+    const r = await callRaw("undo_preset");
+    if (!r || r.ok === false) { toast((r && r.error) || "That didn't work", true); return; }
+    toast(`${r.result} is back as it was`);
+    refresh(true);
+  } });
+}
+
 function confirmDeletePreset(name) {
   openModal({
     title: `Delete “${name}”?`,
     body: h("p", { class: "hint", text: "The preset is removed from the app and the tray menu. Your lights don't change." }),
     ok: "Delete preset",
-    onOk: async () => { await call("delete_preset", name); refresh(true); return true; },
+    onOk: async () => {
+      const r = await callRaw("delete_preset", name);
+      if (!r || r.ok === false) return (r && r.error) || "That didn't work";
+      presetGone(`Deleted ${name}`);
+      refresh(true);
+      return true;
+    },
   });
+}
+
+/** The lights to tick in a dialog: a row of quick choices, a line that counts, and the lights in two parts (PC and room).
+ *  `lights` is also the order ids() answers in. `note(d)` adds words to a row; `onChange(n)` follows every change
+ *  (call sync() once the window is open: openModal() switches its button on). */
+function lightPicker(lights, { ticked = () => false, note = () => "", none = "No lights yet: tick at least one", onChange = () => {} } = {}) {
+  const boxes = new Map();
+  const ids = () => lights.filter(d => boxes.get(d.id).checked).map(d => d.id);
+  const count = h("p", { class: "hint pick-count", "aria-live": "polite" });
+  const sync = () => {
+    const n = ids().length;
+    setText(count, !n ? none : n < lights.length ? `${n} of ${nLights(lights.length)}` : n === 1 ? "1 light" : `All ${n} lights`);
+    onChange(n);
+  };
+  const row = d => {
+    const dark = !d.online ? "offline" : !d.state.on ? "off" : "";
+    const words = note(d) || dark;
+    const id = words ? `pick-note-${boxes.size}` : null;
+    const box = h("input", { type: "checkbox", checked: ticked(d), "aria-label": d.name, "aria-describedby": id, onchange: sync });
+    boxes.set(d.id, box);
+    return h("label", { class: "pick-row", title: d.name }, box,
+      h("span", { class: "pick-dot" + (dark ? " is-dark" : ""), style: dark ? null : `background:${fillFor(d)}`, "aria-hidden": "true" }),
+      h("span", { class: "pick-text" }, h("span", { class: "check-name", text: d.name }), words ? h("span", { class: "pick-note", id, text: words }) : null));
+  };
+  const parts = [["In your PC", lights.filter(d => d.group === "pc")], ["In your room", lights.filter(d => d.group !== "pc")]]
+    .filter(([, list]) => list.length);
+  const list = h("div", { class: "pick-list" }, parts.map(([title, some]) => h("div", { role: "group", "aria-label": title },
+    h("span", { class: "field-label pick-title", text: title }), h("div", { class: "pick-cols" }, some.map(row)))));
+  // (a quick choice ticks exactly its lights: it replaces what was ticked)
+  const choose = (text, label, some) => h("button", { class: "btn btn-sm", type: "button", text, "aria-label": label,
+    onclick: () => { for (const [id, box] of boxes) box.checked = some.some(d => d.id === id); sync(); } });
+  const mine = (S.data.groups || []).map(g => [g.name, lights.filter(d => g.ids.includes(d.id))]).filter(([, some]) => some.length);
+  const quick = h("div", { class: "pick-quick", role: "group", "aria-label": "Quick choices" },
+    choose("All", "All: tick every light", lights), choose("None", "None: tick no light", []),
+    parts.map(([title, some]) => choose(title, `${title}: tick only these lights`, some)),
+    mine.map(([name, some]) => choose(name, `${name}: tick only the lights in this group`, some)));
+  return { quick, count, list, ids, sync };
+}
+
+/** Your lights with the ones in your PC first: the order a preset or a group gets them in. */
+const pcFirst = lights => [...lights.filter(d => d.group === "pc"), ...lights.filter(d => d.group !== "pc")];
+
+/** Saving under a name that a preset has already: the first press asks (its button says "Replace preset"), another name
+ *  takes that back, and afterwards the message has the way back. */
+function replaceGuard(input, okText) {
+  let sure = "";
+  input.addEventListener("input", () => { sure = ""; $("#modal-ok").textContent = okText; });
+  return {
+    ask: name => {
+      if (sure === name || !S.data.presets.some(p => p.name === name)) return "";
+      sure = name;
+      $("#modal-ok").textContent = "Replace preset";
+      return `There is a preset called ${name} already. Choose Replace preset to save over it.`;
+    },
+    saved: name => { if (sure === name) presetGone(`Replaced ${name}`); else toast(`Saved ${name}`); },
+  };
 }
 
 function openSavePreset() {
   if (!visible().length) return toast("A preset saves how your lights look, and there are no lights yet. Find lights in Setup first.", false, { label: "Setup", run: () => go("setup") });
   const input = h("input", { class: "text-input", style: "width:100%", placeholder: "e.g. Late night", maxlength: "40", "aria-label": "Preset name" });
-  // Which lights it holds: all ticked to start with; "All" / "None" per group.
-  const boxes = new Map();
-  const picker = [];
-  for (const [key, title] of [["pc", "In your PC"], ["room", "In your room"]]) {
-    const lights = visible().filter(d => (d.group === "pc") === (key === "pc"));
-    if (!lights.length) continue;
-    const setAll = on => { for (const d of lights) boxes.get(d.id).checked = on; };
-    const rows = lights.map(d => {
-      const box = h("input", { type: "checkbox", class: "switch", checked: true, "aria-label": d.name });
-      boxes.set(d.id, box);
-      return h("label", { class: "check-row" }, h("span", { class: "check-text" }, h("span", { class: "check-name", text: d.name })), box);
-    });
-    picker.push(
-      h("div", { class: "pick-group" },
-        h("span", { class: "field-label", text: title }),
-        h("span", { class: "pick-all" },
-          h("button", { class: "btn btn-quiet", type: "button", text: "All", "aria-label": `All lights ${title.toLowerCase()}`, onclick: () => setAll(true) }),
-          h("button", { class: "btn btn-quiet", type: "button", text: "None", "aria-label": `No lights ${title.toLowerCase()}`, onclick: () => setAll(false) }))),
-      h("div", { class: "check-list" }, rows));
-  }
-  // "Pick a group": ticks only that group's lights (it replaces what was ticked).
-  const mine = (S.data.groups || []).filter(g => g.ids.some(id => boxes.has(id)));
-  const quick = mine.length ? h("div", { class: "pick-group pick-groups" },
-    h("span", { class: "field-label", text: "Pick a group" }),
-    h("span", { class: "pick-all" }, mine.map(g => h("button", {
-      class: "btn btn-quiet", type: "button", text: g.name, "aria-label": `Only the lights in ${g.name}`,
-      onclick: () => { for (const [id, box] of boxes) box.checked = g.ids.includes(id); } })))) : null;
+  // Which lights it holds: all of them to start with, and most people leave it so: the list is behind "Choose lights".
+  const pick = lightPicker(pcFirst(visible()), { ticked: () => true, onChange: n => { $("#modal-ok").disabled = !n; } });
+  const more = h("div", { id: "save-lights", hidden: true }, pick.quick, pick.list);
+  const toggle = h("button", { class: "btn btn-sm", type: "button", text: "Choose lights", "aria-expanded": "false", "aria-controls": "save-lights",
+    onclick: () => { more.hidden = !more.hidden; toggle.setAttribute("aria-expanded", String(!more.hidden)); } });
+  const guard = replaceGuard(input, "Save preset");
   openModal({
     title: "Save as preset",
-    body: h("div", {}, h("p", { class: "hint", style: "margin-bottom:12px", text: "Saves the lights you tick as they are now." }), input, quick, picker),
+    body: h("div", {}, input, h("div", { class: "pick-line" }, pick.count, toggle), more),
     ok: "Save preset",
     onOk: async () => {
-      if (!input.value.trim()) return "Give the preset a name.";
-      const ids = [...boxes].filter(([, b]) => b.checked).map(([id]) => id);
+      const preset = input.value.trim();
+      if (!preset) return "Give the preset a name.";
+      const ids = pick.ids();
       if (!ids.length) return "Choose at least one light.";
-      const r = await callRaw("save_preset", input.value, ids);
-      if (!r.ok) return r.error;
-      toast(`Saved ${input.value.trim()}`);
+      const wait = guard.ask(preset);
+      if (wait) return wait;
+      const r = await callRaw("save_preset", preset, ids);
+      if (!r || r.ok === false) return (r && r.error) || "That didn't work";
+      guard.saved(preset);
       refresh(true);
       return true;
     },
   });
+  pick.sync();
   setTimeout(() => input.focus(), 30);
   input.addEventListener("keydown", e => { if (e.key === "Enter") $("#modal-ok").click(); });
 }
@@ -2335,21 +2495,10 @@ function openUseLook(srcId) {
   for (const g of (S.data.groups || [])) if (myGroupIds(g).some(id => id !== srcId)) options.push(["group:" + g.name, g.name]);
   options.push(["lights", "Pick lights…"]);
   const where = h("select", { id: "use-where", "aria-label": "Where to copy this look" }, options.map(([v, t]) => h("option", { value: v, text: t })));
-  const boxes = new Map();
-  const rows = others.map(d => {
-    const box = h("input", { type: "checkbox", class: "switch", "aria-label": d.name });
-    boxes.set(d.id, box);
-    const note = !d.online ? "offline" : isLocked(d.id) ? "left alone: changes because you pick it" : "";
-    return h("label", { class: "check-row" }, h("span", { class: "check-text" }, h("span", { class: "check-name", text: d.name }), note ? h("span", { class: "muted", text: note }) : null), box);
-  });
-  const setAll = on => { for (const box of boxes.values()) box.checked = on; };
-  const list = h("div", { hidden: true },
-    h("div", { class: "pick-group" }, h("span", { class: "field-label", text: "Lights" }),
-      h("span", { class: "pick-all" },
-        h("button", { class: "btn btn-quiet", type: "button", text: "All", "aria-label": "Tick every light", onclick: () => setAll(true) }),
-        h("button", { class: "btn btn-quiet", type: "button", text: "None", "aria-label": "Tick no light", onclick: () => setAll(false) }))),
-    h("div", { class: "check-list" }, rows));
-  where.addEventListener("change", () => { list.hidden = where.value !== "lights"; });
+  const gate = () => { $("#modal-ok").disabled = where.value === "lights" && !pick.ids().length; };
+  const pick = lightPicker(others, { note: d => (d.online && isLocked(d.id) ? "left alone: changes because you pick it" : ""), onChange: gate });
+  const list = h("div", { class: "use-lights", hidden: true }, pick.quick, pick.count, pick.list);
+  where.addEventListener("change", () => { list.hidden = where.value !== "lights"; gate(); });
   const bright = h("input", { type: "checkbox", class: "switch", id: "use-brightness", "aria-label": `Brightness too, ${src.state.brightness}%` });
   openModal({
     title: `Copy the look of ${src.name}`,
@@ -2361,7 +2510,7 @@ function openUseLook(srcId) {
     ok: "Copy look",
     onOk: async () => {
       const v = where.value;
-      const target = v === "lights" ? { kind: "lights", ids: [...boxes].filter(([, b]) => b.checked).map(([id]) => id) }
+      const target = v === "lights" ? { kind: "lights", ids: pick.ids() }
         : v.startsWith("group:") ? { kind: "group", name: v.slice(6) } : { kind: v };
       if (target.kind === "lights" && !target.ids.length) return "Choose at least one light.";
       const r = await callRaw("use_look_on", srcId, target, bright.checked);
@@ -2372,6 +2521,7 @@ function openUseLook(srcId) {
       return true;
     },
   });
+  pick.sync();
 }
 
 /** What the toast after "Use this look on…" says: what was done, which lights were left out and why, which got the nearest color. */
@@ -2467,8 +2617,8 @@ function showPictureColors({ colors, name, thumb }, isWallpaper) {
       following = box.checked; refresh(true);
     } }) : null;
   const input = h("input", { class: "text-input", style: "width:100%", value: name, maxlength: "40", "aria-label": "Preset name" });
-  let saved = false, replace = "";
-  input.addEventListener("input", () => { replace = ""; $("#modal-ok").textContent = "Save as preset"; });
+  let saved = false;
+  const guard = replaceGuard(input, "Save as preset");
   openModal({
     title: isWallpaper ? "Colors from your wallpaper" : pasted ? "Your pasted colors" : "Colors from your picture",
     body: h("div", { class: "picture-colors" },
@@ -2487,15 +2637,13 @@ function showPictureColors({ colors, name, thumb }, isWallpaper) {
     onOk: async () => {
       const preset = input.value.trim();
       if (!preset) return "Give the preset a name.";
-      if (replace !== preset && S.data.presets.some(p => p.name === preset)) {
-        replace = preset; $("#modal-ok").textContent = "Replace preset";
-        return `There is a preset called ${preset} already. Choose Replace preset to save over it.`;
-      }
+      const wait = guard.ask(preset);
+      if (wait) return wait;
       const s = await callRaw("save_preset", preset);
       if (!s || s.ok === false) return (s && s.error) || "That didn't work";
       saved = true;
       if (following) await callRaw("start_wallpaper_follow");     // (saving makes the preset the one that is on: follow from there)
-      toast(`Saved ${preset}`);
+      guard.saved(preset);
       refresh(true);
       return true;
     },
@@ -4265,21 +4413,14 @@ function showCount(running, all, out, total, answering = running) {
 function openShowLights() {
   if (!visible().length) return noLights();
   const lights = visible().filter(d => d.online || inShow(d));
-  const boxes = new Map();
-  const row = d => {
-    const box = h("input", { type: "checkbox", class: "switch", checked: inShow(d) });
-    boxes.set(d.id, box);
-    return h("label", { class: "check-row" },
-      h("span", { class: "check-text" }, h("span", { class: "check-name", text: d.name }),
-        h("span", { class: "muted", text: d.group === "pc" ? "In your PC" : "In your room" })), box);
-  };
+  const pick = lightPicker(lights, { ticked: inShow, none: "No lights ticked" });
   openModal({
     title: "Lights in the show",
-    body: [h("p", { class: "hint", text: "Lights you switch off here keep their own look during the show." }),
-      h("div", { class: "check-list" }, lights.map(row))],
+    body: [h("p", { class: "hint", text: "Lights you untick keep their own look during the show." }), pick.quick, pick.count, pick.list],
     ok: "Save",
     onOk: async () => {
-      const excluded = [...boxes].filter(([, b]) => !b.checked).map(([id]) => id);
+      const ticked = new Set(pick.ids());
+      const excluded = lights.filter(d => !ticked.has(d.id)).map(d => d.id);
       const r = await callRaw("set_show_excluded", excluded);
       if (!r || r.ok === false) return (r && r.error) || "Couldn't save";
       // A light taken out while the show runs goes back to its color right away.
@@ -4289,6 +4430,7 @@ function openShowLights() {
       return true;
     },
   });
+  pick.sync();
 }
 
 function renderShow() {
@@ -4688,7 +4830,7 @@ let modalClosed = null;    // called once when the window closes, however it clo
 let modalFrom = null;      // what had the focus before the window opened: it gets it back
 let modalBack = null;      // where to find it again when the page was drawn anew behind the window (Setup does that after a Save)
 let modalSeq = 0;          // counts the windows opened and closed: a slow OK that answers after its window is gone must not touch the next one
-function openModal({ title, body, ok, onOk, wide = false, cancel = true, cancelText = "Cancel", onClose = null }) {
+function openModal({ title, body, ok, onOk, wide = false, cancel = true, cancelText = "Cancel", onClose = null, aside = null, top = false }) {
   // (a window opened over a window: the first one closes properly first, so its own clean-up runs once and the
   // focus still goes back to what opened the first, not to a button inside a window that is gone)
   if (!$("#modal").hidden) {
@@ -4704,6 +4846,10 @@ function openModal({ title, body, ok, onOk, wide = false, cancel = true, cancelT
   $("#modal-cancel").hidden = !cancel;     // (a window with only information needs just its one button)
   $(".modal-card").classList.toggle("is-wide", wide);
   fill($("#modal-body"), body);
+  // (`aside`: one button of this window alone, at the left of the bottom row, apart from the others)
+  const old = $(".modal-aside");
+  if (old) old.remove();
+  if (aside) { aside.classList.add("modal-aside"); $(".modal-actions").prepend(aside); }
   $("#modal-ok").textContent = ok;
   $("#modal-ok").disabled = false;
   $("#modal-error").hidden = true;
@@ -4711,7 +4857,11 @@ function openModal({ title, body, ok, onOk, wide = false, cancel = true, cancelT
   modalOk = onOk;
   modalClosed = onClose;
   $("#modal").hidden = false;
-  setTimeout(() => $("#modal-ok").focus(), 20);
+  // (`top`: a long window is read from its first line, so giving its button the focus must not scroll down to it)
+  setTimeout(() => {
+    $("#modal-ok").focus(top ? { preventScroll: true } : undefined);
+    if (top) $(".modal-card").scrollTop = 0;
+  }, 20);
 }
 function closeModal() {
   const wasOpen = !$("#modal").hidden;
@@ -5980,23 +6130,53 @@ async function nudgeAll(delta) {
   refresh(true);
 }
 
-/** The list of keys: in the window, and from any program (Setup → App → Hotkeys). */
+/** The list of keys: in the window, and from any program (Setup → App → Hotkeys). Two columns when there is room. */
 function openKeys() {
   const rows = list => h("div", { class: "keys-list" }, ...list.map(([k, text]) =>
     h("div", { class: "keys-row" }, h("kbd", { text: k }), h("span", { text }))));
-  const hot = !!(S.data.settings || {}).hotkeys;
+  /** Two keys that are one thing each way share a line: ["Z", …] and ["Shift+Z", …] become one. */
+  const paired = (list, first, second, key, text) => {
+    const a = list.findIndex(x => x[0] === first), b = list.findIndex(x => x[0] === second);
+    if (a < 0 || b < 0) return list;
+    return list.map((x, i) => i === a ? [key, text] : x).filter((x, i) => i !== b);
+  };
+  const inWindow = paired(WINDOW_KEYS, "Z", "Shift+Z", "Z  Shift+Z", "Undo (again: one step further back), redo");
+  let anywhere = anywhereKeys();
+  const up = (S.data.hotkeyKeys || []).find(k => k.id === "brighter"), down = (S.data.hotkeyKeys || []).find(k => k.id === "darker");
+  if (up && down && up.key.endsWith("+Up") && down.key === up.key.slice(0, -2) + "Down")
+    anywhere = paired(anywhere, up.key, down.key, up.key + " / Down", "Brighter or darker (hold to keep going)");
+  const state = h("p", { class: "hint", role: "status" });
+  const on = h("button", { class: "btn btn-sm", type: "button", text: "Switch on", "aria-label": "Switch on the hotkeys",
+    onclick: async () => {
+      const r = await callRaw("set_setting", "hotkeys", true);
+      if (!r || r.ok === false) { toast((r && r.error) || "Couldn't save that", true); return; }
+      S.data.settings.hotkeys = true;
+      paint();
+      $("#modal-ok").focus({ preventScroll: true });      // (the button is gone)
+      S.settingsSig = "";
+      refresh(true);
+    } });
+  function paint() {
+    const hot = !!(S.data.settings || {}).hotkeys;
+    setText(state, hot ? "On: they work in games and other programs."
+      : "Off now: switch them on in Setup → App → Hotkeys.");
+    on.hidden = hot;
+  }
+  paint();
   openModal({
     title: "Keyboard shortcuts",
     wide: true,
     cancel: false,
-    body: h("div", {},
-      h("h3", { class: "keys-head", text: "In this window" }),
-      rows(WINDOW_KEYS),
-      h("h3", { class: "keys-head", text: "From any program" }),
-      h("p", { class: "hint", text: hot ? "On: they work in games and other programs."
-        : "Off now: switch them on in Setup → App → Hotkeys." }),
-      anywhereKeys().length ? rows(anywhereKeys()) : h("p", { class: "hint", text: "No keys are set." }),
-      h("p", { class: "hint", text: "Change them in Setup → App → Change keys." })),
+    top: true,
+    body: h("div", { class: "keys-cols" },
+      h("section", {},
+        h("h3", { class: "keys-head", text: "In this window" }),
+        rows(inWindow)),
+      h("section", {},
+        h("h3", { class: "keys-head", text: "From any program" }),
+        h("div", { class: "keys-state" }, state, on),
+        anywhere.length ? rows(anywhere) : h("p", { class: "hint", text: "No keys are set." }),
+        h("p", { class: "hint keys-change", text: "Change them in Setup → App → Change keys." }))),
     ok: "Close",
     onOk: () => true,
   });

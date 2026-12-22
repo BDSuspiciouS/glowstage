@@ -22,6 +22,13 @@
 - Open a light on Home and it stays where you clicked it; before, the page could push it out of sight when the panel opened.
 - The phone remote: your own presets come first in *All N presets*, with a *Find a preset* field for a long list. On *More*, what runs is at the top with a *Stop* on the row. A light that doesn't answer is last on *Lights* and says so instead of showing a slider that does nothing.
 - Finding a look goes faster on the Effects tab: the four you picked last are at the top under *Used last*, and one click takes you to *Animations*, *Your PC* or *Music*. The looks that follow your PC and screen have a group of their own. A light's panel always opens at its top.
+- Saved over a preset or deleted one by mistake? *Undo* in the message brings it back: its look, its place, its key and where else you had chosen it. Your lights don't change.
+- Setup → Lights is about a quarter shorter: one line per light, your groups and the settings under them. What needs you comes first with the reason, also a light that keeps dropping off (with *What to do*); LEDs per channel and touch actions open under the light, and the address is in its *…* menu.
+- Picking lights is the same everywhere (a preset, a group, the light show, copying a look): ticks, each light with its color, quick choices for your PC, your room and your groups, and a line that counts. *Save as preset* is just a name, unless you want to choose the lights, and it asks before it saves over a preset you have.
+- *Presets in turn* shows your presets as small colored tiles, the ticked ones first, with a field to find one.
+- A preset's menu is calm: rename it, save your lights into it, make a copy or move it, each on a row of its own. It stays open while you move a preset, and *Delete…* is apart from the rest.
+- *Change keys* fits on one screen: the switch for hotkeys, a field to find an action, and your keys; actions without a key are behind one line. The list of keyboard shortcuts opens at its start, in two columns.
+- Home's next scheduled change and *N more* share one line. A message never covers the buttons of an open window.
 - *Stop* for the light show on the phone always stops it. When the show had just ended on the PC, that button could start it again.
 - The window no longer waits for the disk or the network every second: when those were busy, Glowstage could stop responding for a few seconds.
 

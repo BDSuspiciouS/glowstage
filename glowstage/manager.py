@@ -244,6 +244,7 @@ class DeviceManager:
         self._white: dict[str, LightState] = {}   # lights showing a plain white (or a test color) while their Balance window is open
         self._tests: dict[str, threading.Event] = {}   # lights running the color test (set: stop it)
         self._test_step: dict[str, str] = {}      # which color of the test each of them shows right now
+        self._preset_step: dict | None = None      # the preset you saved over or deleted last (undo_preset)
         self._steps: list[Step] = []         # Undo: the last big changes by hand, oldest first (see remember())
         self._redo: list[tuple[dict, str, Step]] = []   # Redo: what Undo took back, the one to redo first on top
         self._step_seq = 0
@@ -2882,6 +2883,7 @@ class DeviceManager:
                     raise ValueError("One of those lights is gone")
                 ids = [i for i in visible if i in ids]
             states = {i: self.states[i].to_dict() for i in ids}
+            before = self._before_preset(name)
             new = {"name": name, "states": states}
             if at is None:
                 presets.append(new)
@@ -2889,6 +2891,7 @@ class DeviceManager:
                 presets[at] = new           # (saved over: it keeps its place, and its hotkey)
             self.config.data["presets"] = presets
             self.config["settings"]["active_preset"] = name
+            self._keep_preset(before)
         self.config.save_soon()
         self._changed()
 
@@ -2908,6 +2911,7 @@ class DeviceManager:
         self.nanotouch.rename_preset(old, new)
         self.automations.rename(old, new)
         with self.lock:
+            self._preset_step = None        # (what it was about may be called something else now)
             self._rename_held(old, new)
             for p in self.config["presets"]:
                 if p["name"] == old:
@@ -3082,6 +3086,7 @@ class DeviceManager:
         return added
 
     def delete_preset(self, name: str) -> None:
+        before = self._before_preset(name)
         self.config.data["presets"] = [p for p in self.config["presets"] if p["name"] != name]
         self.cycle.forget(name)
         self.focus.forget(name)
@@ -3089,8 +3094,70 @@ class DeviceManager:
         hotkeys.forget_preset_key(self.config["settings"], name)
         s = self.config["settings"]
         s["recent_presets"] = [n for n in (s.get("recent_presets") or []) if n != name]
+        self._keep_preset(before)
         self.config.save_soon()
         self._changed()
+
+    # ---- a preset you saved over or deleted, back as it was --------------------------------------
+
+    _WITH_PRESET = ("settings", "nanoleaf_touch")      # where a preset's name is used besides the list: its key, the last choices, touch
+
+    def _before_preset(self, name: str) -> dict | None:
+        """A preset as it is now, just before it is saved over or deleted (None: there is none)."""
+        with self.lock:
+            data = self.config.data
+            at = next((k for k, p in enumerate(data["presets"]) if p["name"] == name), None)
+            if at is None:
+                return None
+            return {"at": at, "preset": copy.deepcopy(data["presets"][at]),
+                    "around": {part: copy.deepcopy(data.get(part) or {}) for part in self._WITH_PRESET}}
+
+    def _keep_preset(self, before: dict | None) -> None:
+        """After it: keep the preset, and what changed around it, for undo_preset. The last one only, in memory only.
+        (A new preset has nothing to go back to: an older step stays.)"""
+        if before is None:
+            return
+        with self.lock:
+            changed = []
+            for part, old in before.pop("around").items():
+                now = self.config.data.get(part) or {}
+                changed += [(part, k, k in old, old.get(k), copy.deepcopy(now.get(k))) for k in {*old, *now} if old.get(k) != now.get(k)]
+            name = before["preset"]["name"]
+            self._preset_step = {**before, "changed": changed, "deleted": all(p["name"] != name for p in self.config["presets"])}
+
+    def undo_preset(self) -> str:
+        """The preset you saved over or deleted last, back in its place with its look, its key and where else it was
+        chosen (what you changed there since stays). Your lights don't change. Its name."""
+        with self.lock:
+            step, self._preset_step = self._preset_step, None
+            if step is None:
+                raise ValueError("There's no preset to bring back")
+            preset, presets = step["preset"], list(self.config["presets"])
+            name = preset["name"]
+            at = next((k for k, p in enumerate(presets) if p["name"] == name), None)
+            if step["deleted"]:
+                if at is not None:
+                    raise ValueError(f"There's already a preset called {name}")
+                presets.insert(min(step["at"], len(presets)), preset)
+            else:
+                if at is None:
+                    raise ValueError("There's no such preset")
+                presets[at] = preset
+            self.config.data["presets"] = presets
+            for part, key, had, old, became in step["changed"]:
+                table = self.config.data.get(part)
+                if key == "active_preset" or not isinstance(table, dict) or table.get(key) != became:
+                    continue
+                if had:
+                    table[key] = old
+                else:
+                    table.pop(key, None)
+            s = self.config["settings"]
+            if not step["deleted"] and s.get("active_preset") == name:
+                s["active_preset"] = ""         # (the lights show what was saved over it, not this)
+        self.config.save_soon()
+        self._changed()
+        return name
 
     # ---- snapshot for the UI ---------------------------------------------------------------
 

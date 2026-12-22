@@ -467,6 +467,17 @@ class TheCard(unittest.TestCase):
         self.assertRegex(css, r"\.upcoming-row \{[^}]*flex-wrap: wrap")
         self.assertRegex(css, r"\.upcoming-open \{[^}]*min-width: 0")
 
+    def test_n_more_is_on_the_line_of_the_next_one_when_there_is_room(self):
+        css = page("style.css")
+        # (position too: a container by itself doesn't hold what is placed in it)
+        self.assertRegex(css, r"\.upcoming \{[^}]*position: relative;[^}]*container-type: inline-size")
+        block = css[css.index("@container (min-width: 480px)"):]
+        block = block[:block.index("\n}")]
+        self.assertRegex(block, r"\.upcoming-fold > \.upcoming-more \{[^}]*position: absolute;[^}]*right: 6px;[^}]*width: 88px")
+        self.assertRegex(block, r"\.upcoming-next:has\(\+ \.upcoming-fold:not\(\[hidden\]\)\) \{ padding-right: 98px; \}")   # (its Skip stays clear of it)
+        html = page("index.html")
+        self.assertRegex(html, r'id="upcoming-next"[^>]*></ul>\s*<details id="upcoming-fold"')      # (next to each other: that is what the + looks at)
+
     def test_the_mock_has_the_flag_and_documents_it(self):
         mock_js = page("mock.js")
         header = mock_js[:mock_js.index("(() => {")]

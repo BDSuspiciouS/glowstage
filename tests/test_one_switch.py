@@ -22,6 +22,14 @@ KEPT = [
 ]
 
 
+# ... and in app.js: the lights and the presets you tick in a list
+APP_KEPT = [
+    "checked: chosen.includes(p.name)",          # Presets in turn: which presets
+    "hue-where-",                                # Import Hue scenes: which scenes
+    "checked: ticked(d)",                        # lightPicker: which lights
+]
+
+
 def checkbox_calls(text):
     return [m.start() for m in re.finditer(r'h\("input", \{ type: "checkbox"', text)]
 
@@ -49,8 +57,11 @@ class OneSwitch(unittest.TestCase):
                 self.assertIn('class: "switch"', c.group(0), body[:200])
 
     def test_app_and_index_checkboxes_are_switches(self):
-        for at in [m.start() for m in re.finditer(r'type: "checkbox"', APP)]:
-            self.assertIn('class: "switch"', APP[at:at + 60])
+        plain = [APP[m.start():m.start() + 120] for m in re.finditer(r'type: "checkbox"', APP)]
+        plain = [call for call in plain if 'class: "switch"' not in call[:60]]
+        self.assertEqual(len(plain), len(APP_KEPT), plain)
+        for call, marker in zip(plain, APP_KEPT):
+            self.assertIn(marker, call)
         for m in re.finditer(r'<input[^>]*type="checkbox"[^>]*>', INDEX):
             self.assertIn('class="switch', m.group(0))
             self.assertIn('role="switch"', m.group(0))

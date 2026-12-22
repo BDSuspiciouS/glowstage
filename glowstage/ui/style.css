@@ -290,12 +290,17 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .slider.is-off .slider-fill { background: rgba(var(--ink), .14); }
 
 /* ---------- home: Coming up (what the lights will still do in the next 24 hours) ---------- */
-.upcoming { margin-top: 8px; padding: 0 6px; }
+.upcoming { position: relative; container-type: inline-size; margin-top: 8px; padding: 0 6px; }
 .upcoming-lead-label { color: var(--muted); font-weight: 400; }
 .upcoming-fold { margin: 0; }
 .upcoming-fold > summary { margin-left: 10px; }
 .upcoming-fold > .fold-body { margin-top: 2px; padding: 0 0 4px; }
 .upcoming-more { min-width: 0; overflow-wrap: anywhere; }
+/* with room for it, "N more" is at the end of the next one's line instead of on a line of its own */
+@container (min-width: 480px) {
+  .upcoming-next:has(+ .upcoming-fold:not([hidden])) { padding-right: 98px; }
+  .upcoming-fold > .upcoming-more { position: absolute; top: 4px; right: 6px; display: flex; align-items: center; justify-content: flex-end; width: 88px; min-height: 40px; margin: 0; white-space: nowrap; }
+}
 .upcoming-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .upcoming-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 4px 0; border-top: 1px solid var(--line); }
 .upcoming-row:first-child { border-top: 0; }
@@ -562,6 +567,13 @@ body.cb .note-ringing { border-left-width: 9px; }
   font: 600 12.5px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: nowrap;
 }
 .keys-row span { color: var(--muted); font-size: 13.5px; }
+/* the "?" window: two columns when there is room, one in a narrow window */
+.modal-card.is-wide:has(.keys-cols) { width: min(920px, calc(94 * var(--vw, 1vw))); }
+.keys-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px 28px; align-items: start; }
+.keys-cols .keys-head { margin: 4px 0 8px; }
+.keys-cols .keys-row { grid-template-columns: minmax(84px, max-content) minmax(0, 1fr); gap: 12px; padding: 4px 0; }
+.keys-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-bottom: 6px; }
+.keys-change { margin-top: 8px; }
 /* Setup → App → Command line */
 .set-sub { margin: 18px 0 4px; font-family: var(--f-display); font-size: 14px; font-weight: 600; }
 #set-app .set-sub { margin: 10px 0 0; }      /* (Setup → App: groups and rows a little closer, so the tab is about one screen) */
@@ -595,13 +607,33 @@ body.cb .note-ringing { border-left-width: 9px; }
 .hk-key.is-capturing { border-color: var(--warn); color: var(--warn); }
 .hk-msg { grid-column: 1 / -1; margin: 0; color: var(--warn); font-size: 12.5px; }
 .hk-add { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.hk .hk-switch { margin-bottom: 6px; }
+.hk-find { width: 100%; margin-top: 8px; }
+.hk .hk-found { margin: 6px 0 0; }
+.hk-list .keys-head { margin: 14px 0 6px; }
+.hk .hk-reset { margin-top: 12px; }
+.hk-reset .hint { margin: 0; }
 .fx-mine { align-items: flex-start; }
 .fx-mine-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .fx-mine-body .colors-box { align-self: stretch; }
 .fx-flow { cursor: pointer; }
 .fx-flow-text { flex: 1; color: var(--muted); font-size: 13px; }
-.preset-menu .form-actions { margin-top: 10px; }
-.preset-menu .hint { margin: 10px 0 0; }
+.preset-name-row { display: flex; gap: 8px; margin-top: 4px; }
+.preset-name-input { flex: 1; min-width: 0; }
+.preset-menu .preset-about { margin: 8px 0 10px; overflow-wrap: anywhere; }
+.preset-rows { display: flex; flex-direction: column; }
+.preset-row { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; padding: 8px 6px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--text); text-align: left; cursor: pointer; }
+button.preset-row:hover { background: var(--hover); }
+button.preset-row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.preset-row-label { font-size: 13.5px; font-weight: 500; }
+.preset-row-sub { color: var(--muted); font-size: 12.5px; }
+.preset-move { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; cursor: default; }
+.preset-row-text { display: flex; flex-direction: column; gap: 1px; }
+.preset-move-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.preset-share { border-top: 1px solid var(--line); padding-top: 6px; }
+.preset-share > summary { min-height: 30px; }
+.modal-actions .modal-aside { margin-right: auto; }
+.modal-actions .preset-delete { color: var(--danger); }
 .code-box { width: 100%; min-height: 76px; resize: vertical; padding: 8px 11px; border-radius: 9px; border: 1px solid var(--edge); background: var(--card); font: 12.5px/1.4 ui-monospace, Consolas, monospace; word-break: break-all; }
 .code-box:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
 .code-preview { margin-top: 14px; }
@@ -612,6 +644,7 @@ body.cb .note-ringing { border-left-width: 9px; }
 .code-run:first-child { box-shadow: none; }
 .code-note { margin-top: 10px; }
 /* Import Hue scenes: a small strip of the scene's colors under its name */
+.hue-scenes .scene-row { justify-content: flex-start; padding-left: 4px; }
 .hue-scenes .code-strip { height: 12px; width: 140px; max-width: 100%; margin: 4px 0 3px; border-radius: 6px; }
 .countdown-clock { font-variant-numeric: tabular-nums; }
 /* the Countdown window: room between the intro, the field names and what they name (as in the Sleep and Focus timer windows) */
@@ -624,13 +657,33 @@ body.cb .note-ringing { border-left-width: 9px; }
 }
 .day.is-on { background: var(--text); border-color: var(--text); color: var(--bg); }
 .day:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-/* a list of lights to tick (which join the light show) */
+/* rows with something to tick or switch in a dialog */
 .check-list { display: flex; flex-direction: column; max-height: calc(52 * var(--vh, 1vh)); overflow: auto; margin-top: 8px; }
 .check-row {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 10px 2px; border-bottom: 1px solid var(--line); cursor: pointer;
 }
 .check-row:last-child { border-bottom: 0; }
+/* lights to tick (lightPicker in app.js): quick choices, a count, then compact rows, in two columns where there is room.
+   Only the list scrolls, so the window's buttons stay in view */
+.pick-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.pick-line { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+/* (a very small window with big text: the window itself scrolls then, and its buttons stay at the bottom) */
+.modal-card:has(.pick-list, .turn-list) { scroll-padding-bottom: 72px; }
+.modal-card:has(.pick-list, .turn-list) .modal-actions { position: sticky; bottom: -18px; margin: 12px -22px -18px; padding: 8px 22px 18px; background: var(--card); }
+.use-lights { --pick-chrome: 400px; }      /* (Copy the look has more above and under its list) */
+.pick-count { margin-top: 10px; }
+.pick-line .pick-count { margin: 0; }
+.pick-list { max-height: clamp(110px, calc(90 * var(--vh, 1vh) - var(--pick-chrome, 310px)), calc(38 * var(--vh, 1vh))); overflow: auto; margin-top: 4px; padding-right: 4px; }
+.field-label.pick-title { display: block; width: auto; margin: 8px 0 4px; }
+.pick-cols, .turn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: 2px 8px; }
+.pick-row, .turn-tile { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 34px; padding: 3px 6px; border-radius: 9px; cursor: pointer; }
+.pick-row:hover, .turn-tile:hover { background: var(--card-2); }
+.pick-dot { width: 12px; height: 12px; flex: none; border-radius: 50%; box-shadow: 0 0 0 1px var(--ring); }
+.pick-dot.is-dark { box-shadow: inset 0 0 0 1.5px var(--faint); }
+.pick-text { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; min-width: 0; }
+.pick-text .check-name { max-width: 100%; }
+.pick-note { color: var(--muted); font-size: 12px; }
 /* Presets in turn: how often and in what order on one line, the presets in one scrolling list */
 /* "Show me" on the What's new card: the button glows twice so the eye finds it */
 .btn-pulse { animation: btn-pulse .8s var(--ease) 2; }
@@ -644,6 +697,13 @@ body.cb .note-ringing { border-left-width: 9px; }
 .focus-grid .field-label { margin: 0; width: auto; }
 .cycle-list { max-height: calc(44 * var(--vh, 1vh)); overflow: auto; margin-top: 8px; padding-right: 4px; }
 .cycle-list .check-list { max-height: none; overflow: visible; }
+/* Presets in turn: the presets as small tiles with their colors, ticked ones with a brighter edge */
+.turn-find { width: 100%; margin-top: 4px; }
+.turn-list { max-height: clamp(110px, calc(90 * var(--vh, 1vh) - 290px), calc(40 * var(--vh, 1vh))); }
+.turn-grid { gap: 6px; }
+.turn-tile { min-height: 42px; border: 1px solid var(--line); }
+.turn-tile:has(input:checked) { border-color: var(--text); background: var(--card-2); }
+.turn-swatch { width: 28px; height: 28px; flex: none; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--ring); }
 .check-text { display: flex; flex-direction: column; min-width: 0; }
 .check-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .check-text .muted { font-size: 12.5px; }
@@ -665,13 +725,10 @@ body.cb .note-ringing { border-left-width: 9px; }
   font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; color: rgba(255,255,255,.9); background: rgba(10,10,12,.45);
 }
 .preset-some.with-kind { right: 32px; }
-/* the lights to pick when saving a preset */
+/* a heading with All and None next to it (Import Hue scenes) */
 .pick-group { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
 .pick-group .field-label { margin: 0; width: auto; flex: 1; white-space: nowrap; }
 .pick-all { display: flex; gap: 6px; }
-.pick-groups { align-items: flex-start; }
-.pick-groups .pick-all { flex-wrap: wrap; justify-content: flex-end; }
-.pick-group + .check-list { margin-top: 0; max-height: none; }
 .preset-x {
   position: absolute; top: 7px; right: 7px; width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0;
   display: grid; place-items: center; background: rgba(10,10,12,.55); color: #fff; opacity: 0; transition: opacity .15s;
@@ -948,7 +1005,7 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .set-section h3 { margin: 0 0 4px; font-family: var(--f-display); font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
 .set-section > .hint { margin-bottom: 14px; }
 .section-tools { margin-left: auto; display: flex; gap: 6px; }
-.dev-row { padding: 10px 0; border-top: 1px solid var(--line); display: grid; gap: 6px; }
+.dev-row { padding: 4px 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; container-type: inline-size; }
 .dev-row:first-of-type { border-top: 0; }
 .dev-line { display: flex; align-items: center; gap: 10px; }
 /* A status dot is never told by its color alone: on is a filled dot, a warning a triangle, off a hollow ring. */
@@ -957,29 +1014,38 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .dev-dot.is-warn { width: 10px; height: 9px; border-radius: 0; background: var(--warn); box-shadow: none; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .dev-sub { color: var(--muted); font-size: 12.5px; padding-left: 18px; overflow-wrap: anywhere; }
 .dev-sub.is-warn { color: var(--warn); }
-/* A light or a group is one row: its name and a muted line on the left, its place, Find and More on the right; the buttons drop below as a whole when the window is narrow. */
+/* A light or a group is one line: its name and muted words (cut off when there is no room), its place and buttons on the right. What a light needs you for takes a second line. */
 .dev-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
-.dev-main { flex: 1 1 230px; min-width: 0; display: grid; gap: 2px; }
-.dev-main .dev-line { align-items: flex-start; }
+.dev-main { flex: 1 1 230px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; }
+.dev-main .dev-line { align-items: flex-start; min-width: 0; }
 .dev-main .dev-dot { margin-top: 6px; }
+.dev-main > .dev-sub { flex: 1 1 60px; min-width: 0; padding-left: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dev-main > .dev-sub.dev-why { flex-basis: 100%; padding-left: 18px; white-space: normal; overflow-wrap: anywhere; }
+#set-lights > h3 { margin-bottom: 0; }
+#set-lights > .light-count { margin: 0 0 6px; }
 .dev-name { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .dev-side { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; padding-left: 18px; }
 .dev-side .btn { height: 30px; font-size: 12.5px; padding: 0 11px; }
 .dev-side .btn-more { padding: 0 9px; }
 .dev-side .btn-more svg { width: 16px; height: 16px; fill: currentColor; stroke: none; }
-.dev-row > .fold, .dev-row > .zones { padding-left: 18px; }
-.your-groups { margin: 18px 0; }                  /* (below the lights now: one head row, then the groups) */
+.dev-side .light-open::after { content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 0 2px 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); }
+.dev-side .light-open[aria-expanded="true"]::after { margin-bottom: -1px; transform: rotate(-135deg); }
+.dev-side .light-open.is-on { color: var(--text); border-color: var(--line); }
+.dev-side .light-open.is-warn { color: var(--warn); border-color: var(--warn); }
+@container (max-width: 470px) {      /* (no room: the place is the first to go from view; it is still read out) */
+  .dev-side .tape { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .dev-side { padding-left: 0; }
+}
+.dev-row > .light-fold { padding-left: 18px; }
+.fold.light-fold > summary, .fold.light-fold:not([open]) { display: none; }      /* (its button on the row opens it) */
+.your-groups { margin: 8px 0; }                   /* (below the lights now: one head row, then the groups) */
 .your-groups .groups-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
-.your-groups h4 { margin: 0; font-size: 14px; }
+.your-groups h4 { flex: 1 1 0; margin: 0; font-size: 14px; min-width: 120px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .your-groups h4 .count { color: var(--faint); font-weight: 400; }
 .group-row-name { flex: 1; min-width: 0; font-weight: 600; padding-left: 18px; overflow-wrap: anywhere; }
 .dev-actions { display: flex; gap: 6px; padding-left: 18px; flex-wrap: wrap; }
 .dev-actions .btn { height: 30px; font-size: 12.5px; padding: 0 11px; }
 .tape { font-size: 12px; color: var(--muted); padding: 2px 9px; border-radius: 999px; background: rgba(var(--ink), .06); flex: none; white-space: nowrap; }
-.zones { padding-left: 18px; }
-.zones summary { cursor: pointer; color: var(--muted); font-size: 12.5px; padding: 2px 0; width: fit-content; }
-.zones summary:hover { color: var(--text); }
-.zones[open] summary { margin-bottom: 8px; }
 /* folded away on Setup: "How it works" and the details of a row (setup.js foldable) */
 .fold > summary { cursor: pointer; color: var(--muted); font-size: 12.5px; padding: 3px 0; width: fit-content; list-style: none; display: inline-flex; align-items: center; gap: 7px; border-radius: 4px; }
 .fold > summary::-webkit-details-marker { display: none; }
@@ -1162,6 +1228,8 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .modal-error { color: var(--danger); font-size: 13px; margin: 12px 0 0; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .toasts { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 40; pointer-events: none; }
+/* (with a window open they come at the top: its buttons are at the bottom, and a message must not lie on them) */
+.modal:not([hidden]) ~ .toasts, .wizard:not([hidden]) ~ .toasts { top: 14px; bottom: auto; }
 .toast {
   max-width: 420px; padding: 10px 16px; border-radius: 12px; font-size: 13.5px; font-weight: 500;
   background: var(--toast-bg); color: var(--toast-ink); box-shadow: var(--shadow-toast); animation: toast-in .2s var(--ease);
@@ -1204,6 +1272,9 @@ input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; margin: 0; flex
   .fx-dot { border: 1px solid CanvasText; }
   .code-strip { border: 1px solid CanvasText; }
   .dev-dot { border: 2px solid CanvasText; }
+  /* lights and presets to tick: the dot and the cover keep their colors, a ticked preset has a Highlight edge (the ticks are Windows' own) */
+  .pick-dot, .turn-swatch { forced-color-adjust: none; border: 1px solid CanvasText; }
+  .turn-tile:has(input:checked) { outline: 2px solid Highlight; outline-offset: -2px; }
   .dev-dot.is-on { background: Highlight; }
   .dev-dot.is-warn { background: Mark; border: 0; }      /* (a triangle, not a circle: the shape says it too) */
   .day.is-on { background: Highlight; color: HighlightText; border-color: Highlight; }
@@ -1237,6 +1308,8 @@ input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; margin: 0; flex
   .preset.is-active { outline: 3px solid Highlight; outline-offset: -3px; }
   .preset.drop-before::after, .preset.drop-after::after { border-color: Highlight; }
   .hk-key.is-capturing { border: 2px solid Highlight; }
+  .preset-row { border-top: 1px solid CanvasText; color: CanvasText; }
+  button.preset-row:hover { outline: 1px solid Highlight; outline-offset: -1px; }
   .paint-key { border-color: CanvasText; }
   .paint-key:hover { outline: 2px solid Highlight; box-shadow: none; }
   .plot-floor { border: 1px solid CanvasText; }
@@ -1297,6 +1370,7 @@ input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; margin: 0; flex
 /* The small menu behind a More button (a light's, a group's): over the page, under the button, in the colors of a card. */
 .pop-menu { position: fixed; z-index: 24; min-width: 190px; max-width: min(320px, calc(100 * var(--vw, 1vw) - 16px)); padding: 5px; display: grid; gap: 1px;
   border-radius: 12px; background: var(--card); border: 1px solid var(--line-2); box-shadow: var(--shadow-pop); }
+.pop-note { margin: 0 0 3px; padding: 5px 10px 8px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; user-select: text; }
 .pop-item { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-size: 13.5px; text-align: left; cursor: pointer; }
 .pop-item:hover, .pop-item:focus-visible { background: var(--hover); }
 .pop-item:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
@@ -1314,18 +1388,19 @@ input[type="checkbox"]:not(.switch) { width: 24px; height: 24px; margin: 0; flex
 
 /* ---------- Check my setup ---------- */
 .check-list { list-style: none; margin: 8px 0 0; padding: 0; }
-.check-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
-.check-row:first-child { border-top: 0; }
+.checkup-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.checkup-row:last-child { border-bottom: 0; }
+.checkup-row:first-child { border-top: 0; }
 .check-mark { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; line-height: 1; border: 2px solid var(--faint); color: var(--muted); }
-.check-row.is-ok .check-mark { border-color: var(--ok); color: var(--ok); }
-.check-row.is-warn .check-mark { border-color: var(--warn); color: var(--warn); }
-.check-row.is-bad .check-mark { border-color: var(--danger); color: var(--danger); }
+.checkup-row.is-ok .check-mark { border-color: var(--ok); color: var(--ok); }
+.checkup-row.is-warn .check-mark { border-color: var(--warn); color: var(--warn); }
+.checkup-row.is-bad .check-mark { border-color: var(--danger); color: var(--danger); }
 .check-body { flex: 1; min-width: 0; }
 .check-title { font-weight: 600; font-size: 14px; }
-.check-text, .check-tip { margin: 2px 0 0; font-size: 13.5px; color: var(--muted); }
+.checkup-text, .check-tip { margin: 2px 0 0; font-size: 13.5px; color: var(--muted); }
 .check-tip strong { color: var(--text); font-weight: 600; }
 .check-details { list-style: disc; margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
-.check-row .btn { flex: none; }
+.checkup-row .btn { flex: none; }
 .check-fold { border-top: 1px solid var(--line); padding: 8px 0 0; }
 .check-fold:first-child { border-top: 0; padding-top: 0; }
 .check-fold .check-list { max-height: none; overflow: visible; }

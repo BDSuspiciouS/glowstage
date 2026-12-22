@@ -438,6 +438,8 @@
     "Fireworks", "Lake", "Meteor", "Noise 1", "Pacifica", "Plasma", "Rainbow", "Ripple", "Sinelon", "Twinkle", "Wipe"]
     .map((name, i) => ({ id: String(i + 1), name }));
   const ok = result => Promise.resolve({ ok: true, result });
+  let goneBefore = null;      // the preset saved over or deleted last, and its place (undo_preset)
+  const keepPreset = at => { if (at >= 0) goneBefore = { at, preset: { ...data.presets[at] } }; };
 
   /** The light show's colors: its look follows where they come from ("In your colors" for your own and for a cover that is known). */
   function showColorsMock() {
@@ -956,7 +958,20 @@
     paint_keys: id => (data.devices.find(d => d.id === id) || {}).keys ? ok(paintKeys())
       : Promise.resolve({ ok: false, error: "Glowstage doesn't know the keys of that light" }),
     native_options: () => ok({ effects: wledFx, palettes: [{ id: 0, name: "Default" }, { id: 6, name: "Party" }, { id: 11, name: "Rainbow" }] }),
-    apply_preset: name => { data.activePreset = name; data.settings.recent_presets = [name, ...data.settings.recent_presets.filter(n => n !== name)].slice(0, 6); data.revision++; return ok(); }, save_preset: (name, ids) => ok(), delete_preset: () => ok(),
+    apply_preset: name => { data.activePreset = name; data.settings.recent_presets = [name, ...data.settings.recent_presets.filter(n => n !== name)].slice(0, 6); data.revision++; return ok(); }, save_preset: (name, ids) => {
+      const at = data.presets.findIndex(p => p.name === name); keepPreset(at);
+      const lit = data.devices.filter(d => !d.hidden && (!ids || ids.includes(d.id)));
+      const made = { ...(data.presets[at] || {}), name, yours: true, effects: [], colors: [...new Set(lit.map(d => d.state.color))].slice(0, 4), ids: null, lights: 0 };
+      if (ids && ids.length < data.devices.filter(d => !d.hidden).length) Object.assign(made, { ids, lights: ids.length });
+      if (at < 0) data.presets.push(made); else data.presets[at] = made;
+      data.activePreset = name; data.revision++; return ok(); },
+    delete_preset: name => { const at = data.presets.findIndex(p => p.name === name); keepPreset(at); if (at >= 0) data.presets.splice(at, 1); data.revision++; return ok(); },
+    undo_preset: () => {
+      const was = goneBefore; goneBefore = null;
+      if (!was) return Promise.resolve({ ok: false, error: "There's no preset to bring back" });
+      const at = data.presets.findIndex(p => p.name === was.preset.name);
+      if (at < 0) data.presets.splice(was.at, 0, was.preset); else data.presets[at] = was.preset;
+      data.revision++; return ok(was.preset.name); },
     pair_nanoleaf: () => Promise.resolve({ ok: false, error: "The panels aren't in pairing mode." }),
     add_device: () => ok(), rename: () => ok(), set_hidden: () => ok(), forget: () => ok(), set_wled_segments: () => ok(), identify: () => ok(), resize_zone: () => ok(),
     set_nanoleaf_touch: (id, on, actions) => { const d = data.devices.find(x => x.id === id);

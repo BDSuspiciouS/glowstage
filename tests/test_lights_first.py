@@ -60,10 +60,10 @@ class LightsFirst(unittest.TestCase):
     def test_groups_are_one_compact_head_row(self):
         r = run(groups=[{"name": "Desk", "ids": ["a"]}, {"name": "Bed", "ids": ["c"]}])
         self.assertTrue(r["makeInHead"])
-        self.assertIn("Your groups · 2 groups", r["groupsText"].replace("  ", " "))
-        self.assertIn("Desk", r["groupsText"])
+        self.assertEqual(r["groupsText"].count("Desk"), 1)     # (the rows name them, the head doesn't say it again)
+        self.assertNotIn("none yet", r["groupsText"])
         none = run()
-        self.assertIn("No groups yet", none["groupsText"])
+        self.assertIn("· none yet", none["groupsText"])
         self.assertFalse(none["makeDisabled"])
 
 

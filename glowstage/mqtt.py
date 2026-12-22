@@ -274,8 +274,9 @@ def _connect(host: str, port: int, tls: bool):
     return sock
 
 
-def _handshake(sock, params: dict) -> None:
-    """CONNECT and CONNACK. Refused when the broker says no."""
+def _handshake(sock, params: dict) -> bytes:
+    """CONNECT and CONNACK. Refused when the broker says no. What came in together with its answer (the
+    first messages can share a network packet with it): the session reads that first."""
     sock.settimeout(CONNECT_TIMEOUT)
     sock.sendall(connect_packet(params["client_id"], params.get("keepalive", KEEPALIVE), params.get("user", ""),
                                 params.get("password", ""), params.get("will")))
@@ -283,12 +284,12 @@ def _handshake(sock, params: dict) -> None:
     while True:
         got = parse_packet(buf, 64)
         if got:
-            kind, _, body, _used = got
+            kind, _, body, used = got
             if kind != CONNACK or len(body) != 2:
                 raise MqttError("The broker didn't answer the way MQTT does")
             if body[1] != 0:
                 raise Refused(body[1])
-            return
+            return bytes(buf[used:])
         chunk = sock.recv(4096)
         if not chunk:
             raise MqttError("The connection ended before the broker answered")
@@ -432,7 +433,7 @@ class MqttClient:
         p = self.params
         sock = self._connect(p["host"], p["port"], bool(p.get("tls")))
         try:
-            _handshake(sock, p)
+            buf = bytearray(_handshake(sock, p))
             sock.settimeout(READ_TIMEOUT)
             keepalive = p.get("keepalive", KEEPALIVE)
             with self._send_lock:
@@ -440,7 +441,8 @@ class MqttClient:
                 self._last_send = time.monotonic()
             self.on_status("connected")
             self.on_connect()
-            buf, last_heard, pinged = bytearray(), time.monotonic(), 0.0
+            last_heard, pinged = time.monotonic(), 0.0
+            self._take(buf)
             while not self._stop.is_set():
                 now = time.monotonic()
                 if now - last_heard > keepalive * 1.5:
@@ -456,13 +458,7 @@ class MqttClient:
                     raise MqttError("The connection ended")
                 buf += chunk
                 last_heard = time.monotonic()
-                while True:
-                    got = parse_packet(buf)
-                    if got is None:
-                        break
-                    kind, flags, body, used = got
-                    del buf[:used]
-                    self._handle(kind, flags, body)
+                self._take(buf)
         finally:
             with self._send_lock:
                 self._sock, self.connected = None, False
@@ -472,6 +468,13 @@ class MqttClient:
                 sock.close()
             except OSError:
                 pass
+
+    def _take(self, buf: bytearray) -> None:
+        """Handle every whole packet in `buf`; the start of the next one stays in it."""
+        while (got := parse_packet(buf)) is not None:
+            kind, flags, body, used = got
+            del buf[:used]
+            self._handle(kind, flags, body)
 
     def _handle(self, kind: int, flags: int, body: bytes) -> None:
         if kind == PUBLISH:

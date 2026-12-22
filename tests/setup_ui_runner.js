@@ -48,6 +48,9 @@ const src = read("setup.js");
 /** foldable() and moreInfo(): run them into a case's context when the section it draws folds things away. */
 const FOLDS = cut(src, "function foldable(", "}") + "\n" + cut(src, "function moreInfo(", "}") + "\n" + cut(src, "function foldableIf(", "}")
   + "\n" + cut(src, "function connRow(", "}") + "\n" + cut(src, "function installNeeded(", "}") + "\n" + cut(src, "function installButton(", "}");
+/** What Setup → Lights draws its rows and settings with. */
+const LIGHT_ROWS = ["function lightAddress(", "function lightModel(", "function channelsOf(", "function rowFold(", "function appTucked("]
+  .map(f => cut(src, f, "}")).join("\n") + "\nconst lightsChanged = () => [];";
 const done = out => console.log(JSON.stringify(out));
 
 if (input.case === "refusedSwitch") {
@@ -165,10 +168,10 @@ if (input.case === "refusedSwitch") {
     openPairDialog: noop, openBalanceDialog: noop, openDmxEditor: noop, touchBlock: () => null };
   // (what a light's More menu holds counts as its buttons: the menu itself is drawn when it opens)
   const menus = [];
-  ctx.moreButton = (name, items) => { menus.push(...items()); return h("button", { text: "More", "aria-label": `More for ${name}` }); };
+  ctx.moreButton = (name, items) => { menus.push(...items().filter(i => !i.note)); return h("button", { text: "More", "aria-label": `More for ${name}` }); };
   vm.createContext(ctx);
   vm.runInContext(FOLDS, ctx);
-  vm.runInContext(cut(src, "function lightActions(d) {", "}") + "\n" + cut(src, "function lightsSection() {", "}") + "\n" + cut(src, "function hubsSection() {", "}") + "\nthis.l = lightsSection; this.hb = hubsSection;", ctx);
+  vm.runInContext(LIGHT_ROWS + "\n" + cut(src, "function lightActions(d) {", "}") + "\n" + cut(src, "function lightsSection() {", "}") + "\n" + cut(src, "function hubsSection() {", "}") + "\nthis.l = lightsSection; this.hb = hubsSection;", ctx);
   const names = tree => all(tree, n => n.tag === "button").map(b => [b.attrs.text || b.textContent, b.attrs["aria-label"] || ""]);
   const lights = names(ctx.l()).concat(menus.map(m => [m.text.replace("…", ""), m.label]));
   menus.length = 0;
