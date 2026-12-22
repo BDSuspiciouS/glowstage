@@ -1242,15 +1242,11 @@ class Window(unittest.TestCase):
         cls.setup, cls.app, cls.commands, cls.mock = read("setup.js"), read("app.js"), read("commands.js"), read("mock.js")
         cls.phone, cls.phone_mock = read("phone.html"), read("phone-mock.js")
 
-    def test_the_setup_row_is_in_signals_with_its_mark(self):
-        self.assertEqual(self.setup.count('"data-find": "busy"'), 1)
+    def test_the_setup_line_is_in_the_list_with_its_mark(self):
+        self.assertEqual(self.setup.count('autoLine("busy"'), 1)
         body = self.setup[self.setup.index("function automaticSection()"):self.setup.index("function scheduleSection()")]
-        signals_at = body.index('text: "Signals"')
-        self.assertLess(signals_at, body.index("busyRows()"))
-        self.assertLess(body.index("rainWatchRows()"), body.index("busyRows()"))
-        self.assertLess(body.index("busyRows()"), body.index("When you're away or idle"))
-        for heading in ("Games, videos and calls", "Music and apps", "Signals", "When you're away or idle"):
-            self.assertEqual(body.count(f'text: "{heading}"'), 1, heading)
+        self.assertLess(body.index('["air-watch", () => airWatchRows()]'), body.index('["busy", () => busyRows()]'))
+        self.assertLess(body.index('["busy", () => busyRows()]'), body.index('choice("away_lights"'))
 
     def test_the_row_and_its_texts(self):
         fn = self.setup[self.setup.index("function busyRows()"):self.setup.index('/* "Sound alerts in light"')]

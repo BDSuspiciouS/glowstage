@@ -1,5 +1,5 @@
-"""Setup → App is short: what few change sits in folds that say what is inside and what is on, the hotkeys are a list only
-while they are on, and "Check for updates" looks right there and says what came of it.
+"""Setup → App is short: what few change sits in folds that say what is inside and what is on, and "Check for updates" looks
+right there and says what came of it. (The hotkeys and keys are on Setup → Keyboard: tests/test_setup_keyboard.py.)
 
 The page is drawn from the real glowstage/ui/setup.js with Node (tests/setup_app_short_runner.js); the check itself is
 tested on online.py with the network faked."""
@@ -20,15 +20,11 @@ from glowstage.config import Config
 ROOT = Path(__file__).parent.parent
 RUNNER = Path(__file__).parent / "setup_app_short_runner.js"
 
-KEYS = [{"id": "power", "label": "All lights on or off", "key": "Ctrl+Alt+Shift+L"},
-        {"id": "show", "label": "The light show on or off", "key": "Ctrl+Alt+Shift+S"}]
-MANY = KEYS + [{"id": f"x{i}", "label": f"Thing {i}", "key": f"Ctrl+Alt+{i}"} for i in range(8)]
 UP = {"version": "0.9.16", "url": "https://example.test/releases/tag/v0.9.16"}
-# every setting Setup → App could jump to before it was made shorter (hotkey-glow: only while hotkeys are on)
+# every setting Setup → App can jump to
 MARKS = ["theme", "ui_zoom", "show_strobe", "soft_flashes", "colorblind_signals", "close_to_tray", "autostart", "start_minimized",
          "restore_on_launch", "lights_on_at_startup", "pc_lights_off_at_shutdown", "room_lights_off_at_shutdown", "check_updates",
-         "auto-update", "hotkeys", "change-keys", "lock-keys", "mic-mute", "signal-keys", "volume-keys", "timer-keys",
-         "game-keys", "command-line"]
+         "auto-update", "command-line"]
 
 
 def draw(**case):
@@ -39,39 +35,13 @@ def draw(**case):
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")
 class Folds(unittest.TestCase):
-    def test_every_target_is_still_there_once_with_hotkeys_off_and_on(self):
-        for settings, more in (({}, []), ({"hotkeys": True}, ["hotkey-glow"])):
-            with self.subTest(settings=settings):
-                r = draw(settings=settings, keys=KEYS)
-                self.assertEqual(sorted(r["visible"] + r["folded"]), sorted(MARKS + more))
-
-    def test_hotkeys_off_show_the_switch_only_and_change_keys_in_a_fold(self):
-        r = draw(keys=MANY, taken=[{"key": "Ctrl+Alt+1", "label": "Thing 1"}])
-        self.assertIn("hotkeys", r["visible"])
-        self.assertIn("change-keys", r["folded"])
-        self.assertEqual((r["keys"], r["warning"]), ([], ""))
-        self.assertTrue(any(f.startswith("Keyboard keys: change hotkeys, ") for f in r["folds"]), r["folds"])
-
-    def test_hotkeys_on_show_the_keys_as_a_list_and_the_warning(self):
-        r = draw(settings={"hotkeys": True}, keys=KEYS, taken=[{"key": "Ctrl+Alt+Shift+S", "label": "The light show"}])
-        self.assertIn("change-keys", r["visible"])
-        self.assertEqual(r["keys"], [["Ctrl+Alt+Shift+L", "All lights on or off"], ["Ctrl+Alt+Shift+S", "The light show on or off"]])
-        self.assertFalse(r["keysFolded"])
-        self.assertIn("Ctrl+Alt+Shift+S (The light show)", r["warning"])
-
-    def test_a_long_list_of_keys_is_behind_one_line(self):
-        r = draw(settings={"hotkeys": True}, keys=MANY)
-        self.assertEqual(len(r["keys"]), 10)
-        self.assertTrue(r["keysFolded"])
-        self.assertIn("Show what each of your 10 hotkeys does", r["folds"])
+    def test_every_target_is_there_once(self):
+        r = draw(settings={})
+        self.assertEqual(sorted(r["visible"] + r["folded"]), sorted(MARKS))
 
     def test_the_fold_lines_say_what_is_on(self):
-        r = draw(settings={"restore_on_launch": True, "lights_on_at_startup": True, "volume_keys": True, "mic_mute_light": "a"})
+        r = draw(settings={"restore_on_launch": True, "lights_on_at_startup": True})
         self.assertIn("More: start hidden, restore my lights (on), lights when Windows starts and shuts down (on)", r["folds"])
-        keys = next(f for f in r["folds"] if f.startswith("Keyboard keys"))
-        for part in ("volume (on)", "microphone mute (on)"):
-            self.assertIn(part, keys)
-        self.assertNotIn("timers (on)", keys)
 
     def test_a_changed_setting_is_in_view_and_no_longer_named_on_the_fold(self):
         r = draw(settings={"colorblind_signals": True, "start_minimized": True, "restore_on_launch": False,
@@ -88,9 +58,6 @@ class Folds(unittest.TestCase):
         self.assertTrue(any("start hidden (on)" in f for f in r["folds"]), r["folds"])
         r = draw(opened={"colorblind_signals": True}, settings={"colorblind_signals": False})
         self.assertIn("colorblind_signals", r["visible"])
-        r = draw(opened={"hotkeys": True}, settings={"hotkeys": False}, keys=KEYS)
-        self.assertIn("change-keys", r["visible"])
-        self.assertEqual(r["keys"], [])
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")

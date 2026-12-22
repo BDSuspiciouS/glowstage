@@ -662,12 +662,12 @@ class TheWindow(unittest.TestCase):
         self.assertIn('class: "sched-leeway", "aria-label": "How exact the time is"', self.setup)
 
     def test_the_choice_is_saved_and_none_is_not_kept(self):
-        self.assertIn("if (+e.target.value) s.leeway = +e.target.value; else delete s.leeway; save();", self.setup)
+        self.assertIn("if (+e.target.value) s.leeway = +e.target.value; else delete s.leeway;\n", self.setup)
         self.assertIn("selected: v === (s.leeway || 0)", self.setup)
 
-    def test_the_status_line_shows_todays_time_from_the_server(self):
+    def test_the_sentence_shows_todays_time_from_the_server(self):
         self.assertIn("(S.data.scheduleToday || [])[i]", self.setup)
-        self.assertIn("leewayStatus(s, i) ? h(\"p\", { class: \"muted sched-status sched-leeway-status\"", self.setup)
+        self.assertIn("leewayStatus(s, i)", self.setup)
         self.assertIn("up to ${s.leeway} minutes after the time above", self.setup)
         self.assertIn("d.schedules, d.scheduleToday,", self.setup)        # (the window draws again when today's time changes)
 
@@ -682,10 +682,10 @@ class TheWindow(unittest.TestCase):
         self.assertIn(".sched-leeway { flex: 0 1 auto; min-width: 0; max-width: 100%; }", self.css)
         self.assertIn(".sched-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }", self.css)
 
-    def test_the_select_sits_on_the_second_line_before_the_skip_button(self):
-        second = self.setup.split('h("select", { class: "sched-kind"', 1)[1]
-        self.assertLess(second.index("sched-leeway"), second.index("sched-skip"))
-        self.assertLess(second.index("dayChips(s)"), second.index("sched-leeway"))
+    def test_the_select_is_behind_one_quiet_line_that_is_open_when_used(self):
+        self.assertIn('foldableIf("vary-" + keys[i], "More: vary the time a little each day", !!s.leeway,', self.setup)
+        form = self.setup.split('field("Repeat"', 1)[1]
+        self.assertLess(form.index("sched-vary"), form.index("sched-skip"))
 
     def test_the_sample_data_has_an_entry_with_one(self):
         self.assertIn("leeway: 15", self.mock)

@@ -79,9 +79,9 @@ class TheScheduleSelects(unittest.TestCase):
 
     def test_the_then_select_of_a_wake_up_has_nothing_first_and_keeps_a_removed_preset(self):
         sel = self.selects({"time": "07:00", "days": [0], "action": "wake:30", "then": "Gone", "enabled": True})["sched-then"]
-        self.assertEqual(sel[0], ["", "Then: Nothing", False])
+        self.assertEqual(sel[0], ["", "Nothing", False])
         self.assertEqual([i["group"] for i in sel[1:3]], ["Lighting", "Moves to the music"])
-        self.assertEqual(sel[3], ["Gone", "Then: Gone (preset removed)", True])
+        self.assertEqual(sel[3], ["Gone", "Gone (preset removed)", True])
 
 
 class WhichAreYours(unittest.TestCase):

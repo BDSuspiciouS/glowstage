@@ -1,4 +1,4 @@
-"""The keys you play with, lit while you play (Setup → App, "Light up my game keys while I play").
+"""The keys you play with, lit while you play (Setup → Keyboard, "W, A, S and D in a game").
 
 While a game is on, W, A, S and D glow on a per-key keyboard, on top of whatever look runs, the way Razer
 Synapse and iCUE do it. A warm white out of the box, or a color you pick. Space, Shift, Ctrl, Q E R F,

@@ -651,15 +651,15 @@ class TheWindow(unittest.TestCase):
         start = self.setup.index("function signalKeysRows()")
         return self.setup[start:self.setup.index("\n}\n", start)]
 
-    def test_the_block_is_in_setup_app_next_to_the_other_keyboard_options(self):
+    def test_the_block_is_in_setup_keyboard_next_to_the_other_key_rows(self):
         self.assertLess(self.setup.index("...micMuteRows(),"), self.setup.index("...signalKeysRows(),"))
         self.assertLess(self.setup.index("...signalKeysRows(),"), self.setup.index("...volumeRows(),"))
 
     def test_a_switch_and_one_row_per_signal_with_a_name(self):
         block = self.block()
-        self.assertIn('"data-find": "signal-keys"', block)
-        self.assertIn('"signal_keys"', block)
-        self.assertIn("for (const sig of sk.signals || [])", block)
+        self.assertIn('keyRow("signal-keys", "Signals on keys"', block)
+        self.assertIn('"signal_keys")', block)
+        self.assertIn("(sk.signals || []).map(sig =>", block)
         self.assertIn("`Key for ${sig.label.toLowerCase()}`", block)
         self.assertIn("sig.setting", block)
         self.assertIn('["", "No key"]', block)
@@ -667,20 +667,22 @@ class TheWindow(unittest.TestCase):
 
     def test_the_texts(self):
         block = self.block()
-        for text in ("Show my signals on keys of my keyboard", "None of your lights is a keyboard Glowstage knows the keys of yet",
-                     "Each key shows its signal steadily", "the same ${s.colorblind_signals"):
+        for text in ("Signals on keys", "Switch each signal on under Automatic.",
+                     "Each key is steady", "the same ${s.colorblind_signals"):
             self.assertIn(text, block)
         for label in ("Busy", "Internet down", "Rain on the way", "Battery low"):
             self.assertIn(f'label: "{label}"', self.mock)
 
     def test_a_save_that_fails_says_why(self):
-        self.assertIn("toast((r && r.error) || \"Couldn't save that\", true)", self.block())
+        start = self.setup.index("async function saveKeySetting(")
+        self.assertIn("toast((r && r.error) || \"Couldn't save that\", true)", self.setup[start:self.setup.index("\n}\n", start)])
+        self.assertIn("saveKeySetting(sig.setting, e.target.value)", self.block())
 
     def test_the_window_redraws_when_the_keys_change(self):
         self.assertIn('signalKeys: ["keys", "signals", "keyboards"]', self.setup)
 
     def test_ctrl_k_finds_it(self):
-        self.assertRegex(self.commands, r'name: "Show busy, internet down, rain and low battery on keys of my keyboard", where: "Setup · App", go: "signal-keys"')
+        self.assertRegex(self.commands, r'name: "Show busy, internet down, rain and low battery on keys of my keyboard", where: "Setup · Keyboard", go: "signal-keys"')
         self.assertIn('"signal-keys"', self.setup)
 
     def test_the_mock_has_the_flag_the_settings_and_the_duplicate_rule(self):

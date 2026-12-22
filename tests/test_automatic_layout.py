@@ -1,5 +1,5 @@
-"""Setup -> Automatic is grouped under short sub-headings. The rows, their marks (Ctrl+K and "What's switched on" jump to
-them by the key of their data-find) and their order inside each group are read from setup.js, commands.js and overview.py."""
+"""Setup -> Automatic is one list of lines. Their marks (Ctrl+K and "What's switched on" jump to them by the key of their
+data-find) and their order are read from setup.js, commands.js and overview.py."""
 
 import re
 import unittest
@@ -21,27 +21,24 @@ def between(text, start, end):
 
 # the whole Automatic section: the function and the helpers that build its rows
 WHOLE = between(SETUP, "function automaticSection()", "function scheduleSection()")
-# the function alone: the order of its groups and of the calls that build the rows
+# the function alone: the order of the lines
 BODY = between(SETUP, "function automaticSection()", "/* \"When you're idle: dim the lights\"")
 
-# every mark the section had before it was grouped: key -> how its row is written
+# every mark the section has: key -> how its line or row is written
 MARKS = {
-    "auto_game": r'pick\("auto_game"', "auto_video": r'pick\("auto_video"', "auto_call": r'pick\("auto_call"',
-    "auto_live": r'pick\("auto_live"', "auto_show": r'pick\("auto_show"', "away_lights": r'pick\("away_lights"',
-    "idle_dim": r'pick\("idle_dim"', "battery": r'\), "battery"\)',
-    "attention": r'\), "attention"\)', "sound-alerts": r'\), "sound-alerts"\)', "clap": r'\), "clap"\)',
-    "net-watch": r'"data-find": "net-watch"', "rain-watch": r'"data-find": "rain-watch"', "air-watch": r'"data-find": "air-watch"', "busy": r'"data-find": "busy"',
-    "app-looks": r'"data-find": "app-looks"',
-    "obs": r'\), "obs"\)', "obs-scenes": r'\), "obs-scenes"\)',
+    "auto_game": r'choice\("auto_game"', "auto_video": r'choice\("auto_video"', "auto_call": r'choice\("auto_call"',
+    "auto_live": r'pick\("auto_live"', "auto_show": r'choice\("auto_show"', "away_lights": r'choice\("away_lights"',
+    "idle_dim": r'autoLine\("idle_dim"', "battery": r'autoLine\("battery"',
+    "attention": r'autoLine\("attention", name, main', "sound-alerts": r'return autoLine\("sound-alerts", name, main, \{ body',
+    "clap": r'return autoLine\("clap", "Clap twice", main, \{ body', "net-watch": r'autoLine\("net-watch"',
+    "rain-watch": r'autoLine\("rain-watch"', "air-watch": r'autoLine\("air-watch"', "busy": r'autoLine\("busy"',
+    "app-looks": r'autoLine\("app-looks"',
+    "obs": r'autoLine\("obs"', "obs-scenes": r'\), "obs-scenes"\)',
 }
 
-# (heading, the first thing under it in automaticSection, in the order they must appear)
-GROUPS = [
-    ("Games, videos and calls", ['pick("auto_game"', 'pick("auto_video"', 'pick("auto_call"']),
-    ("Music and apps", ['pick("auto_show"', "appLooks()"]),
-    ("Signals", ["attentionRows()", "soundAlertRows()", "clapRows()", "netWatchRows()", "rainWatchRows()", "airWatchRows()", "busyRows()"]),
-    ("When you're away or idle", ['pick("away_lights"', "idleDimRows(pick)"]),
-]
+# (the lines, in the order they are listed)
+LINES = ["auto_game", "auto_video", "auto_call", "auto_show", "app-looks", "attention", "sound-alerts", "clap", "net-watch",
+         "rain-watch", "air-watch", "busy", "away_lights", "idle_dim", "battery", "obs"]
 
 
 class AutomaticLayout(unittest.TestCase):
@@ -49,51 +46,32 @@ class AutomaticLayout(unittest.TestCase):
         self.assertIn('id: "set-automatic"', BODY)
         self.assertIn('h3", { text: "Automatic" }', BODY)
 
-    def test_the_headings_are_there_in_order_and_are_real_headings(self):
-        at = -1
-        for title, _ in GROUPS:
-            m = re.search(r'h\("h4", \{ class: "set-sub", text: "%s" \}\)' % re.escape(title), BODY)
-            self.assertIsNotNone(m, title)
-            self.assertGreater(m.start(), at, f"{title} is out of order")
-            at = m.start()
+    def test_the_two_headings_are_real_headings(self):
+        for title in ('"On"', '"You can also switch on"'):
+            self.assertIn(title, BODY)
+        self.assertIn('h("h4", { class: "set-sub", text: title })', BODY)
         # (all sub-headings of the page are h4 and get aria-level 3 in refresh)
         self.assertIn('querySelectorAll("h4")) hd.setAttribute("aria-level", "3")', SETUP)
         self.assertRegex(CSS, r"\.set-sub \{")
 
-    def test_the_pause_row_and_the_intro_stay_above_the_first_group(self):
-        first = BODY.index('text: "Games, videos and calls"')
+    def test_the_pause_row_and_the_intro_stay_above_the_list(self):
+        first = BODY.index("...group(")
         for needle in ["Your lights change by themselves", "pauseAutomatic(60)", "resumeAutomatic"]:
-            self.assertLess(BODY.index(needle), first, needle)
+            self.assertLess(BODY.rindex(needle), BODY.rindex("...group("), needle)
+        self.assertGreater(first, 0)
 
-    def test_each_row_sits_under_its_heading(self):
-        heads = [(BODY.index(f'text: "{t}"'), t) for t, _ in GROUPS]
-        end_of_groups = BODY.index("obsLooks(pick)")
-        bounds = [p for p, _ in heads] + [end_of_groups]
-        for i, (title, rows) in enumerate(GROUPS):
-            lo, hi = bounds[i], bounds[i + 1]
-            last = lo
-            for row in rows:
-                at = BODY.find(row, lo)
-                self.assertTrue(lo < at < hi, f"{row} is not under {title}")
-                self.assertGreater(at, last, f"{row} is out of order under {title}")
-                last = at
+    def test_the_lines_are_listed_in_order(self):
+        items = between(BODY, "const items = [", "\n  ];")
+        self.assertEqual(re.findall(r'^    \["([^"]+)", \(\) =>', items, re.M), LINES)
 
-    def test_the_obs_block_comes_last_with_its_own_headings(self):
-        self.assertGreater(BODY.index("obsLooks(pick)"), BODY.index("idleDimRows(pick)"))
-        obs = between(SETUP, "function obsLooks(pick)", "/* A look while an app is open")
-        titles = re.findall(r'h\("h4", \{ class: "set-sub", text: "([^"]+)" \}\)', obs)
-        self.assertEqual(titles, ["When you stream or record in OBS", "A look for each OBS scene"])
-        self.assertLess(obs.index(titles[0]), obs.index('pick("auto_live"'))
-        self.assertLess(obs.index('pick("auto_live"'), obs.index(titles[1]))
+    def test_the_scenes_of_obs_have_their_own_heading(self):
+        obs = between(SETUP, "function obsLooks(pick)", "/* What the lines of Automatic do")
+        self.assertEqual(re.findall(r'h\("h4", \{ class: "set-sub", text: "([^"]+)" \}\)', obs), ["A look for each OBS scene"])
+        self.assertLess(obs.index('pick("auto_live"'), obs.index("A look for each OBS scene"))
 
     def test_every_mark_is_still_there_exactly_once(self):
         for key, pattern in MARKS.items():
             self.assertEqual(len(re.findall(pattern, WHOLE)), 1, key)
-
-    def test_the_group_headings_are_not_marked(self):
-        # (a mark on a heading is a jump target: the groups are only for reading)
-        for title, _ in GROUPS:
-            self.assertNotRegex(BODY, r'mark\(h\("h4", \{ class: "set-sub", text: "%s"' % re.escape(title))
 
     def test_the_rows_keep_their_handlers_and_labels(self):
         for needle in ["callRaw(\"set_sound_alerts\"", "callRaw(\"set_app_looks\"", "callRaw(\"obs_set\"",

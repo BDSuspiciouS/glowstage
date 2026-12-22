@@ -22,19 +22,24 @@ const thing = (closed, open, group) => ({ inPage: true, isConnected: true, focus
 const what = thing(input.closed, input.open, input.group !== false);
 const other = thing(400, 640, true);
 const body = { inPage: false, closest: () => null };
-const document = { body, activeElement: input.focus === false ? body : what };
-const S = { selected: input.selected || null, sheetOpen: false, tiles: new Map([["lamp", what], ["strip", other]]) };
-const tabs = { "#tab-color": { scrollTop: 90 }, "#tab-effects": { scrollTop: 700 }, "#tab-native": { scrollTop: 0 } };      // (where the last light left them)
+const document = { body, activeElement: input.focus === false ? body : what, querySelectorAll: () => [] };
+const S = { selected: input.selected || null, sheetOpen: false, tab: input.tab || "color", tabWanted: input.tab || "color", tiles: new Map([["lamp", what], ["strip", other]]) };
+// (where the last light left them; as in a browser, a tab that is hidden, or in a closed panel, keeps its place whatever you set)
+const tab = (id, top) => ({ hidden: id !== (input.tab || "color"), contains: () => false, focus() {},
+  get scrollTop() { return this.hidden || sheet.hidden ? null : top; }, set scrollTop(v) { if (!this.hidden && !sheet.hidden) top = v; } });
+const tabs = { "#tab-color": tab("color", 90), "#tab-effects": tab("effects", 700), "#tab-native": tab("native", 40) };
 const find = { value: "" }, close = { focus() { document.activeElement = close; }, closest: () => null };
-const ctx = { S, document, uiZoom: () => zoom, visible: () => [{}], noLights() {}, render() {}, sheetFrom: null,
-  $: s => ({ "#sheet": sheet, ".main": page, "#fx-find-input": find, "#sheet-close": close, ...tabs })[s] };
+const ctx = { S, document, uiZoom: () => zoom, visible: () => [{}], noLights() {}, render() { if (S.sheetOpen) ctx.syncTabs(); }, ownEffectsLight: () => ({}), sheetFrom: null,
+  $: s => ({ "#sheet": sheet, ".main": page, "#fx-find-input": find, "#sheet-close": close, "#tabbtn-native": {}, ...tabs })[s] };
 vm.createContext(ctx);
-vm.runInContext(cut("function openSheet()") + cut("function keepInPlace(") + cut("function closeSheet()")
-  + "\nthis.openSheet = openSheet; this.closeSheet = closeSheet;", ctx);
+vm.runInContext(cut("function openSheet()") + cut("function keepInPlace(") + cut("function closeSheet()") + cut("function syncTabs()") + cut("function switchTab(")
+  + "\nthis.openSheet = openSheet; this.closeSheet = closeSheet; this.syncTabs = syncTabs; this.switchTab = switchTab;", ctx);
 const at = t => Math.round(t.getBoundingClientRect().top);
 const out = { before: at(what), scrollBefore: page.scrollTop };
 ctx.openSheet();
-out.open = at(what); out.scrollOpen = page.scrollTop; out.tabs = Object.values(tabs).map(t => t.scrollTop);
+out.open = at(what); out.scrollOpen = page.scrollTop; out.tabs = {};
+for (const id of input.visit || []) { ctx.switchTab(id); out.tabs[id] = tabs["#tab-" + id].scrollTop; }
+if (input.browse) { tabs["#tab-" + S.tab].scrollTop = 300; ctx.render(); const at = S.tab; ctx.switchTab("color"); ctx.switchTab(at); out.browsed = tabs["#tab-" + at].scrollTop; }
 if (input.then) { ctx.S.selected = [input.then]; out.thenOpen = at(other); }
 if (input.scrollTo != null) page.scrollTop = input.scrollTo;
 ctx.closeSheet();

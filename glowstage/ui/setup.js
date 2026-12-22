@@ -140,14 +140,15 @@ const SIG_PARTS = {
 function settingsSignature() {
   const d = S.data;
   const g = d.games || {};
-  const genre = d.genreAi ? { ...d.genreAi, active: undefined, progress: Math.round((d.genreAi.progress || 0) * 20) } : null;    // (the bar moves in steps of 5 %)
-  return JSON.stringify([d.devices.map(x => [x.id, x.name, x.online, x.error, x.paired, x.hidden, x.zones, x.label, x.balance, x.segments, x.touch, x.host, x.version, x.firmware, x.drops]), d.locked, d.touchChoices,
-    d.hubs, d.openrgb, d.razer, d.steelseries, genre, d.settings,
+  return JSON.stringify([d.devices.map(x => [x.id, x.name, x.online, x.error, x.paired, x.hidden, x.keys, x.zones, x.label, x.balance, x.segments, x.touch, x.host, x.version, x.firmware, x.drops]), d.locked, d.touchChoices,
+    d.hubs, d.openrgb, d.razer, d.steelseries, d.settings,
     Object.keys(SIG_KEYS).filter(k => k !== "obs" && k !== "mqtt").map(k => sigPick(g[k], SIG_KEYS[k])),
     sigPick(d.obs, SIG_KEYS.obs), sigPick(d.mqtt, SIG_KEYS.mqtt), (d.drivers || []).length, d.stage, d.schedules, d.scheduleToday,
     (d.presets || []).map(p => p.name), d.hotkeysTaken, d.hotkeyKeys, d.remote, d.appLooks, d.groups, d.soundAlerts, d.clap, d.newYear,
     d.autoPaused, Object.keys(SIG_PARTS).map(k => sigPick(d[k], SIG_PARTS[k])), (d.about || {}).commandLine,
-    typeof scheduleNext === "function" ? scheduleNext() : null]);
+    typeof scheduleNext === "function" ? scheduleNext() : null,
+    // (the sentence under an opened time says when it runs next, so a new "coming up" list draws it again)
+    S.setupTab === "schedule" ? [S.upcomingFor, (S.upcoming || []).filter(it => it.kind === "schedule").map(it => [it.index, it.at, it.skipped])] : null]);
 }
 
 function renderSettings(force = false) {
@@ -161,7 +162,7 @@ function renderSettings(force = false) {
   const scroll = body.scrollTop;
   const back = body.contains(active) && active !== body ? focusLocator(active) : null;
   // (in the order of the tabs: SETUP_TABS)
-  fill(body, lightsSection(), connectionsSection(), gamesSection(), genreSection(), automaticSection(), scheduleSection(), phoneSection(), mqttSection(), appSection(), backupSection());
+  fill(body, lightsSection(), connectionsSection(), gamesSection(), automaticSection(), scheduleSection(), phoneSection(), mqttSection(), keyboardSection(), appSection(), backupSection());
   // (the page title is a level 1: the sections are level 2 and what's inside them level 3, whatever their size)
   for (const hd of body.querySelectorAll("h3")) hd.setAttribute("aria-level", "2");
   for (const hd of body.querySelectorAll("h4")) hd.setAttribute("aria-level", "3");
@@ -220,10 +221,11 @@ function refocus(body, loc) {
 /** The tabs of Setup and the sections (ids) each one shows, in order. A section that is in no tab stays shown on every tab. */
 const SETUP_TABS = [
   { id: "lights", title: "Lights", sections: ["set-lights", "set-connections"] },
-  { id: "games", title: "Games", sections: ["set-games", "set-genre"] },
+  { id: "games", title: "Games", sections: ["set-games"] },
   { id: "automatic", title: "Automatic", sections: ["set-automatic"] },
   { id: "schedule", title: "Schedule", sections: ["set-schedule"] },
   { id: "phone", title: "Phone & home", sections: ["set-phone", "set-mqtt"] },
+  { id: "keyboard", title: "Keyboard", sections: ["set-keyboard"] },
   { id: "app", title: "App", sections: ["set-app", "set-backups"] },
 ];
 /* The parts of Connections keep their own ids on their rows (Ctrl+K, the menu and the code look them up): the section each one sits in. */
@@ -261,7 +263,17 @@ function paintSetupTabs(body) {
     const on = b.getAttribute("data-tab") === now;
     b.setAttribute("aria-selected", String(on));
     b.tabIndex = on ? 0 : -1;                              // (one stop in the row; the arrow keys move between the tabs)
+    if (on) seeTab(b);
   }
+}
+
+/** In a narrow window the row of tabs scrolls sideways inside itself: the tab that shows is brought into view (the page stays). */
+function seeTab(b) {
+  const row = b.parentElement;
+  if (!row || !(row.scrollWidth > row.clientWidth)) return;
+  const left = b.offsetLeft - row.offsetLeft, right = left + b.offsetWidth;     // (page pixels, as scrollLeft is: nothing to scale)
+  if (left < row.scrollLeft) row.scrollLeft = left;
+  else if (right > row.scrollLeft + row.clientWidth) row.scrollLeft = right - row.clientWidth;
 }
 
 /** Shows a tab; `top` also scrolls the page to the top of its content (a click on a tab: not a jump to a row, which scrolls to the row). */
@@ -1113,39 +1125,6 @@ function installBlock(o, button = true) {
     busy || !button ? null : h("div", { class: "form-actions", style: "margin:0 0 10px" }, installButton(o)));
 }
 
-/* The enhanced genre AI: MTG's Discogs-EffNet, fetched from its makers when the user asks. It isn't
-   shipped (non-commercial license), and the built-in YAMNet takes over again after Remove. */
-function genreSection() {
-  const g = S.data.genreAi;
-  if (!g) return null;
-  const busy = g.state === "downloading";
-  const on = g.installed;
-  if (S.genreWas === "downloading" && g.state === "done") toast("Enhanced genre AI is on: the show now knows 400 music styles");
-  S.genreWas = g.state;
-  const quiet = (text, onclick) => h("button", { class: "btn btn-quiet", type: "button", text, onclick });
-  return h("section", { class: "set-section", id: "set-genre" },
-    h("h3", { text: "Genre AI" }),
-    h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (on ? " is-on" : "") }),
-      on ? "Enhanced · knows 400 music styles" : "Built in · knows about 50 broad genres"),
-    h("p", { class: "hint", style: "margin-bottom:10px", text: on
-      ? "The light show picks its style from 400 music styles, on this PC, offline."
-      : "The enhanced AI knows 400 music styles and gets house, trap and reggaeton right far more often." }),
-    busy ? h("div", { class: "progress" }, h("span", { style: `width:${Math.round((g.progress || 0) * 100)}%` })) : null,
-    g.message && g.state !== "idle" && !(on && g.state === "done") ? h("p", { class: "hint", style: "font-size:12px", text: g.message }) : null,
-    h("div", { class: "form-actions", style: "margin:0" },
-      !on && !busy ? h("button", { class: "btn btn-primary", type: "button",
-        text: g.state === "failed" ? "Try again" : `Get the enhanced genre AI · ${g.mb} MB`,
-        onclick: async () => { await call("genre_ai_install"); refresh(true); } }) : null,
-      on ? quiet("Remove", async () => { if (await callDone("genre_ai_remove")) toast("Back to the built-in genre AI"); refresh(true); }) : null),
-    moreInfo("genre",
-      "The built-in AI often hears afro, melodic and tech house as jazz or folk, so those songs get a soft show without drops. The enhanced one knows the 400 styles record shops file music under, like deep house, tech house, tribal house, trap and reggaeton.",
-      `${g.name} by the ${g.maker}, free for non-commercial use (${g.license}).`
-        + (on ? " It runs on this PC, offline." : ` Glowstage gets it from its makers (essentia.upf.edu, ${g.mb} MB) and checks it before using it.`),
-      h("div", { class: "form-actions", style: "margin:8px 0 0" },
-        quiet("License", () => call("open_link", g.licenseUrl)),
-        quiet("About the model", () => call("open_link", g.aboutUrl)))));
-}
-
 /* Schedule: a preset, on, off or the light show at set times on chosen days. */
 const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -1379,14 +1358,12 @@ function warThunderCard() {
     "The port is the game's own 8111. Change it only if you changed it in the game.");
 }
 
-/* Setup → Automatic shows what is on. Each row (with what belongs to it) is one item: the items that are on, or have a
-   problem, stay in view under their sub-heading and the others sit in that group's own fold, whose line names them. With
-   nothing on at all, the first group shows its rows. What is in view is worked out when the tab is drawn anew and then held
-   while you look at it (S.autoFirst, like S.gamesFirst), so switching a row on or off never moves it away from under the
-   pointer. */
-const AUTO_STARTERS = ["auto_game", "auto_video", "auto_call"];
-
-/** What is switched on, by the key of its row. */
+/* Setup → Automatic is one list: every automatic thing is one line (autoLine) with the situation's name, its state when that
+   says something, and its own control. What belongs to it opens under it, like a game. The lines that are on stand under "On",
+   the others under "You can also switch on" (with nothing on the list just starts). Which group a line is in is worked out
+   when the tab is drawn anew and then held while you look at it (S.autoFirst, like S.gamesFirst), so switching a line never
+   moves it away from under the pointer. */
+/** What is switched on, by the key of its line. */
 function autoUsed() {
   const d = S.data, s = d.settings, o = d.obs || {}, b = d.battery || {};
   return {
@@ -1399,7 +1376,7 @@ function autoUsed() {
   };
 }
 
-/** The rows that have something wrong: their fold opens (until you close it) when they are inside one. */
+/** The lines that have something wrong: they say so and open by themselves (until you close them). */
 function autoBroken() {
   const d = S.data, s = d.settings, sa = d.soundAlerts || {}, c = d.clap || {};
   return {
@@ -1407,6 +1384,28 @@ function autoBroken() {
     "sound-alerts": !!sa.on && !!(sa.error || sa.missing),
     clap: !!c.on && !!(c.error || c.missing),
   };
+}
+
+/** Switching something on that has settings of its own opens its line. */
+function autoOpens(key, on) {
+  if (!on) return;
+  (S.unfolded = S.unfolded || new Set()).add("auto:" + key);
+  if (S.foldedShut) S.foldedShut.delete("auto:" + key);
+}
+
+/* One line: `key` is its data-find (and its fold is "auto:" + key), `control` is the choice list, switch or button on the
+   right. `does` says what your lights do then, in a few words, until there is a `state` to tell. With nothing in `body` there
+   is no chevron, and a click on the name goes to the control. */
+function autoLine(key, name, control, { does, state = does, body = [], problem } = {}) {
+  const id = "auto-ctl-" + key;
+  control.setAttribute("id", id);
+  const more = body.filter(Boolean);
+  const words = h("span", { class: "status-line" }, problem ? h("span", { class: "dev-dot is-warn" }) : null,
+    h("strong", { text: name }), state ? h("span", { class: problem ? "muted auto-problem" : "muted", text: " · " + state }) : null);
+  const kind = control.type === "checkbox" ? " has-switch" : more.length || control.tagName !== "BUTTON" ? "" : " has-button";
+  return h("div", { class: "game-card auto-line" + kind, "data-find": key },
+    more.length ? foldableIf("auto:" + key, words, !!problem, ...more) : h("label", { class: "auto-head", for: id }, words),
+    h("div", { class: "game-control" }, control));
 }
 
 function automaticSection() {
@@ -1419,63 +1418,54 @@ function automaticSection() {
     S.settingsSig = "";
     refresh(true);
   };
+  const select = (label, options, value, onpick) => h("select", { class: "auto-look", "aria-label": label,
+    onchange: e => onpick(e.target.value) }, optionNodes(options, value));
+  // (a setting inside an opened line)
   const pick = (key, label, options, value) => h("label", { class: "toggle-row", "data-find": key }, h("span", { text: label }),
-    h("select", { class: "auto-look", onchange: e => save(key, key === "auto_show" ? e.target.value === "show" : e.target.value) },
-      optionNodes(options, value)));
+    select(label, options, value, v => save(key, v)));
+  // (a line whose control is one setting's choice list)
+  const choice = (key, name, label, options, value, more) => autoLine(key, name,
+    select(name + ": " + label, options, value, v => save(key, key === "auto_show" ? v === "show" : v)), more);
+  const items = [
+    ["auto_game", () => choice("auto_game", "A game is full screen", "the look", looks, s.auto_game || "")],
+    ["auto_video", () => choice("auto_video", "A video is full screen", "the look (a browser or video player)", looks, s.auto_video || "")],
+    ["auto_call", () => choice("auto_call", "You're in a call", "the look while your camera or microphone is on", [["", "Nothing"], ...presetGroups()], s.auto_call || "",
+      { body: [h("p", { class: "hint", text: "A call means your camera or microphone is on. Glowstage only checks whether they are in use, never what they pick up." })] })],
+    ["auto_show", () => choice("auto_show", "Music plays", "what happens", [["", "Nothing"], ["show", "Start the light show"]], s.auto_show ? "show" : "")],
+    ["app-looks", () => appLooks()],
+    ["attention", () => attentionRows()],
+    ["sound-alerts", () => soundAlertRows()],
+    ["clap", () => clapRows()],
+    ["net-watch", () => netWatchRows()],
+    ["rain-watch", () => rainWatchRows()],
+    ["air-watch", () => airWatchRows()],
+    ["busy", () => busyRows()],
+    ["away_lights", () => choice("away_lights", "You step away", "what happens when the PC is locked, asleep or its screen is off",
+      [["", "Nothing"], ["pc", "Switch the PC's lights off"], ["all", "Switch all lights off"]], s.away_lights || "")],
+    ["idle_dim", () => idleDimRows()],
+    ["battery", () => batteryRows()],
+    ["obs", () => obsLooks(pick)],
+  ];
   if (!S.autoFirst || S.page !== "setup" || S.setupTab !== "automatic") {
     const on = Object.entries(autoUsed()).filter(([, used]) => used).map(([key]) => key);
-    S.autoFirst = { pause: on.length > 0, keys: on.length ? on : AUTO_STARTERS };
+    S.autoFirst = { pause: on.length > 0, keys: on };
   }
-  const broken = autoBroken();
-  // (one group: its items are [key, what the fold calls it, its rows])
-  const group = (name, items) => {
-    const first = items.filter(([key]) => S.autoFirst.keys.includes(key));
-    const rest = items.filter(([key, , rows]) => !S.autoFirst.keys.includes(key) && rows.length);
-    return [...first.flatMap(([, , rows]) => rows),
-      rest.length ? h("div", { class: "auto-more" }, foldableIf("auto:" + name, "More: " + rest.map(([, word]) => word).join(", "),
-        rest.some(([key]) => broken[key]), rest.flatMap(([, , rows]) => rows))) : null];
-  };
+  const lines = group => group.map(([, line]) => line()).filter(Boolean);        // (no battery line on a PC without one)
+  const on = lines(items.filter(([key]) => S.autoFirst.keys.includes(key)));
+  const off = lines(items.filter(([key]) => !S.autoFirst.keys.includes(key)));
+  const group = (title, list) => !list.length ? [] : [title ? h("h4", { class: "set-sub", text: title }) : null, h("div", { class: "auto-list" }, ...list)];
   return h("section", { class: "set-section", id: "set-automatic" },
     h("h3", { text: "Automatic" }),
     h("p", { class: "hint", text: "Your lights change by themselves and go back afterwards." }),
     S.data.autoPaused
-      ? h("div", { class: "toggle-row" }, h("span", { text: `All of these are paused until ${pausedUntil(S.data.autoPaused)}` }),
+      ? h("div", { class: "auto-pause" }, h("span", { text: `All of these are paused until ${pausedUntil(S.data.autoPaused)}` }),
           h("button", { class: "btn", type: "button", text: "Resume", onclick: resumeAutomatic }))
-      : S.autoFirst.pause ? h("div", { class: "toggle-row" }, h("span", { text: "Pause all of these for a while" }),
+      : S.autoFirst.pause ? h("div", { class: "auto-pause" }, h("span", { text: "Pause all of these for a while" }),
           h("div", { class: "form-actions", style: "margin:0" },
-            h("button", { class: "btn", type: "button", text: "For an hour", onclick: () => pauseAutomatic(60) }),
-            h("button", { class: "btn", type: "button", text: "Until tomorrow", onclick: () => pauseAutomatic("tomorrow") }))) : null,
-    // (five small groups, each under a sub-heading like "Command line" in Setup → App; the OBS block brings its own two)
-    h("h4", { class: "set-sub", text: "Games, videos and calls" }),
-    group("games", [
-      ["auto_game", "a game", [pick("auto_game", "When a game is full screen", looks, s.auto_game || "")]],
-      ["auto_video", "a video", [pick("auto_video", "When a video is full screen (a browser or video player)", looks, s.auto_video || "")]],
-      ["auto_call", "a call", [pick("auto_call", "When your camera or microphone is on (a call)", [["", "Nothing"], ...presetGroups()], s.auto_call || ""),
-        h("p", { class: "hint", text: "Glowstage only checks whether they are in use, never what they pick up." })]],
-    ]),
-    h("h4", { class: "set-sub", text: "Music and apps" }),
-    group("music", [
-      ["auto_show", "music", [pick("auto_show", "When music plays", [["", "Nothing"], ["show", "Start the light show"]], s.auto_show ? "show" : "")]],
-      ["app-looks", "an open app", [appLooks()]],
-    ]),
-    h("h4", { class: "set-sub", text: "Signals" }),
-    group("signals", [
-      ["attention", "program alerts", attentionRows()],
-      ["sound-alerts", "doorbell and sounds", soundAlertRows()],
-      ["clap", "clapping", clapRows()],
-      ["net-watch", "internet", netWatchRows()],
-      ["rain-watch", "rain", rainWatchRows()],
-      ["air-watch", "poor air", airWatchRows()],
-      ["busy", "busy light", busyRows()],
-    ]),
-    h("h4", { class: "set-sub", text: "When you're away or idle" }),
-    group("away", [
-      ["away_lights", "stepping away", [pick("away_lights", "When you step away (locked, screen off or asleep)",
-        [["", "Nothing"], ["pc", "Switch the PC's lights off"], ["all", "Switch all lights off"]], s.away_lights || "")]],
-      ["idle_dim", "idle", [...idleDimRows(pick)]],
-      ["battery", "battery", [...batteryRows()]],
-    ]),
-    obsLooks(pick),
+            h("button", { class: "btn btn-quiet", type: "button", text: "For an hour", onclick: () => pauseAutomatic(60) }),
+            h("button", { class: "btn btn-quiet", type: "button", text: "Until tomorrow", onclick: () => pauseAutomatic("tomorrow") }))) : null,
+    ...group(on.length ? "On" : "", on),
+    ...group(on.length ? "You can also switch on" : "", off),
     automaticInfo());
 }
 
@@ -1483,22 +1473,23 @@ function automaticSection() {
 /* "When you're idle: dim the lights": after 5, 10, 15 or 30 minutes without a key or mouse move the PC's lights (or all of
    them) glide down to a share of their own brightness, and back at the first key or mouse move. Off until switched on; the
    other two rows show once it is. A dim is never saved as a brightness (idledim.py). */
-function idleDimRows(pick) {
+function idleDimRows() {
   const s = S.data.settings, after = Number(s.idle_dim) || 0;
-  const out = [pick("idle_dim", "When you're idle: dim the lights",
-    [["0", "Never"], ...[5, 10, 15, 30].map(n => [String(n), `After ${n} minutes`])], String(after))];
-  if (!after) return out;
+  const save = async (key, e) => {
+    const r = await callRaw("set_setting", key, e.target.value);
+    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+    S.settingsSig = "";
+    refresh(true);
+  };
+  const main = h("select", { class: "auto-look", "aria-label": "You're idle: dim the lights after",
+    onchange: e => { autoOpens("idle_dim", e.target.value !== "0"); save("idle_dim", e); } },
+    [["0", "Never"], ...[5, 10, 15, 30].map(n => [String(n), `After ${n} minutes`])].map(([v, t]) => h("option", { value: v, text: t, selected: v === String(after) })));
   const row = (key, label, options, value) => h("label", { class: "toggle-row" }, h("span", { text: label }),
-    h("select", { class: "auto-look", onchange: async e => {
-      const r = await callRaw("set_setting", key, e.target.value);
-      if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
-      S.settingsSig = "";
-      refresh(true);
-    } }, options.map(([v, t]) => h("option", { value: v, text: t, selected: v === value }))));
-  out.push(
+    h("select", { class: "auto-look", "aria-label": label, onchange: e => save(key, e) },
+      options.map(([v, t]) => h("option", { value: v, text: t, selected: v === value }))));
+  return autoLine("idle_dim", "You're idle", main, { does: "the lights dim", body: after ? [
     row("idle_dim_lights", "Dim these lights", [["pc", "The PC's lights"], ["all", "All lights"]], s.idle_dim_lights || "pc"),
-    row("idle_dim_level", "Dim to", [10, 20, 30, 50].map(n => [String(n), `${n}% of their brightness`]), String(s.idle_dim_level || 20)));
-  return out;
+    row("idle_dim_level", "Dim to", [10, 20, 30, 50].map(n => [String(n), `${n}% of their brightness`]), String(s.idle_dim_level || 20))] : [] });
 }
 
 /* "On battery: go easy on the PC's lights": a laptop on battery dims the PC's lights (never the room's) and holds moving looks still,
@@ -1506,7 +1497,7 @@ function idleDimRows(pick) {
    switched on. A PC without a battery doesn't show these rows at all (battery.py). */
 function batteryRows() {
   const s = S.data.settings, b = S.data.battery || {};
-  if (!b.present) return [];
+  if (!b.present) return null;
   const save = async (key, value) => {
     const r = await callRaw("set_setting", key, value);
     if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
@@ -1514,16 +1505,16 @@ function batteryRows() {
     refresh(true);
   };
   const row = (label, key, options, value) => h("label", { class: "toggle-row" }, h("span", { text: label }),
-    h("select", { class: "auto-look", onchange: e => save(key, e.target.value) },
+    h("select", { class: "auto-look", "aria-label": label, onchange: e => save(key, e.target.value) },
       options.map(([v, t]) => h("option", { value: v, text: t, selected: v === value }))));
-  const out = [mark(h("label", { class: "toggle-row" },
-    h("span", {}, "On battery: go easy on the PC's lights", b.text ? h("span", { class: "hint", text: ` · ${b.text}` }) : null),
-    h("input", { type: "checkbox", class: "switch", checked: !!s.battery_ease, onchange: e => save("battery_ease", e.target.checked) })), "battery")];
+  const main = h("input", { type: "checkbox", class: "switch", checked: !!s.battery_ease, "aria-label": "Battery: On battery: go easy on the PC's lights",
+    onchange: e => { autoOpens("battery", e.target.checked); save("battery_ease", e.target.checked); } });
+  const out = [h("p", { class: "hint", text: "On battery: go easy on the PC's lights. The charger brings everything back." })];
   if (s.battery_ease) {
     out.push(
       row("Dim the PC's lights to", "battery_level", [[ "0", "Off" ], ...[10, 30, 50].map(n => [String(n), `${n}%`])], String(s.battery_level === 0 ? 0 : s.battery_level || 30)),
       h("label", { class: "toggle-row" }, h("span", { text: "Moving looks hold still as their plain color" }),
-        h("input", { type: "checkbox", class: "switch", checked: s.battery_pause !== false, onchange: e => save("battery_pause", e.target.checked) })));
+        h("input", { type: "checkbox", class: "switch", "aria-label": "Moving looks hold still as their plain color", checked: s.battery_pause !== false, onchange: e => save("battery_pause", e.target.checked) })));
   }
   const low = Number(s.battery_low) || 0;
   out.push(row("Warn when the battery is low", "battery_low", [["0", "Don't warn"], ...[10, 15, 20].map(n => [String(n), `Below ${n}%`])], String(low)));
@@ -1531,7 +1522,7 @@ function batteryRows() {
     const pcLights = S.data.devices.filter(d => !d.hidden && d.group === "pc").map(d => [d.id, d.name]);
     out.push(row("Show it on this light", "battery_low_light", [["", "The first PC light"], ...pcLights], s.battery_low_light || ""));
   }
-  return out;
+  return autoLine("battery", "Battery", main, { state: b.text || "the PC's lights dim", body: out });
 }
 
 /* "Pulse when a program wants your attention": the lights give a soft pulse in the program's color when its
@@ -1547,13 +1538,17 @@ function attentionRows() {
     refresh(true);
   };
   const check = (label, key, on) => h("label", { class: "toggle-row" }, h("span", { text: label }),
-    h("input", { type: "checkbox", class: "switch", checked: !!on, onchange: e => save(key, e.target.checked) }));
+    h("input", { type: "checkbox", class: "switch", "aria-label": label, checked: !!on, onchange: e => save(key, e.target.checked) }));
   const pick = (label, key, options, current) => h("label", { class: "toggle-row" }, h("span", { text: label }),
-    h("select", { class: "auto-look", onchange: e => save(key, e.target.value) },
+    h("select", { class: "auto-look", "aria-label": label, onchange: e => save(key, e.target.value) },
       options.map(([v, t]) => h("option", { value: v, text: t, selected: v === current }))));
   const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
-  const main = mark(check("Pulse when a program wants your attention", "attention", s.attention), "attention");
-  if (!s.attention) return [main];
+  const name = "A program wants your attention";
+  const main = h("input", { type: "checkbox", class: "switch", checked: !!s.attention, "aria-label": name + ": pulse when a program wants your attention",
+    onchange: e => { autoOpens("attention", e.target.checked); save("attention", e.target.checked); } });
+  const does = "your lights pulse";
+  const line = more => autoLine("attention", name, main, { does, ...more });
+  if (!s.attention) return line();
   const out = [];
   const current = (s.attention_color || "#ffb000").toLowerCase();
   const colors = ATTENTION_COLORS.some(([v]) => v === current) ? ATTENTION_COLORS : [...ATTENTION_COLORS, [current, "Your color"]];
@@ -1567,13 +1562,8 @@ function attentionRows() {
     out.push(pick("Glow on this light", "attention_glow_light", [["", "No light"], ...lights], at.glowLight || ""));
   }
   out.push(check("Not while a game runs full screen", "attention_full_screen", s.attention_full_screen !== false));
-  // (the settings of the pulse fold under one line that says what is chosen)
-  const where = at.lights || "";
-  const chosen = [where.startsWith("group:") ? "Group " + where.slice(6) : (lights.find(([id]) => "light:" + id === where) || [])[1] || "All lights",
-    colors.find(([v]) => v === current)[1].toLowerCase(), s.attention_glow ? "soft glow" : "",
-    s.attention_full_screen !== false ? "not in full-screen games" : ""].filter(Boolean).join(" · ");
-  return [main, h("div", { class: "auto-extra" }, foldable("auto:attention-more", chosen, ...out)),
-    at.failed ? h("p", { class: "hint", text: "Windows wouldn't let Glowstage listen for flashing windows, so this does nothing for now. Turn it off and on to try again." }) : null];
+  if (at.failed) out.push(h("p", { class: "hint", text: "Windows wouldn't let Glowstage listen for flashing windows, so this does nothing for now. Turn it off and on to try again." }));
+  return line({ body: out, state: at.failed ? "Windows won't let it listen" : does, problem: !!at.failed });
 }
 
 /* "Show when the internet is down": one light you pick turns a dim warning color while Windows says the PC has no
@@ -1587,14 +1577,12 @@ function netWatchRows() {
     refresh(true);
   };
   const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
-  const out = [h("label", { class: "toggle-row", "data-find": "net-watch" },
-    h("span", {}, "Show when the internet is down", nw.text ? h("span", { class: "hint", text: ` · ${nw.text}` }) : null),
-    h("input", { type: "checkbox", class: "switch", checked: !!s.net_watch, onchange: e => save("net_watch", e.target.checked) }))];
-  if (!s.net_watch) return out;
-  out.push(h("label", { class: "toggle-row" }, h("span", { text: "Show it on this light" }),
-    h("select", { class: "auto-look", onchange: e => save("net_watch_light", e.target.value) },
-      [["", "No light"], ...lights].map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.net_watch_light || "") })))));
-  return out;
+  const main = h("input", { type: "checkbox", class: "switch", checked: !!s.net_watch, "aria-label": "The internet is down: show when the internet is down",
+    onchange: e => { autoOpens("net-watch", e.target.checked); save("net_watch", e.target.checked); } });
+  const out = !s.net_watch ? [] : [h("label", { class: "toggle-row" }, h("span", { text: "Show it on this light" }),
+    h("select", { class: "auto-look", "aria-label": "Show it on this light: the internet is down", onchange: e => save("net_watch_light", e.target.value) },
+      [["", "No light"], ...lights].map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.net_watch_light || "") }))))];
+  return autoLine("net-watch", "The internet is down", main, { state: nw.text || "one light turns orange", body: out });
 }
 
 /* "Show when rain is on the way": one light you pick turns a soft blue while rain is expected in the next 30 minutes (or it is
@@ -1609,16 +1597,16 @@ function rainWatchRows() {
     refresh(true);
   };
   const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
-  const out = [h("label", { class: "toggle-row", "data-find": "rain-watch" },
-    h("span", {}, "Show when rain is on the way", rw.text ? h("span", { class: "hint", text: ` · ${rw.text}` }) : null),
-    h("input", { type: "checkbox", class: "switch", checked: !!s.rain_watch, onchange: e => save("rain_watch", e.target.checked) }))];
+  const main = h("input", { type: "checkbox", class: "switch", checked: !!s.rain_watch, "aria-label": "Rain is on the way: show when rain is on the way",
+    onchange: e => { autoOpens("rain-watch", e.target.checked); save("rain_watch", e.target.checked); } });
+  const out = [];
   if (s.rain_watch) {
     out.push(h("label", { class: "toggle-row" }, h("span", { text: "Show it on this light" }),
-      h("select", { class: "auto-look", onchange: e => save("rain_watch_light", e.target.value) },
+      h("select", { class: "auto-look", "aria-label": "Show it on this light: rain", onchange: e => save("rain_watch_light", e.target.value) },
         [["", "No light"], ...lights].map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.rain_watch_light || "") })))));
   }
   out.push(h("p", { class: "hint", text: "Asks Open-Meteo every 10 minutes (rough location only)." }));
-  return out;
+  return autoLine("rain-watch", "Rain is on the way", main, { state: rw.text || "one light turns blue", body: out });
 }
 
 /* "Show poor air outside on a light": one light you pick takes a soft color while the air outside is at or above the band you choose
@@ -1633,19 +1621,19 @@ function airWatchRows() {
     refresh(true);
   };
   const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
-  const out = [h("label", { class: "toggle-row", "data-find": "air-watch" },
-    h("span", {}, "Show poor air outside on a light", aw.text ? h("span", { class: "hint", text: ` · ${aw.text}` }) : null),
-    h("input", { type: "checkbox", class: "switch", checked: !!s.air_watch, onchange: e => save("air_watch", e.target.checked) }))];
+  const main = h("input", { type: "checkbox", class: "switch", checked: !!s.air_watch, "aria-label": "The air outside is poor: show poor air outside on a light",
+    onchange: e => { autoOpens("air-watch", e.target.checked); save("air_watch", e.target.checked); } });
+  const out = [];
   if (s.air_watch) {
     out.push(h("label", { class: "toggle-row" }, h("span", { text: "Show it on this light" }),
-      h("select", { class: "auto-look", onchange: e => save("air_watch_light", e.target.value) },
+      h("select", { class: "auto-look", "aria-label": "Show it on this light: poor air", onchange: e => save("air_watch_light", e.target.value) },
         [["", "No light"], ...lights].map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.air_watch_light || "") })))));
     out.push(h("label", { class: "toggle-row" }, h("span", { text: "From" }),
       h("select", { class: "auto-look", "aria-label": "Show poor air from", onchange: e => save("air_watch_from", e.target.value) },
         [["moderate", "Moderate"], ["poor", "Poor"], ["very_poor", "Very poor"]].map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.air_watch_from || "poor") })))));
   }
   out.push(h("p", { class: "hint", text: "Asks Open-Meteo every 30 minutes (rough location only)." }));
-  return out;
+  return autoLine("air-watch", "The air outside is poor", main, { state: aw.text || "one light changes color", body: out });
 }
 
 /* "Show when I'm busy": one light you pick (by the door, on your desk) is a steady red while you say you're busy, and, if you like, a
@@ -1666,18 +1654,16 @@ function busyRows() {
     refresh(true);
   };
   const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
-  const out = [h("label", { class: "toggle-row", "data-find": "busy" },
-    h("span", {}, "Show when I'm busy", b.text ? h("span", { class: "hint", text: ` · ${b.text}` }) : null),
-    h("select", { class: "auto-look", "aria-label": "Show when I'm busy: the light", onchange: e => save("busy_light", e.target.value) },
-      [["", "No light"], ...lights].map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.busy_light || "") }))))];
-  if (!s.busy_light) {
-    out.push(h("p", { class: "hint", text: "Pick a light: it turns red while you say you're busy." }));
-    return out;
-  }
+  const main = h("select", { class: "auto-look", "aria-label": "You're busy: the light that shows it (Show when I'm busy)",
+    onchange: e => { autoOpens("busy", !!e.target.value); save("busy_light", e.target.value); } },
+    [["", "No light"], ...lights].map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.busy_light || "") })));
+  const line = body => autoLine("busy", "You're busy", main, { state: b.text || "one light turns red", body });
+  if (!s.busy_light) return line([h("p", { class: "hint", text: "Pick a light: it turns red while you say you're busy." })]);
+  const out = [];
   out.push(h("label", { class: "toggle-row" }, h("span", { text: "Show a soft green when I'm free" }),
-    h("input", { type: "checkbox", class: "switch", checked: !!s.busy_free, onchange: e => save("busy_free", e.target.checked) })));
+    h("input", { type: "checkbox", class: "switch", "aria-label": "Show a soft green when I'm free", checked: !!s.busy_free, onchange: e => save("busy_free", e.target.checked) })));
   out.push(h("label", { class: "toggle-row" }, h("span", { text: "Show busy while I'm on a call" }),
-    h("input", { type: "checkbox", class: "switch", checked: !!s.busy_call, onchange: e => save("busy_call", e.target.checked) })));
+    h("input", { type: "checkbox", class: "switch", "aria-label": "Show busy while I'm on a call", checked: !!s.busy_call, onchange: e => save("busy_call", e.target.checked) })));
   out.push(h("div", { class: "toggle-row" }, h("span", { text: "Say it now" }),
     h("div", { class: "form-actions", style: "margin:0", role: "group", "aria-label": "Say it now" },
       h("button", { class: "btn", type: "button", text: "I'm busy", onclick: () => say("set_busy", null) }),
@@ -1685,7 +1671,7 @@ function busyRows() {
       h("button", { class: "btn", type: "button", text: "Busy for an hour", onclick: () => say("set_busy", 60) }),
       h("button", { class: "btn", type: "button", text: "I'm free", onclick: () => say("set_free") }))));
   out.push(h("p", { class: "hint", text: "Busy isn't remembered when Glowstage restarts." }));
-  return out;
+  return line(out);
 }
 
 /* "Sound alerts in light": a microphone listens for a doorbell, a knock, a smoke alarm, a phone, a baby, a dog or a beep and the
@@ -1714,14 +1700,17 @@ function soundAlertRows() {
     S.settingsSig = "";
     refresh(true);
   };
-  const out = [mark(h("label", { class: "toggle-row" }, h("span", { text: "Show sounds as light (doorbell, smoke alarm, baby…)" }),
-    h("input", { type: "checkbox", class: "switch", checked: !!sa.on, onchange: e => save({ on: e.target.checked }) })), "sound-alerts")];
-  if (!sa.on) return out;
+  const name = "Doorbell and other sounds";
+  const main = h("input", { type: "checkbox", class: "switch", checked: !!sa.on, "aria-label": name + ": show sounds as light (doorbell, smoke alarm, baby…)",
+    onchange: e => { autoOpens("sound-alerts", e.target.checked); save({ on: e.target.checked }); } });
+  const does = "your lights pulse";
+  if (!sa.on) return autoLine("sound-alerts", name, main, { does });
+  const out = [h("p", { class: "hint", text: "Show sounds as light: your lights pulse when the microphone hears one of these." })];
   if (!S.alertMics && !alertMicsLoading) loadAlertMics();
   const mics = S.alertMics || [];
   const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
   const pick = (label, options, current, onpick) => h("label", { class: "toggle-row" }, h("span", { text: label }),
-    h("select", { class: "auto-look", onchange: e => onpick(e.target.value) },
+    h("select", { class: "auto-look", "aria-label": label + " (sound alerts)", onchange: e => onpick(e.target.value) },
       options.map(([v, t]) => h("option", { value: v, text: t, selected: v === current }))));
   const def = mics.find(m => m.default);
   const micOptions = [["default", def ? `The default microphone (${def.name})` : "The default microphone"], ...mics.map(m => [m.id, m.name])];
@@ -1739,7 +1728,7 @@ function soundAlertRows() {
     const ownThere = !own || own === "all" || (own.startsWith("group:") ? (sa.groups || []).includes(own.slice(6)) : lights.some(([id]) => "light:" + id === own));
     rows.push(h("div", { class: "toggle-row sound-kind", style: "cursor:default;flex-wrap:wrap" },
       h("label", { style: "display:flex;align-items:center;gap:8px;flex:1 1 160px" },
-        h("input", { type: "checkbox", checked: !!k.on, onchange: e => save({ kinds: { [k.key]: { on: e.target.checked } } }) }),
+        h("input", { type: "checkbox", "aria-label": k.label, checked: !!k.on, onchange: e => save({ kinds: { [k.key]: { on: e.target.checked } } }) }),
         h("span", { text: k.label })),
       h("select", { class: "auto-look", "aria-label": `Color for ${k.label.toLowerCase()}`, style: `border-left:6px solid ${current}`,
         onchange: e => save({ kinds: { [k.key]: { color: e.target.value } } }) },
@@ -1754,7 +1743,7 @@ function soundAlertRows() {
         if (!r || r.ok === false) toast((r && r.error) || "Couldn't show that", true);
       } })));
   }
-  // (the sounds fold under one line that names the ones it listens for; what is wrong with one is said under that line, in view)
+  // (the sounds fold under one line that names the ones it listens for; what is wrong with one is said under that line)
   if (rows.length) {
     out.push(h("div", { class: "auto-extra" }, foldable("auto:sound-kinds",
       heard.length ? "Listens for: " + heard.map(k => k.label.toLowerCase()).join(", ") : "No sounds chosen", ...rows)));
@@ -1768,7 +1757,8 @@ function soundAlertRows() {
     : sa.listening ? `Listening with ${sa.device}.` : "Starting to listen…";
   out.push(h("p", { class: "hint", style: "font-size:12px", text: status + (sa.last ? ` Last alert: ${sa.last.label}, ${sa.last.at}.` : " Nothing heard yet.") }));
   out.push(h("p", { class: "hint", text: SOUND_NOTE + " It guesses what a sound is, so it doesn't replace a real smoke alarm." }));
-  return out;
+  const problem = sa.error ? "Microphone problem" : sa.missing ? "Microphone not connected" : "";
+  return autoLine("sound-alerts", name, main, { body: out, state: problem || does, problem: !!problem });
 }
 
 /* "Clap twice to switch the lights": two quick claps switch the room's lights (all lights, or one group) off when any are on and on when all
@@ -1783,17 +1773,19 @@ function clapRows() {
     S.settingsSig = "";
     refresh(true);
   };
-  const out = [mark(h("label", { class: "toggle-row" }, h("span", { text: "Clap twice to switch the lights" }),
-    h("input", { type: "checkbox", class: "switch", checked: !!c.on, onchange: e => save({ on: e.target.checked }) })), "clap")];
-  if (!c.on) return out;
+  const main = h("input", { type: "checkbox", class: "switch", checked: !!c.on, "aria-label": "Clap twice to switch the lights",
+    onchange: e => { autoOpens("clap", e.target.checked); save({ on: e.target.checked }); } });
+  const does = "lights on or off";
+  if (!c.on) return autoLine("clap", "Clap twice", main, { does });
   if (!S.alertMics && !alertMicsLoading) loadAlertMics();
   const mics = S.alertMics || [];
   const pick = (label, options, current, onpick) => h("label", { class: "toggle-row" }, h("span", { text: label }),
-    h("select", { class: "auto-look", onchange: e => onpick(e.target.value) },
+    h("select", { class: "auto-look", "aria-label": label + " (clapping)", onchange: e => onpick(e.target.value) },
       options.map(([v, t]) => h("option", { value: v, text: t, selected: v === current }))));
   const def = mics.find(m => m.default);
   const micOptions = [["default", def ? `The default microphone (${def.name})` : "The default microphone"], ...mics.map(m => [m.id, m.name])];
   if (sa.mic && sa.mic !== "default" && !mics.some(m => m.id === sa.mic)) micOptions.push([sa.mic, "Your microphone (not connected)"]);
+  const out = [];
   out.push(
     pick("Switch", [...(c.hasRoom ? [["room", "Room lights"]] : []), ["all", "All lights"], ...(c.groups || []).map(g => ["group:" + g, "Group: " + g])],
       c.lights || "room", v => save({ lights: v })),
@@ -1818,7 +1810,8 @@ function clapRows() {
       onclick: () => save({ test: !c.testing }) })));
   out.push(h("p", { class: "hint", style: "font-size:12px", text: status }));
   out.push(h("p", { class: "hint", text: SOUND_NOTE }));
-  return out;
+  const problem = c.error ? "Microphone problem" : c.missing ? "Microphone not connected" : "";
+  return autoLine("clap", "Clap twice", main, { body: out, state: problem || does, problem: !!problem });
 }
 
 /* On air with OBS Studio: a look while you stream or record (obs.py). The password goes to Glowstage and never comes back: only "Saved" shows. */
@@ -1869,13 +1862,9 @@ function obsLooks(pick) {
     h("span", { text: missing ? `${name} (not in OBS now)` : name }),
     h("select", { class: "auto-look", "aria-label": `Look for the scene ${name}`, onchange: e => setScene(name, e.target.value) },
       optionNodes(presetOptions, saved[name] || "")));
-  const lines = ["Connected", "Live now"].some(t => (o.text || "").startsWith(t));
-  const title = h("h4", { class: "set-sub", text: "When you stream or record in OBS" });
+  const main = h("input", { type: "checkbox", class: "switch", checked: !!o.on, "aria-label": "You stream or record (OBS): Connect to OBS Studio",
+    onchange: e => { autoOpens("obs", e.target.checked); apply(e.target.checked, port.value, st.when); } });
   const body = [
-    mark(h("label", { class: "toggle-row" }, h("span", { text: "Connect to OBS Studio on this PC" }),
-      h("input", { type: "checkbox", class: "switch", checked: !!o.on, "aria-label": "Connect to OBS Studio",
-        onchange: e => apply(e.target.checked, port.value, st.when) })), "obs"),
-    o.on ? h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (lines ? " is-on" : "") }), h("span", { class: "muted", text: o.text || "" })) : null,
     o.on ? h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Port of OBS's WebSocket server" }), port) : null,
     o.on ? h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Password (if OBS has one)" }),
       changing
@@ -1895,18 +1884,15 @@ function obsLooks(pick) {
       ? (inObs.length || gone.length ? h("div", {}, ...inObs.map(n => sceneRow(n, false)), ...gone.map(n => sceneRow(n, true)))
           : h("p", { class: "hint", text: "OBS has no scenes yet." }))
       : h("p", { class: "hint", text: "Scenes show here once OBS is connected." })];
-  // (nothing of OBS is set up: all of it sits in one fold under the heading, like the other groups)
-  return h("div", { class: "obs-looks" }, title,
-    S.autoFirst.keys.includes("obs") ? body
-      : h("div", { class: "auto-more" }, foldable("auto:obs", "More: connect OBS, a look while on air, a look per scene", ...body)));
+  return autoLine("obs", "You stream or record (OBS)", main, { state: (o.on && o.text) || "a look while you're live", body });
 }
 
-/* What the rows of Automatic do, one short paragraph each, under one How it works at the end of the section. */
+/* What the lines of Automatic do, one short paragraph each, under one How it works at the end of the section. */
 function automaticInfo() {
   return moreInfo("automatic",
     "Change a light yourself and Glowstage leaves it alone until the automatic look is over. A game in full screen goes before a call, so voice chat while you play keeps your game's lighting.",
     "Idle dim: after the minutes you choose without a key or mouse move, the lights glide down, and back at the first touch. A dim is never saved as a brightness. It waits for a call, a game or video in full screen, the light show and the timers, and leaves lights that move with the music, lights you leave alone and lights showing a signal as they are.",
-    "On battery: a laptop dims the PC's lights (never the room's) and holds moving looks still, and the charger brings everything back exactly as it was. A low battery turns one PC light a dim amber. A PC without a battery doesn't show these rows.",
+    "On battery: a laptop dims the PC's lights (never the room's) and holds moving looks still, and the charger brings everything back exactly as it was. A low battery turns one PC light a dim amber. A PC without a battery doesn't show this line.",
     "Program attention: two soft swells when a program flashes its taskbar button, once per program every 20 seconds. Lights that are off, lights you leave alone and the light show are passed by, and Soften flashes makes the swells slower and softer.",
     "Sounds as light: an alert is a soft pulse in that sound's color, at most once every 20 seconds per kind (a smoke alarm pulses five times, the others two or three). Windows shows its microphone icon in the taskbar while this is on. Lights that are off, lights you leave alone and the light show are passed by.",
     "Apps: the app higher in the list goes first when two are open.",
@@ -1941,7 +1927,7 @@ function appLooks() {
         ? h("div", {}, h("p", { class: "hint", text: "Apps that are open right now. Pick one, then choose its look." }),
           h("div", { class: "app-pick-list" }, choices.map(a => h("button", {
             class: "app-pick", type: "button",
-            onclick: () => { items.push({ ...a, action: (focus || presets[0] || ["screen"])[0] }); closeModal(); save(); },
+            onclick: () => { items.push({ ...a, action: (focus || presets[0] || ["screen"])[0] }); autoOpens("app-looks", true); closeModal(); save(); },
           }, h("span", { text: a.name }), h("span", { class: "muted", text: a.exe })))))
         : h("p", { class: "hint", text: "Open the app first (it needs a window), then come back here." }),
       ok: "Close", cancel: false, onOk: () => true,
@@ -1954,11 +1940,10 @@ function appLooks() {
       optionNodes(looks, a.action)),
     h("button", { class: "icon-btn", type: "button", "aria-label": `Remove ${a.name}`, title: "Remove",
       onclick: () => { items.splice(i, 1); save(); } }, icon("x")));
-  return h("div", { class: "app-looks", "data-find": "app-looks" },
-    h("p", { class: "hint", text: "A look while an app is open." }),
-    items.length ? h("div", { class: "sched-list" }, items.map(row)) : null,
-    h("div", { class: "form-actions" },
-      h("button", { class: "btn", type: "button", text: items.length ? "Add another app" : "Add an app", onclick: add })));
+  const main = h("button", { class: "btn", type: "button", text: "Add an app", "aria-label": "Add an app: its own look while it is open", onclick: add });
+  const state = items.length ? `${items.length} ${items.length === 1 ? "app" : "apps"}` : "a look for that app";
+  return autoLine("app-looks", "An app is open", main, { state,
+    body: items.length ? [h("div", { class: "app-looks" }, h("div", { class: "sched-list" }, items.map(row)))] : [] });
 }
 
 /* The times in Schedule have no id (the server keeps only their fields, in the order of the day), so each gets a key here
@@ -2107,12 +2092,16 @@ function scheduleSection() {
     ...(groupGone(s) ? [[s.lights, `${s.lights.slice(6)} (group removed)`]] : [])];
   const sameLights = (s, v) => v === (s.lights || "all") || (v.startsWith("group:") && v.toLowerCase() === String(s.lights).toLowerCase());
   // A fade off starts at its time and the lights are off that many minutes later (a wake-up starts early, to be ready at its time).
+  // (the clock time `min` minutes after "HH:MM", or before it)
+  const later = (time, min) => {
+    const m = (+time.slice(0, 2) * 60 + +time.slice(3, 5) + min + 1440) % 1440;
+    return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+  };
+  const isClock = s => /^\d\d:\d\d$/.test(s.time);
   const fadeStatus = s => {
     if (!/^sleep:\d+$/.test(s.action)) return "";
     const min = +s.action.slice(6);
-    if (!/^\d\d:\d\d$/.test(s.time)) return `Starts fading at the time above, and the lights are off ${min} minutes later.`;
-    const end = (+s.time.slice(0, 2) * 60 + +s.time.slice(3, 5) + min) % 1440;
-    return `Starts fading at ${s.time}, and the lights are off at ${pad(Math.floor(end / 60))}:${pad(end % 60)}.`;
+    return "your lights start fading, and they're off " + (isClock(s) ? `at ${later(s.time, min)}` : `${min} minutes later`);
   };
   // A preset can arrive slowly ("over": minutes, 0 or none is now: the lights glide there, glide.py) and a wake-up can end on a
   // preset ("then": its name: after the bright warm white the lights glide into it for about a minute). Neither is saved when it is the default.
@@ -2121,13 +2110,13 @@ function scheduleSection() {
   const overChoices = [[0, "Now"], [5, "Over 5 minutes"], [15, "Over 15 minutes"], [30, "Over 30 minutes"], [60, "Over 60 minutes"]];
   const presetNames = (S.data.presets || []).map(p => p.name);
   const thenGone = s => isWake(s) && !!s.then && !presetNames.includes(s.then);
-  const thenChoices = s => [["", "Then: Nothing"], ...presetGroups(p => p.name, p => "Then: " + p.name),
-    ...(thenGone(s) ? [[s.then, `Then: ${s.then} (preset removed)`]] : [])];
+  const thenChoices = s => [["", "Nothing"], ...presetGroups(p => p.name),
+    ...(thenGone(s) ? [[s.then, `${s.then} (preset removed)`]] : [])];
+  // (a time can still name a preset that was deleted: then nothing happens)
+  const presetGone = s => isPreset(s) && !presetNames.includes(s.action.slice(7));
   const glideStatus = s => {
     if (!isPreset(s) || !s.over) return "";
-    if (!/^\d\d:\d\d$/.test(s.time)) return `Starts changing at the time above, and the lights show the preset ${s.over} minutes later.`;
-    const end = (+s.time.slice(0, 2) * 60 + +s.time.slice(3, 5) + s.over) % 1440;
-    return `Starts changing at ${s.time}, and the lights show the preset at ${pad(Math.floor(end / 60))}:${pad(end % 60)}.`;
+    return `your lights start changing to ${s.action.slice(7)}, and show it ` + (isClock(s) ? `at ${later(s.time, s.over)}` : `${s.over} minutes later`);
   };
   // A leeway: the entry runs up to that many minutes after its time, a minute picked for each day (manager.schedule_shift: the
   // same all day and after a restart). The server says today's time ("Today at 23:12"); only the choices are here. None is the default.
@@ -2200,6 +2189,22 @@ function scheduleSection() {
     const when = skipWhen({ ...s, skip: got.skip });
     toast(when ? `Skips ${when}.` : "Skipped.", false, { label: "Undo skip", run: () => skipCall(i, s, "unskip_schedule") });
   };
+  // What it runs on: days of the week, the same date every year, or one date. (One date starts as the next time that day comes.)
+  const kindOf = s => !hasDate(s) ? "days" : dateParts(s).year ? "once" : "year";
+  const setKind = (s, kind) => {
+    if (kind === kindOf(s)) return;
+    if (kind === "days") { delete s.date; delete s.ran; return save(); }
+    const p = hasDate(s) ? dateParts(s) : { month: now.getMonth() + 1, day: now.getDate() };
+    let year = 0;
+    if (kind === "once") year = makeDate({ ...p, year: now.getFullYear() }) < todayIso ? now.getFullYear() + 1 : now.getFullYear();
+    if (hasDate(s)) return setDate(s, { ...p, year });
+    s.date = makeDate({ ...p, year });
+    save();
+  };
+  const kindChoice = s => h("div", { class: "seg sched-kind", role: "radiogroup", "aria-label": "Runs on" },
+    [["days", "Days of the week"], ["year", "Every year"], ["once", "One date"]].map(([v, t]) =>
+      h("button", { type: "button", role: "radio", text: t, "aria-label": t, "aria-checked": String(v === kindOf(s)),
+        tabindex: v === kindOf(s) ? "0" : "-1", onclick: () => setKind(s, v) })));
   const dateControls = s => {
     const p = dateParts(s);
     const years = [...new Set([...Array.from({ length: 6 }, (_, k) => now.getFullYear() + k), p.year].filter(Boolean))].sort();
@@ -2209,15 +2214,7 @@ function scheduleSection() {
       h("select", { class: "sched-month", "aria-label": "Month", onchange: e => setDate(s, { ...p, month: +e.target.value }) },
         MONTHS.map((t, k) => h("option", { value: String(k + 1), text: t, selected: k + 1 === p.month }))),
       p.year ? h("select", { class: "sched-year", "aria-label": "Year", onchange: e => setDate(s, { ...p, year: +e.target.value }) },
-        years.map(y => h("option", { value: String(y), text: String(y), selected: y === p.year }))) : null,
-      h("label", { class: "sched-year-label" },
-        h("input", { type: "checkbox", class: "switch", checked: !p.year, "aria-label": "Every year",
-          onchange: e => {
-            if (e.target.checked) return setDate(s, { ...p, year: 0 });
-            const year = makeDate({ ...p, year: now.getFullYear() }) < todayIso ? now.getFullYear() + 1 : now.getFullYear();
-            setDate(s, { ...p, year });
-          } }),
-        h("span", { text: "Every year" })));
+        years.map(y => h("option", { value: String(y), text: String(y), selected: y === p.year }))) : null);
   };
   const dayChips = s => h("div", { class: "sched-days", role: "group", "aria-label": "Days" }, DAY_LETTERS.map((l, k) =>
     h("button", { type: "button", class: "day" + (s.days.includes(k) ? " is-on" : ""), text: l, title: DAY_NAMES[k],
@@ -2228,6 +2225,12 @@ function scheduleSection() {
         s.days = on ? s.days.filter(x => x !== k) : [...s.days, k].sort();
         save();
       } })));
+  const quickDays = s => h("div", { class: "sched-quick" },
+    [["Every day", [0, 1, 2, 3, 4, 5, 6]], ["Weekdays", [0, 1, 2, 3, 4]], ["Weekends", [5, 6]]].map(([t, days]) => {
+      const on = [...s.days].sort().join() === days.join();
+      return h("button", { type: "button", class: "link-btn", text: t, "aria-label": t, "aria-pressed": String(on),
+        onclick: () => { if (!on) { s.days = [...days]; save(); } } });
+    }));
   // The entry in plain words, for its one line: the clock time in a column of its own ("07:00"; a sunrise or sunset at its time
   // today), then "Weekdays · Wake up slowly (30 min), then Focus". A sun time says in words what it is: "30 min before sunset".
   const clockText = s => isSun(s) ? sunToday(s) || "–" : s.time;
@@ -2271,69 +2274,140 @@ function scheduleSection() {
     h("span", { class: "sched-rest" },
       h("span", { class: "sched-sum-text", text: [whenText(s), daysText(s), whatText(s)].filter(Boolean).join(" · ") }),
       tagsOf(s).map(tagEl)));
-  // One line per entry, its switch and Remove beside it; the line opens the editor: when and what on top, the days or the date below.
+  // The sentence under the form: what this time will do and, when the list of what is coming up says so, when it runs next.
+  const andList = names => names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+  const repeatWords = s => {
+    if (hasDate(s)) {
+      const p = dateParts(s), day = `${p.day} ${MONTHS[p.month - 1]}`;
+      return p.year ? `On ${day} ${p.year}` : `Every year on ${day}`;
+    }
+    const d = daysText(s);
+    return d === "Every day" ? d : d === "Weekdays" ? "Every weekday" : "Every " + andList([...s.days].sort().map(k => DAY_NAMES[k]));
+  };
+  const atWords = s => {
+    if (!isSun(s)) return `at ${s.time}`;
+    const off = s.offset || 0;
+    return off ? `${(offsetsFor(s).find(o => o[0] === off) || [0, ""])[1]} ${s.time}` : `at ${s.time}`;
+  };
+  const lightWords = s => {
+    const v = String(s.lights || "all");
+    if (v === "pc") return "your PC lights";
+    if (v === "room") return "your room lights";
+    if (!v.startsWith("group:")) return "your lights";
+    return "the lights in " + (myGroups.find(n => n.toLowerCase() === v.slice(6).toLowerCase()) || v.slice(6));
+  };
+  const doesWords = s => {
+    const at = atWords(s);
+    if (groupGone(s)) return `${at} nothing happens, because the group ${s.lights.slice(6)} is removed`;
+    if (presetGone(s)) return `${at} nothing happens, because the preset ${s.action.slice(7)} is removed`;
+    if (takesLights(s)) return `${at} ${lightWords(s)} ${s.action === "on" ? "come on" : "go off"}`;
+    if (isWake(s)) {
+      const min = +s.action.slice(5), end = !s.then ? "" : thenGone(s) ? " and end in warm white" : ` and end on ${s.then}`;
+      const before = isClock(s) && +s.time.slice(0, 2) * 60 + +s.time.slice(3, 5) < min;      // (a wake-up just after midnight begins the evening before)
+      const start = isClock(s) ? `from ${later(s.time, -min)}${before ? " the evening before" : ""}` : `over ${min} minutes`;
+      const up = `are fully up ${atWords(s)}`;
+      return `your lights wake up slowly ${start}${end ? `, ${up}${end}` : ` and ${up}`}`;
+    }
+    if (fadeStatus(s)) return `${at} ${fadeStatus(s)}`;
+    if (glideStatus(s)) return `${at} ${glideStatus(s)}`;
+    return `${at} ${s.action === "show" ? "the light show starts" : `your lights show ${s.action.replace(/^preset:/, "")}`}`;
+  };
+  // (only the server's list says when: an entry it doesn't name has no "Next")
+  const plain = e => JSON.stringify(Object.keys(e || {}).sort().map(k => [k, e[k]]));
+  const nextWords = (s, i) => {
+    if (s.enabled === false || groupGone(s) || presetGone(s) || S.upcomingFor !== JSON.stringify(S.data.schedules || [])) return "";
+    const it = (S.upcoming || []).filter(x => x.kind === "schedule" && x.index === i && !x.skipped && new Date(x.at) > now)
+      .sort((a, b) => a.at.localeCompare(b.at))[0];
+    if (!it || plain(it.entry) !== plain((S.data.schedules || [])[i])) return "";
+    const days = Math.round((new Date(it.at).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 864e5);
+    const day = days === 0 ? "today" : days === 1 ? "tomorrow" : "";
+    return day && `Next: ${day}${isWake(s) ? ", starting at" : ""} ${it.at.slice(11, 16)}.`;
+  };
+  const isOver = s => hasDate(s) && !!dateParts(s).year && (!!s.ran || s.date < todayIso);
+  const sentenceOf = (s, i) => {
+    if (isOver(s)) return `This was for ${niceDate(dateParts(s))}, so it won't run again.`;
+    const next = nextWords(s, i), skip = skipWhen(s);
+    // (the server's time for today doesn't know about a skip)
+    const leeway = !s.leeway ? "" : next || skip || s.enabled === false ? leewayStatus(s, -1) : leewayStatus(s, i);
+    return [`${repeatWords(s)}${isWake(s) && !groupGone(s) ? "," : ""} ${doesWords(s)}.`,
+      s.enabled === false ? "It is switched off, so nothing happens." : "",
+      skip ? `Skips ${skipWhen(s)}.` : "", leeway, next].filter(Boolean).join(" ");
+  };
+  // Skip and its undo are one button to the hand: the focus stays on it when the words change.
+  const refocusSkip = key => {
+    const b = typeof $ === "function" && $(`#set-schedule details[data-fold="sched-${key}"] .sched-skip`);
+    if (b) b.focus({ preventScroll: true });
+  };
+  const note = (text, warn) => h("p", { class: "sched-status sched-note" + (warn ? " is-warn" : " muted"), text });
+  const field = (label, ...kids) => [h("span", { class: "sched-label", text: label }), h("div", { class: "sched-field" }, ...kids)];
+  // One line per entry, its switch and Remove beside it; the line opens the editor: a small form with a word before each line.
   const row = (s, i) => h("div", { class: "sched-row" + (s.enabled === false ? " is-paused" : "") + (s.ran ? " is-done" : ""),
     role: "group", "aria-label": `Schedule entry ${i + 1}, ${s.time}` },
     foldable("sched-" + keys[i], sumOf(s),
-    h("div", { class: "sched-line" },
-    h("select", { class: "sched-when", "aria-label": "When", onchange: e => {
-      const v = e.target.value;
-      if (v === "at") { s.time = /^\d\d:\d\d$/.test(s.time) ? s.time : "23:00"; delete s.offset; }
-      else { s.time = v; s.offset = s.offset || 0; }
-      save();
-    } }, [["at", "At"], ["sunrise", "At sunrise"], ["sunset", "At sunset"]].map(([v, t]) =>
-      h("option", { value: v, text: t, selected: v === (isSun(s) ? s.time : "at") }))),
-    isSun(s)
-      ? [h("select", { class: "sched-offset", "aria-label": "How long before or after", onchange: e => { s.offset = +e.target.value; save(); } },
-          offsetsFor(s).map(([v, t]) => h("option", { value: String(v), text: offsetText(s, v, t), selected: v === (s.offset || 0) }))),
-        sunToday(s) ? null : h("span", { class: "muted sched-hint", text: "not today" })]
-      : h("input", { class: "text-input sched-time", type: "time", value: s.time, "aria-label": "Time",
-          onchange: e => { if (e.target.value) { s.time = e.target.value; save(); } } }),
-    h("select", { class: "sched-action", "aria-label": "What happens", onchange: e => {
-      s.action = e.target.value;
-      if (!takesLights(s)) delete s.lights;        // (which lights only means something for on and off)
-      if (!isPreset(s)) delete s.over;             // (slowly only means something for a preset, and "then" for a wake-up)
-      if (!isWake(s)) delete s.then;
-      save();
-    } },
-      optionNodes(actionItems, s.action)),
+    h("div", { class: "sched-form" },
+    field("When", h("div", { class: "sched-line" },
+      h("select", { class: "sched-when", "aria-label": "When", onchange: e => {
+        const v = e.target.value;
+        if (v === "at") { s.time = /^\d\d:\d\d$/.test(s.time) ? s.time : "23:00"; delete s.offset; }
+        else { s.time = v; s.offset = s.offset || 0; }
+        save();
+      } }, [["at", "At a time"], ["sunrise", "At sunrise"], ["sunset", "At sunset"]].map(([v, t]) =>
+        h("option", { value: v, text: t, selected: v === (isSun(s) ? s.time : "at") }))),
+      isSun(s)
+        ? h("select", { class: "sched-offset", "aria-label": "How long before or after", onchange: e => { s.offset = +e.target.value; save(); } },
+            offsetsFor(s).map(([v, t]) => h("option", { value: String(v), text: offsetText(s, v, t), selected: v === (s.offset || 0) })))
+        : h("input", { class: "text-input sched-time", type: "time", value: s.time, "aria-label": "Time",
+            onchange: e => { if (e.target.value) { s.time = e.target.value; save(); } } })),
+      isSun(s) && !sunToday(s) ? note(`There is no ${s.time} today, so it doesn't run today.`, true) : null),
+    field("Repeat", kindChoice(s),
+      h("div", { class: "sched-line" }, hasDate(s) ? dateControls(s) : [dayChips(s), quickDays(s)]),
+      dateStatus(s) ? note(dateStatus(s), dateStatus(s).startsWith("Didn't run")) : null),
+    field("Do", h("div", { class: "sched-line" },
+      h("select", { class: "sched-action", "aria-label": "What happens", onchange: e => {
+        s.action = e.target.value;
+        if (!takesLights(s)) delete s.lights;        // (which lights only means something for on and off)
+        if (!isPreset(s)) delete s.over;             // (slowly only means something for a preset, and "then" for a wake-up)
+        if (!isWake(s)) delete s.then;
+        save();
+      } },
+        optionNodes(presetGone(s) ? [...actionItems, [s.action, `${s.action.slice(7)} (preset removed)`]] : actionItems, s.action)),
+      takesLights(s)
+        ? h("select", { class: "sched-lights", "aria-label": "Which lights",
+            onchange: e => { if (e.target.value === "all") delete s.lights; else s.lights = e.target.value; save(); } },
+            lightChoices(s).map(([v, t]) => h("option", { value: v, text: t, selected: sameLights(s, v) })))
+        : null),
+      presetGone(s) ? note(`${s.action.slice(7)} is removed, so this does nothing. Pick something else, or remove it.`, true) : null,
+      groupGone(s) ? note("That group is removed, so this does nothing. Pick other lights, or remove it.", true) : null),
     isPreset(s)
-      ? h("select", { class: "sched-over", "aria-label": "How fast the preset arrives",
-          onchange: e => { if (+e.target.value) s.over = +e.target.value; else delete s.over; save(); } },
-          overChoices.map(([v, t]) => h("option", { value: String(v), text: t, selected: v === (s.over || 0) })))
+      ? field("How fast", h("div", { class: "sched-line" },
+          h("select", { class: "sched-over", "aria-label": "How fast the preset arrives",
+            onchange: e => { if (+e.target.value) s.over = +e.target.value; else delete s.over; save(); } },
+            overChoices.map(([v, t]) => h("option", { value: String(v), text: t, selected: v === (s.over || 0) })))))
       : null,
     isWake(s)
-      ? h("select", { class: "sched-then", "aria-label": "Preset after the wake-up",
-          onchange: e => { if (e.target.value) s.then = e.target.value; else delete s.then; save(); } },
-          optionNodes(thenChoices(s), s.then || ""))
-      : null,
-    takesLights(s)
-      ? h("select", { class: "sched-lights", "aria-label": "Which lights",
-          onchange: e => { if (e.target.value === "all") delete s.lights; else s.lights = e.target.value; save(); } },
-          lightChoices(s).map(([v, t]) => h("option", { value: v, text: t, selected: sameLights(s, v) })))
+      ? field("Then", h("div", { class: "sched-line" },
+          h("select", { class: "sched-then", "aria-label": "Preset after the wake-up",
+            onchange: e => { if (e.target.value) s.then = e.target.value; else delete s.then; save(); } },
+            optionNodes(thenChoices(s), s.then || ""))),
+          thenGone(s) ? note(`${s.then} is removed, so the wake-up just ends in warm white. Pick another preset, or Nothing.`, true) : null)
       : null),
-    h("div", { class: "sched-line" },
-    h("select", { class: "sched-kind", "aria-label": "Runs on", onchange: e => {
-      if (e.target.value === "date") s.date = makeDate({ year: 0, month: now.getMonth() + 1, day: now.getDate() });
-      else { delete s.date; delete s.ran; }
-      save();
-    } }, [["days", "Days"], ["date", "Date"]].map(([v, t]) => h("option", { value: v, text: t, selected: v === (hasDate(s) ? "date" : "days") }))),
-    hasDate(s) ? dateControls(s) : dayChips(s),
-    h("select", { class: "sched-leeway", "aria-label": "How exact the time is",
-      onchange: e => { if (+e.target.value) s.leeway = +e.target.value; else delete s.leeway; save(); } },
-      leewayChoices.map(([v, t]) => h("option", { value: String(v), text: t, selected: v === (s.leeway || 0) }))),
-    canSkip(s) ? (skipWhen(s)
-      ? h("button", { class: "btn btn-sm sched-skip", type: "button", text: "Undo skip", "aria-label": `Undo skip of ${s.time}`,
-          onclick: () => skipCall(i, s, "unskip_schedule") })
-      : h("button", { class: "btn btn-sm sched-skip", type: "button", text: "Skip the next one", "aria-label": `Skip the next one at ${s.time}`,
-          onclick: () => skipNext(i, s) })) : null),
-    leewayStatus(s, i) ? h("p", { class: "muted sched-status sched-leeway-status", text: leewayStatus(s, i) }) : null,
-    skipWhen(s) ? h("p", { class: "muted sched-status", text: `Skips ${skipWhen(s)}` }) : null,
-    dateStatus(s) ? h("p", { class: "muted sched-status", text: dateStatus(s) }) : null,
-    fadeStatus(s) ? h("p", { class: "muted sched-status", text: fadeStatus(s) }) : null,
-    glideStatus(s) ? h("p", { class: "muted sched-status", text: glideStatus(s) }) : null,
-    thenGone(s) ? h("p", { class: "muted sched-status", text: `${s.then} is removed, so the wake-up just ends in warm white. Pick another preset, or Nothing.` }) : null,
-    groupGone(s) ? h("p", { class: "muted sched-status", text: "That group is removed, so this does nothing. Pick other lights, or remove it." }) : null),
+    // (for looking at home while away: one quiet line, open while it is used)
+    h("div", { class: "sched-vary" }, foldableIf("vary-" + keys[i], "More: vary the time a little each day", !!s.leeway,
+      h("div", { class: "sched-line" },
+        h("select", { class: "sched-leeway", "aria-label": "How exact the time is",
+          onchange: e => {
+            if (+e.target.value) s.leeway = +e.target.value; else delete s.leeway;
+            S.unfolded.add("vary-" + keys[i]);        // (it stays open under your hand, also back at Exactly)
+            save();
+          } },
+          leewayChoices.map(([v, t]) => h("option", { value: String(v), text: t, selected: v === (s.leeway || 0) })))))),
+    h("div", { class: "sched-foot" },
+      h("p", { class: "sched-sentence", text: sentenceOf(s, i) }),
+      canSkip(s) ? (skipWhen(s)
+        ? h("button", { class: "btn btn-sm sched-skip", type: "button", text: "Undo skip", "aria-label": `Undo skip of ${s.time}`,
+            onclick: async () => { await skipCall(i, s, "unskip_schedule"); refocusSkip(keys[i]); } })
+        : h("button", { class: "btn btn-sm sched-skip", type: "button", text: "Skip the next one", "aria-label": `Skip the next one at ${s.time}`,
+            onclick: async () => { await skipNext(i, s); refocusSkip(keys[i]); } })) : null)),
     h("div", { class: "sched-ctl" },       // (outside the line: a summary holds no controls)
       h("input", { type: "checkbox", class: "switch", checked: s.enabled !== false, "aria-label": "On",
         title: s.enabled !== false ? "On" : "Paused", onchange: e => { s.enabled = e.target.checked; save(); } }),
@@ -2914,34 +2988,42 @@ function confirmLoad(title, text, ok, run) {
   });
 }
 
+/* The rows of Setup → Keyboard: a short name, one muted line that says what you see, the control on the right. What can
+   be chosen once it is on sits in a fold under the row. */
+function keyRow(find, name, sub, key) {
+  return h("label", { class: "toggle-row", "data-find": find },
+    h("span", {}, h("span", { text: name }), h("small", { class: "row-sub", text: sub })),
+    h("input", { type: "checkbox", class: "switch", checked: !!S.data.settings[key], onchange: e => saveKeySetting(key, e.target.checked) }));
+}
+const keyOptions = (fold, line, ...body) => h("div", { class: "key-options" }, foldable(fold, line, ...body));
+
+/** Saves a setting of a key row and draws Setup again (a refused one: the control goes back). */
+async function saveKeySetting(key, value) {
+  const r = await callRaw("set_setting", key, value);
+  if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
+  S.settingsSig = "";
+  refresh(true);
+}
+
 /* "Show Caps Lock and Num Lock on my keyboard": off until you switch it on. Which locks, and in what
-   color, show once it's on; the hint says which of your lights it works on (lockkeys.py). */
+   color, show once it's on (lockkeys.py). */
 const LOCK_CHOICES = [["caps", "Caps Lock"], ["num", "Num Lock"], ["scroll", "Scroll Lock"]];
 const LOCK_COLORS = [["", "White"], ["#ffb400", "Amber"], ["#00ff64", "Green"], ["#2d9cff", "Blue"], ["#ff3030", "Red"]];
 
 function lockKeysRows() {
   const s = S.data.settings, lk = S.data.lockKeys || {}, boards = lk.keyboards || [];
-  const save = async (key, value) => {
-    const r = await callRaw("set_setting", key, value);
-    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
-    S.settingsSig = "";
-    refresh(true);
-  };
   const which = lk.which || LOCK_CHOICES.map(c => c[0]);
-  const out = [h("label", { class: "toggle-row", "data-find": "lock-keys" }, h("span", { text: "Show Caps Lock and Num Lock on my keyboard, on top of any look" }),
-    h("input", { type: "checkbox", class: "switch", checked: !!s.lock_keys, onchange: e => save("lock_keys", e.target.checked) }))];
+  const out = [keyRow("lock-keys", "Caps Lock and Num Lock", "Their keys light up while the lock is on.", "lock_keys")];
   if (!s.lock_keys) return out;
-  for (const [id, label] of LOCK_CHOICES) {
-    out.push(h("label", { class: "toggle-row" }, h("span", { text: label }),
+  out.push(keyOptions("keys-locks", "Which locks, and their color",
+    ...LOCK_CHOICES.map(([id, label]) => h("label", { class: "toggle-row" }, h("span", { text: label }),
       h("input", { type: "checkbox", checked: which.includes(id),
-        onchange: e => save("lock_keys_which", LOCK_CHOICES.map(c => c[0]).filter(c => c === id ? e.target.checked : which.includes(c))) })));
-  }
-  out.push(h("label", { class: "toggle-row" }, h("span", { text: "Color of the key" }),
-    h("select", { onchange: e => save("lock_keys_color", e.target.value) },
-      LOCK_COLORS.map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.lock_keys_color || "") })))));
-  out.push(h("p", { class: "hint", text: boards.length
-    ? `Works on ${boards.map(b => `${b.name} (${b.locks.join(", ")})`).join("; ")}. A keyboard that runs its own lighting isn't drawn on.`
-    : "None of your lights is a keyboard Glowstage knows the keys of yet. It works on the MCHOSE GX87, on Razer keyboards through Synapse and on OpenRGB keyboards that name their keys." }));
+        onchange: e => saveKeySetting("lock_keys_which", LOCK_CHOICES.map(c => c[0]).filter(c => c === id ? e.target.checked : which.includes(c))) }))),
+    h("label", { class: "toggle-row" }, h("span", { text: "Color of the key" }),
+      h("select", { onchange: e => saveKeySetting("lock_keys_color", e.target.value) },
+        LOCK_COLORS.map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.lock_keys_color || "") })))),
+    h("p", { class: "hint", text: (boards.length ? `Works on ${boards.map(b => `${b.name} (${b.locks.join(", ")})`).join("; ")}. ` : "")
+      + "A keyboard that runs its own lighting isn't drawn on." })));
   return out;
 }
 
@@ -2951,33 +3033,24 @@ const MIC_COLORS = [["", "Red"], ["#ffb400", "Amber"], ["#00ff64", "Green"], ["#
 
 function micMuteRows() {
   const s = S.data.settings, mm = S.data.micMute || {}, boards = mm.keyboards || [];
-  const save = async (key, value) => {
-    const r = await callRaw("set_setting", key, value);
-    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
-    S.settingsSig = "";
-    refresh(true);
-  };
-  const pick = (label, key, options, current) => h("label", { class: "toggle-row", "data-find": key === "mic_mute_key" ? "mic-mute" : null }, h("span", { text: label }),
-    h("select", { onchange: e => save(key, e.target.value) },
-      options.map(([v, t]) => h("option", { value: v, text: t, selected: v === current }))));
+  const pick = (label, key, options, current) => h("select", { "aria-label": label, onchange: e => saveKeySetting(key, e.target.value) },
+    options.map(([v, t]) => h("option", { value: v, text: t, selected: v === current })));
   const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
   const stop = s.colorblind_signals ? "orange" : "red";     // ("Color-blind friendly signals": a mute shows orange)
-  const out = [
-    pick(`When my microphone is muted, turn this key on my keyboard ${stop}`, "mic_mute_key",
-      [["", "No key"], ...(mm.keys || []).map(k => [k.id, k.label])], s.mic_mute_key || ""),
-    pick("And show it on this light", "mic_mute_light", [["", "No light"], ...lights], s.mic_mute_light || ""),
-  ];
-  if (!s.mic_mute_key && !s.mic_mute_light) {
-    out.push(h("p", { class: "hint", text: "Mute the microphone with a key of your own: under Change keys, choose one for Mute the microphone." }));
-    return out;
-  }
-  out.push(h("label", { class: "toggle-row" }, h("span", { text: "Only during a call (while a program uses the microphone)" }),
-    h("input", { type: "checkbox", class: "switch", checked: !!s.mic_mute_call, onchange: e => save("mic_mute_call", e.target.checked) })));
-  out.push(pick("Color", "mic_mute_color", [["", s.colorblind_signals ? "Orange" : "Red"], ...MIC_COLORS.slice(1)], s.mic_mute_color || ""));
-  out.push(h("p", { class: "hint", text: (boards.length
-    ? `The key works on ${boards.map(b => `${b.name} (${b.keys.join(", ")})`).join("; ")}.`
-    : "None of your lights is a keyboard Glowstage knows the keys of yet, so only a light can show it.")
-    + " The light goes back to its own look when you unmute. Mute the microphone itself with a key under Change keys." }));
+  const out = [h("div", { class: "toggle-row key-mic", style: "cursor:default", "data-find": "mic-mute" },
+    h("span", {}, h("span", { text: "Microphone muted" }),
+      h("small", { class: "row-sub", text: `A key, a light or both turn ${stop}. Choose the key that mutes it under Change keys.` })),
+    h("div", { class: "form-actions", style: "margin:0" },
+      pick("Key that shows the muted microphone", "mic_mute_key", [["", "No key"], ...(mm.keys || []).map(k => [k.id, k.label])], s.mic_mute_key || ""),
+      pick("Light that shows the muted microphone", "mic_mute_light", [["", "No light"], ...lights], s.mic_mute_light || "")))];
+  if (!s.mic_mute_key && !s.mic_mute_light) return out;
+  out.push(keyOptions("keys-mic", "Only during a call, and the color",
+    h("label", { class: "toggle-row" }, h("span", { text: "Only during a call (while a program uses the microphone)" }),
+      h("input", { type: "checkbox", class: "switch", checked: !!s.mic_mute_call, onchange: e => saveKeySetting("mic_mute_call", e.target.checked) })),
+    h("label", { class: "toggle-row" }, h("span", { text: "Color" }),
+      pick("Color", "mic_mute_color", [["", s.colorblind_signals ? "Orange" : "Red"], ...MIC_COLORS.slice(1)], s.mic_mute_color || "")),
+    h("p", { class: "hint", text: (boards.length ? `The key works on ${boards.map(b => `${b.name} (${b.keys.join(", ")})`).join("; ")}. ` : "")
+      + "The light goes back to its own look when you unmute." })));
   return out;
 }
 
@@ -2985,27 +3058,20 @@ function micMuteRows() {
    colors those signals have on a light (signalkeys.py). A key is one of a short list that nothing else lights, or none. */
 function signalKeysRows() {
   const s = S.data.settings, sk = S.data.signalKeys || {}, boards = sk.keyboards || [];
-  const save = async (key, value) => {
-    const r = await callRaw("set_setting", key, value);
-    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
-    S.settingsSig = "";
-    refresh(true);
-  };
-  const out = [h("label", { class: "toggle-row", "data-find": "signal-keys" }, h("span", { text: "Show my signals on keys of my keyboard" }),
-    h("input", { type: "checkbox", class: "switch", checked: !!s.signal_keys, onchange: e => save("signal_keys", e.target.checked) }))];
+  const out = [keyRow("signal-keys", "Signals on keys", "Busy, internet down, rain and low battery light one key each. Switch each signal on under Automatic.",
+    "signal_keys")];
   if (!s.signal_keys) return out;
   const keys = [["", "No key"], ...(sk.keys || []).map(k => [k.id, k.label])];
-  for (const sig of sk.signals || []) {
-    const now = s[sig.setting] === undefined ? sig.key : s[sig.setting];
-    out.push(h("label", { class: "toggle-row" }, h("span", { text: `${sig.label}:` }),
-      h("select", { "aria-label": `Key for ${sig.label.toLowerCase()}`, onchange: e => save(sig.setting, e.target.value) },
-        keys.map(([v, t]) => h("option", { value: v, text: t, selected: v === (now || "") })))));
-  }
-  out.push(h("p", { class: "hint", text: (boards.length
-    ? `Works on ${boards.map(b => b.name).join(", ")}. `
-    : "None of your lights is a keyboard Glowstage knows the keys of yet. It works on the MCHOSE GX87, on Razer keyboards through Synapse and on OpenRGB keyboards that name their keys. ")
-    + `Each key shows its signal steadily, in the same ${s.colorblind_signals ? "orange and blue" : "red and green"} as a light does, on top of any look. `
-    + "The signal still has to be switched on where you set it up (Setup → Automatic): the internet, rain and battery ones need no light for this, busy needs a light or a key." }));
+  out.push(keyOptions("keys-signals", "Which key shows which signal",
+    ...(sk.signals || []).map(sig => {
+      const now = s[sig.setting] === undefined ? sig.key : s[sig.setting];
+      return h("label", { class: "toggle-row" }, h("span", { text: `${sig.label}:` }),
+        h("select", { "aria-label": `Key for ${sig.label.toLowerCase()}`, onchange: e => saveKeySetting(sig.setting, e.target.value) },
+          keys.map(([v, t]) => h("option", { value: v, text: t, selected: v === (now || "") }))));
+    }),
+    h("p", { class: "hint", text: (boards.length ? `Works on ${boards.map(b => b.name).join(", ")}. ` : "")
+      + `Each key is steady, in the same ${s.colorblind_signals ? "orange and blue" : "red and green"} as a light, on top of any look. `
+      + "The internet, rain and battery signals need no light for this; busy needs a light or a key." })));
   return out;
 }
 
@@ -3015,39 +3081,22 @@ const VOLUME_COLORS = [["", "White"], ["#ffb400", "Amber"], ["#00ff64", "Green"]
 
 function volumeRows() {
   const s = S.data.settings, vk = S.data.volumeKeys || {}, boards = vk.keyboards || [];
-  const save = async (key, value) => {
-    const r = await callRaw("set_setting", key, value);
-    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
-    S.settingsSig = "";
-    refresh(true);
-  };
-  const out = [h("label", { class: "toggle-row", "data-find": "volume-keys" }, h("span", { text: "Show the volume on my keyboard's number keys when it changes" }),
-    h("input", { type: "checkbox", class: "switch", checked: !!s.volume_keys, onchange: e => save("volume_keys", e.target.checked) }))];
+  const out = [keyRow("volume-keys", "Volume on the number keys",
+    `Keys 1 to 0 fill up for a moment when the volume changes, ${s.colorblind_signals ? "orange" : "red"} when muted.`, "volume_keys")];
   if (!s.volume_keys) return out;
-  out.push(h("label", { class: "toggle-row" }, h("span", { text: "Color of the keys" }),
-    h("select", { onchange: e => save("volume_color", e.target.value) },
-      VOLUME_COLORS.map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.volume_color || "") })))));
-  out.push(h("p", { class: "hint", text: boards.length
-    ? `Works on ${boards.map(b => b.name).join(", ")}. The keys 1 to 0 fill up like a bar for a moment when the volume changes; muted, they turn ${s.colorblind_signals ? "orange" : "red"}. Glowstage only reads the volume.`
-    : "None of your lights is a keyboard Glowstage knows the number keys of yet. It works on the MCHOSE GX87, on Razer keyboards through Synapse and on OpenRGB keyboards that name their keys." }));
+  out.push(keyOptions("keys-volume", "Color of the volume keys",
+    h("label", { class: "toggle-row" }, h("span", { text: "Color of the keys" }),
+      h("select", { onchange: e => saveKeySetting("volume_color", e.target.value) },
+        VOLUME_COLORS.map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.volume_color || "") })))),
+    h("p", { class: "hint", text: (boards.length ? `Works on ${boards.map(b => b.name).join(", ")}. ` : "") + "Glowstage only reads the volume." })));
   return out;
 }
 
 /* "Show my timers on F1 to F12": the F-keys empty as the focus or sleep timer runs (timerkeys.py). */
 function timerKeysRows() {
-  const s = S.data.settings, tk = S.data.timerKeys || {}, boards = tk.keyboards || [];
-  const out = [h("label", { class: "toggle-row", "data-find": "timer-keys" }, h("span", { text: "Show my focus and sleep timers on F1 to F12" }),
-    h("input", { type: "checkbox", class: "switch", checked: !!s.timer_keys, onchange: async e => {
-      const r = await callRaw("set_setting", "timer_keys", e.target.checked);
-      if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
-      S.settingsSig = "";
-      refresh(true);
-    } }))];
-  if (!s.timer_keys) return out;
-  out.push(h("p", { class: "hint", text: boards.length
-    ? `Works on ${boards.map(b => b.name).join(", ")}. While a timer runs, F1 to F12 empty as its minutes go: warm white while you focus, soft ${(S.data.settings || {}).colorblind_signals ? "blue" : "green"} in a break, amber for the sleep timer.`
-    : "None of your lights is a keyboard Glowstage knows the F-keys of yet. It works on the MCHOSE GX87, on Razer keyboards through Synapse and on OpenRGB keyboards that name their keys." }));
-  return out;
+  const brk = (S.data.settings || {}).colorblind_signals ? "blue" : "green";
+  return [keyRow("timer-keys", "Timers on F1 to F12", `The F-keys empty as a timer runs: white for focus, ${brk} for a break, amber for sleep.`,
+    "timer_keys")];
 }
 
 /* "Light up my game keys while I play": W, A, S and D glow while a game is on; a color and more keys to add (gamekeys.py). */
@@ -3056,45 +3105,28 @@ const GAME_KEY_COLORS = [["", "Warm white"], ["#ffb400", "Amber"], ["#00ff64", "
 
 function gameKeysRows() {
   const s = S.data.settings, gk = S.data.gameKeys || {}, boards = gk.keyboards || [];
-  const save = async (key, value) => {
-    const r = await callRaw("set_setting", key, value);
-    if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
-    S.settingsSig = "";
-    refresh(true);
-  };
   const more = Array.isArray(s.game_keys_more) ? s.game_keys_more : [];
-  const out = [h("label", { class: "toggle-row", "data-find": "game-keys" }, h("span", { text: "Light up W, A, S and D on my keyboard while I play a game" }),
-    h("input", { type: "checkbox", class: "switch", checked: !!s.game_keys, onchange: e => save("game_keys", e.target.checked) }))];
+  const out = [keyRow("game-keys", "W, A, S and D in a game", "They glow while a game is full screen or one from the Games tab is on.",
+    "game_keys")];
   if (!s.game_keys) return out;
-  for (const [id, label] of GAME_KEY_MORE) {
-    out.push(h("label", { class: "toggle-row" }, h("span", { text: `Also ${label}` }),
+  out.push(keyOptions("keys-game", "More keys, and their color",
+    ...GAME_KEY_MORE.map(([id, label]) => h("label", { class: "toggle-row" }, h("span", { text: `Also ${label}` }),
       h("input", { type: "checkbox", checked: more.includes(id),
-        onchange: e => save("game_keys_more", GAME_KEY_MORE.map(c => c[0]).filter(c => c === id ? e.target.checked : more.includes(c))) })));
-  }
-  out.push(h("label", { class: "toggle-row" }, h("span", { text: "Color of the keys" }),
-    h("select", { onchange: e => save("game_keys_color", e.target.value) },
-      GAME_KEY_COLORS.map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.game_keys_color || "") })))));
-  out.push(h("p", { class: "hint", text: boards.length
-    ? `Works on ${boards.map(b => b.name).join(", ")}. The keys glow on top of your look while a full-screen game or a game connected under Games is on, and go back a few seconds after. Caps Lock, the volume, a timer, a muted microphone and your hotkey keys go before them on a key they share.`
-    : "None of your lights is a keyboard Glowstage knows the keys of yet. It works on the MCHOSE GX87, on Razer keyboards through Synapse and on OpenRGB keyboards that name their keys." }));
+        onchange: e => saveKeySetting("game_keys_more", GAME_KEY_MORE.map(c => c[0]).filter(c => c === id ? e.target.checked : more.includes(c))) }))),
+    h("label", { class: "toggle-row" }, h("span", { text: "Color of the keys" }),
+      h("select", { onchange: e => saveKeySetting("game_keys_color", e.target.value) },
+        GAME_KEY_COLORS.map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.game_keys_color || "") })))),
+    h("p", { class: "hint", text: (boards.length ? `Works on ${boards.map(b => b.name).join(", ")}. ` : "")
+      + "Caps Lock, the volume, a timer, a muted microphone and your hotkey keys go before them on a key they share." })));
   return out;
 }
 
-/* "Show my Glowstage keys on the keyboard while I hold Ctrl+Alt+Shift": the keys with a hotkey light up (hotkeyglow.py). */
+/* "Show my Glowstage keys on the keyboard while I hold Ctrl+Alt+Shift": the keys with a hotkey light up (hotkeyglow.py).
+   It needs the hotkeys themselves; the row stays while they are off and says so. */
 function hotkeyGlowRows() {
-  const s = S.data.settings, hg = S.data.hotkeyGlow || {}, boards = hg.keyboards || [], mods = hg.mods || "Ctrl+Alt+Shift";
-  const out = [h("label", { class: "toggle-row", "data-find": "hotkey-glow" }, h("span", { text: `Show my Glowstage keys on the keyboard while I hold ${mods}` }),
-    h("input", { type: "checkbox", class: "switch", checked: !!s.hotkey_keys_glow, onchange: async e => {
-      const r = await callRaw("set_setting", "hotkey_keys_glow", e.target.checked);
-      if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
-      S.settingsSig = "";
-      refresh(true);
-    } }))];
-  if (!s.hotkey_keys_glow) return out;
-  out.push(h("p", { class: "hint", text: boards.length
-    ? `Works on ${boards.map(b => b.name).join(", ")}. Hold ${mods} for half a second and the keys with a Glowstage hotkey light up; let go and the keyboard is back at once. It only asks Windows whether those keys are held: nothing sits between your keyboard and your programs, and nothing is logged or kept.`
-    : "None of your lights is a keyboard Glowstage knows the keys of yet. It works on the MCHOSE GX87, on Razer keyboards through Synapse and on OpenRGB keyboards that name their keys." }));
-  return out;
+  const s = S.data.settings, mods = (S.data.hotkeyGlow || {}).mods || "Ctrl+Alt+Shift";
+  return [keyRow("hotkey-glow", "Hotkeys glow", `Hold ${mods} and the keys with a hotkey light up. `
+    + (s.hotkeys ? "Nothing is logged." : "Needs hotkeys from any program, above."), "hotkey_keys_glow")];
 }
 
 function autoUpdateRows(s) {
@@ -3184,6 +3216,12 @@ const APP_NORMAL = { colorblind_signals: false, start_minimized: false, restore_
   lights_on_at_startup: true, pc_lights_off_at_shutdown: true, room_lights_off_at_shutdown: true };
 const HOTKEY_LIST_OPEN = 6;      // (more keys than this go behind one line)
 
+/** A setting's row: its title with the switch on the right, and a short line under the title inside the row. */
+const settingRow = (key, label, sub) => h("label", { class: "toggle-row", "data-find": key },
+  sub ? h("span", {}, h("span", { text: label }), h("small", { class: "row-sub", text: sub })) : h("span", { text: label }),
+  h("input", { type: "checkbox", class: "switch", checked: !!S.data.settings[key],
+    onchange: async e => { await call("set_setting", key, e.target.checked); S.settingsSig = ""; refresh(true); } }));   // (a refused one: the switch goes back)
+
 const appChanged = s => Object.keys(APP_NORMAL).filter(k => s[k] !== undefined && !!s[k] !== APP_NORMAL[k]);
 
 /** items: [key, what the fold calls it, its row]. The changed ones (`shown`) in view, the others (and `extra`, which the
@@ -3197,13 +3235,6 @@ function appTucked(fold, items, extra = [], { shown = S.appFirst.shown, also = [
   return [...view.map(([, , el]) => el),
     inside.length ? h("div", { class: "auto-more" }, foldable(fold, words.length ? "More: " + words.join(", ")
       : "More about Windows starting and shutting down", ...inside)) : null];
-}
-
-/** The line of the fold "Keyboard keys": what is in it, and which of those is on. */
-function keyboardKeysLine(s, withChange) {
-  const parts = [["Caps Lock", s.lock_keys], ["microphone mute", s.mic_mute_key || s.mic_mute_light], ["signals", s.signal_keys],
-    ["volume", s.volume_keys], ["timers", s.timer_keys], ["game keys", s.game_keys], ...(s.hotkeys ? [["hotkey glow", s.hotkey_keys_glow]] : [])];
-  return "Keyboard keys: " + (withChange ? "change hotkeys, " : "") + parts.map(([word, on]) => word + (on ? " (on)" : "")).join(", ");
 }
 
 /** The keys that work from any program, as a list: the key, then what it does. */
@@ -3276,19 +3307,53 @@ function versionRow() {
         "aria-disabled": String(S.updateLook === "looking"), onclick: lookForUpdate })));
 }
 
+/* ---- Setup → Keyboard: the hotkeys, and the keys that light up ---- */
+
+/** The keyboards you can paint: the same test as "My keyboard" in the panel (their snapshot says keys: true). */
+const paintableBoards = () => S.data.devices.filter(d => d.keys && !d.hidden);
+
+/** Painting shows on the keyboard only while it runs "My keyboard": it switches to that with the first key you paint. */
+const paintFromSetup = d => openPaintKeys(d.id, () => {
+  const st = (byId(d.id) || d).state || {};
+  if (!(st.on && st.mode === "effect" && st.effect === PAINT_ID)) send([d.id], { mode: "effect", on: true, effect: PAINT_ID }, "fx", true);
+});
+
+function paintRow(boards) {
+  return h("div", { class: "toggle-row", style: "cursor:default", "data-find": "paint-keys" },
+    h("span", {}, h("span", { text: "Paint your keyboard" }),
+      h("small", { class: "row-sub", text: "Every key its own color. You see it on the keyboard from the first key you paint." })),
+    h("div", { class: "form-actions", style: "margin:0" }, boards.map(d => h("button", { class: "btn", type: "button",
+      text: boards.length > 1 ? `Paint ${d.name}…` : "Paint the keys…", onclick: () => paintFromSetup(d) }))));
+}
+
+function keyboardSection() {
+  const s = S.data.settings, boards = paintableBoards();
+  return h("section", { class: "set-section", id: "set-keyboard" },
+    h("h3", { text: "Keyboard" }),
+    h("h4", { class: "set-sub", text: "Hotkeys" }),
+    settingRow("hotkeys", "Hotkeys from any program", "Your lights, presets and timers from a key, also in a game."),
+    s.hotkeys && (S.data.hotkeysTaken || []).length
+      ? h("p", { class: "hint", text: `Another program already uses ${S.data.hotkeysTaken.map(t => `${t.key} (${t.label})`).join(", ")}: that doesn't work here. Choose another key under Change keys.` }) : null,
+    h("div", { class: "toggle-row", style: "cursor:default", "data-find": "change-keys" }, h("span", { text: "Your hotkeys" }),
+      h("button", { class: "btn", type: "button", text: "Change keys", onclick: openHotkeys })),
+    s.hotkeys ? hotkeyList() : null,
+    h("h4", { class: "set-sub", text: "Keys that light up on your keyboard" }),
+    boards.length ? paintRow(boards) : h("p", { class: "hint", text: "These need a keyboard whose keys Glowstage can color one by one, and none is found: MCHOSE GX87, Razer through Synapse, or OpenRGB with named keys." }),
+    ...lockKeysRows(),
+    ...micMuteRows(),
+    ...signalKeysRows(),
+    ...volumeRows(),
+    ...timerKeysRows(),
+    ...gameKeysRows(),
+    ...hotkeyGlowRows());
+}
+
 function appSection() {
   const s = S.data.settings;
-  // (a row is its title with the switch on the right; a short line under the title sits inside the row, not below it)
-  const row = (key, label, sub) => h("label", { class: "toggle-row", "data-find": key },
-    sub ? h("span", {}, h("span", { text: label }), h("small", { class: "row-sub", text: sub })) : h("span", { text: label }),
-    h("input", { type: "checkbox", class: "switch", checked: !!s[key],
-      onchange: async e => { await call("set_setting", key, e.target.checked); S.settingsSig = ""; refresh(true); } }));   // (a refused one: the switch goes back)
+  const row = settingRow;
   const about = S.data.about || {};
-  if (!S.appFirst || S.page !== "setup" || S.setupTab !== "app") S.appFirst = { hotkeys: !!s.hotkeys, shown: appChanged(s) };
+  if (!S.appFirst || S.page !== "setup" || S.setupTab !== "app") S.appFirst = { shown: appChanged(s) };
   const service = S.data.service || {};
-  const keysShown = S.appFirst.hotkeys || !!s.hotkeys;       // ("Change keys" is in the fold only while the hotkeys are off)
-  const changeKeys = h("div", { class: "toggle-row", style: "cursor:default", "data-find": "change-keys" }, h("span", { text: "Your hotkeys" }),
-    h("button", { class: "btn", type: "button", text: "Change keys", onclick: openHotkeys }));
   return h("section", { class: "set-section", id: "set-app" },
     h("h3", { text: "App" }),
     h("h4", { class: "set-sub", text: "Look and comfort" }),
@@ -3327,21 +3392,6 @@ function appSection() {
     versionRow(),
     row("check_updates", "Check once a day for a new version", "Asks GitHub; sends nothing about you."),
     ...autoUpdateRows(s),
-    h("h4", { class: "set-sub", text: "Hotkeys" }),
-    row("hotkeys", "Hotkeys from any program", "Your lights, presets and timers from a key, also in a game."),
-    s.hotkeys && (S.data.hotkeysTaken || []).length
-      ? h("p", { class: "hint", text: `Another program already uses ${S.data.hotkeysTaken.map(t => `${t.key} (${t.label})`).join(", ")}: that doesn't work here. Choose another key under Change keys.` }) : null,
-    keysShown ? changeKeys : null,
-    s.hotkeys ? hotkeyList() : null,
-    foldable("app-keyboard-keys", keyboardKeysLine(s, !keysShown),
-      keysShown ? null : changeKeys,
-      ...lockKeysRows(),
-      ...micMuteRows(),
-      ...signalKeysRows(),
-      ...volumeRows(),
-      ...timerKeysRows(),
-      ...gameKeysRows(),
-      ...(s.hotkeys ? hotkeyGlowRows() : [])),
     h("h4", { class: "set-sub", text: "Help and about" }),
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Help" }),
       h("div", { class: "form-actions", style: "margin:0" },
@@ -3546,7 +3596,7 @@ async function openHotkeys() {
     }
   }
 
-  // (the same setting, and the same call, as the switch in Setup → App; hotkeys.py keeps them paused while this window is open)
+  // (the same setting, and the same call, as the switch in Setup → Keyboard; hotkeys.py keeps them paused while this window is open)
   const onSwitch = h("input", { type: "checkbox", class: "switch", checked: !!st.enabled, "aria-label": "Hotkeys from any program",
     onchange: async e => {
       const r = await callRaw("set_setting", "hotkeys", e.target.checked);

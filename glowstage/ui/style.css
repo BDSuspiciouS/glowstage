@@ -466,29 +466,49 @@ body.cb .note-ringing { border-left-width: 9px; }
 .sched-row > .fold > summary { display: flex; width: auto; min-height: 34px; padding: 0 84px 0 0; color: var(--text); font-size: 14px; }      /* (the one line of a time; room on the right for its switch and Remove) */
 .sched-sum { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .sched-clock { flex: none; width: 3.1em; font-weight: 600; font-variant-numeric: tabular-nums; }      /* (the times stand under each other) */
-.sched-rest { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.sched-rest { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .sched-tag { font-size: 12px; color: var(--muted); padding: 1px 7px; border-radius: 999px; background: var(--card); }
 .sched-tag.is-warn { color: var(--text); box-shadow: inset 0 0 0 1px currentColor; }
 .sched-tag.is-next { color: var(--text); }
 .sched-ctl { position: absolute; top: 8px; right: 10px; height: 34px; display: flex; align-items: center; gap: 8px; }      /* (beside the line, outside the summary) */
 .sched-row > .fold > .fold-body { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
 .sched-row.is-paused { opacity: .8; }
-.sched-time { width: 112px; height: 34px; }
+.sched-time { width: 128px; height: 34px; }
 .sched-when, .sched-offset { flex: 0 0 auto; }
-.sched-hint { font-size: 12.5px; white-space: nowrap; }
-.sched-action { flex: 1 1 120px; min-width: 0; }
+.sched-action { flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .sched-lights { flex: 0 1 auto; min-width: 0; max-width: 100%; }      /* (which lights, next to what happens: it wraps to its own line when the window is narrow) */
 .sched-over, .sched-then { flex: 0 1 auto; min-width: 0; max-width: min(100%, 15em); }      /* (next to what happens, and on its own line when the window is narrow, like which lights) */
-.sched-kind { flex: 0 0 auto; }
+/* the opened time: a small form, a word before each line in one column; the words go above their controls when there is no room */
+.sched-row > .fold > .fold-body { container-type: inline-size; }
+.sched-form { display: grid; grid-template-columns: 5em minmax(0, 1fr); align-items: start; gap: 10px 14px; }
+.sched-label { font-size: 13px; color: var(--muted); line-height: 34px; }
+.sched-field { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.sched-field > * { max-width: 100%; }
+.sched-kind { flex-wrap: wrap; }
+.sched-kind button[aria-checked="true"] { box-shadow: inset 0 0 0 1px var(--line-2); }
+.sched-quick { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-left: 6px; }
+.sched-quick .link-btn { min-height: 24px; font-size: 12.5px; }
+.sched-quick .link-btn[aria-pressed="true"] { color: var(--text); font-weight: 600; }
+.sched-note.is-warn { color: var(--warn); }
+.sched-vary > .fold > summary { min-height: 28px; color: var(--muted); font-size: 13px; }
+.sched-vary > .fold > .fold-body { padding: 4px 0 0 calc(5em + 14px); }
+.sched-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-right: 2px; }
+.sched-sentence { margin: 0; flex: 1 1 20em; min-width: 0; font-size: 13px; }
+@container (max-width: 480px) {
+  .sched-form { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .sched-label { line-height: 1.45; margin-top: 8px; }
+  .sched-vary > .fold > .fold-body { padding-left: 0; }
+}
+:where(html[data-zoom="150"]) .sched-form { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+:where(html[data-zoom="150"]) .sched-label { line-height: 1.45; margin-top: 8px; }
+:where(html[data-zoom="150"]) .sched-vary > .fold > .fold-body { padding-left: 0; }
 .sched-leeway { flex: 0 1 auto; min-width: 0; max-width: 100%; }      /* (next to the days or the date, and on its own line when the window is narrow) */
 .sched-date { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
 .sched-date .sched-year { width: 5.5em; }
-.sched-year-label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 .sched-status { margin: 0; font-size: 12.5px; }
 .sched-skip { margin-left: auto; flex: none; }      /* (the right end of the second line, under the switch) */
 .sched-row.is-done { opacity: .75; }
 .auto-look { flex: 0 1 220px; min-width: 0; }      /* (it gives way at big text sizes instead of pushing the row wider than the window) */
-.app-looks { border-top: 1px solid var(--line); padding-top: 12px; }
 .app-looks .sched-row { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 8px; }      /* (an app look is one line: name, look, remove; a schedule entry is two) */
 .app-look-name { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-pick-list { display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow-y: auto; margin-top: 10px; }
@@ -580,14 +600,19 @@ body.cb .note-ringing { border-left-width: 9px; }
 .keys-change { margin-top: 8px; }
 /* Setup → App → Command line */
 .set-sub { margin: 18px 0 4px; font-family: var(--f-display); font-size: 14px; font-weight: 600; }
-#set-app .set-sub { margin: 10px 0 4px; }      /* (Setup → App: groups and rows a little closer, so the tab is about one screen) */
-#set-app .toggle-row { padding: 5px 0; }
-#set-app .toggle-row .btn { height: 30px; font-size: 12.5px; }
+#set-app .set-sub, #set-keyboard .set-sub { margin: 10px 0 4px; }      /* (Setup → App and Keyboard: groups and rows a little closer, so a tab is about one screen) */
+#set-app .toggle-row, #set-keyboard .toggle-row { padding: 5px 0; }
+#set-app .toggle-row .btn, #set-keyboard .toggle-row .btn { height: 30px; font-size: 12.5px; }
+#set-backups { padding: 12px 20px; }      /* (with the rows above: App fits on about one screen) */
+.key-options { padding: 0 0 4px; }      /* (Setup → Keyboard: what to choose once a row is on, folded under it) */
+.key-mic { flex-wrap: wrap; }
+.key-mic > span { flex: 1 1 16em; }
+.key-mic select { max-width: 100%; }
 #set-backups .form-actions { margin-top: 0; }
 #set-backups > .hint { margin-bottom: 10px; }
 .app-keys { margin: 0 0 4px; padding: 0; list-style: none; }
-.auto-more { padding: 4px 0 0; }      /* (Setup → Automatic: the rows of a group that are off, in one fold under it) */
-.auto-extra { padding: 0 0 8px; }      /* (the settings of a row that is on, folded under one line that says what is chosen) */
+.auto-more { padding: 4px 0 0; }      /* (rows that are off or seldom used, in one fold under the others: Setup → App, Change keys) */
+.auto-extra { padding: 0 0 8px; }      /* (the sounds it listens for, folded under one line that names them) */
 .auto-extra .fold-body > .toggle-row:first-child { border-top: 0; }
 .cmd-list { display: flex; flex-direction: column; }
 .cmd-row { display: grid; grid-template-columns: minmax(170px, max-content) minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); }
@@ -673,7 +698,7 @@ button.preset-row:focus-visible { outline: 2px solid var(--text); outline-offset
 .time-row .field-label { width: auto; }
 .time-row select { flex: 1 1 180px; }
 .time-body .fold { margin-top: 12px; }
-.sched-days { display: flex; gap: 4px; }
+.sched-days { display: flex; flex-wrap: wrap; gap: 4px; }
 .day {
   width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line-2); background: transparent;
   color: var(--muted); font-size: 12.5px; font-weight: 600; cursor: pointer;
@@ -800,10 +825,11 @@ button.preset-row:focus-visible { outline: 2px solid var(--text); outline-offset
 .control-settings { gap: 4px; }
 .show-rows { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 32px; }      /* (switches beside the folds; one under the other when there is no room) */
 .show-col { flex: 1 1 400px; min-width: 0; }
-.show-row { padding: 7px 0; border-top: 1px solid var(--line); }
+.show-row { padding: 5px 0; border-top: 1px solid var(--line); }
+.show-row > .game-row, .show-row > .fold > summary { min-height: 34px; }      /* (one height for every line, so the two columns stay level) */
 .show-row .seg { flex-wrap: wrap; }
 .show-row > label.game-row { cursor: pointer; }
-.show-row > .fold > summary { display: flex; width: auto; min-height: 28px; color: var(--text); font-size: 14px; }      /* (the one line of the row: name and value) */
+.show-row > .fold > summary { display: flex; width: auto; color: var(--text); font-size: 14px; }      /* (the one line of the row: name and value) */
 .show-row > .fold > summary .muted { font-size: 14px; }
 .show-row .game-main .muted { font-size: 14px; }
 .show-row > .fold > .fold-body { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
@@ -1109,6 +1135,22 @@ input[type="range"] { flex: 1; margin: 0; accent-color: var(--text); min-width: 
 .game-card > .fold > .fold-body { margin-top: 4px; padding-left: 12px; }
 .game-card > .game-control { position: absolute; top: 8px; right: 0; height: 34px; }
 .games-more { padding-top: 8px; border-top: 1px solid var(--line); }
+/* Setup → Automatic: every line is a game-like row; its control is wider than a game's, so the line leaves room for it */
+.auto-line { --auto-w: clamp(170px, calc(30 * var(--vw, 1vw)), 240px); padding: 5px 0; }
+.auto-line > .game-control { top: 5px; }
+.auto-line > .game-control > select { width: var(--auto-w); }
+.auto-line > .fold, .auto-line > .auto-head { display: block; }
+.auto-line > .fold > summary, .auto-line > .auto-head { padding-right: calc(var(--auto-w) + 12px); }
+.auto-line.has-switch > .fold > summary, .auto-line.has-switch > .auto-head { padding-right: 56px; }
+.auto-line.has-button > .auto-head { padding-right: 120px; }
+.auto-line > .fold > summary { display: flex; }
+.auto-head { display: flex !important; align-items: center; min-height: 34px; padding-left: 12px; font-size: 14px; cursor: pointer; }      /* (no chevron: its name lines up with the others) */
+.auto-head > .status-line { margin: 0; min-width: 0; font-size: 14px; }
+.auto-head > .status-line > strong { flex: none; }
+.auto-head > .status-line > .muted { min-width: 0; }
+.auto-line .auto-problem { color: var(--warn); }
+.auto-line > .fold > .fold-body > .toggle-row:first-child { border-top: 0; }
+.auto-pause { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin: 4px 0; color: var(--muted); font-size: 13px; }
 .game-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .game-main { min-width: 0; }
 .game-main .status-line { margin: 0 0 2px; flex-wrap: wrap; }

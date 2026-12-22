@@ -1,6 +1,6 @@
-"""Setup's Games and Genre AI sections stay calm: every game is one line (fold arrow, dot, name, status, its main control
+"""Setup's Games section stays calm: every game is one line (fold arrow, dot, name, status, its main control
 beside it) that opens to the rest, the games in use come first and the others sit under "N more games", and a game with a
-problem doesn't hide it. The sections are drawn with Node from the real glowstage/ui/setup.js (tests/setup_games_runner.js)."""
+problem doesn't hide it. The section is drawn with Node from the real glowstage/ui/setup.js (tests/setup_games_runner.js)."""
 
 import json
 import shutil
@@ -15,7 +15,6 @@ RUNNER = Path(__file__).parent / "setup_games_runner.js"
 GAMES_BUDGET = 100        # (words you see in the whole section, with every game on)
 CARD_BUDGET = 35          # (words you see for one closed game, a note to do something included)
 LINE_BUDGET = 14          # (the one line of what the lights do)
-GENRE_BUDGET = 60         # (about 40 now)
 
 GAME_IDS = ["cs2", "lol", "dota", "rl", "racing", "elite", "wt"]
 GAME_NAMES = ["Counter-Strike 2", "League of Legends", "Dota 2", "Rocket League", "Racing games", "Elite Dangerous", "War Thunder"]
@@ -29,8 +28,6 @@ GAMES_ON = {
     "lol": {"on": True}, "elite": {"on": True, "running": True, "where": "in supercruise"},
     "wt": {"on": True, "name": "Pilot", "port": 8111, "inVehicle": True, "kind": "tank"},
     "racing": {"on": True, "seen": "Forza Horizon 5", "gt7Address": "192.168.1.20"}}
-GENRE = {"state": "idle", "progress": 0, "message": "", "installed": False, "mb": 120, "name": "Discogs-EffNet",
-         "maker": "Music Technology Group", "license": "CC BY-NC-SA 4.0", "licenseUrl": "x", "aboutUrl": "y"}
 
 
 def run(case):
@@ -40,7 +37,7 @@ def run(case):
 
 
 def games(state):
-    return run({"case": "games", "games": state, "genre": GENRE})
+    return run({"case": "games", "games": state})
 
 
 def by_id(r):
@@ -99,10 +96,10 @@ class EveryGameIsOneLine(unittest.TestCase):
             self.assertIn("Forza port", r["fieldsInFold"], look)
 
     def test_a_jump_opens_the_row_and_goes_to_its_control(self):
-        got = run({"case": "jump", "find": "game-wt", "games": GAMES_OFF, "genre": GENRE})
+        got = run({"case": "jump", "find": "game-wt", "games": GAMES_OFF})
         self.assertEqual(got, {"opened": True, "focus": "control"})
         nowhere = {**GAMES_OFF, "cs2": {"found": False, "connected": False}}
-        got = run({"case": "jump", "find": "game-cs2", "games": nowhere, "genre": GENRE})
+        got = run({"case": "jump", "find": "game-cs2", "games": nowhere})
         self.assertEqual(got, {"opened": True, "focus": "summary"})
         app = (ROOT / "glowstage" / "ui" / "app.js").read_text(encoding="utf-8")
         self.assertIn('typeof gameFocus === "function" && gameFocus(el)', app)
@@ -116,7 +113,7 @@ class TheOrder(unittest.TestCase):
     ON_THE_TAB = {"page": "setup", "setupTab": "games"}
 
     def steps(self, *steps):
-        return run({"case": "order", "steps": list(steps), "games": {}, "genre": GENRE})["seen"]
+        return run({"case": "order", "steps": list(steps), "games": {}})["seen"]
 
     def test_games_found_or_on_come_first_and_the_rest_are_under_one_closed_fold(self):
         r = games({**ALL_OFF, "dota": {"found": True, "connected": False}, "wt": {"on": True}})
@@ -180,7 +177,7 @@ class AProblemShows(unittest.TestCase):
     def test_a_problem_under_the_more_fold_opens_that_fold(self):
         broken = {**ALL_OFF, "lol": {"on": True}}
         now = {**ALL_OFF, "lol": {"on": True}, "racing": {"on": True, "problem": "Port 5300 is busy"}}
-        _, seen = run({"case": "order", "games": {}, "genre": GENRE,
+        _, seen = run({"case": "order", "games": {},
                        "steps": [{"at": {"page": "setup", "setupTab": "games"}, "games": broken}, {"games": now}]})["seen"]
         self.assertIn("game-racing", seen["rest"])
         self.assertTrue(seen["moreOpen"])
@@ -229,33 +226,9 @@ class FewWords(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")
-class GenreAi(unittest.TestCase):
-    def draw(self, **over):
-        return run({"case": "genre", "genre": {**GENRE, **over}, "games": {}})
-
-    def test_a_heading_one_line_and_the_main_control_stay_visible(self):
-        r = self.draw()
-        self.assertLessEqual(r["visibleWords"], GENRE_BUDGET)
-        self.assertEqual(len(r["hints"]), 1)
-        self.assertIn("Get the enhanced genre AI · 120 MB", [b for b in r["buttons"]])
-        self.assertNotIn("Get the enhanced genre AI · 120 MB", r["buttonsInFold"])
-
-    def test_the_rest_is_under_how_it_works(self):
-        r = self.draw()
-        self.assertEqual(r["foldKeys"], ["info:genre"])
-        self.assertEqual(r["buttonsInFold"], ["License", "About the model"])
-
-    def test_remove_is_the_main_control_once_it_is_on(self):
-        r = self.draw(installed=True, state="done")
-        self.assertLessEqual(r["visibleWords"], GENRE_BUDGET)
-        self.assertIn("Remove", r["buttons"])
-        self.assertNotIn("Remove", r["buttonsInFold"])
-
-
-@unittest.skipUnless(shutil.which("node"), "Node is needed")
 class ControlsDoWhatTheyDid(unittest.TestCase):
     def click(self, find, state=GAMES_OFF, checked=True):
-        return run({"case": "click", "find": find, "games": state, "genre": GENRE, "checked": checked})
+        return run({"case": "click", "find": find, "games": state, "checked": checked})
 
     def test_connect_calls_the_app_for_each_game(self):
         for find, method in (("game-cs2", "games_connect"), ("game-dota", "games_dota_connect"), ("game-rl", "games_rl_connect")):

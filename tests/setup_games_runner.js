@@ -1,5 +1,5 @@
 "use strict";
-/* Draws Setup's Games and Genre AI sections (cut out of the real glowstage/ui/setup.js) with a very small stand-in for the page,
+/* Draws Setup's Games section (cut out of the real glowstage/ui/setup.js) with a very small stand-in for the page,
    for tests/test_setup_games.py: reads one JSON case from stdin, prints one JSON answer. */
 const fs = require("fs");
 const path = require("path");
@@ -53,7 +53,7 @@ function allText(n) {
 
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
 const calls = [], toasts = [];
-const S = { data: { settings: {}, genreAi: input.genre, games: input.games }, settingsSig: "x", unfolded: new Set() };
+const S = { data: { settings: {}, games: input.games }, settingsSig: "x", unfolded: new Set() };
 const ctx = { S, h, JSON, Object, Set,
   call: async (...a) => { calls.push(["call", ...a]); return {}; },
   callDone: async (...a) => { calls.push(["callDone", ...a]); return true; },
@@ -61,11 +61,11 @@ const ctx = { S, h, JSON, Object, Set,
   refresh: () => {}, toast: t => toasts.push(t) };
 vm.createContext(ctx);
 const NAMES = ["foldable", "foldableIf", "moreInfo", "gameCard", "gameSwitch", "gameConnect", "gamesSection", "csCard", "leagueCard", "dotaCard",
-  "rocketLeagueCard", "racingCard", "eliteCard", "warThunderCard", "genreSection", "unfoldTo", "gameFocus"];
+  "rocketLeagueCard", "racingCard", "eliteCard", "warThunderCard", "unfoldTo", "gameFocus"];
 /** A one-line arrow from the source, by its name. */
 const line = name => src.split("\n").find(l => l.startsWith("const " + name + " = "));
 vm.runInContext(["gameFileGone", "gameProblem", "gameInUse"].map(line).join("\n") + "\n" + NAMES.map(n => cut("function " + n + "(")).join("\n")
-  + "\nthis.games = gamesSection; this.genre = genreSection; this.unfoldTo = unfoldTo; this.gameFocus = gameFocus;", ctx);
+  + "\nthis.games = gamesSection; this.unfoldTo = unfoldTo; this.gameFocus = gameFocus;", ctx);
 
 const done = out => console.log(JSON.stringify(out));
 const gameCards = sec => all(sec, n => cls(n).includes("game-card"));
@@ -124,13 +124,6 @@ if (input.case === "games") {
   ctx.unfoldTo(el);
   const focus = ctx.gameFocus(el);
   done({ opened: fold.open === true, focus: focus === control ? "control" : focus === summary ? "summary" : "" });
-} else if (input.case === "genre") {
-  const sec = ctx.genre();
-  const folds = all(sec, n => n.tag === "details");
-  done({ visibleWords: words(visibleText(sec)), foldKeys: folds.map(d => d.attrs["data-fold"]),
-    buttons: all(sec, n => n.tag === "button").map(n => n.textContent),
-    buttonsInFold: folds.map(d => all(d, n => n.tag === "button").map(n => n.textContent)).flat(),
-    hints: all(sec, n => n.tag === "p" && cls(n).includes("hint") && !folds.some(d => all(d, x => x === n).length)).map(n => n.textContent) });
 } else if (input.case === "click") {
   // The controls do what they did: the button or switch of the game `find` is used, and the app is called as before.
   const sec = ctx.games();

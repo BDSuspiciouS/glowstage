@@ -11,13 +11,13 @@ import re
 
 from .paths import VERSION
 
-# go: "setup:<section>" (that part of Setup: automatic, phone, schedule, backups, games, lights, app),
+# go: "setup:<section>" (that part of Setup: automatic, phone, schedule, backups, games, lights, keyboard, app),
 # "effect:<id>" (the effects panel, at that look), "sleep" (the sleep timer), "focus" (the focus
 # timer), "breathe" (the breathing exercise), "countdown" (a new countdown), "automatic" (What's
 # switched on), "search" (the quick search), "presets" (the Presets page), "presets:<button>" (that page, at that button:
 # picture, turns), "show:colors" (the Light show page, at its colors).
 GOES = ("sleep", "focus", "breathe", "countdown", "automatic", "search", "pulse", "setup:pc", "show:colors", "setup:automatic", "setup:phone", "setup:mqtt", "setup:schedule", "setup:backups",
-        "setup:games", "setup:lights", "setup:app", "presets", "presets:picture", "presets:turns")
+        "setup:games", "setup:lights", "setup:keyboard", "setup:app", "presets", "presets:picture", "presets:turns")
 
 NOTES: dict[str, list[dict]] = {
     "0.9.16": [
@@ -117,7 +117,7 @@ NOTES: dict[str, list[dict]] = {
          "text": "A message on the taskbar, the doorbell or a smoke alarm: your lights show it, each in its own color."},
         {"title": "Elite Dangerous, War Thunder, Gran Turismo 7", "go": "setup:games",
          "text": "Your cockpit in your room, rev lights from your PlayStation, and a look for each OBS scene while you stream."},
-        {"title": "Your keyboard, key by key", "go": "setup:app",
+        {"title": "Your keyboard, key by key", "go": "setup:keyboard",
          "text": "Paint every key its own color, mute your microphone with one key, and see the volume and your timers on it."},
         {"title": "Fireworks for New Year's Eve", "go": "setup:schedule",
          "text": "A Fireworks look, and if you like your lights count down the last ten seconds of the year and burst at midnight."},

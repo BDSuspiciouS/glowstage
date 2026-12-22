@@ -702,8 +702,8 @@ class Reviewed(Base):
         alerts = SimpleNamespace(enabled=lambda: True, enabled_kinds=lambda: {"alarm"}, error="", missing=True, device="", listening=False)
         self.app.manager.soundalerts = alerts
         r = self.run_check(setup_check.check_sound_alerts)
-        self.assertIn("Setup → Automatic → Show sounds as light", r.tip)
-        self.assertIn("Show sounds as light", (UI / "setup.js").read_text(encoding="utf-8"))
+        self.assertIn("Setup → Automatic → Doorbell and other sounds", r.tip)
+        self.assertIn("Doorbell and other sounds", (UI / "setup.js").read_text(encoding="utf-8"))
         alerts.missing, alerts.error = False, "AI model not found"
         self.assertIn("unzip the download again", self.run_check(setup_check.check_sound_alerts).tip)
 

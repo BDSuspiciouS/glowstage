@@ -854,8 +854,8 @@ class Source(unittest.TestCase):
         cls.phone = (UI / "phone.html").read_text(encoding="utf-8")
 
     def test_the_switch_the_lights_choice_and_the_test_area(self):
-        self.assertIn('text: "Clap twice to switch the lights"', self.rows)
-        self.assertIn('"clap")', self.rows)
+        self.assertIn('"aria-label": "Clap twice to switch the lights"', self.rows)
+        self.assertIn('autoLine("clap", "Clap twice"', self.rows)
         self.assertIn('callRaw("set_clap"', self.rows)
         for words in ("Room lights", "All lights", '"Group: " + g'):
             self.assertIn(words, self.rows)
@@ -871,14 +871,14 @@ class Source(unittest.TestCase):
         self.assertIn("same as for sound alerts", self.rows)
         self.assertIn('callRaw("set_sound_alerts", { mic: v })', self.rows)           # (the one microphone choice)
 
-    def test_it_sits_in_the_signals_group_after_sound_alerts_and_redraws_when_something_is_heard(self):
+    def test_it_is_listed_after_sound_alerts_and_redraws_when_something_is_heard(self):
         body = self.setup[self.setup.index("function automaticSection()"):self.setup.index("/* \"When you're idle: dim the lights\"")]
         self.assertLess(body.index("soundAlertRows()"), body.index("clapRows()"))
         self.assertLess(body.index("clapRows()"), body.index("netWatchRows()"))
         self.assertIn("d.soundAlerts, d.clap,", self.setup)
 
     def test_nothing_else_shows_until_it_is_switched_on(self):
-        self.assertIn("if (!c.on) return out;", self.rows)
+        self.assertIn('if (!c.on) return autoLine("clap", "Clap twice", main, { does });', self.rows)
 
     def test_ctrl_k_finds_it(self):
         self.assertIn('name: "Clap twice to switch the lights", where: "Setup · Automatic", go: "clap"', self.commands)

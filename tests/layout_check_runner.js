@@ -1,7 +1,7 @@
 "use strict";
 // Runs tools/layout_check.js against a small fake page, outside a browser.
 // Usage: node layout_check_runner.js <the script, with its options filled in> <the fake page as JSON>; prints what the script returned.
-// A fake element: {tag, id, class, attrs, text, rect: [x, y, width, height], style, hidden, scroll: [scrollWidth, clientWidth], children}.
+// A fake element: {tag, id, class, attrs, text, rect: [x, y, width, height], style, hidden, scroll: [scrollWidth, clientWidth], scrolled: scrollTop, children}.
 const fs = require("fs");
 const [scriptFile, pageFile] = process.argv.slice(2);
 const page = JSON.parse(fs.readFileSync(pageFile, "utf8"));
@@ -23,6 +23,7 @@ class El {
     const [sw, cw] = spec.scroll || [0, 0];
     this.scrollWidth = sw;
     this.clientWidth = cw;
+    this.scrollTop = spec.scrolled || 0;
   }
   get textContent() { return (this.spec.text || "") + this.children.map(c => c.textContent).join(""); }
   get previousElementSibling() { const s = this.parentElement ? this.parentElement.children : []; return s[s.indexOf(this) - 1] || null; }

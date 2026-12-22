@@ -1,6 +1,6 @@
 """Gets the enhanced genre AI for the user: the Discogs-EffNet model by the Music Technology
 Group (Universitat Pompeu Fabra, Barcelona), straight from its makers (essentia.upf.edu), into
-%LOCALAPPDATA%\\Glowstage\\models. Only when the user asks for it (Settings → Genre AI).
+%LOCALAPPDATA%\\Glowstage\\models. Only when the user asks for it (Light show → Music styles).
 
 Glowstage doesn't ship the model itself: its licence (CC BY-NC-SA 4.0) is for non-commercial
 use, which fits people lighting their room, but not shipping it inside a GPL program that anyone

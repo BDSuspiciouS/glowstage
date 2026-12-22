@@ -266,8 +266,10 @@ class EveryPlaceThatMeasuresPixels(unittest.TestCase):
             # (setup.js: the Search index bar's height, and the More menu of a row: it sits under its button, which is on the screen's
             # scale, so the button's place and the window's size are divided by uiZoom() before they become the menu's place on the page;
             # where the page beside the side bar starts is divided by it too)
-            ("setup.js", "offsetHeight"): 2, ("setup.js", "offsetWidth"): 1, ("setup.js", "getBoundingClientRect"): 2,
+            ("setup.js", "offsetHeight"): 2, ("setup.js", "offsetWidth"): 2, ("setup.js", "getBoundingClientRect"): 2,
             ("setup.js", "innerWidth"): 1, ("setup.js", "innerHeight"): 1,
+            # (seeTab: the chosen tab's place in its row is compared with how far the row is scrolled, all in page pixels)
+            ("setup.js", "clientWidth"): 3,
             ("stage.js", "getBoundingClientRect"): 2, ("stage.js", "clientX"): 1, ("stage.js", "clientY"): 1,
             ("stage.js", "devicePixelRatio"): 2,
         }, "a new place that measures pixels: say here what it does with the size, then add it to this list")

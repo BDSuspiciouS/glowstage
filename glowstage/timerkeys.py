@@ -1,4 +1,4 @@
-"""The focus and sleep timers on your keyboard (Setup → App, "Show my timers on F1 to F12").
+"""The focus and sleep timers on your keyboard (Setup → Keyboard, "Timers on F1 to F12").
 
 While the focus timer or the sleep timer runs, the F-keys of a per-key keyboard show how much of it
 is left: F1 to F12 lit at the start, emptying from F12 towards F1 as the minutes go, the last key lit

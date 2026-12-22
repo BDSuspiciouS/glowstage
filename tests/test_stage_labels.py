@@ -122,12 +122,6 @@ class Page(unittest.TestCase):
         self.assertIn('id="show-how"', head)
         self.assertNotIn("control-note", PAGE)
 
-    def test_the_400_styles_link_is_in_the_listen_to_row(self):
-        start = PAGE.index('data-fold="show:listen"')
-        self.assertIn('id="show-ai-get"', PAGE[start:PAGE.index("</details>", start)])
-        self.assertEqual(len(re.findall('id="show-ai-get"', PAGE)), 1)
-        self.assertIn('$("#show-ai-get").hidden = !g || g.installed;', APP)
-
 
 if __name__ == "__main__":
     unittest.main()

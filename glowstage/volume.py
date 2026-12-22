@@ -1,4 +1,4 @@
-"""See the volume on your keyboard (Setup → App, "Show the volume on my keyboard").
+"""See the volume on your keyboard (Setup → Keyboard, "Volume on the number keys").
 
 Change the PC's volume, with the volume keys or wheel of a keyboard, a headset, the tray or any
 program, and the number keys of a per-key keyboard show it for a moment: 1 to 0 fill up like a bar,

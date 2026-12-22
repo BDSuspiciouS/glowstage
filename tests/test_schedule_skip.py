@@ -519,7 +519,7 @@ class TheWindow(unittest.TestCase):
         cls.api = (UI.parent / "api.py").read_text("utf-8")
 
     def test_the_row_has_the_button_and_its_undo(self):
-        for text in ('"Skip the next one"', '"Undo skip"', "`Skips ${skipWhen(s)}`", '"skip_next_schedule"', '"unskip_schedule"'):
+        for text in ('"Skip the next one"', '"Undo skip"', "`Skips ${skipWhen(s)}.`", '"skip_next_schedule"', '"unskip_schedule"'):
             self.assertIn(text, self.setup)
 
     def test_the_row_sends_the_position_and_the_entry(self):

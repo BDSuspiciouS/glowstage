@@ -52,7 +52,7 @@ class Matching(unittest.TestCase):
 
     def test_rows_show_name_and_where(self):
         row = typed("volume")["rows"][0]
-        self.assertEqual(row["where"], "Setup · App")
+        self.assertEqual(row["where"], "Setup · Keyboard")
         self.assertIn("volume", row["name"].lower())
         self.assertEqual(row["role"], "option")
 

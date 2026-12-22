@@ -429,6 +429,7 @@ function render() {
   const p = primary();
   document.documentElement.style.setProperty("--tint", p && hexToRgb(p.state.color) ? p.state.color : "#8a6bff");
   renderChrome();
+  genreArrived(S.data.genreAi);
   if (S.page === "home") renderHome();
   else if (S.page === "presets") renderPresetPage();
   else if (S.page === "show") { renderShow(); renderStage(); }
@@ -2829,12 +2830,11 @@ let sheetFrom = null;      // what had the focus before the panel opened: it get
 function openSheet() {
   if (!S.selected && !visible().length) return noLights();
   const opening = !S.sheetOpen;
-  if (opening) { sheetFrom = document.activeElement; S.tabFor = null; S.fxUsed = null; S.fxQuery = ""; $("#fx-find-input").value = ""; }    // (a panel opened anew starts with every look: a left-over filter would hide what you came for)
+  if (opening) { sheetFrom = document.activeElement; S.tabFor = null; S.fxUsed = null; S.fxQuery = ""; $("#fx-find-input").value = ""; S.tabsAnew = new Set(["color", "effects", "native"]); }    // (a panel opened anew starts at the top of each tab, see syncTabs, and with every look: a left-over filter would hide what you came for)
   S.sheetOpen = true;
   const show = () => { $("#sheet").hidden = false; render(); };
   const from = opening && document.activeElement;
   if (from && from.closest(".light-group")) keepInPlace(from, show); else show();      // (not for the buttons in the page's head: the title stays whole)
-  if (opening) for (const tab of ["color", "effects", "native"]) $("#tab-" + tab).scrollTop = 0;      // (and at its top, not where the last light left it)
   if (opening) $("#sheet-close").focus({ preventScroll: true });   // (the panel sits after the page: keys start in it)
 }
 /** The panel takes a part of the page's width, so the tiles beside it wrap and move down: the light you just clicked could end up
@@ -4306,7 +4306,8 @@ function paintNeighbour(keys, cur, dx, dy) {
   return best;
 }
 
-async function openPaintKeys(id) {
+// (`begin` runs once, right before the first change is sent: Setup → Keyboard switches the look then, so only looking changes nothing)
+async function openPaintKeys(id, begin = null) {
   const dev = byId(id);
   if (!dev) return;
   const r = await callRaw("paint_keys", id);
@@ -4319,7 +4320,8 @@ async function openPaintKeys(id) {
   const status = h("p", { class: "hint paint-status", role: "status" });
   const say = text => { status.textContent = text; };
   const colorOf = pixel => own[pixel] || view.base;
-  const commit = () => send([id], { paint: { ...own } }, "paint:" + id, true);       // (while you paint: a few times a second, the keyboard follows)
+  const change = (patch, key) => { const first = begin; begin = null; if (first) first(); send([id], patch, key + id, true); };
+  const commit = () => change({ paint: { ...own } }, "paint:");       // (while you paint: a few times a second, the keyboard follows)
   const draw = pixel => {
     const el = els.get(pixel);
     if (!el) return;
@@ -4451,7 +4453,7 @@ async function openPaintKeys(id) {
   });
 
   const baseInput = h("input", { type: "color", value: view.base, "aria-label": "Color of the keys you don't paint" });
-  baseInput.addEventListener("input", () => { view.base = baseInput.value; drawAll(); send([id], { paint_base: view.base }, "paintbase:" + id, true); });
+  baseInput.addEventListener("input", () => { view.base = baseInput.value; drawAll(); change({ paint_base: view.base }, "paintbase:"); });
 
   openModal({
     title: "Paint your keyboard", wide: true, ok: "Done", cancel: false,
@@ -4683,9 +4685,59 @@ function renderShow() {
   $("#show-how").textContent = g && g.installed
     ? `${hears}, hears which of 400 music styles it is with the enhanced genre AI on this PC, and follows the beat, build-ups and drops.`
     : `${hears}, hears the genre with a small AI model on this PC, and follows the beat, build-ups and drops.`;
-  $("#show-ai-get").hidden = !g || g.installed;
+  renderGenre(g);
   renderListen(audio);
   renderSync(audio);
+}
+
+/* Music styles: how many the show can tell apart. The AI that comes with Glowstage knows about 50 broad genres; the enhanced one
+   (MTG's Discogs-EffNet) knows 400 and is fetched from its makers when the user asks: its license is non-commercial, so it isn't
+   shipped. After Remove the built-in one takes over again. */
+function genreValue(g) {
+  if (g.state === "downloading") return `Getting 400, ${Math.round((g.progress || 0) * 100)}%`;
+  if (g.installed) return "Knows 400";
+  return g.state === "failed" ? "Couldn't get the 400" : "Knows about 50";
+}
+
+function genreBody(g) {
+  const busy = g.state === "downloading", on = g.installed;
+  const quiet = (text, onclick) => h("button", { class: "btn btn-quiet", type: "button", text, onclick });
+  return [
+    h("p", { class: "hint", text: on ? "The show picks its style from 400 music styles, on this PC, offline."
+      : "The enhanced AI knows 400 music styles and gets house, trap and reggaeton right far more often." }),
+    busy ? h("div", { class: "progress" }, h("span", { style: `width:${Math.round((g.progress || 0) * 100)}%` })) : null,
+    g.message && g.state !== "idle" && !(on && g.state === "done") ? h("p", { class: "hint", text: g.message }) : null,
+    busy ? null : h("div", { class: "form-actions", style: "margin:0" },
+      on ? h("button", { class: "btn", type: "button", text: "Remove", onclick: async () => { if (await callDone("genre_ai_remove")) toast("Back to the built-in genre AI"); refresh(true); } })
+        : h("button", { class: "btn btn-primary", type: "button", text: g.state === "failed" ? "Try again" : `Get the enhanced AI · ${g.mb} MB`,
+          onclick: async () => { await call("genre_ai_install"); refresh(true); } })),
+    moreInfo("genre",
+      "The built-in AI often hears afro, melodic and tech house as jazz or folk, so those songs get a soft show without drops. The enhanced one knows the 400 styles record shops file music under, like deep house, tech house, tribal house, trap and reggaeton.",
+      `${g.name} by the ${g.maker}, free for non-commercial use (${g.license}).`
+        + (on ? " It runs on this PC, offline." : ` Glowstage gets it from its makers (essentia.upf.edu, ${g.mb} MB) and checks it before using it.`),
+      h("div", { class: "form-actions", style: "margin:8px 0 0" },
+        quiet("License", () => call("open_link", g.licenseUrl)),
+        quiet("About the model", () => call("open_link", g.aboutUrl)))),
+  ];
+}
+
+function renderGenre(g) {
+  $("#show-genre-row").hidden = !g;
+  if (!g) return;
+  $("#show-genre-val").textContent = genreValue(g);
+  const sig = JSON.stringify([g.state, g.installed, g.message, Math.round((g.progress || 0) * 20)]);      // (the bar moves in steps of 5 %)
+  if (S.genreSig === sig) return;
+  S.genreSig = sig;
+  const box = $("#show-genre"), had = box.contains(document.activeElement);
+  fill(box, ...genreBody(g));
+  if (had) $("#show-genre-line").focus({ preventScroll: true });      // (the button that was used is another one now)
+}
+
+/** Says so, on any page, when the enhanced AI you asked for has arrived. */
+function genreArrived(g) {
+  if (!g) return;
+  if (S.genreWas === "downloading" && g.state === "done") toast("Enhanced genre AI is on: the show now knows 400 music styles");
+  S.genreWas = g.state;
 }
 
 /* Listen to: what this PC plays (the default), one program (only its sound moves the lights), or a
@@ -5559,6 +5611,7 @@ function syncTabs() {
     b.tabIndex = b.dataset.tab === S.tab ? 0 : -1;      // (one stop in the row; the arrow keys move between the tabs)
   }
   for (const id of ["color", "effects", "native"]) $(`#tab-${id}`).hidden = id !== S.tab;
+  if (S.sheetOpen && S.tabsAnew && S.tabsAnew.delete(S.tab)) $(`#tab-${S.tab}`).scrollTop = 0;      // (once it shows: a hidden tab keeps its place whatever you set)
   if (lost) $(`#tabbtn-${S.tab}`).focus({ preventScroll: true });
 }
 
@@ -5736,11 +5789,6 @@ function bindStatic() {
     syncTimer = setTimeout(() => call("set_show_sync", ms), 80);
   });
   $("#show-sync-auto").addEventListener("click", async () => { await call("set_show_sync", null); refresh(true); });
-  $("#show-ai-get").addEventListener("click", () => {
-    go("setup");
-    const sec = showSetupSection("set-genre");
-    if (sec) { sec.scrollIntoView({ behavior: smoothScroll(), block: "center" }); sec.classList.add("is-flash"); setTimeout(() => sec.classList.remove("is-flash"), 1600); }
-  });
   bindSetup();
   bindSearch();
   bindSetupFind();
@@ -5851,9 +5899,9 @@ function searchItems() {
     add(4, name, () => go(page));
   }
   for (const [name, id] of [["Setup: Lights", "set-lights"], ["Setup: Add a light", "add-section"], ["Setup: PC lighting", "set-pc"],
-    ["Setup: Genre AI", "set-genre"], ["Setup: Games", "set-games"], ["Setup: Automatic", "set-automatic"],
+    ["Setup: Games", "set-games"], ["Setup: Automatic", "set-automatic"],
     ["Setup: Schedule", "set-schedule"], ["Setup: Phone remote", "set-phone"], ["Setup: Backups", "set-backups"],
-    ["Setup: App", "set-app"]]) {
+    ["Setup: Keyboard", "set-keyboard"], ["Setup: App", "set-app"]]) {
     add(4, name, () => id.startsWith("set-") ? showNew("setup:" + id.slice(4)) : id === "add-section" ? addByAddress() : goToSection(id),
       id === "add-section" ? [...brands.values(), "brand bulb lamp strip panel ip address connect find new"].join(" ")
         : id === "set-pc" ? "openrgb razer chroma synapse steelseries gg ram memory fan fans cooler motherboard graphics card gpu mouse headset" : undefined);
@@ -6415,7 +6463,7 @@ const WINDOW_KEYS = [
   ["Esc", "Close a window or the color panel"],
   ["?", "This list"],
 ];
-/** The keys that work from any program as they are set now (Setup → App → Change keys), as
+/** The keys that work from any program as they are set now (Setup → Keyboard → Change keys), as
     [key, what it does] pairs. Presets 1 to 9 on one shared start ("Ctrl+Alt+Shift+" and 1 to 9) are one line. */
 function anywhereKeys() {
   const keys = (S.data && S.data.hotkeyKeys) || [];
@@ -6464,7 +6512,7 @@ async function nudgeAll(delta) {
   refresh(true);
 }
 
-/** The list of keys: in the window, and from any program (Setup → App → Hotkeys). Two columns when there is room. */
+/** The list of keys: in the window, and from any program (Setup → Keyboard). Two columns when there is room. */
 function openKeys() {
   const rows = list => h("div", { class: "keys-list" }, ...list.map(([k, text]) =>
     h("div", { class: "keys-row" }, h("kbd", { text: k }), h("span", { text }))));
@@ -6493,7 +6541,7 @@ function openKeys() {
   function paint() {
     const hot = !!(S.data.settings || {}).hotkeys;
     setText(state, hot ? "On: they work in games and other programs."
-      : "Off now: switch them on in Setup → App → Hotkeys.");
+      : "Off now: switch them on in Setup → Keyboard.");
     on.hidden = hot;
   }
   paint();
@@ -6510,7 +6558,7 @@ function openKeys() {
         h("h3", { class: "keys-head", text: "From any program" }),
         h("div", { class: "keys-state" }, state, on),
         anywhere.length ? rows(anywhere) : h("p", { class: "hint", text: "No keys are set." }),
-        h("p", { class: "hint keys-change", text: "Change them in Setup → App → Change keys." }))),
+        h("p", { class: "hint keys-change", text: "Change them in Setup → Keyboard → Change keys." }))),
     ok: "Close",
     onOk: () => true,
   });

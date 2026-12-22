@@ -97,14 +97,14 @@ class HueScenes(unittest.TestCase):
 
 class SetupRows(unittest.TestCase):
     def test_the_busy_light_picker_starts_with_the_visible_words(self):
-        self.assertIn('"aria-label": "Show when I\'m busy: the light"', SETUP)
+        self.assertIn('"aria-label": "You\'re busy: the light that shows it (Show when I\'m busy)"', SETUP)
 
     def test_the_say_it_now_buttons_are_a_named_group(self):
         self.assertRegex(SETUP, r'class: "form-actions", style: "margin:0", role: "group", "aria-label": "Say it now"')
 
     def test_every_sub_heading_is_a_real_heading(self):
         subs = re.findall(r'h\("h4", \{ class: "set-sub", text: "([^"]+)"', SETUP)
-        for name in ("Games, videos and calls", "Music and apps", "Signals", "When you're away or idle",
+        for name in ("A look for each OBS scene",
                      "Look and comfort", "Starting and closing", "Updates", "Hotkeys", "Help and about"):
             with self.subTest(heading=name):
                 self.assertIn(name, subs)
@@ -154,7 +154,7 @@ class ScheduleEntries(unittest.TestCase):
         self.assertIn('text: "Undo skip", "aria-label": `Undo skip of ${s.time}`', self.ROW)
 
     def test_what_a_schedule_will_do_is_written_out_not_only_set_in_a_control(self):
-        for text in ("Starts fading at", "Starts changing at", "Skips ", "The time changes a little each day", "(preset removed)", "(group removed)"):
+        for text in ("your lights start fading", "your lights start changing", "Skips ", "The time changes a little each day", "(preset removed)", "(group removed)"):
             with self.subTest(text=text):
                 self.assertIn(text, SETUP)
 

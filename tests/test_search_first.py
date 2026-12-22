@@ -195,7 +195,7 @@ class Labels(unittest.TestCase):
     def test_each_row_says_what_it_is(self):
         for text, name, kind in (("red", "Set every light to red", "Action"), ("sleep timer", "Sleep timer", "Action"),
                                  ("movie", "Movie", "Preset"), ("keyboard", "Keyboard", "Light"), ("ocean", "Ocean", "Effect"),
-                                 ("setup", "Setup", "Page"), ("change keys", "Change keys", "Setup · App"),
+                                 ("setup", "Setup", "Page"), ("change keys", "Change keys", "Setup · Keyboard"),
                                  ("at 22:00 cozy", None, "Schedule"), ("at 99:00 cozy", None, "Not possible")):
             with self.subTest(text=text):
                 rows = typed(text)

@@ -1264,7 +1264,7 @@ class Api:
         if key == "hotkeys":
             self._app.hotkeys.set_enabled(bool(value))
 
-    # ---- the keys for the hotkeys (Setup → App → Change keys; hotkeys.py) ----------------------
+    # ---- the keys for the hotkeys (Setup → Keyboard → Change keys; hotkeys.py) ----------------------
 
     def _hotkey_list(self):
         hk = self._app.hotkeys

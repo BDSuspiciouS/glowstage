@@ -118,7 +118,7 @@ class TheRow(unittest.TestCase):
     def test_every_time_starts_closed_with_its_editor_under_the_line(self):
         for row in self.r["rows"]:
             self.assertFalse(row["open"])
-            self.assertGreaterEqual(row["editorSelects"], 5)       # (when, what, then, days or date, how exact)
+            self.assertGreaterEqual(row["editorSelects"], 4)       # (when, what, how fast or then, how exact; days or a date are buttons)
             self.assertTrue(row["fold"].startswith("sched-"))
         self.assertNotEqual(self.r["rows"][0]["fold"], self.r["rows"][1]["fold"])
 

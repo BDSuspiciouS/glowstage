@@ -49,8 +49,8 @@ class Node {
 }
 const h = (tag, attrs = {}, ...kids) => new Node(tag, attrs, kids);
 
-const ALL = ["set-lights", "set-connections", "set-games", "set-genre",
-  "set-automatic", "set-schedule", "set-phone", "set-mqtt", "set-app", "set-backups"];
+const ALL = ["set-lights", "set-connections", "set-games",
+  "set-automatic", "set-schedule", "set-phone", "set-mqtt", "set-keyboard", "set-app", "set-backups"];
 
 /** The page as renderSettings draws it: sections in this order under #settings-body, then the tab bar made on top of them. */
 function page(input) {

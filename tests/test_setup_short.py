@@ -27,7 +27,8 @@ def draw(which, state="off", dump=False):
 # (section, words in view with everything off, with everything on)
 BUDGETS = [
     ("automaticSection", 240, 420),
-    ("appSection", 200, 260),
+    ("appSection", 180, 210),
+    ("keyboardSection", 200, 230),
     ("lightsSection", 110, 110),
     ("razerSection", 40, 50),
     ("steelseriesSection", 40, 40),
@@ -54,7 +55,7 @@ class Words(unittest.TestCase):
 
     def test_no_line_in_view_in_automatic_or_app_is_a_paragraph(self):
         # (a hint under a row or a heading is one short sentence or two: the rest is under How it works)
-        for which in ("automaticSection", "appSection"):
+        for which in ("automaticSection", "appSection", "keyboardSection"):
             for state in ("off", "on"):
                 for text in draw(which, state, dump=True)["texts"]:
                     with self.subTest(section=which, everything=state, text=text[:40]):
@@ -75,34 +76,30 @@ class Words(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")
 class AppFolds(unittest.TestCase):
-    def test_the_key_rows_and_the_command_line_are_inside_a_fold(self):
+    def test_the_command_line_is_inside_a_fold_and_no_key_row_is_left_on_app(self):
         got = draw("appSection", "on")
-        for key in KEY_ROWS + ["command-line"]:
+        self.assertIn("command-line", got["folded"])
+        for key in KEY_ROWS + ["hotkeys", "change-keys"]:
             with self.subTest(row=key):
-                self.assertIn(key, got["folded"])
-                self.assertNotIn(key, got["visible"])
+                self.assertNotIn(key, got["visible"] + got["folded"])
 
     def test_the_folds_are_named_by_what_is_inside(self):
         folds = draw("appSection", "on")["folds"]
-        for start in ("Keyboard keys: ", "Advanced: "):
-            self.assertTrue(any(f.startswith(start) for f in folds), folds)
+        self.assertTrue(any(f.startswith("Advanced: ") for f in folds), folds)
 
     def test_what_most_people_change_stays_in_view(self):
         got = draw("appSection", "off")["visible"]
-        for key in ["theme", "ui_zoom", "close_to_tray", "autostart", "check_updates", "auto-update", "hotkeys", "show_strobe",
-                    "soft_flashes"]:
+        for key in ["theme", "ui_zoom", "close_to_tray", "autostart", "check_updates", "auto-update", "show_strobe", "soft_flashes"]:
             with self.subTest(row=key):
                 self.assertIn(key, got)
 
-    def test_the_command_line_and_the_key_rows_are_drawn_in_a_fold_in_the_source(self):
-        a = SETUP.index("function appSection()")
-        body = SETUP[a:SETUP.index('/* "Change keys": every hotkey action', a)]
-        keys = body.index('foldable("app-keyboard-keys"')
-        advanced = body.index('foldable("app-advanced"')
-        for call in ("lockKeysRows()", "micMuteRows()", "signalKeysRows()", "volumeRows()", "timerKeysRows()", "gameKeysRows()", "hotkeyGlowRows()"):
-            self.assertGreater(body.index(call), keys, call)
-            self.assertLess(body.index(call), body.index('h("h4", { class: "set-sub", text: "Help and about" })'), call)
-        self.assertGreater(body.index("commandLineRows("), advanced)
+    def test_every_key_row_is_in_view_on_the_keyboard_tab(self):
+        for state in ("off", "on"):
+            got = draw("keyboardSection", state)
+            for key in KEY_ROWS + ["hotkeys", "change-keys"]:
+                with self.subTest(row=key, everything=state):
+                    self.assertIn(key, got["visible"])
+                    self.assertNotIn(key, got["folded"])
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")
@@ -120,11 +117,12 @@ class AutomaticRows(unittest.TestCase):
     def test_the_explanations_are_in_one_fold_at_the_end(self):
         self.assertEqual(draw("automaticSection", "on")["folds"][-1], "How it works")
         a = SETUP.index("function automaticSection()")
-        self.assertLess(SETUP.index("obsLooks(pick),", a), SETUP.index("automaticInfo());", a))
+        self.assertLess(SETUP.index("...group(", a), SETUP.index("automaticInfo());", a))
 
     def test_what_a_privacy_note_said_is_still_said(self):
-        # (something that leaves the PC, the microphone, the camera: a short line stays in view)
-        texts = " ".join(draw("automaticSection", "on", dump=True)["texts"])
+        # (something that leaves the PC, the microphone, the camera: it is said inside the line, which opens when you switch it on)
+        got = draw("automaticSection", "on", dump=True)
+        texts = " ".join(got["texts"] + got["inside"])
         for needle in ("only checks whether they are in use", "Open-Meteo", "rough location", "thrown away", "nothing is recorded, saved or sent",
                        "real smoke alarm"):
             with self.subTest(note=needle):

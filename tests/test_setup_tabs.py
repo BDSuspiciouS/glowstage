@@ -1,4 +1,4 @@
-"""Setup shows one topic at a time: six tabs, and only the sections of the chosen tab are shown. The code is cut out of
+"""Setup shows one topic at a time: seven tabs, and only the sections of the chosen tab are shown. The code is cut out of
 glowstage/ui/setup.js and app.js and run with Node against a small stand-in for the page (tests/setup_tabs_runner.js)."""
 
 import json
@@ -17,13 +17,14 @@ CSS = (UI / "style.css").read_text(encoding="utf-8")
 
 GROUPS = {
     "lights": ["set-lights", "set-connections"],
-    "games": ["set-games", "set-genre"],
+    "games": ["set-games"],
     "automatic": ["set-automatic"],
     "schedule": ["set-schedule"],
     "phone": ["set-phone", "set-mqtt"],
+    "keyboard": ["set-keyboard"],
     "app": ["set-app", "set-backups"],
 }
-TITLES = ["Lights", "Games", "Automatic", "Schedule", "Phone & home", "App"]
+TITLES = ["Lights", "Games", "Automatic", "Schedule", "Phone & home", "Keyboard", "App"]
 
 
 def run(case):
@@ -38,7 +39,7 @@ def shown(r):
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")
 class Grouping(unittest.TestCase):
-    def test_the_table_is_the_six_tabs_in_order(self):
+    def test_the_table_is_the_seven_tabs_in_order(self):
         r = run({"case": "draw"})
         self.assertEqual({t["id"]: t["sections"] for t in r["table"]}, GROUPS)
         self.assertEqual([t["title"] for t in r["table"]], TITLES)
@@ -52,8 +53,8 @@ class Grouping(unittest.TestCase):
         fill = SETUP[SETUP.index("  fill(body, lightsSection()"):]
         fill = fill[:fill.index(");")]
         names = re.findall(r"(\w+)Section\(\)", fill)
-        self.assertEqual(names, ["lights", "connections", "games", "genre", "automatic",
-                                 "schedule", "phone", "mqtt", "app", "backup"])
+        self.assertEqual(names, ["lights", "connections", "games", "automatic",
+                                 "schedule", "phone", "mqtt", "keyboard", "app", "backup"])
 
     def test_the_first_tab_shows_by_default_and_the_others_are_hidden_not_removed(self):
         r = run({"case": "draw"})
@@ -156,14 +157,11 @@ class JumpsSwitchTheTab(unittest.TestCase):
         self.assertEqual(r["tab"], "lights")
         self.assertTrue(r["scrolled"])
 
-    def test_the_setup_jumps_and_the_genre_link_switch_the_tab_too(self):
+    def test_the_setup_jumps_switch_the_tab_too(self):
         branch = APP[APP.index('if (where.startsWith("setup:"))'):]
         branch = branch[:branch.index('if (where.startsWith("presets:"))')]
         self.assertEqual(branch.count("showSetupSection("), 2)           # (before the page opens, and when it is drawn)
         self.assertLess(branch.index("showSetupSection("), branch.index("scrollIntoView"))
-        link = APP[APP.index('$("#show-ai-get")'):]
-        link = link[:link.index("bindSetup();")]
-        self.assertIn('showSetupSection("set-genre")', link)
         self.assertNotIn('$("#set-', APP)                                # (nothing looks a section up without its tab)
 
     def test_land_on_goes_through_unfold_to(self):
@@ -182,7 +180,7 @@ class Accessibility(unittest.TestCase):
     def test_a_tab_list_of_tab_buttons_that_control_their_sections(self):
         r = run({"case": "sections"})
         self.assertEqual(r["list"], {"role": "tablist", "label": "Setup topics"})
-        self.assertEqual([b["role"] for b in r["buttons"]], ["tab"] * 6)
+        self.assertEqual([b["role"] for b in r["buttons"]], ["tab"] * 7)
         self.assertEqual({b["type"] for b in r["buttons"]}, {"button"})
         d = run({"case": "draw"})
         for b in d["tabs"]:
@@ -208,7 +206,7 @@ class Accessibility(unittest.TestCase):
 
     def test_the_arrow_keys_home_and_end_move_and_select(self):
         steps = [{"key": "ArrowRight", "from": 0}, {"key": "ArrowLeft", "from": 0}, {"key": "End", "from": 2}, {"key": "Home", "from": 4},
-                 {"key": "ArrowRight", "from": 5}, {"key": "ArrowDown", "from": 1}]
+                 {"key": "ArrowRight", "from": 6}, {"key": "ArrowDown", "from": 1}]
         r = run({"case": "keys", "steps": steps})
         self.assertEqual([(s["tab"], s["selected"], s["focused"]) for s in r[:5]],
                          [("games", ["games"], ["games"]), ("app", ["app"], ["app"]), ("app", ["app"], ["app"]),
@@ -252,7 +250,7 @@ class Look(unittest.TestCase):
         ids = [t for t in re.findall(r'id: "([a-z]+)", title:', SETUP)]
         self.assertEqual(list(lc.SETUP_TAB_IDS), ids)
         views = [v for v in lc.LAYOUT_VIEWS if v.startswith("setup")]
-        self.assertEqual(len(views), 6)
+        self.assertEqual(len(views), 7)
         for tab in ids:
             self.assertIn(f"showSetupTab('{tab}')", lc.LAYOUT_VIEWS[f"setup: {tab}"])
         self.assertIn("showSetupTab", APP + SETUP)

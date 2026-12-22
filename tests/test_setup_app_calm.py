@@ -41,8 +41,7 @@ def visible(r):
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")
 class Rows(unittest.TestCase):
-    KEYS = ["theme", "ui_zoom", "show_strobe", "soft_flashes", "close_to_tray", "autostart", "", "check_updates", "auto-update",
-            "hotkeys"]                                                              # ("" is the row with the version)
+    KEYS = ["theme", "ui_zoom", "show_strobe", "soft_flashes", "close_to_tray", "autostart", "", "check_updates", "auto-update"]                                                              # ("" is the row with the version)
 
     def test_every_setting_is_one_row_in_view_in_its_order(self):
         r = draw(ZIP)
@@ -65,18 +64,16 @@ class Rows(unittest.TestCase):
         r = draw(ZIP)
         self.assertEqual(r["folds"], ["More: color-blind friendly signals",
                                       "More: start hidden, restore my lights, lights when Windows starts and shuts down",
-                                      "Keyboard keys: change hotkeys, Caps Lock, microphone mute, signals, volume, timers, game keys",
                                       "Advanced: check my setup, report a problem, restart, command line"])
         folded = [row["key"] for row in r["rows"] if row["folded"]]
         self.assertEqual(folded, ["colorblind_signals", "start_minimized", "restore_on_launch", "lights_on_at_startup",
-                                  "pc_lights_off_at_shutdown", "room_lights_off_at_shutdown", "change-keys"])
+                                  "pc_lights_off_at_shutdown", "room_lights_off_at_shutdown"])
 
     def test_the_switches_and_choices_are_the_rows_own_controls(self):
         by = {row["key"]: row for row in draw(ZIP)["rows"]}
         self.assertEqual(by["theme"]["controls"], ["select"])
         self.assertEqual(by["ui_zoom"]["controls"], ["select"])
         self.assertEqual(by["autostart"]["controls"], ["input"])
-        self.assertEqual(by["change-keys"]["controls"], ["Change keys"])
 
     def test_help_and_about_are_two_rows_and_the_version_has_its_own(self):
         r = draw(ZIP)

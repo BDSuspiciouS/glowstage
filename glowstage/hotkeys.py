@@ -1,6 +1,6 @@
 """Global hotkeys (off until switched on in Setup), from any program.
 
-Every action has a key you can change (Setup → App → Change keys), or clear. Out of the box
+Every action has a key you can change (Setup → Keyboard → Change keys), or clear. Out of the box
 they are, and stay, the same as always:
 
     Ctrl+Alt+Shift+L     all lights on / off

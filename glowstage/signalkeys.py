@@ -1,4 +1,4 @@
-"""Signals on your keyboard's keys (Setup → App; off until you switch it on).
+"""Signals on your keyboard's keys (Setup → Keyboard; off until you switch it on).
 
 Glowstage already shows some signals on a whole light: red while you are busy, a dim warning when
 the internet is down, a soft blue when rain is on the way, amber when the laptop battery is low.

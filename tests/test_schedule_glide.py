@@ -714,12 +714,12 @@ class TheWindow(unittest.TestCase):
         self.assertIn('class: "sched-over", "aria-label": "How fast the preset arrives"', self.setup)
         for text in ('[0, "Now"]', '[5, "Over 5 minutes"]', '[15, "Over 15 minutes"]', '[30, "Over 30 minutes"]', '[60, "Over 60 minutes"]'):
             self.assertIn(text, self.setup)
-        self.assertIn("isPreset(s)\n      ? h(\"select\", { class: \"sched-over\"", self.setup)
+        self.assertIn("isPreset(s)\n      ? field(\"How fast\"", self.setup)
 
     def test_a_wake_up_row_has_the_then_select(self):
         self.assertIn('class: "sched-then", "aria-label": "Preset after the wake-up"', self.setup)
         self.assertIn('[["", "Nothing"]', self.setup)
-        self.assertIn('"Then: " + p.name', self.setup)
+        self.assertIn('field("Then"', self.setup)
         self.assertIn("(preset removed)", self.setup)
 
     def test_the_default_is_not_saved_and_a_changed_action_drops_what_does_not_fit(self):
@@ -729,7 +729,7 @@ class TheWindow(unittest.TestCase):
         self.assertIn("if (!isWake(s)) delete s.then;", self.setup)
 
     def test_the_row_says_when_the_glide_starts_and_ends(self):
-        self.assertIn("Starts changing at ${s.time}, and the lights show the preset at", self.setup)
+        self.assertIn("your lights start changing to ${s.action.slice(7)}, and show it ", self.setup)
 
     def test_the_row_wraps_cleanly(self):
         # (no wider than 15em, so a long "Then: … (preset removed)" doesn't squeeze what happens next to it)

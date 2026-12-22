@@ -64,7 +64,7 @@ class SetupSignature(unittest.TestCase):
             s["obs"]["streaming"] = True
             s["mqtt"]["lights"] = 9
             s["genreAi"]["active"] = "effnet"
-            s["genreAi"]["progress"] = 0.42
+            s["genreAi"].update(progress=0.6, state="done")          # (Music styles is on the Light show page, not here)
             s["night"].update(active=True, until=99.0)
             s["micMute"].update(muted=True, shown=True)
             s["volumeKeys"].update(level=0.4, muted=True, shown=True)
@@ -92,8 +92,6 @@ class SetupSignature(unittest.TestCase):
             lambda s: s["obs"].update(port=4456),
             lambda s: s["mqtt"].update(text="Not reachable"),
             lambda s: s["mqtt"].update(host="other"),
-            lambda s: s["genreAi"].update(progress=0.6),
-            lambda s: s["genreAi"].update(state="done"),
             lambda s: s["razer"].update(on=True),
             lambda s: s["settings"].update(x=2),
             lambda s: s.update(autoPaused=1_900_000_000),                   # "For an hour", pressed on this page

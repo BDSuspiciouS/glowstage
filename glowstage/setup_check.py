@@ -323,7 +323,7 @@ def check_sound_alerts(app, p: Probes) -> Result | None:
         return None
     title = "Sound alerts"
     on = len(alerts.enabled_kinds())
-    where = "Setup → Automatic → Show sounds as light"       # (the row's own name in Setup)
+    where = "Setup → Automatic → Doorbell and other sounds"       # (the row's own name in Setup)
     if alerts.error:
         fix = ("The sound-recognition model is missing from this copy of Glowstage: unzip the download again over it, then restart Glowstage."
                if "model not found" in alerts.error else f"Switch sound alerts off and on again in {where}. If this stays, restart Glowstage.")

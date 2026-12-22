@@ -955,14 +955,13 @@ class TheWindow(unittest.TestCase):
         cls.mock = (UI / "mock.js").read_text(encoding="utf-8")
         cls.part = cls.setup[cls.setup.index("function batteryRows"):cls.setup.index("/* \"Pulse when a program wants your attention\"")]
 
-    def test_setup_has_the_rows_in_automatic_under_away_or_idle(self):
-        auto = self.setup[self.setup.index("function automaticSection"):self.setup.index("function batteryRows")]
-        self.assertLess(auto.index("...idleDimRows(pick)"), auto.index("...batteryRows()"))
-        self.assertLess(auto.index("...batteryRows()"), auto.index("obsLooks(pick)"))
-        self.assertGreater(auto.index("...batteryRows()"), auto.index("When you're away or idle"))
+    def test_setup_has_the_line_in_automatic_after_idle(self):
+        auto = self.setup[self.setup.index("function automaticSection"):self.setup.index("function idleDimRows")]
+        self.assertLess(auto.index('["idle_dim", () => idleDimRows()]'), auto.index('["battery", () => batteryRows()]'))
+        self.assertLess(auto.index('["battery", () => batteryRows()]'), auto.index('["obs", () => obsLooks(pick)]'))
 
     def test_a_pc_without_a_battery_does_not_show_the_rows(self):
-        self.assertIn("if (!b.present) return [];", self.part)
+        self.assertIn("if (!b.present) return null;", self.part)
 
     def test_the_row_the_words_and_the_choices(self):
         self.assertIn("On battery: go easy on the PC's lights", self.part)
@@ -993,7 +992,7 @@ class TheWindow(unittest.TestCase):
         self.assertIn('where: "Setup · Automatic"', around)
 
     def test_the_row_has_its_find_mark(self):
-        self.assertIn('), "battery")];', self.part)
+        self.assertIn('return autoLine("battery"', self.part)
         self.assertIn("function mark(el, key)", self.setup)
 
     def test_the_preview_has_the_flags_and_the_list_item(self):

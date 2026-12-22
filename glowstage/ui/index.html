@@ -289,6 +289,12 @@
                   <span class="game-control"><input type="checkbox" id="show-auto" class="switch" role="switch" aria-label="Start by itself"></span>
                 </label>
               </div>
+              <div class="show-row" id="show-genre-row" hidden>
+                <details class="fold" data-fold="show:genre">
+                  <summary id="show-genre-line"><strong>Music styles</strong><span class="muted"> · <span id="show-genre-val">Knows about 50</span></span></summary>
+                  <div id="show-genre" class="fold-body"></div>
+                </details>
+              </div>
             </div>
             <div class="show-col">
               <div class="show-row control-listen">
@@ -312,7 +318,6 @@
                       <span id="show-mic-note" class="muted"></span>
                     </div>
                     <div id="show-listen-more" class="note-more" hidden></div>
-                    <button id="show-ai-get" class="link-btn" type="button" hidden>Let it hear 400 music styles</button>
                   </div>
                 </details>
               </div>

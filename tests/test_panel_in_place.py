@@ -37,7 +37,14 @@ class TheLightYouClickStays(unittest.TestCase):
         self.assertEqual((r["scrollOpen"], r["scrollAfter"]), (0, 0))
 
     def test_the_panel_itself_starts_at_its_top(self):
-        self.assertEqual(run(closed=663, open=953, selected=["lamp"])["tabs"], [0, 0, 0])
+        r = run(closed=663, open=953, selected=["lamp"], visit=["color", "effects", "native"])
+        self.assertEqual(r["tabs"], {"color": 0, "effects": 0, "native": 0})      # (also a tab that was hidden when the panel opened)
+        r = run(closed=663, open=953, selected=["lamp"], tab="effects", visit=["effects"])
+        self.assertEqual(r["tabs"], {"effects": 0})
+
+    def test_a_tab_keeps_its_place_while_the_panel_is_open(self):
+        r = run(closed=663, open=953, selected=["lamp"], visit=["effects"], browse=True)
+        self.assertEqual(r["browsed"], 300)
 
     def test_opened_without_a_click_on_the_page(self):
         r = run(closed=663, open=953, focus=False)

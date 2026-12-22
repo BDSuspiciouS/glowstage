@@ -642,11 +642,12 @@ class TheWindow(unittest.TestCase):
         cls.mock = (UI / "mock.js").read_text(encoding="utf-8")
         cls.part = cls.setup[cls.setup.index("function idleDimRows"):cls.setup.index("/* \"Pulse when a program wants your attention\"")]
 
-    def test_setup_has_the_rows_in_automatic_next_to_stepping_away(self):
+    def test_setup_has_the_line_in_automatic_next_to_stepping_away(self):
         auto = self.setup[self.setup.index("function automaticSection"):self.setup.index("function idleDimRows")]
-        self.assertLess(auto.index('pick("away_lights"'), auto.index("...idleDimRows(pick)"))
-        self.assertLess(auto.index("...idleDimRows(pick)"), auto.index("obsLooks(pick)"))   # (grouped: both under "When you're away or idle")
-        self.assertIn('pick("idle_dim", "When you\'re idle: dim the lights"', self.part)
+        self.assertLess(auto.index('choice("away_lights"'), auto.index('["idle_dim", () => idleDimRows()]'))
+        self.assertLess(auto.index('["idle_dim", () => idleDimRows()]'), auto.index('["obs", () => obsLooks(pick)]'))
+        self.assertIn('autoLine("idle_dim", "You\'re idle"', self.part)
+        self.assertIn('"aria-label": "You\'re idle: dim the lights after"', self.part)
 
     def test_the_times_the_lights_and_the_levels_are_the_ones_offered(self):
         self.assertIn("[5, 10, 15, 30]", self.part)
@@ -657,7 +658,7 @@ class TheWindow(unittest.TestCase):
         self.assertIn('["0", "Never"]', self.part)
 
     def test_the_other_rows_show_only_once_it_is_on_and_they_save_through_set_setting(self):
-        self.assertIn("if (!after) return out;", self.part)
+        self.assertIn("body: after ? [", self.part)
         for key in ("idle_dim_lights", "idle_dim_level"):
             self.assertIn(f'"{key}"', self.part)
         self.assertIn('callRaw("set_setting", key, e.target.value)', self.part)

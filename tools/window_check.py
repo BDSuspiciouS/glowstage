@@ -143,7 +143,7 @@ CHECKS = r"""
   closeSheet();
   go('setup'); await wait(500);
   out.setup = [...document.querySelectorAll('#settings-body h3')].map(h => h.textContent);
-  out.setupIds = ['set-lights', 'set-automatic', 'set-schedule', 'set-phone', 'set-backups', 'set-app']
+  out.setupIds = ['set-lights', 'set-automatic', 'set-schedule', 'set-phone', 'set-backups', 'set-keyboard', 'set-app']
     .filter(id => !document.getElementById(id));
   const b = await window.pywebview.api.list_backups();
   out.backups = b.ok ? b.result.map(x => `${x.file}: ${x.ok ? x.presets + ' presets' : 'unreadable'}`) : b.error;

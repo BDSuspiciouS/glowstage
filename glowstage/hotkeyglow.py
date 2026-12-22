@@ -1,5 +1,5 @@
-"""Your Glowstage hotkeys on your keyboard, while you hold their modifiers (Setup → App, "Show my
-Glowstage keys on the keyboard while I hold Ctrl+Alt+Shift").
+"""Your Glowstage hotkeys on your keyboard, while you hold their modifiers (Setup → Keyboard,
+"Hotkeys glow").
 
 People forget which keys do what. Hold the modifiers your hotkeys use (Ctrl+Alt+Shift out of the
 box) for about half a second, and the keys of a per-key keyboard that have a Glowstage hotkey light

@@ -38,7 +38,7 @@ NARROW_WIDTH = 600
 MAX_PER_KIND = 6
 
 # Setup shows one tab at a time (setup.js, SETUP_TABS): every tab is scanned
-SETUP_TAB_IDS = ("lights", "games", "automatic", "schedule", "phone", "app")
+SETUP_TAB_IDS = ("lights", "games", "automatic", "schedule", "phone", "keyboard", "app")
 
 # the pages, the sheet and the dialogs, each opened the way the app's own buttons open them (and closed again after)
 LAYOUT_VIEWS = {
@@ -102,8 +102,8 @@ def findings_to_problems(view: str, found: dict, narrow: bool = False) -> list[s
     controls = found.get("controls", [])
     for i, a in enumerate(controls):
         for b in controls[i + 1:]:
-            if a.get("free") != b.get("free") or inside(a, b) or inside(b, a):
-                continue                          # (a floating control over the page, or one control in another)
+            if a.get("free") != b.get("free") or a.get("over") != b.get("over") or inside(a, b) or inside(b, a):
+                continue                          # (a floating control over the page, a list scrolled under its header, or one control in another)
             dx, dy = boxes_overlap(a, b)
             if dx > OVERLAP_MIN and dy > OVERLAP_MIN:
                 kinds["overlap"].append(f"{dx:.0f}x{dy:.0f} px overlap: {where(a)} and {where(b)}")

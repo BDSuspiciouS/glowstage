@@ -76,13 +76,13 @@ const ctx = { S, h, call: async () => undefined, callRaw: async () => ({ ok: tru
   UI_ZOOMS: [90, 100, 115, 130, 150], JSON, Object, Set, Map, Array, Number, String, Math, Date, Promise, console };
 vm.createContext(ctx);
 vm.runInContext(src + `
-this.sections = { automaticSection, appSection, lightsSection, hubsSection, addSection, openrgbSection, razerSection,
+this.sections = { automaticSection, appSection, keyboardSection, lightsSection, hubsSection, addSection, openrgbSection, razerSection,
   steelseriesSection, phoneSection, mqttSection, backupSection };`, ctx);
 let tree = ctx.sections[input.which]();
 if (Array.isArray(tree)) tree = h("div", {}, tree.map(x => x.row));       // (the bridges' rows)
 
 const words = s => (String(s).match(/\S+/g) || []).length;
-const out = { words: 0, controls: 0, foldedControls: 0, folds: [], visible: [], folded: [] };
+const out = { words: 0, controls: 0, foldedControls: 0, folds: [], visible: [], folded: [], inside: [] };
 const walk = (n, folded) => {
   if (typeof n === "string") { if (!folded) { out.words += words(n); if (input.dump) (out.texts = out.texts || []).push(n); } return; }
   if (!n || typeof n !== "object") return;
@@ -96,6 +96,7 @@ const walk = (n, folded) => {
     return;
   }
   if (n.tag === "input" || n.tag === "select" || n.tag === "button") { if (folded) out.foldedControls++; else out.controls++; }
+  if (folded && input.dump && n.attrs && n.attrs.text) out.inside.push(n.attrs.text);      // (what is read once it is opened)
   if (!folded && n.attrs.text) { out.words += words(n.attrs.text); if (input.dump) (out.texts = out.texts || []).push(n.attrs.text); }
   for (const k of n.kids) walk(k, folded);
 };

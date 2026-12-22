@@ -1,4 +1,4 @@
-"""Setup -> App is grouped under short sub-headings. The rows, their marks (Ctrl+K jumps to them by the key of their
+"""Setup -> App and Setup -> Keyboard are grouped under short sub-headings. The rows, their marks (Ctrl+K jumps to them by the key of their
 data-find) and their order inside each group are read from setup.js and commands.js."""
 
 import re
@@ -21,21 +21,23 @@ def between(text, start, end):
 # the function alone: the order of the groups and of the calls that build the rows
 BODY = between(SETUP, "function appSection()", "/* \"Change keys\": every hotkey action")
 # the whole section: the function and the helpers that build its rows
-WHOLE = between(SETUP, "/* \"Show Caps Lock and Num Lock", "function appSection()")
+WHOLE = between(SETUP, "/* The rows of Setup → Keyboard", "function appSection()")
+SETTING_ROW = between(SETUP, "const settingRow = ", "const appChanged")
+KEYBOARD = between(SETUP, "function keyboardSection()", "function appSection()")
 
-# every mark the section had before it was grouped: key -> how its row is written
+# every mark of the two sections, but for the plain toggles: key -> how its row is written
 MARKS = {
     "theme": r'"data-find": "theme"', "ui_zoom": r'"data-find": "ui_zoom"',
-    "lock-keys": r'"data-find": "lock-keys"', "mic-mute": r'"mic-mute"', "signal-keys": r'"data-find": "signal-keys"',
-    "volume-keys": r'"data-find": "volume-keys"', "timer-keys": r'"data-find": "timer-keys"',
-    "game-keys": r'"data-find": "game-keys"', "hotkey-glow": r'"data-find": "hotkey-glow"',
+    "lock-keys": r'keyRow\("lock-keys"', "mic-mute": r'"data-find": "mic-mute"', "signal-keys": r'keyRow\("signal-keys"',
+    "volume-keys": r'keyRow\("volume-keys"', "timer-keys": r'keyRow\("timer-keys"',
+    "game-keys": r'keyRow\("game-keys"', "hotkey-glow": r'keyRow\("hotkey-glow"', "paint-keys": r'"data-find": "paint-keys"',
     "auto-update": r'"data-find": "auto-update"', "change-keys": r'"data-find": "change-keys"',
     "command-line": r'\), "command-line"\)',
 }
-# the plain toggles, made by row(key, label): their data-find is the key itself
+# the plain toggles of App, made by row(key, label): their data-find is the key itself
 ROWS = ["close_to_tray", "autostart", "start_minimized", "restore_on_launch", "lights_on_at_startup",
         "pc_lights_off_at_shutdown", "room_lights_off_at_shutdown", "show_strobe", "soft_flashes",
-        "colorblind_signals", "check_updates", "hotkeys"]
+        "colorblind_signals", "check_updates"]
 
 # (heading, what is under it in appSection, in the order they must appear)
 GROUPS = [
@@ -44,14 +46,16 @@ GROUPS = [
     ("Starting and closing", ['row("close_to_tray"', 'row("autostart"', 'row("start_minimized"', 'row("restore_on_launch"',
                               'row("lights_on_at_startup"', 'row("pc_lights_off_at_shutdown"', 'row("room_lights_off_at_shutdown"']),
     ("Updates", ["versionRow()", 'row("check_updates"', "autoUpdateRows(s)"]),
-    # (the keyboard's key rows are one fold, "Keyboard keys", at the end of Hotkeys)
-    ("Hotkeys", ['row("hotkeys"', "keysShown ? changeKeys", "hotkeyList()", 'foldable("app-keyboard-keys"', "lockKeysRows()", "micMuteRows()",
-                 "signalKeysRows()", "volumeRows()", "timerKeysRows()", "gameKeysRows()", "hotkeyGlowRows()"]),
     # (the command line and the checks that look into problems are one fold, "Advanced", at the end)
     ("Help and about", ['text: "Show the welcome tour"', 'text: "Keyboard shortcuts"', 'text: "Project page"', "btn-support",
                         'foldable("app-advanced"', 'text: "Check my setup"',
                         'text: "Report a problem"', 'text: "Restart Glowstage"', "commandLineRows(about.commandLine)"]),
 ]
+
+# what is on Setup -> Keyboard, in order
+KEYBOARD_ORDER = ['text: "Hotkeys" }', 'settingRow("hotkeys"', '"data-find": "change-keys"', "hotkeyList()",
+                  'text: "Keys that light up on your keyboard" }', "paintRow(boards)", "lockKeysRows()", "micMuteRows()",
+                  "signalKeysRows()", "volumeRows()", "timerKeysRows()", "gameKeysRows()", "hotkeyGlowRows()"]
 
 
 class AppLayout(unittest.TestCase):
@@ -92,10 +96,20 @@ class AppLayout(unittest.TestCase):
         called = re.findall(r'\brow\("([a-z_]+)"', BODY)
         self.assertEqual(sorted(called), sorted(ROWS))
 
+    def test_the_keyboard_section_holds_the_hotkeys_and_then_the_keys(self):
+        self.assertIn('id: "set-keyboard"', KEYBOARD)
+        self.assertIn('h("h3", { text: "Keyboard" })', KEYBOARD)
+        at = [KEYBOARD.index(needle) for needle in KEYBOARD_ORDER]
+        self.assertEqual(at, sorted(at))
+        for needle in ('"hotkeys"', "lockKeysRows", "hotkeyList"):
+            self.assertNotIn(needle, BODY, needle)
+
     def test_every_mark_is_still_there_exactly_once(self):
         for key, pattern in MARKS.items():
             self.assertEqual(len(re.findall(pattern, BODY + WHOLE)), 1, key)
-        self.assertIn('"data-find": key', BODY)      # (the toggles' own mark is their setting key)
+        self.assertIn('"data-find": "paint-keys"', WHOLE)
+        self.assertIn('const row = settingRow;', BODY)
+        self.assertIn('"data-find": key', SETTING_ROW)      # (the toggles' own mark is their setting key)
 
     def test_the_group_headings_are_not_marked(self):
         for title, _ in GROUPS:
@@ -104,10 +118,12 @@ class AppLayout(unittest.TestCase):
     def test_the_rows_keep_their_handlers_and_labels(self):
         for needle in ['callRaw("set_setting", "theme"', 'callRaw("set_setting", "ui_zoom"',
                        '"aria-label": "Look of the window"', '"aria-label": "Text and control size"',
-                       'call("set_setting", key, e.target.checked)', "onclick: openHotkeys", "onclick: openCheck",
+                       "onclick: openCheck",
                        "onclick: openReport", "onclick: openKeys", 'call("restart_app")', "openWizard()",
                        "onclick: openSupport", 'call("open_link", about.repo)']:
             self.assertIn(needle, BODY, needle)
+        self.assertIn("onclick: openHotkeys", KEYBOARD)
+        self.assertIn('call("set_setting", key, e.target.checked)', SETTING_ROW)
         self.assertIn('"aria-label": `Key for ${sig.label.toLowerCase()}`', WHOLE)
 
     def test_the_command_line_keeps_its_own_heading_inside_the_advanced_fold(self):
@@ -115,15 +131,17 @@ class AppLayout(unittest.TestCase):
         self.assertIn('h("h4", { class: "set-sub", text: "Command line" }), "command-line")', cmd)
         self.assertGreater(BODY.index("commandLineRows("), BODY.index('foldable("app-advanced"'))
 
-    def test_ctrl_k_jumps_into_this_section_land_on_a_row(self):
-        keys = re.findall(r'where: "Setup · App", go: "([^"]+)"', COMMANDS)
-        self.assertGreaterEqual(len(keys), 26)
-        known = set(MARKS) | set(ROWS) | {"theme", "ui_zoom"}
-        for key in keys:
-            self.assertIn(key, known, f"Ctrl+K jumps to {key}")
+    def test_ctrl_k_jumps_into_these_sections_land_on_a_row(self):
+        for tab, at_least in (("App", 15), ("Keyboard", 11)):
+            keys = re.findall(r'where: "Setup · %s", go: "([^"]+)"' % tab, COMMANDS)
+            self.assertGreaterEqual(len(keys), at_least, tab)
+            known = set(MARKS) | set(ROWS) | {"hotkeys"}
+            for key in keys:
+                self.assertIn(key, known, f"Ctrl+K jumps to {key}")
 
     def test_the_other_jumps_into_app_still_land_somewhere(self):
         self.assertIn('["Setup: App", "set-app"]', APPJS)
+        self.assertIn('["Setup: Keyboard", "set-keyboard"]', APPJS)
         self.assertRegex(APPJS, r"function findSetting\(")
         whatsnew = (ROOT / "glowstage" / "whatsnew.py").read_text(encoding="utf-8")
         # (those go to the section itself, by its id: no row key follows "setup:app")
@@ -134,7 +152,7 @@ class AppLayout(unittest.TestCase):
         mock = (UI / "mock.js").read_text(encoding="utf-8")
         for flag in ["signalkeys", "zoom=", "theme="]:
             self.assertIn(flag, mock)
-        self.assertIn("signalKeysRows()", BODY)
+        self.assertIn("signalKeysRows()", KEYBOARD)
 
 
 if __name__ == "__main__":

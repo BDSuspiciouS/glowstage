@@ -4,7 +4,7 @@ For a home office: one light you pick (by the door, on the desk) shows a steady 
 if you like, a soft green when you say you're free. It is dark when you haven't said anything.
 
 You say it from the tray ("I'm busy", "Busy for 30 minutes", "Busy for an hour", "I'm free"), from Ctrl+K ("busy",
-"busy 45", "free"), with a hotkey of your own (Setup → App → Change keys, no key until you give it one), from the
+"busy 45", "free"), with a hotkey of your own (Setup → Keyboard → Change keys, no key until you give it one), from the
 phone remote (one button that switches between busy and free) and with a link for a Stream Deck: /do/busy,
 /do/busy/30 and /do/free (remote.py, with the same key as every other link).
 
@@ -192,7 +192,7 @@ class Busy:
 
     def _need_light(self) -> None:
         if not self.wanted():
-            raise ValueError("Choose a light for busy first (Setup, Automatic), or a key for it (Setup, App)")
+            raise ValueError("Choose a light for busy first (Setup, Automatic), or a key for it (Setup, Keyboard)")
 
     def busy(self, minutes=None) -> str:
         """I'm busy: until you say you're free, or for this many minutes (1 to 480). Returns the words for it."""

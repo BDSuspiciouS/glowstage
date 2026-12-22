@@ -219,6 +219,16 @@ class Thresholds(unittest.TestCase):
         self.assertEqual(len(lc.findings_to_problems("v", q(3.9))), 1)
         self.assertEqual(lc.findings_to_problems("v", q(4)), [])
 
+    def test_a_list_scrolled_under_its_header_is_no_overlap(self):
+        def problems(scrolled):
+            head = {"class": "head", "rect": [0, 0, 300, 40], "style": {"position": "sticky"}, "children": [
+                {"tag": "input", "id": "find", "attrs": {"type": "search"}, "rect": [0, 0, 300, 34]}]}
+            card = {"tag": "button", "class": "card", "text": "Aurora", "rect": [0, 10, 140, 60]}
+            body = [{"class": "list", "rect": [0, 0, 300, 400], "style": {"overflowY": "auto"}, "scrolled": scrolled, "children": [head, card]}]
+            return [p for p in lc.findings_to_problems("effects", scan(body)) if "overlap" in p]
+        self.assertEqual(problems(200), [])
+        self.assertEqual(len(problems(0)), 1)               # (at its top nothing passes under it: then it is a real one)
+
     def test_overlap_needs_more_than_four_px_both_ways(self):
         def pair(dx, dy):
             return {"controls": [{"path": "a", "x": 0, "y": 0, "r": 100, "b": 30, "free": False}, {"path": "b", "x": 100 - dx, "y": 30 - dy, "r": 200, "b": 60, "free": False}]}

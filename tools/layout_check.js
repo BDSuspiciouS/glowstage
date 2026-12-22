@@ -59,6 +59,13 @@
     }
     return null;
   };
+  // (in a header that stays in view while its list is scrolled: what passes under it is no overlap. With the list at its top
+  // the header lies in its own place and counts as any other control.)
+  const overScrolled = el => {
+    let head = false;
+    for (let n = el; n; n = n.parentElement) { if (cs(n).position === "sticky") head = true; else if (head && n.scrollTop > 0) return true; }
+    return false;
+  };
   const movesFree = (el, stop) => {                           // (positioned out of the flow: menus, tooltips, the sheet)
     for (let n = el; n && n !== stop; n = n.parentElement) { const p = cs(n).position; if (p === "absolute" || p === "fixed") return true; }
     return false;
@@ -194,7 +201,7 @@
       // the list cuts it off, so it lies over nothing; each clipping parent up the tree trims the box)
       const v = interactive ? inView(el, r) : null;
       if (interactive && s.pointerEvents !== "none" && v.r - v.x > 1 && v.b - v.y > 1 && out.controls.length < 700) {
-        out.controls.push({ path: path(el, root), heading: heading(el), x: v.x, y: v.y, r: v.r, b: v.b, free: movesFree(el, null) || s.position === "sticky", id: out.controls.length });
+        out.controls.push({ path: path(el, root), heading: heading(el), x: v.x, y: v.y, r: v.r, b: v.b, free: movesFree(el, null) || s.position === "sticky", over: overScrolled(el), id: out.controls.length });
       }
     }
   }

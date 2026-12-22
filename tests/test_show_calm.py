@@ -18,7 +18,7 @@ CSS = (UI / "style.css").read_text(encoding="utf-8")
 
 PAGE = HTML[HTML.index('<section id="page-show"'):HTML.index("<!-- Setup -->")]
 SETTINGS = PAGE[PAGE.index('id="show-settings"'):]
-ROWS = ["Strobe", "Calmer at night", "Start by itself", "Listen to", "Colors", "Sync", "Lights in the show"]
+ROWS = ["Strobe", "Calmer at night", "Start by itself", "Music styles", "Listen to", "Colors", "Sync", "Lights in the show"]
 
 
 def run(case):
