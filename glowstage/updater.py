@@ -47,6 +47,8 @@ UPDATE_DIR = DATA_DIR / "update"
 EXE = "Glowstage.exe"
 READY_FILE = "ready.json"       # in UPDATE_DIR: written once a download is checked and unpacked
 IDLE_AFTER = 20 * 60            # seconds without a key or mouse move before it may restart by itself
+LOOK_EVERY = 10.0               # seconds the window's answer about the files here is kept (it asks every second)
+LOOK_WAIT = 0.25                # and how long it waits for a newer one: a busy or sleeping disk must never hold it up
 TICK = 60                       # how often the automatic update looks at the situation
 RETRY_AFTER = 24 * 3600         # a download that failed is tried again a day later
 MAX_UNPACKED = 1_500_000_000    # the unpacked app is a few hundred MB at most: a zip claiming more is a bomb
@@ -147,11 +149,50 @@ class Updater:
         self._start_lock = threading.Lock()      # the window's button and the automatic update can come at once
         self._quiet = False                       # the running download is the background one
         self._then_install: bool | None = None   # "Update now" came in during that one: show the window after?
+        self._look_lock = threading.Lock()
+        self._looking: threading.Event | None = None         # set when the look that is under way is done
+        self._looked_at: float | None = None
+        self._looked = ("", False)                # what the last look found: (the version that is ready, can_install())
 
     def describe(self) -> dict:
-        ready = ready_update()
+        ready, installable = self._look()
         return {"state": self.state, "progress": round(self.progress, 3), "message": self.message,
-                "canInstall": can_install(), "ready": ready["version"] if ready else ""}
+                "canInstall": installable, "ready": ready}
+
+    def _look(self) -> tuple[str, bool]:
+        """What the disk says about an update, for the window, which asks every second. Reading it each time made
+        the window wait for the disk: seconds, when that is busy or a virus scanner holds the file. So the answer
+        is kept for a while and looked up again on a thread of its own; when that takes long, the window gets
+        the last answer meanwhile. (Installing never goes by this one: it looks at the files itself.)"""
+        with self._look_lock:
+            old = self._looked_at is None or time.monotonic() - self._looked_at >= LOOK_EVERY
+            if not old or self._looking:
+                return self._looked
+            done = self._looking = threading.Event()
+            threading.Thread(target=self._look_at_disk, args=(done,), name="update-look", daemon=True).start()
+        done.wait(LOOK_WAIT)
+        with self._look_lock:
+            return self._looked
+
+    def _look_at_disk(self, done: threading.Event) -> None:
+        found = None
+        try:
+            ready = ready_update()
+            found = (ready["version"] if ready else "", can_install())
+        except Exception:
+            log.debug("Update: couldn't look at the files", exc_info=True)
+        with self._look_lock:
+            if self._looking is done:             # (the files changed since it began: a newer look has the say)
+                self._looking = None
+                self._looked_at = time.monotonic()
+                if found is not None:
+                    self._looked = found
+        done.set()
+
+    def _look_again(self) -> None:
+        """The files here changed: the next question looks at them again."""
+        with self._look_lock:
+            self._looking = self._looked_at = None
 
     def start(self, show_window: bool, latest_url: str = LATEST_URL) -> None:
         """Update now: with the files already here it goes straight to the swap, else it downloads first."""
@@ -230,6 +271,7 @@ class Updater:
         """Download, check and unpack the latest release. Returns the new Glowstage.exe. Quiet: the
         window hears nothing until it is done."""
         (UPDATE_DIR / READY_FILE).unlink(missing_ok=True)     # (not "ready" while this runs, nor if it fails)
+        self._look_again()
         req = urllib.request.Request(latest_url, headers={"User-Agent": f"Glowstage/{VERSION}",
                                                           "Accept": "application/vnd.github+json"})
         with urllib.request.urlopen(req, timeout=15) as r:
@@ -287,6 +329,7 @@ class Updater:
             raise
         exe = target / "Glowstage" / EXE
         (UPDATE_DIR / READY_FILE).write_text(json.dumps({"version": version, "exe": str(exe)}), encoding="utf-8")
+        self._look_again()
         return exe
 
     def _keep_for_service(self, url: str, zip_path: Path, sig_text: bytes, size: int, sha: str, version: str,
@@ -305,6 +348,7 @@ class Updater:
             sig_path.unlink(missing_ok=True)
             raise
         (UPDATE_DIR / READY_FILE).write_text(json.dumps({"version": version, "exe": str(zip_path)}), encoding="utf-8")
+        self._look_again()
         return zip_path
 
     def _signature_file(self, url: str) -> bytes:

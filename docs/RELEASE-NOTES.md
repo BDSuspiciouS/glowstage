@@ -8,6 +8,12 @@
 - Setup → Games is a short list: one line per game with its state and its button or switch; a click on the line opens the rest. Games that are on, found on this PC or need you come first, the others are under *N more games*.
 - The Light show page's stage is readable: no name covers another name or a light any more, also in a small window, and "You" is always clear of the lights. Choosing the show's lights is in one place (*Lights in the show*), *How it works* is under the title, and *Let it hear 400 music styles* is in *Listen to*.
 - The phone remote's Home fits on about one screen: six presets (the one that's on, then the ones you used last) with *All N presets* below them, Undo and Redo next to the last change, names you can read on pale presets too, and a power button that shows whether all, some or none of the lights are on.
+- Search (Ctrl+K) gives the right answer first: "bright" sets the brightness, "color" sets a color, "hue" or "wled" finds those lights and where to add one. With an empty box it shows the presets you used last, a few things to do and where to go. A setting found by a hidden word says which one.
+- Setup → Automatic shows what is on; the rest of each group is behind one line that names it ("More: program alerts, doorbell and sounds, clapping, internet, rain…"). About half as long as before.
+- Setup → Schedule is in order of time, so it reads like a day: what repeats first, then the dates, then what is switched off. The one that runs next says so ("Next · today 17:00"), and the button to add a time is at the top.
+- The panel of a light only has the tab with the light's own effects when that light has some. It is called *Built-in effects* now (it was *On the light*).
+- No lights yet? Home shows what you can do for each kind: look on your network, set up the RGB in your PC, add a light by its address, or take the welcome tour.
+- The window no longer waits for the disk every second: when that was busy, Glowstage could stop responding for a few seconds.
 
 Glowstage 0.9.15: easier to find your way. Home shows your lights first under one status line, Setup → Lights starts with your lights, every on/off setting is the same switch, and the dot on Setup says what needs you. Glowstage Service now starts a frozen Glowstage again, and the PC's lights before you sign in wait for the slow ones.
 

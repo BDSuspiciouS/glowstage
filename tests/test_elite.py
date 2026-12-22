@@ -3,6 +3,8 @@ import json
 import os
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -790,9 +792,15 @@ class Wiring(unittest.TestCase):
         self.assertEqual(d["where"], "in supercruise")
 
     def test_found_is_looked_up_in_the_background(self):
-        self.assertFalse(self.g.describe()["elite"]["found"])        # (not known yet)
-        self.g._look_elite()
-        self.assertTrue(self.g.describe()["elite"]["found"])
+        disk, there = threading.Event(), self.g.elite.folder_there
+        self.addCleanup(disk.set)
+        with mock.patch.object(self.g.elite, "folder_there", lambda: disk.wait(10) and there()):
+            self.assertFalse(self.g.describe()["elite"]["found"])        # (not known yet: the disk hasn't answered)
+            disk.set()
+            end = time.monotonic() + 5
+            while not self.g.describe()["elite"]["found"] and time.monotonic() < end:
+                time.sleep(0.01)
+            self.assertTrue(self.g.describe()["elite"]["found"])
 
     def test_the_switch_starts_and_stops_following(self):
         self.g.set_elite(False)

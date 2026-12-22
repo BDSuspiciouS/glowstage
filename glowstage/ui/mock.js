@@ -552,7 +552,7 @@
       sched(3, 6, 30, "Wake-up light, ready at 07:00, then Focus")].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
     data.schedules.forEach((s, i) => {
       if (s.enabled === false || s.date) return;
-      const sun = s.time === "sunrise" ? [7, 0] : s.time === "sunset" ? [17, 30] : s.time.split(":").map(Number);
+      const sun = (data.sun[s.time] || s.time).split(":").map(Number);      // (sunrise and sunset at the times Setup shows)
       const early = /^wake:(\d+)/.test(s.action) ? +s.action.slice(5) : 0, mins = sun[0] * 60 + sun[1] + (s.offset || 0) - early;
       for (const day of [0, 1]) {
         const when = at(0, mins, day);

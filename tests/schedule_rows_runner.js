@@ -54,7 +54,8 @@ vm.runInContext([
   src.split("\n").filter(l => /^const DAY_(LETTERS|NAMES) = /.test(l)).join("\n"),
   cut("function presetGroups(", "}"), cut("function optionNodes(", "}"), src.split("\n").filter(l => /^const flatChoices = /.test(l)).join("\n"),
   cut("function scheduleKeys(", "}"), cut("function schedulePresetLike(", "}"), cut("function scheduleBlankAction(", "}"),
-  cut("function schedulePicks(", "}"), cut("function scheduleSection(", "}"),
+  cut("function schedulePicks(", "}"), cut("function scheduleOrder(", "}"), cut("function scheduleNextMarks(", "}"),
+  cut("function scheduleNext(", "}"), cut("function scheduleSection(", "}"), cut("function foldableIf(", "}"),
   cut("function partHead(", "}"), cut("function partSwitch(", "}"),
   ...["newYearPart", "awayPart", "nightPart", "quietPart", "okToWakePart", "breakRemindersPart"].map(f => cut("function " + f + "(", "}")),
   "this.scheduleSection = scheduleSection; this.nightPart = nightPart; this.quietPart = quietPart; this.okToWakePart = okToWakePart;",
@@ -67,6 +68,7 @@ function rowsOf(tree) {
     const det = all(row, n => n.tag === "details")[0];
     const sum = all(det, n => n.tag === "summary")[0];
     return {
+      time: row.attrs["aria-label"].replace(/^[^,]*, /, ""),
       line: words(all(sum, n => cls(n).includes("sched-sum-text"))[0]),
       tags: all(sum, n => cls(n).includes("sched-tag")).map(words),
       warns: all(sum, n => cls(n).includes("is-warn")).map(words),
@@ -96,14 +98,16 @@ if (input.case === "rows") {
     .map(n => ({ cls: n.attrs.class, items: shape(n) }))));
 } else if (input.case === "redraws") {
   // Each step is a list of times as the server keeps them; "added" says the Add button was pressed before it; "open" toggles a fold.
+  // (the page shows the times by time of day, tests/test_schedule_order.py; these cases are about which entry is which, so the
+  // rows are answered and picked in the order of the list)
   const steps = [];
+  const listed = st => { const got = rowsOf(ctx.scheduleSection()); return st.schedules.map(s => got.find(r => r.time === s.time)); };
   for (const st of input.steps) {
     if (st.added) S.schedAdded = true;
     S.data.schedules = st.schedules;
-    const tree = ctx.scheduleSection();
-    let rows = rowsOf(tree);
+    let rows = listed(st);
     for (const k of st.open || []) S.unfolded.add(rows[k].fold);        // (the reader opening that time)
-    rows = rowsOf(ctx.scheduleSection());
+    rows = listed(st);
     steps.push(rows.map(r => ({ fold: r.fold, open: r.open, line: r.line })));
   }
   console.log(JSON.stringify({ steps, unfolded: [...S.unfolded].filter(k => k.startsWith("sched-")) }));

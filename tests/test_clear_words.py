@@ -1,5 +1,5 @@
 """The sidebar's dots say what they mean (Setup: what needs you, and a click lands there; Light show: it is playing), and the
-Color & effects panel's tab and button say what they do ("On the light", "Copy to other lights…"), also findable by the old
+Color & effects panel's tab and button say what they do ("Built-in effects", "Copy to other lights…"), also findable by the old
 words in Ctrl+K. The dot's words and the click run in Node (tests/clear_words_runner.js) with a small stand-in for the page."""
 
 import json
@@ -101,7 +101,7 @@ class LiveDot(unittest.TestCase):
 class Sheet(unittest.TestCase):
     def test_the_tab_and_the_button(self):
         self.assertIn('id="tabbtn-native" data-tab="native" aria-controls="tab-native" aria-selected="false" tabindex="-1" '
-                      'title="Effects the light itself has">On the light</button>', HTML)
+                      'title="Effects the light itself has">Built-in effects</button>', HTML)
         self.assertIn('id="use-look"', HTML)
         self.assertIn(">Copy to other lights…</button>", HTML)
         self.assertNotIn(">Built-in</button>", HTML)

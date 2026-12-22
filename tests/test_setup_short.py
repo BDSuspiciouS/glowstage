@@ -103,15 +103,15 @@ class AutomaticRows(unittest.TestCase):
     MARKS = ["auto_game", "auto_video", "auto_call", "auto_show", "app-looks", "attention", "sound-alerts", "clap", "net-watch",
              "rain-watch", "air-watch", "busy", "away_lights", "idle_dim", "battery", "obs", "auto_live", "obs-scenes"]
 
-    def test_every_row_of_automatic_is_still_in_view(self):
+    def test_every_row_of_automatic_is_still_there(self):
+        # (in view when it is on, in its group's fold when it is off: tests/test_setup_automatic.py)
         got = draw("automaticSection", "off")
         for key in self.MARKS:
             with self.subTest(row=key):
-                self.assertIn(key, got["visible"])
-                self.assertNotIn(key, got["folded"])
+                self.assertEqual((got["visible"] + got["folded"]).count(key), 1)
 
     def test_the_explanations_are_in_one_fold_at_the_end(self):
-        self.assertEqual(draw("automaticSection", "on")["folds"], ["How it works"])
+        self.assertEqual(draw("automaticSection", "on")["folds"][-1], "How it works")
         a = SETUP.index("function automaticSection()")
         self.assertLess(SETUP.index("obsLooks(pick),", a), SETUP.index("automaticInfo());", a))
 

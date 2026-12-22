@@ -161,6 +161,20 @@ class Source(unittest.TestCase):
         self.assertIn("uiZoom()", body)
         self.assertIn("r.right / z", body)
 
+    @unittest.skipUnless(shutil.which("node"), "needs Node on the PATH")
+    def test_the_menu_never_hangs_over_the_side_bar(self):
+        body = SETUP[SETUP.index("function openActionMenu"):SETUP.index("function moreButton")]
+        lines = body[body.index("  const page = $("):body.index("  const below =")]
+        js = ("const place = (r, w, vw, z, side) => { const $ = () => ({ getBoundingClientRect: () => ({ left: side }) });\n"
+              + lines + "return left; };\nconsole.log(JSON.stringify([place({left: 264, right: 402}, 244, 1280, 1, 212), "
+              "place({left: 1000, right: 1040}, 244, 1280, 1, 212), place({left: 396, right: 603}, 244, 853, 1.5, 318), "
+              "place({left: 80, right: 200}, 244, 300, 1, 60)]))")
+        out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+        self.assertEqual(out[0], 264)            # (a button at the left: the menu starts where the button does)
+        self.assertEqual(out[1], 1040 - 244)     # (one at the right: they end together)
+        self.assertEqual(out[2], 396 / 1.5)      # (the same in a zoomed window)
+        self.assertEqual(out[3], 300 - 244 - 8)  # (and never off the right of a narrow one)
+
     def test_the_row_wraps_instead_of_scrolling_sideways(self):
         self.assertIn(".dev-head { display: flex; flex-wrap: wrap;", STYLE)
         self.assertIn(".dev-side { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto;", STYLE)

@@ -3,8 +3,9 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from glowstage import games
+from glowstage import games, updater
 from glowstage.config import Config
 
 WAITS = 3.0      # (waiting for the disk would take longer than this; a busy machine never stalls a call that long)
@@ -113,6 +114,80 @@ class SlowOpenRGBFolder(unittest.TestCase):
         self.p.settings["path"] = "D:/Tools/OpenRGB.exe"
         self.p.found()
         self.assertEqual(self.looks, 2)
+
+
+class SlowUpdateFolder(unittest.TestCase):
+    """The window asks every second whether an update is ready: a disk that is busy must not make it wait."""
+
+    def setUp(self):
+        self.gate = threading.Event()                  # (the "disk" answers when this is set)
+        self.gate.set()
+        self.addCleanup(self.gate.set)
+        self.ready, self.looks = {"version": "9.9.9"}, 0
+        for name, fake in (("ready_update", self.slow_ready), ("can_install", lambda folder=None: True)):
+            patch = mock.patch.object(updater, name, fake)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.u = updater.Updater(lambda: None, lambda: None)
+
+    def slow_ready(self):
+        self.looks += 1
+        found = self.ready
+        self.gate.wait(10)
+        return found
+
+    def outdate(self):
+        """The answer the window has is old now."""
+        with self.u._look_lock:
+            self.u._looked_at -= updater.LOOK_EVERY + 1
+
+    def timed(self):
+        started = time.monotonic()
+        d = self.u.describe()
+        self.assertLess(time.monotonic() - started, WAITS)
+        return d["ready"], d["canInstall"]
+
+    def test_a_quick_disk_answers_the_first_question(self):
+        self.assertTrue(wait_for(lambda: self.timed() == ("9.9.9", True)))
+
+    def test_the_answer_is_kept_for_a_while(self):
+        self.assertTrue(wait_for(lambda: self.timed() == ("9.9.9", True)))
+        looks = self.looks
+        for _ in range(20):
+            self.timed()
+        self.assertEqual(self.looks, looks)
+
+    def test_a_busy_disk_gives_the_last_answer_and_is_asked_once(self):
+        self.assertTrue(wait_for(lambda: self.timed() == ("9.9.9", True)))
+        looks = self.looks
+        self.gate.clear()
+        self.ready = None
+        self.outdate()
+        for _ in range(5):
+            self.assertEqual(self.timed(), ("9.9.9", True))
+        self.assertEqual(self.looks, looks + 1)        # (not a thread more for every second it takes)
+        self.gate.set()
+        self.assertTrue(wait_for(lambda: self.timed() == ("", True)))
+
+    def test_a_look_from_before_a_change_has_no_say(self):
+        self.gate.clear()
+        self.ready = None
+        self.assertEqual(self.timed()[0], "")          # (this look saw no update, and hangs)
+        self.ready = {"version": "9.9.9"}
+        self.u._look_again()                           # (the download is done)
+        self.timed()
+        self.gate.set()
+        self.assertTrue(wait_for(lambda: self.timed() == ("9.9.9", True)))
+        time.sleep(0.05)
+        self.assertEqual(self.timed(), ("9.9.9", True))
+
+    def test_a_look_that_fails_keeps_the_last_answer(self):
+        self.assertTrue(wait_for(lambda: self.timed() == ("9.9.9", True)))
+        with mock.patch.object(updater, "ready_update", side_effect=RuntimeError("odd")):
+            self.outdate()
+            self.assertEqual(self.timed(), ("9.9.9", True))
+            self.assertTrue(wait_for(lambda: self.u._looking is None))
+        self.assertEqual(self.timed(), ("9.9.9", True))
 
 
 if __name__ == "__main__":

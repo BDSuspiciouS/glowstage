@@ -154,6 +154,39 @@
           <button id="home-setup" class="btn btn-primary" type="button">Find lights</button>
           <button id="home-pc" class="btn empty-pc" type="button">Set up PC lighting</button>
         </div>
+        <!-- (a first start, or nothing found: one row per situation. With every light hidden the two buttons above show instead) -->
+        <div id="home-start" class="start-rows" hidden>
+          <div id="start-pair"></div>
+          <div class="conn-row game-row">
+            <div class="game-main">
+              <h2>Lights on your network</h2>
+              <p class="hint">WLED, Hue, Nanoleaf, WiZ, Govee, LIFX and more show up on their own when they are on your network.</p>
+              <p id="start-find-status" class="hint start-status" role="status"></p>
+            </div>
+            <button id="start-find" class="btn btn-primary" type="button">Find lights</button>
+          </div>
+          <div class="conn-row game-row">
+            <div class="game-main">
+              <h2>RGB inside your PC</h2>
+              <p id="start-pc-line" class="hint"></p>
+            </div>
+            <button id="start-pc" class="btn" type="button">Set up PC lighting</button>
+          </div>
+          <div class="conn-row game-row">
+            <div class="game-main">
+              <h2>A light that doesn't show up</h2>
+              <p class="hint">Add it by its IP address.</p>
+            </div>
+            <button id="start-address" class="btn" type="button">Add by address</button>
+          </div>
+          <div class="conn-row game-row">
+            <div class="game-main">
+              <h2>Not sure where to start?</h2>
+              <p class="hint">The welcome tour takes you through it step by step.</p>
+            </div>
+            <button id="start-tour" class="btn" type="button">Welcome tour</button>
+          </div>
+        </div>
       </div>
 
       <div id="home-presets-head" class="section-head">
@@ -369,7 +402,7 @@
     <div class="tabs" role="tablist" aria-label="What the lights do">
       <button role="tab" type="button" id="tabbtn-color" data-tab="color" aria-controls="tab-color" aria-selected="true">Color</button>
       <button role="tab" type="button" id="tabbtn-effects" data-tab="effects" aria-controls="tab-effects" aria-selected="false" tabindex="-1">Effects</button>
-      <button role="tab" type="button" id="tabbtn-native" data-tab="native" aria-controls="tab-native" aria-selected="false" tabindex="-1" title="Effects the light itself has">On the light</button>
+      <button role="tab" type="button" id="tabbtn-native" data-tab="native" aria-controls="tab-native" aria-selected="false" tabindex="-1" title="Effects the light itself has">Built-in effects</button>
     </div>
 
     <section id="tab-color" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-color">
@@ -520,9 +553,9 @@
     </section>
 
     <section id="tab-native" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-native" hidden>
-      <div id="native-empty" class="empty-state">
-        <p class="empty-title">Pick one strip or panel set</p>
-        <p>These effects run on the light itself. Open a single WLED strip or Nanoleaf panel set.</p>
+      <div id="native-empty" class="empty-state" hidden>
+        <p class="empty-title">This light is offline</p>
+        <p>Its built-in effects are back when it answers again.</p>
       </div>
       <div id="native-body" class="native-layout" hidden>
         <input id="native-search" class="text-input search" type="search" placeholder="Search effects" aria-label="Search effects" autocomplete="off">

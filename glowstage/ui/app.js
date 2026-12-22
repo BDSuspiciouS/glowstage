@@ -124,7 +124,9 @@ const S = {
   page: "home",            // home | presets | show | setup
   sheetOpen: false,        // the color & effects panel on the right
   selected: null,          // null = all lights, otherwise an array of device ids
-  tab: "color",            // the panel's tab
+  tab: "color",            // the panel's tab that shows
+  tabWanted: "color",      // the tab you chose last: it shows again for the next light that has it
+  tabFor: null,            // the selection S.tab was last picked for
   arrange: false,          // the stage is in Arrange mode
   dragging: null,          // which slider is being dragged
   quietUntil: 0,           // ignore polls right after local edits so sliders don't jump back
@@ -164,8 +166,89 @@ function noLightsText(openrgb) {
 function renderNoLights(box) {
   const say = noLightsText(S.data.openrgb);
   box.querySelector(".empty-text").textContent = say.text;
-  box.querySelector(".empty-pc").hidden = !say.pc;
+  // (with no light at all, Home's start screen has the PC row: no second button for it; only hidden lights keep both)
+  box.querySelector(".empty-pc").hidden = !say.pc || !S.data.devices.length;
 }
+
+/* The start screen: Home when the app knows no light at all (#home-start in index.html). */
+
+/** What the "RGB inside your PC" row says, from what the app knows about OpenRGB. */
+function startPcLine(openrgb) {
+  const o = openrgb || {}, state = (o.install || {}).state;
+  const also = " Razer and SteelSeries gear has its own switches in the same place.";
+  if (state === "downloading" || state === "unpacking") return "Getting OpenRGB…" + also;
+  if (o.status === "connected") return "OpenRGB is running but hasn't found anything in your PC yet." + also;
+  if (!o.path) return "Needs OpenRGB, which Glowstage can get for you." + also;
+  return (o.message || "OpenRGB isn't running.").replace(/[^.…!?]$/, "$&.") + also;
+}
+
+/* The app doesn't say when a search by hand is done (it takes a few seconds, ten at most): the button shows it looking that
+   long, and then says what came of it. A light that is found takes the start screen away by itself. */
+const FIND_MS = 10000;
+let findState = "", findTimer = 0;      // "" | "looking" | "none"
+
+function paintFind() {
+  const b = $("#start-find"), looking = findState === "looking";
+  setText(b, looking ? "Looking…" : findState === "none" ? "Search again" : "Find lights");
+  b.setAttribute("aria-disabled", String(looking));       // (not `disabled`: the keyboard stays on it)
+  const line = $("#start-find-status");
+  setText(line, looking ? "Looking for lights on your network…"
+    : findState === "none" ? "No lights found. Check that they are on and on the same Wi-Fi or network as this PC, then search again." : "");
+  line.classList.toggle("scanning", looking);
+}
+
+function findDone(state) {
+  clearTimeout(findTimer);
+  findState = state;
+  if (S.data && !S.data.devices.length) paintFind();
+}
+
+async function findLights() {
+  if (findState === "looking") return;
+  findDone("looking");
+  if (!await callDone("search")) return findDone("");
+  findTimer = setTimeout(() => findDone("none"), FIND_MS);
+}
+
+/** A bridge or hub that was found and waits to be paired has no lights yet: its own row, first. */
+function paintStartPair() {
+  const hubs = (S.data.hubs || []).filter(x => x.paired === false);
+  const host = $("#start-pair"), sig = JSON.stringify(hubs.map(x => [x.id, x.name, x.kind]));
+  if (host.dataset.sig === sig) return;                   // (drawn again only when it changes: the focus stays)
+  host.dataset.sig = sig;
+  fill(host, hubs.map(hub => {
+    const name = hub.name || ((S.data.drivers || []).find(x => x.kind === hub.kind) || {}).title || hub.kind;
+    return h("div", { class: "conn-row game-row" },
+      h("div", { class: "game-main" },
+        h("h2", { text: `${name} needs pairing` }),
+        h("p", { class: "hint", text: "It was found. Its lights show up once it is paired." })),
+      h("button", { class: "btn btn-primary", type: "button", text: "Pair", "aria-label": `Pair ${name}`, onclick: () => openPairDialog(hub) }));
+  }));
+}
+
+function renderStart() {
+  const none = !S.data.devices.length;
+  const box = $("#home-empty");
+  $("#home-start").hidden = !none;
+  box.classList.toggle("is-start", none);
+  box.querySelector(".empty-actions").hidden = none;
+  if (!none) return findDone("");
+  box.querySelector(".empty-text").textContent = "Glowstage keeps looking by itself. Pick what fits your lights.";
+  setText($("#start-pc-line"), startPcLine(S.data.openrgb));
+  paintStartPair();
+  paintFind();
+}
+
+/** Setup → Lights → Add a light, its form open and the keyboard in the address field. */
+function addByAddress() {
+  goToSection("add-section");
+  setTimeout(() => {
+    const field = document.querySelector("#add-section .form-grid input, #add-section .form-grid select:not([aria-label=Brand])")
+      || document.querySelector("#add-section select");
+    if (field) landOn(field, field);
+  }, 120);
+}
+
 /** The line under "Your lights": how many are on ("1 of 1 light on"); nothing without lights. */
 function homeCount(on, total, left, show) {
   if (!total) return "";
@@ -239,6 +322,8 @@ function icon(name) {
 
 function go(page) {
   if (page !== S.page) S.gamesFirst = null;                // (Setup → Games puts its games in order again on each visit)
+  if (page !== S.page) S.autoFirst = null;                 // (and Setup → Automatic picks what is in view again)
+  if (page !== S.page) S.schedFirst = null;                // (and Setup → Schedule its times)
   S.page = page;
   for (const id of ["home", "presets", "show", "setup"]) $(`#page-${id}`).hidden = id !== page;
   if (page !== "show") S.arrange = false;
@@ -344,6 +429,7 @@ function render() {
   else if (S.page === "show") { renderShow(); renderStage(); }
   else if (S.page === "setup") renderSettings();
   if (S.sheetOpen) {
+    syncTabs();
     renderTarget();
     if (S.tab === "color") renderColor();
     else if (S.tab === "effects") renderEffects();
@@ -1353,9 +1439,11 @@ function renderHome() {
   const count = homeCount(on.length, devs.length, left, false);
   setText($("#home-count"), count);
   $("#home-sub").classList.toggle("has-count", !!count);
+  $("#home-sub").hidden = !S.data.devices.length;     // (the status line is about lights)
   $("#show-line").hidden = !(devs.length && S.data.show);
   $("#home-empty").hidden = devs.length > 0;
-  if (!devs.length) renderNoLights($("#home-empty"));
+  if (!devs.length) { renderNoLights($("#home-empty")); renderStart(); }
+  else findDone("");
   // (with no lights these would do nothing: only the empty state and what it points to is left)
   for (const id of ["#home-actions", "#home-presets-head", "#quick-presets"]) $(id).hidden = !devs.length;
   renderLastChange();
@@ -2413,7 +2501,7 @@ let sheetFrom = null;      // what had the focus before the panel opened: it get
 function openSheet() {
   if (!S.selected && !visible().length) return noLights();
   const opening = !S.sheetOpen;
-  if (opening) { sheetFrom = document.activeElement; S.fxQuery = ""; $("#fx-find-input").value = ""; }    // (a panel opened anew starts with every look: a left-over filter would hide what you came for)
+  if (opening) { sheetFrom = document.activeElement; S.tabFor = null; S.fxQuery = ""; $("#fx-find-input").value = ""; }    // (a panel opened anew starts with every look: a left-over filter would hide what you came for)
   S.sheetOpen = true;
   $("#sheet").hidden = false;
   render();
@@ -4426,16 +4514,25 @@ function nativeDevice() {
   return d && d.hasNative ? d : null;
 }
 
+/* A light's built-in effects are a tab only for one light that has them. Offline, a light of these kinds may not have told
+   what it has: it keeps the tab, which says it is offline. */
+const OWN_EFFECT_KINDS = ["wled", "nanoleaf", "wiz"];
+function ownEffectsLight() {
+  if (!S.selected || S.selected.length !== 1) return null;
+  const d = byId(S.selected[0]);
+  return d && (d.hasNative || (!d.online && OWN_EFFECT_KINDS.includes(d.kind))) ? d : null;
+}
+
 const nativeAsk = {};                          // device id -> {busy, failedAt, told}: asking for a light's own effects
 const NATIVE_RETRY_MS = 10000;
 async function renderNative() {
-  const d = nativeDevice();
+  const own = ownEffectsLight();
+  if (!own) return;                                       // (no tab for it: syncTabs)
+  const d = own.online ? nativeDevice() : null;
   $("#native-empty").hidden = !!d;
   $("#native-body").hidden = !d;
   if (!d) {
-    const one = S.selected && S.selected.length === 1 && byId(S.selected[0]);
-    $("#native-empty").querySelector(".empty-title").textContent =
-      one && !one.online ? `${one.name} is offline` : one ? `${one.name} has no built-in effects` : "Pick one strip or panel set";
+    $("#native-empty").querySelector(".empty-title").textContent = `${own.name} is offline`;
     return;
   }
   if (!S.native[d.id]) {
@@ -4857,13 +4954,27 @@ function bindRovingKeys() {
   });
 }
 
-function switchTab(tab) {
-  S.tab = tab;
+/** Which tabs the panel has and which one shows. The tab only changes by itself when you pick other lights (the one you
+ *  chose last, where they have it) or when the built-in effects tab goes away (Effects then): a poll never moves you. */
+function syncTabs() {
+  const has = !!ownEffectsLight(), key = JSON.stringify(S.selected);
+  if (key !== S.tabFor) { S.tabFor = key; S.tab = S.tabWanted; }
+  if (S.tab === "native" && !has) S.tab = "effects";
+  const third = $("#tabbtn-native");
+  const lost = !has && (document.activeElement === third || $("#tab-native").contains(document.activeElement));
+  third.hidden = !has;
   for (const b of document.querySelectorAll(".tabs button")) {
-    b.setAttribute("aria-selected", String(b.dataset.tab === tab));
-    b.tabIndex = b.dataset.tab === tab ? 0 : -1;      // (one stop in the row; the arrow keys move between the tabs)
+    b.setAttribute("aria-selected", String(b.dataset.tab === S.tab));
+    b.tabIndex = b.dataset.tab === S.tab ? 0 : -1;      // (one stop in the row; the arrow keys move between the tabs)
   }
-  for (const id of ["color", "effects", "native"]) $(`#tab-${id}`).hidden = id !== tab;
+  for (const id of ["color", "effects", "native"]) $(`#tab-${id}`).hidden = id !== S.tab;
+  if (lost) $(`#tabbtn-${S.tab}`).focus({ preventScroll: true });
+}
+
+function switchTab(tab) {
+  S.tab = S.tabWanted = tab;
+  S.tabFor = JSON.stringify(S.selected);
+  syncTabs();
   render();
 }
 
@@ -4880,6 +4991,10 @@ function bindStatic() {
   $("#show-line").addEventListener("click", () => go("show"));
   $("#home-setup").addEventListener("click", () => go("setup"));
   $("#home-pc").addEventListener("click", () => showNew("setup:pc"));
+  $("#start-find").addEventListener("click", findLights);
+  $("#start-pc").addEventListener("click", () => showNew("setup:pc"));
+  $("#start-address").addEventListener("click", addByAddress);
+  $("#start-tour").addEventListener("click", openWizard);
   $("#all-color").addEventListener("click", () => { S.selected = null; openSheet(); });
   $("#all-power").addEventListener("click", () => toggleStrip("__all"));
   $("#timers").addEventListener("click", toggleTimersMenu);
@@ -5077,7 +5192,7 @@ async function applyPreset(p) {
 }
 
 const QS = { open: false, items: [], shown: [], active: 0, from: null, root: null, input: null, list: null, empty: null };
-const QS_KINDS = ["Action", "Preset", "Light", "Effect", "Go to", "Command", "Setting"];   // (also the order ties keep)
+const QS_KINDS = ["Action", "Preset", "Light", "Effect", "Page", "Action", "Setting"];   // (what a row says it is; the numbers are also the order ties keep)
 
 /** Everything the box can run right now, in group order: actions, presets, lights, effects, places. */
 function searchItems() {
@@ -5132,7 +5247,8 @@ function searchItems() {
   add(0, "Report a problem", openReport);
   add(0, "Keyboard shortcuts", openKeys, "keys hotkeys help list ?");
   for (const p of d.presets || []) add(1, p.name, () => applyPreset(p));
-  for (const l of visible()) add(2, l.name, () => selectStrip(l.id, false));
+  const brands = new Map((d.drivers || []).map(x => [x.kind, x.title]));
+  for (const l of visible()) add(2, l.name, () => selectStrip(l.id, false), brands.get(l.kind));      // (a light is also found by its brand)
   for (const e of (d.effects || []).filter(e => e.group !== "timer" && (e.id !== PAINT_ID || visible().some(l => l.keys)))) add(3, e.name, () => {   // (the breathing look only runs from its exercise; My keyboard only with a keyboard)
     if (!visible().length) return noLights();
     S.selected = null;                                  // (every light, as with all lights chosen in Color & effects)
@@ -5146,10 +5262,12 @@ function searchItems() {
     ["Setup: Genre AI", "set-genre"], ["Setup: Games", "set-games"], ["Setup: Automatic", "set-automatic"],
     ["Setup: Schedule", "set-schedule"], ["Setup: Phone remote", "set-phone"], ["Setup: Backups", "set-backups"],
     ["Setup: App", "set-app"]]) {
-    add(4, name, () => id.startsWith("set-") ? showNew("setup:" + id.slice(4)) : goToSection(id));
+    add(4, name, () => id.startsWith("set-") ? showNew("setup:" + id.slice(4)) : goToSection(id),
+      id === "add-section" ? [...brands.values(), "brand bulb lamp strip panel ip address connect find new"].join(" ")
+        : id === "set-pc" ? "openrgb razer chroma synapse steelseries gg ram memory fan fans cooler motherboard graphics card gpu mouse headset" : undefined);
   }
   // (settings: each is found by its name or the words people type for it, and the window jumps to its row)
-  for (const s of Commands.SETTINGS) add(6, s.name, () => findSetting(s.go), s.words).tag = s.where;
+  for (const s of Commands.SETTINGS) Object.assign(add(6, s.name, () => findSetting(s.go), s.words), { tag: s.where, tech: s.tech });
   return items;
 }
 
@@ -5163,16 +5281,18 @@ function commandContext() {
     groups: (d.groups || []).filter(g => myGroupIds(g).length).map(g => ({ name: g.name })),
     lights: visible().map(l => ({ id: l.id, name: l.name, group: l.group === "pc" ? "pc" : "room" })),
     effects: (d.effects || []).filter(e => e.group !== "timer" && (e.id !== PAINT_ID || visible().some(l => l.keys))).map(e => ({ id: e.id, name: e.name, group: e.group })),
+    anyOn: visible().some(l => l.state.on && l.online),
     showOn: runningShow().length > 0,
     focus: { lastWork: last.work, lastRest: last.rest },
   };
 }
 
-/** The top results for what is typed when it reads as an instruction (none when it doesn't). */
+/** The top results for what is typed when it reads as an instruction, or starts one (none when it doesn't). */
 function commandItems(query) {
   if (!query.trim() || typeof Commands === "undefined" || !S.data) return [];
-  return Commands.parse(query, commandContext()).map((c, i) =>
-    ({ kind: 5, name: c.label, id: "qs-cmd-" + i, run: () => runCommand(c.action, c.label) }));
+  return Commands.offer(query, Commands.parse(query, commandContext()), commandContext()).map((c, i) =>
+    ({ kind: 5, name: c.label, tag: c.action.type !== "later" ? "" : c.action.problem ? "Not possible" : "Schedule",
+      id: "qs-cmd-" + i, run: () => runCommand(c.action, c.label) }));
 }
 
 /** The lights a command names, as they are now. With no light named: the ones that are on (all of them, when asked and none is).
@@ -5437,19 +5557,41 @@ function refindSetting(body) {
   foundFlash(row);
 }
 
+/** What the empty box shows: the presets used last, a few things to do and a few places, each under its heading. */
+function searchGroups(items) {
+  const d = S.data;
+  const named = (kind, names) => names.map(n => items.find(i => i.kind === kind && !i.quiet && i.name === n)).filter(Boolean);
+  const all = (d.presets || []).map(p => p.name);
+  const used = [...new Set((d.settings || {}).recent_presets || [])].filter(n => all.includes(n));
+  const anyOn = visible().some(x => x.state.on && x.online);
+  // (the fifth thing to do: what is going on and can be stopped, else the focus timer)
+  const extra = named(0, ["Done: stop the countdown ringing", "Stop the countdown", "Resume automatic looks", "Stop the focus timer",
+    "Stop the breathing exercise", "Stop presets in turn", "Start a focus timer"])[0];
+  const here = { home: "Home", presets: "Presets", show: "Light show", setup: "Setup" }[S.page];
+  return [
+    { title: used.length ? "Recent presets" : "Presets", items: named(1, (used.length ? used : all).slice(0, 4)) },
+    { title: "Do", items: [...named(0, [anyOn ? "All lights off" : "All lights on", runningShow().length ? "Stop the light show" : "Start the light show",
+      "Sleep timer", "Undo"]), ...(extra ? [extra] : [])].slice(0, 5) },
+    { title: "Go to", items: named(4, ["Home", "Presets", "Light show", "Setup", "Setup: Add a light", "Setup: Schedule"].filter(n => n !== here)).slice(0, 5) },
+  ].filter(g => g.items.length);
+}
+
 /** Names that start with the letters first, then names with a word that does, then names that contain them. */
 function searchMatches(items, query) {
   const q = query.trim().toLowerCase();
-  if (!q) return [...items.filter(i => i.kind === 0 && !i.quiet), ...items.filter(i => i.kind === 1).slice(0, 4)];
+  if (!q) return searchGroups(items).flatMap(g => g.items);
   const rank = name => {
     const n = name.toLowerCase();
     if (n.startsWith(q)) return 0;
     if (n.split(/[^a-z0-9]+/).some(w => w.startsWith(q))) return 1;
     return n.includes(q) ? 2 : -1;
   };
-  // (a name that doesn't say it, but its extra words do: after the name matches, and no more than a few)
+  // (a name that doesn't say it, but its extra words do: after every name match, the ones about lights before the
+  //  ones about keys and the command line, and no more than a few; a light comes before "Copy the look of" that light)
   const ranked = items.map((it, i) => { const r = rank(it.name); return { it, i, r: r >= 0 || !it.words ? r : Commands.wordsRank(q, it.name, it.words) }; })
-    .filter(x => x.r >= 0).sort((a, b) => a.r - b.r || a.it.kind - b.it.kind || a.i - b.i);
+    .filter(x => x.r >= 0).sort((a, b) => Math.min(a.r, 4) - Math.min(b.r, 4) || (a.r > 3 && b.r > 3 ? !!a.it.tech - !!b.it.tech : 0)
+      || a.r - b.r || !!a.it.quiet - !!b.it.quiet || a.it.kind - b.it.kind || a.i - b.i);
+  for (const x of ranked) x.it.why = x.r > 3 ? Commands.hiddenWord(q, x.it.name, x.it.words) : "";
   let wordsOnly = 0;
   return ranked.filter(x => x.r < 3 || ++wordsOnly <= 8).map(x => x.it);
 }
@@ -5499,10 +5641,21 @@ function renderSearch() {
   const typed = QS.input.value.trim().toLowerCase();
   const matches = searchMatches(QS.items, QS.input.value).filter(it => !said.has(it.name.toLowerCase()));
   const exact = matches.filter(it => it.kind === 1 && it.name.toLowerCase() === typed);
+  // ("preset", or the start of it: the presets themselves, the ones used last first)
+  if (typed.length >= 3 && "presets".startsWith(typed)) {
+    const names = quickOrder(QS.items.filter(i => i.kind === 1), (S.data.settings || {}).recent_presets).slice(0, 3);
+    exact.push(...names.map(n => QS.items.find(i => i.kind === 1 && i.name === n)).filter(it => !exact.includes(it)));
+  }
   QS.shown = [...exact, ...commands, ...matches.filter(it => !exact.includes(it))];
   QS.active = Math.min(QS.active, Math.max(0, QS.shown.length - 1));
-  fill(QS.list, QS.shown.map(it => h("li", { class: "qs-row", id: it.id, role: "option", "aria-selected": "false" },
-    h("span", { class: "qs-name", text: it.name }), h("span", { class: "qs-kind", text: it.tag || QS_KINDS[it.kind] }))));
+  const row = it => h("li", { class: "qs-row", id: it.id, role: "option", "aria-selected": "false" },
+    h("span", { class: "qs-name", text: it.name }), it.why && h("span", { class: "qs-why", text: `for “${it.why}”` }),
+    h("span", { class: "qs-kind", text: it.tag || QS_KINDS[it.kind] }));
+  // (the empty box in groups with a heading each, which the arrows pass by; what you type gives one ranked list)
+  fill(QS.list, typed ? QS.shown.map(row) : searchGroups(QS.items).map((g, i) =>
+    h("li", { class: "qs-group", role: "group", "aria-labelledby": "qs-head-" + i },
+      h("div", { class: "qs-head", id: "qs-head-" + i, role: "presentation", text: g.title }),
+      h("ul", { role: "presentation" }, g.items.map(row)))));
   QS.empty.hidden = QS.shown.length > 0;
   QS.input.setAttribute("aria-expanded", String(QS.shown.length > 0));
   markSearch(true);
@@ -5511,10 +5664,14 @@ function renderSearch() {
 /** Highlight the chosen row (and keep it in view when the keys moved it). */
 function markSearch(scroll) {
   const cur = QS.shown[QS.active];
-  for (const row of QS.list.children) {
+  for (const row of QS.list.querySelectorAll(".qs-row")) {
     const on = !!cur && row.id === cur.id;
     row.setAttribute("aria-selected", String(on));
-    if (on && scroll) row.scrollIntoView({ block: "nearest" });
+    if (!on || !scroll) continue;
+    // (the first row of a group brings its heading into view too)
+    const rows = row.parentElement;
+    if (rows !== QS.list && rows.children[0] === row) rows.parentElement.scrollIntoView({ block: "nearest" });
+    row.scrollIntoView({ block: "nearest" });
   }
   QS.input.setAttribute("aria-activedescendant", cur ? cur.id : "");
 }
@@ -5566,7 +5723,7 @@ const SF = { shown: [], active: 0, open: false };
 /** The settings a typed text finds, best first (nothing for an empty field). */
 function setupFindMatches(query) {
   if (!String(query || "").trim()) return [];
-  const items = Commands.SETTINGS.map(s => ({ name: s.name, words: s.words, kind: 6, tag: s.where, go: s.go }));
+  const items = Commands.SETTINGS.map(s => ({ name: s.name, words: s.words, kind: 6, tag: s.where, go: s.go, tech: s.tech }));
   return searchMatches(items, query).slice(0, SETUP_FIND_MAX);
 }
 

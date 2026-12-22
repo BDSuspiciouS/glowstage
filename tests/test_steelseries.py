@@ -489,7 +489,8 @@ class Trouble(Base):
         self.extra.append(again)
         self.point(again.port)
         kb.send_frame(px(132, lambda i: (1, 2, 3)))
-        self.assertTrue(wait_for(lambda: again.bodies("/game_event", "BITMAP")), "the new port wasn't used")
+        # (the first frame finds out that GG started again; it goes out once more when we are registered there)
+        self.assertTrue(wait_for(lambda: len(again.bodies("/game_event", "BITMAP")) >= 2), "the new port wasn't used")
         self.assertEqual(len(again.bodies("/game_metadata")), 1)                 # registered anew
         self.assertEqual(len(again.bodies("/bind_game_event")), 1)               # bound anew
         self.assertTrue(wait_for(lambda: kb.online))

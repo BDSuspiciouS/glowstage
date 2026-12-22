@@ -609,6 +609,34 @@ const Commands = (() => {
     return look(t, ctx).map(d => describe(d, { kind: "every" }, null, "")).filter(Boolean);
   }
 
+  /* ---------- half a word: rows for what it starts ---------- */
+
+  const starts = (typed, ...full) => typed.length >= 3 && full.some(w => w.startsWith(typed));
+
+  /** The rows of the search box: what parse() read, plus a few ready ones when the text is only the start of something
+      the lights can do ("bright", "colo", "effect") or a word that parse() reads as nothing ("warm", "lights").
+      ctx.anyOn: a light is on. */
+  function offer(text, parsed, ctx) {
+    const t = tokenize(text), bare = t.filter(w => !FILLER.has(w));
+    const word = bare.length === 1 ? bare[0] : !bare.length && t[t.length - 1] === "lights" ? "lights" : "";
+    const every = d => describe(d, { kind: "every" }, null, "");
+    const levels = list => list.map(value => every({ type: "brightness", value }));
+    let first = [], after = [];
+    if (starts(word, "brightness", "brighter")) after = levels([100, 50, 25]);
+    else if (starts(word, "dimmer")) after = levels([10, 25, 50]);
+    else if (starts(word, "colors", "colours"))      // (colors first: a look with "Color" in its name comes after them)
+      first = [{ kelvin: WHITES["warm white"], text: "warm white" }, { hex: COLORS.red, text: "red" }, { hex: COLORS.blue, text: "blue" }]
+        .map(c => every({ type: "color", ...c }));
+    else if (starts(word, "effects"))
+      after = (ctx.effects || []).filter(e => e.group === "animation" && e.id !== "follow" && e.id !== "paint").slice(0, 3)
+        .map(e => every({ type: "effect", effect: e.id, name: e.name }));
+    else if (word === "warm" || word === "cool") after = [every({ type: "color", kelvin: WHITES[word + " white"], text: word + " white" })];
+    else if (starts(word, "music")) first = showCommand(["show"], ctx);      // (music is the light show, before a look with "Music" in its name)
+    else if (word === "lights") after = [!ctx.anyOn, ctx.anyOn].map(on => every({ type: "power", on }));
+    const seen = new Set();
+    return [...first, ...parsed, ...after].filter(r => !seen.has(r.label) && seen.add(r.label));
+  }
+
   /* ---------- settings: found by a few words ---------- */
 
   /* What Ctrl+K lists as a setting. name: what the row says; where: the place, shown beside it; words: what else
@@ -616,7 +644,8 @@ const Commands = (() => {
        "key"            the row (or heading) marked data-find="key" in Setup (setup.js)
        "fx:id"          that look's card in Color & effects, or its own setting when that look is chosen
        "show:#selector" a control on the Light show page (the first of the list that is shown)
-       "pulse", "shortcut", "paste-colors"  the three that have their own jump (app.js, findSetting) */
+       "pulse", "shortcut", "paste-colors"  the three that have their own jump (app.js, findSetting)
+     tech: about keys, links and the command line; found only by an extra word, it comes after the settings about lights */
   const SETTINGS = [
     // Setup -> App
     { name: "Show the volume on my keyboard's number keys", where: "Setup · App", go: "volume-keys",
@@ -625,19 +654,19 @@ const Commands = (() => {
       words: "timer timers countdown function keys f-keys f1 f12 keyboard focus sleep pomodoro" },
     { name: "Light up W, A, S and D on my keyboard while I play a game", where: "Setup · App", go: "game-keys",
       words: "game games gaming play playing wasd movement fps highlight razer synapse icue keyboard" },
-    { name: "Show my Glowstage keys on the keyboard while I hold Ctrl+Alt+Shift", where: "Setup · App", go: "hotkey-glow",
+    { name: "Show my Glowstage keys on the keyboard while I hold Ctrl+Alt+Shift", tech: true, where: "Setup · App", go: "hotkey-glow",
       words: "hotkey hotkeys shortcut shortcuts keys remind forget modifiers hold ctrl alt shift keyboard light up glow" },
     { name: "Show when my microphone is muted", where: "Setup · App", go: "mic-mute",
       words: "mic mute muted microphone key keyboard light red call meeting teams zoom discord indicator" },
-    { name: "Mute the microphone with a key", where: "Setup · App", go: "change-keys",
+    { name: "Mute the microphone with a key", tech: true, where: "Setup · App", go: "change-keys",
       words: "mic mute microphone hotkey shortcut key keyboard push to talk toggle" },
     { name: "Show busy, internet down, rain and low battery on keys of my keyboard", where: "Setup · App", go: "signal-keys",
       words: "signal signals busy internet offline rain battery low key keys keyboard indicator pause insert home page up print screen" },
     { name: "Show Caps Lock and Num Lock on my keyboard", where: "Setup · App", go: "lock-keys",
       words: "caps lock num lock scroll lock keyboard key indicator led" },
-    { name: "Change keys", where: "Setup · App", go: "change-keys",
+    { name: "Change keys", tech: true, where: "Setup · App", go: "change-keys",
       words: "hotkey hotkeys shortcut shortcuts keys rebind keybinding binding preset timer brightness global" },
-    { name: "Hotkeys from any program", where: "Setup · App", go: "hotkeys",
+    { name: "Hotkeys from any program", tech: true, where: "Setup · App", go: "hotkeys",
       words: "hotkey shortcut keys global keyboard game ctrl alt" },
     { name: "Look of the window", where: "Setup · App", go: "theme",
       words: "theme dark light mode night day appearance colors like windows system" },
@@ -677,9 +706,9 @@ const Commands = (() => {
       words: "update updates new version upgrade release github check" },
     { name: "Install updates by themselves", where: "Setup · App", go: "auto-update",
       words: "auto update automatic updates install upgrade background version self update" },
-    { name: "Command line options", where: "Setup · App", go: "command-line",
+    { name: "Command line options", tech: true, where: "Setup · App", go: "command-line",
       words: "command line cli terminal powershell cmd --on --off --toggle --preset --color --effect --group --brightness --flash stream deck autohotkey task scheduler script batch" },
-    { name: "Flash a color from the command line (--flash)", where: "Setup · App", go: "command-line",
+    { name: "Flash a color from the command line (--flash)", tech: true, where: "Setup · App", go: "command-line",
       words: "--flash flash pulse doorbell download finished notification times blink" },
     // Setup -> Automatic
     { name: "When a game is full screen", where: "Setup · Automatic", go: "auto_game",
@@ -750,7 +779,7 @@ const Commands = (() => {
       words: "mqtt broker host ip port tls username password topic base home assistant mosquitto" },
     { name: "Control my lights from my phone", where: "Setup · Phone remote", go: "phone",
       words: "phone remote qr smartphone mobile link wifi network browser control from" },
-    { name: "Links for Stream Deck and other apps", where: "Setup · Phone remote", go: "phone-links",
+    { name: "Links for Stream Deck and other apps", tech: true, where: "Setup · Phone remote", go: "phone-links",
       words: "stream deck streamdeck autohotkey home assistant link url api web request remote doorbell flash" },
     // other pages
     { name: "Listen to one program only (the light show)", where: "Light show", go: "show:#show-listen-app,#show-listen-pc",
@@ -769,7 +798,7 @@ const Commands = (() => {
       words: "same as another light follow copy mirror live match keyboard tv backlight lamp bulb look" },
     { name: "Lights in the colors of the album cover", where: "Color & effects", go: "fx:album_colors",
       words: "album cover art song music playing spotify youtube apple media now playing colors colours look" },
-    { name: "Desktop shortcut for a preset", where: "Presets", go: "shortcut",
+    { name: "Desktop shortcut for a preset", tech: true, where: "Presets", go: "shortcut",
       words: "desktop shortcut icon preset launcher link command" },
   ];
 
@@ -810,7 +839,18 @@ const Commands = (() => {
       .sort((a, b) => b.n - a.n || a.r - b.r || a.i - b.i).map(x => x.s);
   }
 
-  return { parse, tokenize, words, minutesText, SETTINGS, wordsMatch, wordsRank, findSettings };
+  /** The extra word that made a row match, when its name doesn't show why ("Change keys" for "bright": "brightness"). */
+  function hiddenWord(query, name, extra) {
+    const inName = matchWords(name), have = matchWords(extra);
+    for (const typed of matchWords(query)) {
+      if (inName.some(w => w.startsWith(typed))) continue;
+      const word = have.find(w => w === typed) || have.find(w => w.startsWith(typed) && !w.startsWith("--"));
+      if (word && !inName.some(w => w.length >= 3 && (word.startsWith(w) || w.startsWith(word)))) return word.replace(/^--/, "");
+    }
+    return "";
+  }
+
+  return { parse, offer, hiddenWord, tokenize, words, minutesText, SETTINGS, wordsMatch, wordsRank, findSettings };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = Commands;

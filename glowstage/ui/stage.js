@@ -679,7 +679,12 @@ function bindStage() {
     ok: "Reset layout",
     onOk: async () => { await call("reset_stage"); ST.pending = {}; refresh(true); return true; },
   }));
-  $("#plot-setup").addEventListener("click", () => openSettings());
+  $("#plot-setup").addEventListener("click", () => {
+    if (S.data.devices.length) return openSettings();     // (only hidden lights: Setup is where they are shown again)
+    go("home");                                           // (no light at all: Home's start screen, and it searches)
+    $("#start-find").focus({ preventScroll: true });
+    findLights();
+  });
   $("#plot-pc").addEventListener("click", () => showNew("setup:pc"));
 
   requestAnimationFrame(drawStage);
