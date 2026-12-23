@@ -15,11 +15,25 @@ from .paths import VERSION
 # "effect:<id>" (the effects panel, at that look), "sleep" (the sleep timer), "focus" (the focus
 # timer), "breathe" (the breathing exercise), "countdown" (a new countdown), "automatic" (What's
 # switched on), "search" (the quick search), "presets" (the Presets page), "presets:<button>" (that page, at that button:
-# picture, turns), "show:colors" and "show:styles" (the Light show page, at its colors or its music styles).
-GOES = ("sleep", "focus", "breathe", "countdown", "automatic", "search", "pulse", "setup:pc", "show:colors", "show:styles", "setup:automatic", "setup:phone", "setup:mqtt", "setup:schedule", "setup:backups",
+# picture, turns), "show" (the Light show page), "show:colors" and "show:styles" (that page, at its colors or its music styles).
+GOES = ("sleep", "focus", "breathe", "countdown", "automatic", "search", "pulse", "setup:pc", "show", "show:colors", "show:styles", "setup:automatic", "setup:phone", "setup:mqtt", "setup:schedule", "setup:backups",
         "setup:games", "setup:lights", "setup:keyboard", "setup:app", "presets", "presets:picture", "presets:turns")
 
 NOTES: dict[str, list[dict]] = {
+    "0.9.18": [
+        {"title": "A light show on the beat", "go": "show",
+         "text": "It keeps one tempo for a whole song and holds the beat through a break, so your lights are still on it when the drop comes."},
+        {"title": "One music style per song", "go": "show:styles",
+         "text": "The style is what the whole song sounds like, so your lights no longer change style when a verse sounds different."},
+        {"title": "A light that doesn't answer", "go": "setup:lights",
+         "text": "Its panel says what is wrong and what to check, and Try again really tries that light."},
+        {"title": "One line per light and key", "go": "setup:keyboard",
+         "text": "Setup → Lights and Setup → Keyboard are short lists. Click a line for everything about it."},
+        {"title": "One list of what changed", "go": "automatic",
+         "text": "What changed your lights, what did it, and Undo or Go back on every change you can take back."},
+        {"title": "A preset something uses", "go": "presets",
+         "text": "Deleting a preset or a group says what else uses it, and a time in Schedule whose preset is gone is marked."},
+    ],
     "0.9.17": [
         {"title": "Automatic in one list", "go": "setup:automatic",
          "text": "Every automatic thing is one line that says when it happens and what your lights do, with its switch beside it."},

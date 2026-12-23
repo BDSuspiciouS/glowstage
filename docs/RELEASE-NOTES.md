@@ -1,30 +1,42 @@
-**Coming in the next version**
-- *Try again* for a light that doesn't answer now really tries that light. On Home it only looked for a new version of Glowstage.
-- Open a light that isn't answering and its panel says so first, with what to check, *Try again* and *Show in Setup*. What you pick meanwhile is kept and shows when the light answers again. A light that isn't paired yet has *Pair* right there.
-- Your groups on Home look and work like your lights: click one to open its colors and effects. *In your PC* and *In your room* open theirs with a click on the title, and the list under *N more* is one line per time.
-- *Setup* says under its title what needs you, and the tab it is in has an orange dot. The tabs stay in place when you switch between them.
-- *Setup → Games* says in a few words what each game shows on your lights, and *Phone & home* is shorter while both are off.
-- *Light show* says which lights move and why the others don't ("6 moving · 2 have their own color · Floor lamp isn't paired"), and *Add them* brings them in with one click. *Set them* next to *Calmer at night* sets your quiet hours right there.
-- Try one look after another: the name, speed and *Settings* of the look that is on stay in sight while you go down the list. *Built-in effects* says which effect runs, and shows its speed and palette when they do something.
-- *What changed* and *Undo history* are one list: what changed your lights, what did it, and *Undo* or *Go back* on every change you can take back. Click what did it to go to its setting.
-- Dragging a color is one step for *Undo*. Every color you passed was a step of its own before, so one drag could push out all your earlier changes.
-- *Setup → App* is shorter: one choice for new versions (*Install by themselves*, *Tell me*, *Only when I check*) and one for what goes off when Windows shuts down. The command line options have their own window, and the strobe switch is only on the *Light show* page.
-- On the phone, *More* takes one tap instead of two: the light show, *Busy* and sound alerts are switches in the list, and a photo, *Find my lights* and the focus timer have their button there.
-- A small menu, like *Timers*, closes when you go on with the keyboard. It stayed open on top of the next page.
-- *Setup → Lights* is one line per light: what it is, where it is and *Find*. Click a line for everything about that light: its name, its balance, where it stands (left, middle, right or the back wall), leaving it alone, hiding it, and its address. *Missing a light?* is right under the list.
-- *Setup → Keyboard* is one list too, with your hotkeys first and the things that are on above the rest. Without a keyboard Glowstage can color, it only shows what works for you.
-- A right-click on the icon by the clock reaches everything: each light and group with a tick when it is on, your timers, the light show, and a *Stop* on top for whatever runs. *Undo* says what it takes back.
-- Deleting a preset or a group says what else uses it ("Also used by: 07:00 on weekdays, A game is full screen") and what happens there without it.
-- A time in *Schedule*, or an automatic look, whose preset or group is gone is marked in orange, and *Setup* takes you to it. Before, it silently did nothing and still showed under *Coming up*.
-- *While you're away* saves again after you delete one of its groups, and an app's look can be changed again when another one's preset is gone.
-- A color's code ("#7C4DFF") is no longer cut off in a smaller window, the list of *Built-in effects* stays under your pointer when *Speed* and *Palette* appear, and *Setup* no longer creeps down a little each time it draws itself again.
+Glowstage 0.9.18: a light show that stays on the beat. It keeps one tempo and one music style for a whole song, and holds the beat through a break. Around it, a light that doesn't answer tells you what is wrong, *Setup* is one line per light and per key, and what changed your lights is one list with the way back in it.
+
+**Install:** download `GlowstageSetup-0.9.18.exe` and run it: one Windows prompt, and Glowstage is in Program Files, the Start menu and Windows' list of apps. Windows may say the publisher is unknown: choose *More info → Run anyway*. For a portable copy, download `Glowstage-0.9.18-windows.zip` instead, unzip it anywhere and run `Glowstage.exe`. **Updating?** From 0.9.4, click *Update now* on Home; with the installed app, Glowstage Service puts it in place. To move a copy from the zip to the installed app, run the setup: your lights and settings stay.
+
+**A light show that stays on the beat**
 - The light show is on the beat far more of the time. It now keeps one tempo for a whole song, knows which hits are the beat and which fall between the beats, and holds the beat through a break, so your lights are still on it when the drop comes. On 26 recorded songs the pulse fell on the beat 95% of the time, against 77% before, and three songs whose beat it never found now have one.
 - A song gets one music style. The style is what the whole song sounds like, not its last seconds, so your lights no longer change style when a verse sounds different from the chorus. A song's first seconds don't decide it either: an intro often sounds like another kind of music. In those 26 songs the style changed 11 times in the middle of a song, against 28 times before.
 - When the next song starts without a pause, the light show hears it by its tempo and judges its style afresh. Until it knows, the last song's style stays.
+- *Light show* says which lights move and why the others don't ("6 moving · 2 have their own color · Floor lamp isn't paired"), and *Add them* brings them in with one click. *Set them* next to *Calmer at night* sets your quiet hours right there.
 
-Glowstage 0.9.17: Setup reads like plain sentences. *Automatic* is one list that says what each thing does, a time in *Schedule* tells you what will happen and when, and everything about your keyboard has a tab of its own.
+**Lights, groups and looks**
+- Open a light that isn't answering and its panel says so first, with what to check, *Try again* and *Show in Setup*. What you pick meanwhile is kept and shows when the light answers again. A light that isn't paired yet has *Pair* right there.
+- Your groups on Home look and work like your lights: click one to open its colors and effects. *In your PC* and *In your room* open theirs with a click on the title, and the list under *N more* is one line per time.
+- Try one look after another: the name, speed and *Settings* of the look that is on stay in sight while you go down the list. *Built-in effects* says which effect runs, and shows its speed and palette when they do something.
 
-**Install:** download `GlowstageSetup-0.9.17.exe` and run it: one Windows prompt, and Glowstage is in Program Files, the Start menu and Windows' list of apps. Windows may say the publisher is unknown: choose *More info → Run anyway*. For a portable copy, download `Glowstage-0.9.17-windows.zip` instead, unzip it anywhere and run `Glowstage.exe`. **Updating?** From 0.9.4, click *Update now* on Home; with the installed app, Glowstage Service puts it in place. To move a copy from the zip to the installed app, run the setup: your lights and settings stay.
+**A shorter Setup**
+- *Setup* says under its title what needs you, and the tab it is in has an orange dot. The tabs stay in place when you switch between them.
+- *Setup → Lights* is one line per light: what it is, where it is and *Find*. Click a line for everything about that light: its name, its balance, where it stands (left, middle, right or the back wall), leaving it alone, hiding it, and its address. *Missing a light?* is right under the list.
+- *Setup → Keyboard* is one list too, with your hotkeys first and the things that are on above the rest. Without a keyboard Glowstage can color, it only shows what works for you.
+- *Setup → App* is shorter: one choice for new versions (*Install by themselves*, *Tell me*, *Only when I check*) and one for what goes off when Windows shuts down. The command line options have their own window, and the strobe switch is only on the *Light show* page.
+- *Setup → Games* says in a few words what each game shows on your lights, and *Phone & home* is shorter while both are off.
+
+**Changes you can see and take back**
+- *What changed* and *Undo history* are one list: what changed your lights, what did it, and *Undo* or *Go back* on every change you can take back. Click what did it to go to its setting.
+- Dragging a color is one step for *Undo*. Every color you passed was a step of its own before, so one drag could push out all your earlier changes.
+- Deleting a preset or a group says what else uses it ("Also used by: 07:00 on weekdays, A game is full screen") and what happens there without it.
+- A time in *Schedule*, or an automatic look, whose preset or group is gone is marked in orange, and *Setup* takes you to it. Before, it silently did nothing and still showed under *Coming up*.
+
+**The phone and the icon by the clock**
+- On the phone, *More* takes one tap instead of two: the light show, *Busy* and sound alerts are switches in the list, and a photo, *Find my lights* and the focus timer have their button there.
+- A right-click on the icon by the clock reaches everything: each light and group with a tick when it is on, your timers, the light show, and a *Stop* on top for whatever runs. *Undo* says what it takes back.
+
+**Fixed**
+- *Try again* for a light that doesn't answer now really tries that light. On Home it only looked for a new version of Glowstage.
+- A small menu, like *Timers*, closes when you go on with the keyboard. It stayed open on top of the next page.
+- *While you're away* saves again after you delete one of its groups, and an app's look can be changed again when another one's preset is gone.
+- A color's code ("#7C4DFF") is no longer cut off in a smaller window, the list of *Built-in effects* stays under your pointer when *Speed* and *Palette* appear, and *Setup* no longer creeps down a little each time it draws itself again.
+
+**New in 0.9.17**
 
 **An easier Setup**
 - *Setup → Automatic* is one list. Every automatic thing is one line that says when it happens and what your lights do then ("Clap twice · lights on or off", "Rain is on the way · one light turns blue"), with its switch beside it. What is on comes first; click a line for its settings.

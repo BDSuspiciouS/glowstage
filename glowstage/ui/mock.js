@@ -114,7 +114,7 @@
     get scheduleToday() { return this.schedules.map(s => s.leeway && /^\d\d:\d\d$/.test(s.time) ? "Today at " + s.time.slice(0, 3) + String(7 % (s.leeway + 1) + 5).padStart(2, "0") : ""); },      // (the real app picks the minute with a hash)
     hotkeysTaken: [],
     update: /[?&]update\b/.test(location.search)
-      ? { version: "0.9.18", url: "https://github.com/BDSuspiciouS/glowstage/releases/tag/v0.9.18" } : null,
+      ? { version: "0.9.19", url: "https://github.com/BDSuspiciouS/glowstage/releases/tag/v0.9.19" } : null,
     askSupport: /[?&]support\b/.test(location.search),
     offlineAge: OFFLINE ? 120 : 0,   // with ?offline the lights count as already gone for two minutes
     activePreset: "",
@@ -168,7 +168,7 @@
       "openrgb:QCK": { start: 0.91, end: 1, layer: "front", custom: false },
       "nanoleaf:1": { start: 0, end: 1, layer: "back", custom: false }, "hue:001788:3": { start: 0, end: 1, layer: "back", custom: false },
     },
-    about: { name: "Glowstage", version: "0.9.17", repo: "https://github.com/example/glowstage",
+    about: { name: "Glowstage", version: "0.9.18", repo: "https://github.com/example/glowstage",
       donate: [{ name: "GitHub Sponsors", url: "https://github.com/sponsors/example" }, { name: "Card or iDEAL", url: "https://buy.stripe.com/example" }, { name: "PayPal", url: "https://paypal.me/example" }],
       commandLine: { prefix: "\"C:\\Program Files\\Glowstage\\Glowstage.exe\"", rows: [
         { args: "--on", text: "Switch the lights on" }, { args: "--off", text: "Switch the lights off" },
@@ -255,7 +255,7 @@
     auto: (location.search.match(/[?&]auto=(cs2|lol|dota|rl|racing|elite|wt|call|live|game|video|music|app:[a-z0-9.]+)/) || [])[1] || null,
     // ?update=ready: downloaded and checked, waiting for a good moment; ?cantinstall: a folder it can't write to
     updating: { state: "idle", progress: 0, message: "", canInstall: !/[?&]cantinstall/.test(location.search),
-      ready: /[?&]update=ready/.test(location.search) ? "0.9.18" : "" },
+      ready: /[?&]update=ready/.test(location.search) ? "0.9.19" : "" },
     // ?service: the setup installed this app and Glowstage Service runs; ?service=stopped: installed, but not running (Setup → App)
     service: /[?&]service(&|=|$)/.test(location.search)
       ? { setup: true, installed: true, running: !/[?&]service=stopped(&|$)/.test(location.search), reachable: !/[?&]service=stuck(&|$)/.test(location.search),
@@ -266,11 +266,13 @@
             shutdown: { at: 1796234460, planned: 4, done: 4, missing: [] } } }
       : { setup: false, installed: false, running: false },
     restartedAfter: RESTARTED ? { kind: RESTARTED, at: Math.floor(Date.now() / 1000) - 600 } : null,   // (?restarted=frozen or =crash)
-    whatsNew: /[?&]new/.test(location.search) ? { version: "0.9.17", items: [
-      { title: "Automatic in one list", go: "setup:automatic", text: "Every automatic thing is one line that says when it happens and what your lights do, with its switch beside it." },
-      { title: "A schedule you can read", go: "setup:schedule", text: "A time opens as a small form, with one sentence that says what will happen and when it runs next." },
-      { title: "A tab for your keyboard", go: "setup:keyboard", text: "Your hotkeys, painting your keyboard and everything your keys can show are together in Setup → Keyboard." },
-      { title: "Music styles moved", go: "show:styles", text: "The AI that knows 400 music styles is in the settings of the Light show page now. It was on the Games tab." }] } : null,
+    whatsNew: /[?&]new/.test(location.search) ? { version: "0.9.18", items: [
+      { title: "A light show on the beat", go: "show", text: "It keeps one tempo for a whole song and holds the beat through a break, so your lights are still on it when the drop comes." },
+      { title: "One music style per song", go: "show:styles", text: "The style is what the whole song sounds like, so your lights no longer change style when a verse sounds different." },
+      { title: "A light that doesn't answer", go: "setup:lights", text: "Its panel says what is wrong and what to check, and Try again really tries that light." },
+      { title: "One line per light and key", go: "setup:keyboard", text: "Setup → Lights and Setup → Keyboard are short lists. Click a line for everything about it." },
+      { title: "One list of what changed", go: "automatic", text: "What changed your lights, what did it, and Undo or Go back on every change you can take back." },
+      { title: "A preset something uses", go: "presets", text: "Deleting a preset or a group says what else uses it, and a time in Schedule whose preset is gone is marked." }] } : null,
     remote: /[?&]phone/.test(location.search) ? { on: true, url: "http://192.168.178.23:52341/?k=q7Jd0aXv3K_bS9mPwE2yTg", error: "",
       api: "http://192.168.178.23:52341/do", key: "q7Jd0aXv3K_bS9mPwE2yTg" } : { on: false, url: "", error: "", api: "", key: "" },
     sleep: /[?&]sleep/.test(location.search) ? { started: Date.now() / 1000 - 300, until: Date.now() / 1000 + 1500, lights: 7 } : null,
@@ -1328,7 +1330,7 @@
     retry_lights: () => new Promise(done => setTimeout(() => done({ ok: true, result: null }), 600)),
     check_online: () => { data.looking = true;
       setTimeout(() => { data.looking = false;
-        if (/[?&]lookfound\b/.test(location.search)) { data.update = { version: "0.9.18", url: "https://github.com/example/glowstage/releases/tag/v0.9.18" }; data.revision++; }
+        if (/[?&]lookfound\b/.test(location.search)) { data.update = { version: "0.9.19", url: "https://github.com/example/glowstage/releases/tag/v0.9.19" }; data.revision++; }
       }, 900);
       return ok(); },
     online_check_state: () => ok({ looking: !!data.looking, failed: !data.looking && /[?&]lookfail\b/.test(location.search), version: data.update ? data.update.version : "" }),
