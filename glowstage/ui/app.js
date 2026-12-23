@@ -874,6 +874,7 @@ function showNew(where) {
       pick.classList.add("btn-pulse"); setTimeout(() => pick.classList.remove("btn-pulse"), 1600); }, 200);   // (after the page is shown)
     return;
   }
+  if (where === "show:styles") return findSetting("show:#show-genre-line");
   if (where === "search") return openSearch();
   if (where === "presets") return go("presets");
   if (where === "pulse") {                // Color & effects for all lights, at the "Pulse with the music" switch

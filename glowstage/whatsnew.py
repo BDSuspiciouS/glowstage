@@ -15,11 +15,21 @@ from .paths import VERSION
 # "effect:<id>" (the effects panel, at that look), "sleep" (the sleep timer), "focus" (the focus
 # timer), "breathe" (the breathing exercise), "countdown" (a new countdown), "automatic" (What's
 # switched on), "search" (the quick search), "presets" (the Presets page), "presets:<button>" (that page, at that button:
-# picture, turns), "show:colors" (the Light show page, at its colors).
-GOES = ("sleep", "focus", "breathe", "countdown", "automatic", "search", "pulse", "setup:pc", "show:colors", "setup:automatic", "setup:phone", "setup:mqtt", "setup:schedule", "setup:backups",
+# picture, turns), "show:colors" and "show:styles" (the Light show page, at its colors or its music styles).
+GOES = ("sleep", "focus", "breathe", "countdown", "automatic", "search", "pulse", "setup:pc", "show:colors", "show:styles", "setup:automatic", "setup:phone", "setup:mqtt", "setup:schedule", "setup:backups",
         "setup:games", "setup:lights", "setup:keyboard", "setup:app", "presets", "presets:picture", "presets:turns")
 
 NOTES: dict[str, list[dict]] = {
+    "0.9.17": [
+        {"title": "Automatic in one list", "go": "setup:automatic",
+         "text": "Every automatic thing is one line that says when it happens and what your lights do, with its switch beside it."},
+        {"title": "A schedule you can read", "go": "setup:schedule",
+         "text": "A time opens as a small form, with one sentence that says what will happen and when it runs next."},
+        {"title": "A tab for your keyboard", "go": "setup:keyboard",
+         "text": "Your hotkeys, painting your keyboard and everything your keys can show are together in Setup → Keyboard."},
+        {"title": "Music styles moved", "go": "show:styles",
+         "text": "The AI that knows 400 music styles is in the settings of the Light show page now. It was on the Games tab."},
+    ],
     "0.9.16": [
         {"title": "Short freezes fixed", "go": "setup:app",
          "text": "The window no longer waits for the disk or the network. When those were busy, Glowstage could stop responding for a few seconds."},

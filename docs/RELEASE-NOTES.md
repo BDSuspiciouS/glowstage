@@ -1,14 +1,20 @@
-**Coming in the next version**
+Glowstage 0.9.17: Setup reads like plain sentences. *Automatic* is one list that says what each thing does, a time in *Schedule* tells you what will happen and when, and everything about your keyboard has a tab of its own.
+
+**Install:** download `GlowstageSetup-0.9.17.exe` and run it: one Windows prompt, and Glowstage is in Program Files, the Start menu and Windows' list of apps. Windows may say the publisher is unknown: choose *More info → Run anyway*. For a portable copy, download `Glowstage-0.9.17-windows.zip` instead, unzip it anywhere and run `Glowstage.exe`. **Updating?** From 0.9.4, click *Update now* on Home; with the installed app, Glowstage Service puts it in place. To move a copy from the zip to the installed app, run the setup: your lights and settings stay.
+
+**An easier Setup**
 - *Setup → Automatic* is one list. Every automatic thing is one line that says when it happens and what your lights do then ("Clap twice · lights on or off", "Rain is on the way · one light turns blue"), with its switch beside it. What is on comes first; click a line for its settings.
 - A time in *Setup → Schedule* opens as a small form with a word before every choice: *When*, *Repeat*, *Do*. One sentence under it says what will happen and when it runs next ("Every weekday, your lights wake up slowly from 06:30, are fully up at 07:00 and end on Focus. Next: tomorrow, starting at 06:30."). *Every day*, *Weekdays* and *Weekends* are one click.
-- A scheduled time whose preset you deleted says so. It showed *Lights off* before, while it did nothing.
 - *Setup* has a *Keyboard* tab: your hotkeys, painting your keyboard, and everything your keys can show (Caps Lock, a muted microphone, the volume, timers, signals, W A S D in a game). *Setup → App* is about the app alone, and shorter.
+
+**The light show**
 - *Music styles* (the built-in AI, or the one that knows 400 styles) is a line in the settings of the *Light show* page. It was on the *Games* tab. The lines of those settings stand level now.
+
+**Fixed**
+- A scheduled time whose preset you deleted says so. It showed *Lights off* before, while it did nothing.
 - *Color & effects* starts at the top of the looks when you open it again. It could start halfway down the list, where you left it the last time.
 
-Glowstage 0.9.16: shorter and calmer everywhere, and a fix for a window that could stop for a few seconds. Setup, the Light show page and the phone remote show what matters first, your own presets and the looks you used last come first, a preset you saved over or deleted can be brought back, and the welcome tour lets you try your lights.
-
-**Install:** download `GlowstageSetup-0.9.16.exe` and run it: one Windows prompt, and Glowstage is in Program Files, the Start menu and Windows' list of apps. Windows may say the publisher is unknown: choose *More info → Run anyway*. For a portable copy, download `Glowstage-0.9.16-windows.zip` instead, unzip it anywhere and run `Glowstage.exe`. **Updating?** From 0.9.4, click *Update now* on Home; with the installed app, Glowstage Service puts it in place. To move a copy from the zip to the installed app, run the setup: your lights and settings stay.
+**New in 0.9.16**
 
 **Fixed: the window could stop for a few seconds**
 - The window no longer waits for the disk or the network every second: when those were busy, Glowstage could stop responding for a few seconds.
