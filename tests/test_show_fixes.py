@@ -14,7 +14,7 @@ from unittest import mock
 import numpy as np
 
 from glowstage import audio, pulse, show
-from glowstage.audio import BLOCK, BLOCK_RATE, FLASH_GAP, AudioAnalyzer, beat_age, estimate_tempo, quiet
+from glowstage.audio import BLOCK, BLOCK_RATE, FLASH_GAP, AudioAnalyzer, beat_age, beat_clarity, quiet
 from glowstage.show import ShowDirector
 from tests.test_mic import FakeDevice, FakeSoundcard, analyzer_for
 
@@ -170,14 +170,19 @@ class NeverMoreThanThreeFlashesASecond(unittest.TestCase):
         self.assertTrue(f.half)
         self.assertLessEqual(f.bpm * 1.0, 95.0)      # (the looks beat at half the tempo: 3 a second at most)
 
-    def test_the_tempo_is_never_read_above_190(self):
-        for bpm in (192, 200, 215, 230):
+    def test_how_clearly_the_sound_has_a_beat(self):
+        """beat_clarity: what the automatic start by music goes by (the tempo and the beats are beat.py's)."""
+        n = int(BLOCK_RATE * 8)
+        for bpm in (75, 100, 128, 150, 185):
             period = BLOCK_RATE * 60 / bpm
-            onsets = np.zeros(int(BLOCK_RATE * 8))
-            onsets[np.round(np.arange(0, len(onsets) - 1, period)).astype(int)] = 1.0
-            found = estimate_tempo(onsets)[0]
-            self.assertLessEqual(found, 190.0, (bpm, found))
-        self.assertGreaterEqual(BLOCK_RATE * 60 / 190, 14.7)    # (the shortest lag really is rounded up)
+            onsets = np.zeros(n)
+            onsets[np.round(np.arange(0, n - 1, period)).astype(int)] = 1.0
+            self.assertGreaterEqual(beat_clarity(onsets), 0.7, bpm)
+        noise = np.random.default_rng(8).random(n)                # (talk, a game: nothing that repeats)
+        self.assertLess(beat_clarity(noise), 0.5)
+        self.assertEqual(beat_clarity(np.zeros(n)), 0.0)
+        self.assertEqual(beat_clarity(np.ones(n)), 0.0)
+        self.assertEqual(beat_clarity(np.ones(int(BLOCK_RATE * 2))), 0.0)     # (too short to say)
 
     def test_a_kick_within_a_third_of_a_second_is_not_a_new_one(self):
         mem = {}

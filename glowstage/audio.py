@@ -1,6 +1,7 @@
 """Listens to what the PC is playing (WASAPI loopback of the default output device, so no
 microphone) and turns it into what the music effects need: loudness, 16 frequency bands from
-bass to treble, beats, snare/hi-hat hits and the tempo. Runs only while a music effect is in use.
+bass to treble, kicks, snare/hi-hat hits, and the tempo with the beat grid (beat.py). Runs only while a
+music effect is in use.
 
 Only when the person chooses it, it listens to one program instead (apploopback.py: "app:spotify.exe":
 the sound of that program and nothing else, so Discord voices, game sounds and notification dings leave
@@ -21,7 +22,7 @@ import warnings
 
 import numpy as np
 
-from . import apploopback, harmony
+from . import apploopback, beat, harmony
 from .impacts import Impacts
 
 log = logging.getLogger(__name__)
@@ -35,7 +36,7 @@ BAND_EDGES = np.geomspace(40, 16000, BANDS + 1)
 SILENCE_RMS = 2e-5           # (-94 dBFS: what the PC plays is digital silence between songs; music
                              # played very softly, e.g. with the player turned far down, still counts)
 KEEP_SECONDS = 4.5           # raw sound kept for the genre detector (it looks at up to 4 s)
-TEMPO_SECONDS = 8.0          # onset history the tempo is estimated from
+CLARITY_SECONDS = 8.0        # onset history the beat's clarity is read from
 
 # A microphone hears the room: much quieter than what the PC plays, and never really silent.
 MIC_TARGET = 0.1             # the level (rms) the analysis gets to see, about what music from the PC has
@@ -107,40 +108,24 @@ def quiet() -> dict:
             "chord": None, "chord_ago": 99.0, "key": None, "key_conf": 0.0, "centroid": 0.0, "impacts": []}
 
 
-def estimate_tempo(onsets: np.ndarray) -> tuple[float, float, float, float]:
-    """Tempo and beat grid from an onset-strength curve sampled at BLOCK_RATE.
-
-    Tempo: the autocorrelation peak between 70 and 190 BPM, weighted toward ~120 BPM so a song
-    isn't read at double or half speed, refined to a fraction of a block. Grid: a comb at that
-    period slid over the whole curve finds where the beats fall, using every beat of the last
-    seconds instead of a single kick. Returns (bpm, confidence 0..1, blocks since the last beat
-    of the grid, how clearly the grid stands out 0..1)."""
+def beat_clarity(onsets: np.ndarray) -> float:
+    """How clearly the sound repeats at a beat's pace, 0..1, from an onset-strength curve sampled at
+    BLOCK_RATE: the height of the autocorrelation's peak between 70 and 190 BPM (weighted toward
+    ~120). Music with a beat reads 0.7 and up; talk, a film or a game stays well under it. That is
+    what the automatic start by music goes by (bpm_conf). The tempo itself, and where the beats
+    fall, come from beat.py."""
     env = onsets - onsets.mean()
     if len(env) < BLOCK_RATE * 4 or not env.any():
-        return 0.0, 0.0, 0.0, 0.0
+        return 0.0
     ac = np.correlate(env, env, "full")[len(env) - 1:]
     if not ac[0] > 0:
-        return 0.0, 0.0, 0.0, 0.0
+        return 0.0
     ac /= ac[0]
-    lo, hi = math.ceil(BLOCK_RATE * 60 / 190), int(BLOCK_RATE * 60 / 70) + 1   # (rounded up: never above 190)
-    lags = np.arange(lo, hi)
-    bpms = 60 * BLOCK_RATE / lags
+    lo, hi = math.ceil(BLOCK_RATE * 60 / 190), int(BLOCK_RATE * 60 / 70) + 1
+    bpms = 60 * BLOCK_RATE / np.arange(lo, hi)
     weight = np.exp(-0.5 * (np.log2(bpms / 120) / 0.9) ** 2)
     k = int(np.argmax(ac[lo:hi] * weight)) + lo
-    a, b, c = ac[k - 1], ac[k], ac[k + 1] if k + 1 < len(ac) else ac[k]
-    if not b > 0:   # nothing repeats (e.g. the first onsets after silence): no tempo yet
-        return 0.0, 0.0, 0.0, 0.0
-    # (the peak's top between blocks; within half a block, or a flat top threw it anywhere, even
-    # below zero, and the grid search below crashed: that stopped listening at every song start)
-    shift = float(np.clip(0.5 * (a - c) / (a - 2 * b + c), -0.5, 0.5)) if (a - 2 * b + c) < 0 else 0.0
-    period = min(max(k + shift, lo), hi - 1)   # (and inside 70..190 BPM)
-    offsets = np.arange(0.0, period, 0.5)
-    teeth = np.arange(int((len(onsets) - 1) // period))
-    where = len(onsets) - 1 - offsets[:, None] - period * teeth[None, :]
-    score = np.interp(where, np.arange(len(onsets)), onsets).sum(axis=1)
-    best = float(offsets[int(np.argmax(score))])
-    clarity = float(min(1.0, max(0.0, (score.max() / max(score.mean(), 1e-9) - 1) / 1.5)))
-    return float(60 * BLOCK_RATE / period), float(max(0.0, min(1.0, b * 2))), best, clarity
+    return float(max(0.0, min(1.0, ac[k] * 2)))
 
 
 def output_kind(speaker) -> str:
@@ -266,15 +251,18 @@ class AudioAnalyzer:
         self._beat_count = 0
         self._last_sound = 0.0
         self._prev_raw = np.zeros(BANDS)
-        self._onsets: collections.deque[float] = collections.deque(maxlen=int(BLOCK_RATE * TEMPO_SECONDS))
+        self._onsets: collections.deque[float] = collections.deque(maxlen=int(BLOCK_RATE * CLARITY_SECONDS))
         self._mid_flux: collections.deque[float] = collections.deque(maxlen=47)
         self._high_flux: collections.deque[float] = collections.deque(maxlen=47)
         self._hits: list[float] = []      # snares and claps
         self._crack_peak = 1e-6
         self._hats: list[float] = []      # hi-hats and other high ticks
-        self._tempo = (0.0, 0.0)
-        self._grid: tuple[float, float] | None = None    # (time of the grid's last beat, clarity)
-        self._blocks_since_tempo = 0
+        self._tracker = beat.BeatTracker()     # tempo and beat grid
+        self._tracker_failed = False
+        self._tempo = (0.0, 0.0)               # (beats a minute, how clearly the sound has a beat)
+        # (when a beat of the grid falls, how sure the grid is, seconds a beat)
+        self._grid: tuple[float, float, float] | None = None
+        self._blocks_since_clarity = 0
         self._recent: collections.deque[np.ndarray] = collections.deque(maxlen=int(KEEP_SECONDS * BLOCK_RATE) + 1)
         # Harmony: chroma over ~0.25 s for the chord, over ~20 s for the key.
         self._chroma_w = harmony.chroma_matrix(RATE)
@@ -324,6 +312,12 @@ class AudioAnalyzer:
         self.app_state = ""
         self._app_logged = ""
 
+    @property
+    def song(self) -> int:
+        """A number that changes when another song starts, as far as the sound tells: after a silence, or when
+        the tempo changes (beat.py). The genre AI starts its verdict over on it."""
+        return self._tracker.songs
+
     def pc_playing(self) -> bool:
         """Does the PC play sound right now, as far as the light show's listener knows? False when it isn't listening
         to the PC (nothing asked for it, or a microphone is chosen): then nothing is known, not that it is quiet."""
@@ -352,7 +346,8 @@ class AudioAnalyzer:
         snap["hit_ago"] = now - hits[-1] if hits else 99.0
         snap["hat_ago"] = now - hats[-1] if hats else 99.0
         grid = self._grid
-        snap["grid_ago"] = now - grid[0] if grid and not snap["silent"] else None
+        # (the grid's last beat before now: the grid runs on between two blocks of sound)
+        snap["grid_ago"] = (now - grid[0]) % grid[2] if grid and not snap["silent"] else None
         snap["grid_conf"] = grid[1] if grid else 0.0
         snap["chord_ago"] = now - self._chord_at if self._chord else 99.0
         snap["impacts"] = self._impacts.recent(now)
@@ -649,7 +644,8 @@ class AudioAnalyzer:
         self._impacts.feed(data, now)       # (stereo: which side a shot is on)
 
         rms = float(np.sqrt(np.mean(mono ** 2)))
-        if self._agc.heard if self._agc is not None else rms > SILENCE_RMS:
+        heard = self._agc.heard if self._agc is not None else rms > SILENCE_RMS
+        if heard:
             self._last_sound = now
         silent = now - self._last_sound > 0.6 or self._hold > 0
         self._hold = max(0, self._hold - 1)
@@ -678,8 +674,8 @@ class AudioAnalyzer:
             self._beat_count += 1
 
         # Onsets: how much each band got louder since the last block (spectral flux). The whole
-        # spectrum, the bass counting most, feeds tempo and beat grid. A snare or clap is a burst
-        # of "crack" (0.8-5.5 kHz) that a bass note doesn't have; a hi-hat only reaches above that.
+        # spectrum, the bass counting most, says how clearly the sound has a beat. A snare or clap is a
+        # burst of "crack" (0.8-5.5 kHz) that a bass note doesn't have; a hi-hat only reaches above that.
         rise = np.maximum(0.0, np.log1p(raw * 1e3) - np.log1p(self._prev_raw * 1e3))
         # The same jump in absolute terms: a soft hi-hat can double a quiet band (a big relative
         # jump) but never carries as much crack as the song's snares and claps.
@@ -701,13 +697,24 @@ class AudioAnalyzer:
                 self._hits = (self._hits + [now])[-4:]
             elif last_hat > 0.06 and air > air_avg * 1.8 and air > 0.6:
                 self._hats = (self._hats + [now])[-4:]
-        self._blocks_since_tempo += 1
-        if self._blocks_since_tempo >= BLOCK_RATE / 2:
-            self._blocks_since_tempo = 0
-            bpm, conf, beat_blocks, clarity = estimate_tempo(np.array(self._onsets))
-            self._tempo = (bpm, conf)
-            # The newest onset belongs to the block that ended `now`; its middle is half a block back.
-            self._grid = (now - (beat_blocks + 0.5) / BLOCK_RATE, clarity) if bpm else None
+        self._blocks_since_clarity += 1
+        if self._blocks_since_clarity >= BLOCK_RATE / 2:
+            self._blocks_since_clarity = 0
+            self._tempo = (self._tempo[0], beat_clarity(np.array(self._onsets)))
+        # Tempo and beat grid, followed through the song (beat.py).
+        try:
+            self._tracker.feed(mono, now, quiet=not heard)
+            bpm, sure, beat_at = self._tracker.read()
+            self._tracker_failed = False
+        except Exception:
+            # (the lights go on without a grid, by the kicks, rather than not at all)
+            if not self._tracker_failed:
+                log.exception("The beat finder failed: starting it over")
+            self._tracker_failed = True
+            self._tracker = beat.BeatTracker()
+            bpm, sure, beat_at = 0.0, 0.0, None
+        self._tempo = (bpm, self._tempo[1])
+        self._grid = (beat_at, sure, 60 / bpm) if bpm and beat_at is not None else None
 
         self._blocks_since_chroma += 1
         if self._blocks_since_chroma >= 4 and not silent:

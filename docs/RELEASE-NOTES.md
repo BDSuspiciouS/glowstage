@@ -18,6 +18,9 @@
 - A time in *Schedule*, or an automatic look, whose preset or group is gone is marked in orange, and *Setup* takes you to it. Before, it silently did nothing and still showed under *Coming up*.
 - *While you're away* saves again after you delete one of its groups, and an app's look can be changed again when another one's preset is gone.
 - A color's code ("#7C4DFF") is no longer cut off in a smaller window, the list of *Built-in effects* stays under your pointer when *Speed* and *Palette* appear, and *Setup* no longer creeps down a little each time it draws itself again.
+- The light show is on the beat far more of the time. It now keeps one tempo for a whole song, knows which hits are the beat and which fall between the beats, and holds the beat through a break, so your lights are still on it when the drop comes. On 26 recorded songs the pulse fell on the beat 95% of the time, against 77% before, and three songs whose beat it never found now have one.
+- A song gets one music style. The style is what the whole song sounds like, not its last seconds, so your lights no longer change style when a verse sounds different from the chorus. A song's first seconds don't decide it either: an intro often sounds like another kind of music. In those 26 songs the style changed 11 times in the middle of a song, against 28 times before.
+- When the next song starts without a pause, the light show hears it by its tempo and judges its style afresh. Until it knows, the last song's style stays.
 
 Glowstage 0.9.17: Setup reads like plain sentences. *Automatic* is one list that says what each thing does, a time in *Schedule* tells you what will happen and when, and everything about your keyboard has a tab of its own.
 

@@ -31,11 +31,11 @@ def detector(scores, cls=genre.GenreDetector):
 
 class ScoresThatAreNotNumbers(unittest.TestCase):
     def test_one_nan_does_not_poison_the_running_average(self):
-        answers = [np.array([0.9, 0.9, 0.1], dtype=np.float32), np.array([np.nan, 0.5, 0.1], dtype=np.float32),
-                   np.array([0.9, 0.9, 0.1], dtype=np.float32)]
+        good = np.array([0.9, 0.9, 0.1], dtype=np.float32)
+        answers = [good, np.array([np.nan, 0.5, 0.1], dtype=np.float32), good, good]
         det = detector(lambda wave: answers.pop(0))
         with self.assertLogs(genre.log, level="WARNING"):
-            for _ in range(3):
+            for _ in range(4):          # (a song's style counts from its third good look on)
                 det.look(loud())
         self.assertEqual(det._snap["style"], "techno")
         self.assertTrue(np.all(np.isfinite(det._ema)))
@@ -48,12 +48,13 @@ class FailingModel(unittest.TestCase):
 
         def scores(wave):
             calls.append(1)
-            if len(calls) == 1:
+            if len(calls) <= 3:
                 return good
             raise RuntimeError("broken model")
 
         det = detector(scores)
-        det.look(loud())
+        for _ in range(3):
+            det.look(loud())
         self.assertEqual(det._snap["style"], "techno")
         with self.assertLogs(genre.log, level="WARNING") as cm:
             for _ in range(6):

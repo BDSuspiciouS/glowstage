@@ -3,8 +3,9 @@
 Every frame the director reads the music analysis (audio.py) and the AI's genre (genre.py)
 and decides what all lights do together, the way a festival lighting jockey would:
 
-- A beat clock, locked to the kick drum, counts beats, bars and 8-bar phrases. The lights run
-  LEAD seconds ahead of the analysis, so flashes land on the beat instead of just after it.
+- A beat clock, running on the song's beat grid (beat.py), counts beats, bars and 8-bar phrases.
+  The lights run LEAD seconds ahead of the analysis, so flashes land on the beat instead of just
+  after it.
   Sync shifts that per sound output: Bluetooth plays the sound ~0.2 s late, so the frames wait.
 - Sections: groove, break (the bass drops out), build-up (energy rising without bass), gap
   (the silence right before a drop), drop (the bass slams back in, or a chorus jumps up in
@@ -23,7 +24,6 @@ back wall) answer the front: the front hits on the kick, the back on the snare.
 
 from __future__ import annotations
 
-import cmath
 import collections
 import colorsys
 import copy
@@ -42,6 +42,7 @@ from .colors import hex_to_rgb
 log = logging.getLogger(__name__)
 
 LEAD = 0.08            # seconds the lights run ahead of the analysis: capture + network delay
+GRID_SURE = 0.5        # from this much trust in the beat grid on, the lights pulse on the clock (see beat.py)
 BUILD_ON, BUILD_OFF = 0.55, 0.25  # build-up score to start one / below which it fizzled out
                                   # (tuned on real tracks: real build-ups 0.6-0.8, busy drops 0.45)
 WHITE = np.ones(3, dtype=np.float32)
@@ -277,11 +278,6 @@ class ShowDirector:
         self.bpm = 120.0
         self._beat = 0.0
         self._lock_err = 0.5           # how far the music's beats land from the clock's (0 = spot on)
-        self._tempo_cand: tuple[float, float] | None = None
-        self._grid_shift = 0.0         # 0.5 when the grid turned out to sit on the offbeats
-        self._kick_vec = 0j            # where the kicks land on the clock (circular average)
-        self._kick_n = 0
-        self._grid_trust_at = 0.0
         self._phrase_start = 0.0
         self._phrase_idx = 0
         self._last_kick = -1.0
@@ -481,7 +477,8 @@ class ShowDirector:
         f.kick = 0.0 if silent else math.exp(-beat_age(self._kicks_seen, a, now) / 0.1)    # (a kick within 0.34 s of the last isn't a new one)
         clock = math.exp(-(f.beat % 1) * f.beat_s / 0.09)       # the clock's beat, LEAD ahead
         f.offbeat = 0.0 if silent else math.exp(-((f.beat + 0.5) % 1) * f.beat_s / 0.09)
-        locked = a.get("bpm_conf", 0.0) > 0.3 and self._lock_err < 0.1
+        # (on the clock once the beat grid is sure and the clock is on it; until then on the kicks themselves)
+        locked = a.get("grid_conf", 0.0) >= GRID_SURE and self._lock_err < 0.1
         if silent or style.pump == "none":
             f.pump = 0.0
         elif style.pump == "kick":
@@ -662,7 +659,9 @@ class ShowDirector:
     def _follow_style(self, a: dict) -> None:
         style = self._ai.get("style")
         if not style:
-            # No AI verdict (yet): guess from the tempo, once per song, after the tempo settled.
+            if self._ai:
+                return    # the AI is listening and has no verdict on this song yet: the style stays
+            # No AI: guess from the tempo, once per song, after the tempo settled.
             # (Guessing on every reading flipped the style hundreds of times an evening: a tempo
             # estimate wavers between 105 and 130 and the guess between hip-hop and EDM.)
             if (self._guessed_for == self._sound_since or a.get("bpm_conf", 0.0) < 0.3
@@ -675,33 +674,27 @@ class ShowDirector:
             self._pending_style = style   # switched at the next phrase, like an operator would
 
     def _clock(self, a: dict, now: float, dt: float) -> None:
-        # In breaks and build-ups the clock runs on by itself: the tempo doesn't change there, and
-        # snare rolls and missing kicks would only pull it off the beat just before the drop.
-        free = self.section in ("break", "build", "gap", "calm")
-        if not free:
-            self._tempo(a, now, dt)
+        """The show's beat clock. Tempo and beat grid come from the beat follower (beat.py), which keeps
+        one tempo through a song and holds its grid through breaks and build-ups by itself (a snare
+        roll isn't a beat, and the count to the drop runs on the grid): the clock simply runs on it,
+        in every part of the song."""
+        bpm = a.get("bpm", 0.0)
+        if bpm > 0:
+            self.bpm = bpm
         self._beat += dt * self.bpm / 60
-        if a.get("silent", True) or free:
-            if free:
-                beats = a.get("beats_ago") or []
-                if beats:
-                    self._last_kick = max(self._last_kick, now - beats[-1])
+        if a.get("silent", True):
             return
-        # Pull the clock's phase onto the beat grid (found over the last 8 s of rhythm), or onto
-        # single kick drums while there is no clear grid, so beat 1.0 lands on the beat.
         beats = a.get("beats_ago") or []
         new_kick = bool(beats) and now - beats[-1] > self._last_kick + 0.05
-        if new_kick:
-            self._kick_on_grid(beats[-1])
-        grid_ago, clarity = a.get("grid_ago"), a.get("grid_conf", 0.0)
-        # Right after a break or build-up the grid still remembers it (a snare roll isn't a beat):
-        # go by the kicks until it has heard a few seconds of the groove again.
-        if grid_ago is not None and clarity > 0.15 and now > self._grid_trust_at:
-            err = (grid_ago * self.bpm / 60 + self._grid_shift - self._beat) % 1
+        grid_ago = a.get("grid_ago")
+        if grid_ago is not None:
+            # Pull the clock onto the grid, so beat 1.0 lands on the beat.
+            err = (grid_ago * self.bpm / 60 - self._beat) % 1
             err = err - 1 if err > 0.5 else err
             self._lock_err += (abs(err) - self._lock_err) * min(1.0, dt * 2)
             self._beat += err * min(1.0, dt * 4)
-        elif new_kick:
+        elif new_kick and self.section not in ("break", "build", "gap", "calm"):
+            # No grid yet: onto single kick drums (not in a break or build-up, where a kick may be anywhere).
             at_kick = self._beat - beats[-1] * self.bpm / 60
             err = round(at_kick) - at_kick
             self._lock_err += (abs(err) - self._lock_err) * 0.2
@@ -709,41 +702,6 @@ class ShowDirector:
                 self._beat += err * 0.35
         if new_kick:
             self._last_kick = now - beats[-1]
-
-    def _kick_on_grid(self, kick_ago: float) -> None:
-        """The rhythm grid can settle on the offbeats (where bass and hi-hats sit in dance music)
-        instead of on the kick drum. When the kicks keep landing half a beat off the clock, move
-        the grid over by half a beat."""
-        phase = (self._beat - kick_ago * self.bpm / 60) % 1
-        self._kick_vec = self._kick_vec * 0.85 + cmath.exp(2j * math.pi * phase) * 0.15
-        self._kick_n += 1
-        if self._kick_n >= 8 and abs(self._kick_vec) > 0.5 and math.cos(cmath.phase(self._kick_vec)) < -0.3:
-            self._grid_shift = (self._grid_shift + 0.5) % 1
-            self._kick_vec, self._kick_n = 0j, 0
-
-    def _tempo(self, a: dict, now: float, dt: float) -> None:
-        """Follow the tempo estimate, but not its slips: songs hardly ever change tempo, so a
-        really different one only wins once it has held for eight seconds (or right after a
-        pause, when a new song starts)."""
-        bpm, conf = a.get("bpm", 0.0), a.get("bpm_conf", 0.0)
-        if not bpm or conf < 0.15:
-            return
-        fresh = now - self._sound_since < 4.0
-        if not fresh:
-            # Mid-song, a reading at 1/2, 2/3, 3/4 ... of the tempo is the estimator slipping on
-            # a triplet or a half-time part, not the song changing: it counts as the same tempo.
-            for m in (2.0, 0.5, 1.5, 2 / 3, 4 / 3, 0.75):
-                if abs(bpm * m / self.bpm - 1) < 0.04:
-                    bpm *= m
-                    break
-        if abs(bpm / self.bpm - 1) < 0.06:
-            self.bpm += (bpm - self.bpm) * min(1.0, dt * 0.8)
-            self._tempo_cand = None
-            return
-        if self._tempo_cand is None or abs(bpm / self._tempo_cand[0] - 1) > 0.03:
-            self._tempo_cand = (bpm, now)
-        elif fresh or now - self._tempo_cand[1] > 8.0:
-            self.bpm, self._tempo_cand = bpm, None
 
     def _features(self, a: dict, now: float, dt: float) -> None:
         rms, bass, high = a.get("rms", 0.0), a.get("bass_raw", 0.0), a.get("high_raw", 0.0)
@@ -996,8 +954,6 @@ class ShowDirector:
             self._cues.clear()
             self._bass_seen.clear()
             self._bass_max = 1e-6
-        if sec in ("break", "build", "gap", "calm") and cand in ("groove", "drop"):
-            self._grid_trust_at = now + 5.0
         if cand == "gap":
             self._gap_from = sec
         self.section, self._since, self._entered_beat, self._cand = cand, now, self._beat, None
