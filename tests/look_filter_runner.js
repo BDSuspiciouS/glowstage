@@ -63,7 +63,7 @@ const ctx = {
     querySelector: sel => { const m = /data-fx="([^"]+)"\]/.exec(sel); return m ? grid.find(n => n.dataset.fx === m[1] && n.dataset.fxgroup !== "used")[0] || null : null; },
   }),
   $: sel => ({ "#fx-find-input": input, "#fx-find-status": status, "#fx-find-empty": empty, "#fx-find-clear": clear,
-    "#fx-grid": grid, "#fx-jumps": jumps, "#fx-head": head, "#tab-effects": panel, "#tab-color": new Node("section"), "#tab-native": new Node("section"), "#sheet": sheet, "#sheet-close": closeBtn, "#all-color": allColor }[sel]),
+    "#fx-grid": grid, "#fx-jumps": jumps, "#fx-head": head, "#fx-bar": Object.assign(new Node("div"), { hidden: true }), "#tab-effects": panel, "#tab-color": new Node("section"), "#tab-native": new Node("section"), "#sheet": sheet, "#sheet-close": closeBtn, "#all-color": allColor }[sel]),
   h: (tag, attrs = {}, ...kids) => new Node(tag, attrs, kids),
   fill: (n, ...kids) => n.replaceChildren(...kids), smoothScroll: () => "auto",
   icon: name => new Node("svg", { "data-icon": name }),

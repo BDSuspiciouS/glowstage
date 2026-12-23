@@ -451,14 +451,14 @@ class LastChange(Base):
 
 
 class TheWords(unittest.TestCase):
-    def test_the_window_labels_them_and_has_no_undo_on_them(self):
+    def test_the_window_labels_them_and_gives_a_way_back_only_to_a_step(self):
         app = (UI / "app.js").read_text(encoding="utf-8")
         css = (UI / "style.css").read_text(encoding="utf-8")
         part = app[app.index("/* ===== Why did my lights change?"):app.index("/* ===== end of Why did my lights change?")]
         self.assertIn('"Pulse"', part)
         self.assertIn('"Signal"', part)
         self.assertIn("change-kind", part)
-        self.assertNotIn("Undo", part.replace("nothing to undo", "").replace("Not a change you can undo", ""))
+        self.assertIn("c.step ? way(c) : null", part)       # (a pulse or signal never has a step: test_change_steps.py)
         self.assertIn(".change-kind", css)
 
     def test_the_phone_labels_them_too(self):

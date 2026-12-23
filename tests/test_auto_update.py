@@ -550,9 +550,9 @@ class Words(Base):
 
     def test_the_setting_row_and_its_cannot_say(self):
         setup = (UI / "setup.js").read_text(encoding="utf-8")
-        self.assertIn("Install updates by themselves", setup)
+        self.assertIn('["install", "Install by themselves"]', setup)
         self.assertIn("can't update itself", setup)
-        self.assertIn('"auto_update"', setup)
+        self.assertIn('install: { check_updates: true, auto_update: true }', setup)
 
     def test_the_preview_knows_both(self):
         mock_js = (UI / "mock.js").read_text(encoding="utf-8")

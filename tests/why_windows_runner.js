@@ -1,5 +1,5 @@
 "use strict";
-/* Opens the three windows that belong together (openAutomatic, openChanges, openHistory in glowstage/ui/app.js) with the
+/* Opens the two windows that belong together (openAutomatic and openChanges in glowstage/ui/app.js) with the
    page's own h() and a very small stand-in for the page, for tests/test_why_windows.py: reads one JSON case from stdin,
    does its steps and prints what the window says after each as one JSON answer. */
 const fs = require("fs");
@@ -55,11 +55,11 @@ const ctx = { document: doc, Node, Map, Set, Object, String, Array, Date, Infini
 };
 vm.createContext(ctx);
 vm.runInContext(between("function h(tag", "\n/** Replaces a node's children")
-  + between("/* ===== The three windows that belong together", "/* ===== end of Undo")
+  + between("/* ===== The two windows that belong together", "/* ===== end of Undo")
   + line("const undoHistory = ") + line("const stepTime = ") + line("const changeLine = ") + line("const kindWord = ")
   + between("/** Where the setting is of what made a change", "/* ===== end of Why did my lights change?")
   + between("/** One row of \"What's switched on\"", "/* ===== end of What's switched on")
-  + "\nthis.open = { automatic: openAutomatic, changes: openChanges, history: openHistory }; this.causeSetting = causeSetting; this.dayWord = dayWord;", ctx);
+  + "\nthis.open = { automatic: openAutomatic, changes: openChanges }; this.causeSetting = causeSetting; this.dayWord = dayWord;", ctx);
 
 const tick = () => new Promise(r => setImmediate(r));
 const rowsOf = () => shown.body.all().filter(n => /(^| )(automatic|history)-row( |$)/.test(n.className));

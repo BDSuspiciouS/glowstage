@@ -89,7 +89,7 @@ class AppFolds(unittest.TestCase):
 
     def test_what_most_people_change_stays_in_view(self):
         got = draw("appSection", "off")["visible"]
-        for key in ["theme", "ui_zoom", "close_to_tray", "autostart", "check_updates", "auto-update", "show_strobe", "soft_flashes"]:
+        for key in ["theme", "ui_zoom", "close_to_tray", "autostart", "auto-update", "soft_flashes"]:
             with self.subTest(row=key):
                 self.assertIn(key, got)
 

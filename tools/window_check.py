@@ -265,7 +265,7 @@ VIEWS = {
 }
 # Dialogs that only show something: opened one after the other to read what they say (nothing is pressed in them)
 DIALOGS = ["openCycle()", "openCountdown()", "openFocus()", "openBreathe()", "openSleepTimer()", "openSavePreset()",
-           "openFromCode()", "openPresetMenu(S.data.presets[0])", "openShowLights()", "openHistory()", "openChanges()",
+           "openFromCode()", "openPresetMenu(S.data.presets[0])", "openShowLights()", "openChanges()",
            "openAutomatic()", "openKeys()", "openBackups()", "openGroupDialog(null)",
            "openUseLook((S.data.devices[0] || {}).id)"]
 # Text that is a slip of the program instead of words: something that isn't text was put on the page. With every fold open.

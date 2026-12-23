@@ -1173,7 +1173,7 @@ class SetupText(unittest.TestCase):
             self.skipTest("Node is needed")
         self.assertEqual(self.draw({"setup": True, "installed": True, "running": True})["rows"],
                          ["start_minimized", "restore_on_launch",
-                          "lights_on_at_startup", "pc_lights_off_at_shutdown", "room_lights_off_at_shutdown"])
+                          "lights_on_at_startup", "pc_lights_off_at_shutdown"])
 
     def test_one_line_when_the_service_runs_and_none_when_it_does_not(self):
         import shutil

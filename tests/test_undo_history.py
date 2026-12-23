@@ -3,6 +3,7 @@ Redo brings them back; steps that change nothing aren't kept; a light you leave 
 import json
 import tempfile
 import unittest
+import unittest.mock
 import urllib.request
 from pathlib import Path
 
@@ -52,6 +53,36 @@ class Base(unittest.TestCase):
 
     def words(self):
         return [s["what"] for s in self.m.undo_history()["steps"]]
+
+
+class Drags(Base):
+    """A color or a brightness being dragged sends many changes a second: together they are one step."""
+    def at(self, seconds):
+        return unittest.mock.patch("glowstage.manager.time.time", return_value=1_800_000_000.0 + seconds)
+
+    def test_a_drag_is_one_step_back_to_before_it(self):
+        with self.at(0):
+            before = self.paint(9, "Look Fire on Desk")
+        for n in range(30):                                 # (three seconds: longer than the pause that ends a drag)
+            with self.at(10 + n / 10):
+                self.paint(100 + n, "Color on Desk")
+        self.assertEqual(self.words(), ["Color on Desk", "Look Fire on Desk"])
+        self.assertTrue(self.m.undo())
+        self.assertEqual(self.color(), before)
+        self.assertTrue(self.m.redo())
+        self.assertEqual(self.color(), "#000081")           # (where the drag ended)
+
+    def test_a_pause_or_another_change_starts_a_new_step(self):
+        for at, n, what in ((0, 9, "Color on Desk"), (3, 2, "Color on Desk"), (3.5, 3, "Color on Lamp"), (4, 4, "Color on Desk")):
+            with self.at(at):
+                self.paint(n, what)
+        self.assertEqual(self.words(), ["Color on Desk", "Color on Lamp", "Color on Desk", "Color on Desk"])
+
+    def test_a_brightness_slider_is_one_step_that_says_where_it_ended_and_numbered_names_stay_apart(self):
+        for at, n, what in ((0, 9, "Brightness 40% on Desk"), (0.2, 2, "Brightness 55% on Desk"), (0.4, 3, "Preset Mood 1"), (0.6, 4, "Preset Mood 2")):
+            with self.at(at):
+                self.paint(n, what)
+        self.assertEqual(self.words(), ["Preset Mood 2", "Preset Mood 1", "Brightness 55% on Desk"])
 
 
 class Steps(Base):

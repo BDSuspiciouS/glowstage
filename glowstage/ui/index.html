@@ -479,9 +479,15 @@
           <p id="fx-find-status" class="sr-only" role="status" aria-live="polite"></p>
         </div>
         <nav id="fx-jumps" class="fx-jumps" aria-label="Jump to a group of looks" hidden></nav>
+        <div id="fx-bar" class="fx-bar" role="group" aria-label="The look that is on" hidden>
+          <span id="fx-bar-name" class="fx-bar-name"></span>
+          <span id="fx-bar-word" class="fx-bar-word" aria-hidden="true">Speed</span>
+          <input type="range" id="fx-bar-speed" min="1" max="100" aria-label="Speed">
+          <button id="fx-bar-settings" class="btn btn-sm" type="button">Settings</button>
+        </div>
       </div>
-      <p id="fx-now" class="fx-now" hidden></p>
-      <div class="field-row">
+      <p id="fx-now" class="fx-now" tabindex="-1" hidden></p>
+      <div id="fx-speed-row" class="field-row">
         <span class="field-label">Speed</span>
         <input type="range" id="fx-speed" min="1" max="100" aria-label="Speed">
         <span id="fx-speed-val" class="num muted fx-speed-val"></span>
@@ -594,7 +600,8 @@
         <p>Its built-in effects are back when it answers again.</p>
       </div>
       <div id="native-body" class="native-layout" hidden>
-        <input id="native-search" class="text-input search" type="search" placeholder="Search effects" aria-label="Search effects" autocomplete="off">
+        <input id="native-search" class="text-input search" type="search" placeholder="Find an effect" aria-label="Find an effect" autocomplete="off">
+        <p id="native-now" class="fx-now"></p>
         <div class="native-tools">
           <label id="native-speed-wrap" class="field-row"><span class="field-label">Speed</span>
             <input type="range" id="native-speed" min="1" max="100"></label>

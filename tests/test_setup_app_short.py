@@ -22,9 +22,9 @@ RUNNER = Path(__file__).parent / "setup_app_short_runner.js"
 
 UP = {"version": "0.9.16", "url": "https://example.test/releases/tag/v0.9.16"}
 # every setting Setup → App can jump to
-MARKS = ["theme", "ui_zoom", "show_strobe", "soft_flashes", "colorblind_signals", "close_to_tray", "autostart", "start_minimized",
-         "restore_on_launch", "lights_on_at_startup", "pc_lights_off_at_shutdown", "room_lights_off_at_shutdown", "check_updates",
-         "auto-update", "command-line"]
+MARKS = ["theme", "ui_zoom", "soft_flashes", "colorblind_signals", "close_to_tray", "autostart", "start_minimized",
+         "restore_on_launch", "lights_on_at_startup", "pc_lights_off_at_shutdown", "auto-update",
+         "command-line"]
 
 
 def draw(**case):
@@ -46,7 +46,7 @@ class Folds(unittest.TestCase):
     def test_a_changed_setting_is_in_view_and_no_longer_named_on_the_fold(self):
         r = draw(settings={"colorblind_signals": True, "start_minimized": True, "restore_on_launch": False,
                            "room_lights_off_at_shutdown": False})
-        for key in ("colorblind_signals", "start_minimized", "restore_on_launch", "room_lights_off_at_shutdown"):
+        for key in ("colorblind_signals", "start_minimized", "restore_on_launch", "pc_lights_off_at_shutdown"):   # (one row for both shutdown settings)
             self.assertIn(key, r["visible"])
         self.assertNotIn("More: color-blind friendly signals", r["folds"])
         self.assertIn("More: lights when Windows starts and shuts down", r["folds"])

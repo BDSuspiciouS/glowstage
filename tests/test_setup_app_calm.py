@@ -41,7 +41,7 @@ def visible(r):
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")
 class Rows(unittest.TestCase):
-    KEYS = ["theme", "ui_zoom", "show_strobe", "soft_flashes", "close_to_tray", "autostart", "", "check_updates", "auto-update"]                                                              # ("" is the row with the version)
+    KEYS = ["theme", "ui_zoom", "soft_flashes", "close_to_tray", "autostart", "", "auto-update"]                                                              # ("" is the row with the version)
 
     def test_every_setting_is_one_row_in_view_in_its_order(self):
         r = draw(ZIP)
@@ -67,7 +67,7 @@ class Rows(unittest.TestCase):
                                       "Advanced: check my setup, report a problem, restart, command line"])
         folded = [row["key"] for row in r["rows"] if row["folded"]]
         self.assertEqual(folded, ["colorblind_signals", "start_minimized", "restore_on_launch", "lights_on_at_startup",
-                                  "pc_lights_off_at_shutdown", "room_lights_off_at_shutdown"])
+                                  "pc_lights_off_at_shutdown"])
 
     def test_the_switches_and_choices_are_the_rows_own_controls(self):
         by = {row["key"]: row for row in draw(ZIP)["rows"]}
@@ -86,7 +86,7 @@ class Rows(unittest.TestCase):
 
     def test_the_privacy_line_of_the_update_check_stays(self):
         by = {row["key"]: row for row in visible(draw(ZIP))}
-        self.assertIn("sends nothing about you", by["check_updates"]["sub"])
+        self.assertIn("sends nothing about you", by["auto-update"]["sub"])
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")

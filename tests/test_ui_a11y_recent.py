@@ -256,14 +256,14 @@ class HighContrast(unittest.TestCase):
 
 class PhonePage(unittest.TestCase):
     def test_the_busy_switch_is_a_real_switch_named_by_its_text(self):
-        self.assertRegex(PHONE, r'<span class="name" id="busy-name">I\'m busy</span>\s*<button class="switch" id="busy" type="button" role="switch" aria-checked="false" aria-labelledby="busy-name">')
+        self.assertRegex(PHONE, r'<h2 id="busy-name">Busy</h2><p class="part-line" id="busy-note" aria-live="polite"></p></div>\s*<button class="switch" id="busy" type="button" role="switch" aria-checked="false" aria-labelledby="busy-name"')
         self.assertIn('$("busy").setAttribute("aria-checked", String(busy.state === "busy"))', PHONE)
         self.assertIn('$("busy").disabled = !busy.on', PHONE)
 
     def test_the_busy_section_has_a_heading_and_its_state_in_words(self):
-        section = between(PHONE, "<h2>Busy</h2>", "</section>")
+        section = between(PHONE, '<h2 id="busy-name">Busy</h2>', "</section>")
         self.assertIn('id="busy-note" aria-live="polite"', section)
-        self.assertIn("Tap to say you're free", PHONE)
+        self.assertIn('"You\'re free"', PHONE)
         self.assertIn("Choose the light that shows it in Setup on the PC.", PHONE)       # (why the switch is off)
 
     def test_the_toast_is_a_status_and_a_quick_action_says_what_it_did(self):

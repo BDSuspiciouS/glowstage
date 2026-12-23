@@ -623,7 +623,7 @@ class WindowState(unittest.TestCase):
 
 
 class SetupLine(unittest.TestCase):
-    """The line under "Install updates by themselves" in Setup → App (glowstage/ui/setup.js, run with Node)."""
+    """The lines under "New versions" in Setup → App (glowstage/ui/setup.js, run with Node)."""
 
     @staticmethod
     def rows(service, can=True, auto=False):
@@ -654,7 +654,7 @@ class SetupLine(unittest.TestCase):
         r = self.rows({"setup": False}, can=False)
         self.assertEqual(len(r["hints"]), 1)
         self.assertIn("can't update itself", r["hints"][0])
-        self.assertEqual(len(self.rows({"setup": False}, can=True, auto=True)["hints"]), 1)
+        self.assertEqual(self.rows({"setup": False}, can=True, auto=True)["hints"], [])     # (when it goes in is said in the row)
         self.assertEqual(self.rows({"setup": False}, can=True, auto=False)["hints"], [])
 
     def test_the_page_redraws_when_the_service_starts_or_stops(self):

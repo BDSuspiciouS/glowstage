@@ -505,7 +505,8 @@ class Remote:
 
     def changes(self) -> dict:
         """"Why did my lights change?": the last changes, newest first (when, what, and what did it)."""
-        return {"ok": True, "changes": self.manager.change_log()}
+        # (without "step", the window's way back: the phone has its own Undo and Redo)
+        return {"ok": True, "changes": [{k: v for k, v in c.items() if k != "step"} for c in self.manager.change_log()]}
 
     def _sound(self) -> dict:
         """Sound alerts for the phone: the switch, the last alert heard ("Doorbell, 21:04" or ""), and

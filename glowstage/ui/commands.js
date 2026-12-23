@@ -701,7 +701,7 @@ const Commands = (() => {
       words: "shutdown shut down turn off pc lights power off" },
     { name: "Switch the room lights off when Windows shuts down", where: "Setup · App", go: "room_lights_off_at_shutdown",
       words: "shutdown shut down turn off room lights power off" },
-    { name: "Strobe flashes in the light show", where: "Setup · App", go: "show_strobe",
+    { name: "Strobe flashes in the light show", where: "Light show", go: "show:#show-strobe",
       words: "strobe flash flashing flicker epilepsy seizure music" },
     { name: "Calmer light show at night", where: "Light show", go: "show:#show-calm",
       words: "calmer calm quiet hours night light show strobe soften softer lower intensity sleep bedroom" },

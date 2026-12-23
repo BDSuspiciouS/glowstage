@@ -253,7 +253,7 @@ class DeviceManager:
         self._switched_off: dict = {}        # what "What's switched on" switched off, as it was (in memory only)
         self._switch_lock = threading.Lock()     # one switch at a time (a double click); not self.lock: the setters save
         self._said = threading.local()       # the words of the change in progress ("Preset Cozy"), when the caller knows them
-        self._changes: list[dict] = []       # the last changes, oldest first: {"at", "what", "by"}, and for a pulse or signal "kind" and "lights" (see change_log())
+        self._changes: list[dict] = []       # the last changes, oldest first: {"at", "what", "by"}, "step" (the Undo step it is, see remember()), and for a pulse or signal "kind" and "lights" (see change_log())
         self._connecting: set[str] = set()
         self.drops = DropLog()               # how often each light stopped answering in the last 24 hours (drops.py)
         self.force_on = False               # set when started with Windows: lights come on
@@ -891,10 +891,14 @@ class DeviceManager:
         entry, however far apart they are."""
         before = (getattr(self._cause, "text", ""), getattr(self._cause, "ramp", False))
         self._cause.text, self._cause.ramp = text, ramp
+        self._cause.depth = getattr(self._cause, "depth", 0) + 1
         try:
             yield
         finally:
             self._cause.text, self._cause.ramp = before
+            self._cause.depth -= 1
+            if not self._cause.depth:       # (what was remembered in here and not logged in here never will be)
+                self._cause.step = 0
 
     @contextlib.contextmanager
     def saying(self, text: str):
@@ -926,7 +930,12 @@ class DeviceManager:
 
     def _log_change(self, what: str, by: str = "") -> None:
         """One more change in the log; the same change again by the same cause within a couple of
-        seconds (a slider being dragged) updates the newest entry instead of adding thirty."""
+        seconds (a slider being dragged) updates the newest entry instead of adding thirty.
+        The first entry after remember(), on the same thread, is that step's: it carries its id, so the
+        list can offer the way back. (Not a change told with its own `by`: note_change.)"""
+        step = 0
+        if not by:
+            step, self._cause.step = getattr(self._cause, "step", 0), 0
         by = by or getattr(self._cause, "text", "") or "Glowstage itself"
         ramp = getattr(self._cause, "ramp", False)
         now = time.time()
@@ -936,8 +945,11 @@ class DeviceManager:
             if (last and not last.get("kind") and last["by"] == by and re.sub(r"\d+", "", last["what"]) == shape
                     and (now - last["at"] < CHANGE_MERGE or (ramp and last.get("ramp")))):
                 last["what"], last["at"] = what, now
+                if step:
+                    last["step"] = step         # (a drag keeps its step; a newer one takes over, and the earlier has its own row in the list)
             else:
-                self._changes.append({"at": now, "what": what, "by": by, **({"ramp": True} if ramp else {})})
+                self._changes.append({"at": now, "what": what, "by": by, **({"ramp": True} if ramp else {}),
+                                      **({"step": step} if step else {})})
                 del self._changes[:-CHANGE_LOG]
 
     def note_change(self, what: str, by: str) -> None:
@@ -971,18 +983,23 @@ class DeviceManager:
             del self._changes[:-CHANGE_LOG]
 
     @staticmethod
-    def _shown(c: dict) -> dict:
-        """An entry as the window and the phone get it; a pulse or signal also says its kind and which lights."""
+    def _shown(c: dict, live=()) -> dict:
+        """An entry as the window and the phone get it; a pulse or signal also says its kind and which lights.
+        live: the ids of the steps Undo can still use; an entry of one of them says which ("step")."""
         out = {k: c[k] for k in ("at", "what", "by")}
+        if c.get("step") in live:
+            out["step"] = c["step"]
         if c.get("kind"):
             out["kind"], out["lights"] = c["kind"], list(c.get("lights") or [])
         return out
 
     def change_log(self) -> list[dict]:
         """The last changes to the lights, newest first: when, what, and what did it. Pulses and signals are in
-        it too, with "kind" ("pulse" or "signal") and "lights" (their names): they have no Undo."""
+        it too, with "kind" ("pulse" or "signal") and "lights" (their names): they have no Undo. A change
+        you can still go back before has "step": its id for undo_to (see undo_history)."""
+        live = {s.id for s in self._live_steps()}
         with self.lock:
-            return [self._shown(c) for c in reversed(self._changes)]
+            return [self._shown(c, live) for c in reversed(self._changes)]
 
     def last_change(self) -> dict | None:
         """What Home and the phone show as the last change (None: nothing since Glowstage started): the newest
@@ -1052,7 +1069,9 @@ class DeviceManager:
         lights look now, with `what` the change is in a few words, as a step for undo(). The last
         ten steps are kept, in memory only. Automatic looks and schedules don't: they put back
         their own. A step before which the lights looked the same as now changed nothing: it goes
-        (the new step takes its words when it has none of its own). A new change ends Redo."""
+        (the new step takes its words when it has none of its own). The same change again within a
+        couple of seconds (a color or a slider being dragged) is still the newest step: Undo goes back to
+        before the drag, and one drag doesn't push the other steps out. A new change ends Redo."""
         with self.lock:
             looks, preset = self.looks(), self.config["settings"].get("active_preset", "")
             gone = None
@@ -1063,11 +1082,19 @@ class DeviceManager:
                 words = (f"{origin}: " if origin else "") + (what or "A change")
             else:
                 words = gone.what
-            words = words[:80]
-            self._step_seq += 1
-            self._steps.append(Step(looks, preset, words, time.time(), self._step_seq))
-            del self._steps[:-UNDO_STEPS]
+            words, now = words[:80], time.time()
+            last = self._steps[-1] if self._steps else None
+            shape = lambda text: re.sub(r"\bBrightness \d+%", "Brightness", text)
+            if last and what and shape(last.what) == shape(words) and 0 <= now - last.at < CHANGE_MERGE:
+                self._steps[-1] = last._replace(what=words, at=now)
+            else:
+                self._step_seq += 1
+                self._steps.append(Step(looks, preset, words, now, self._step_seq))
+                del self._steps[:-UNDO_STEPS]
             self._redo.clear()
+            # (the change that follows on this thread is this step's in the log; outside a cause() nothing bounds
+            # that, so nothing is linked: better no button than one on somebody else's change)
+            self._cause.step = self._steps[-1].id if getattr(self._cause, "depth", 0) else 0
 
     @contextlib.contextmanager
     def remembered(self, what: str):
@@ -1081,6 +1108,7 @@ class DeviceManager:
         except BaseException:
             with self.lock:
                 self._steps, self._redo = steps, redo
+            self._cause.step = 0
             raise
 
     def _live_steps(self) -> list[Step]:
@@ -1132,6 +1160,7 @@ class DeviceManager:
             del self._redo[:-UNDO_STEPS]
             self._steps = steps[:at]
         self.glide.cancel()             # (a slow change under way is over: a light it had not moved yet must not go on)
+        self._cause.step = 0            # (the entry that says "Undo" is no step)
         with self.saying("Undo"):
             self.restore_looks(undone[0].looks, undone[0].preset)
         return True
@@ -1146,6 +1175,7 @@ class DeviceManager:
             self._steps.append(step._replace(looks=now[0], preset=now[1]))
             del self._steps[:-UNDO_STEPS]
         self.glide.cancel()
+        self._cause.step = 0
         with self.saying("Redo"):
             self.restore_looks(looks, preset)
         return True

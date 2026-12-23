@@ -4,14 +4,16 @@
 // Usage: node phone_more_runner.js <phone.html> '<options as JSON>'
 // Options: state (parts of the PC's answer to replace), steps (a list: "open:countdown", "close:countdown", "type:Some name",
 //   "tab:more" (a tap on a tab), "stop:show" (a tap on a row's button), "state:{json}" (the PC's answer changes), "poll" (the page asks the PC and redraws)).
-//   "late:show" (the same, its answer comes at "arrive"), "press:show" (a tap on any button by its id)
+//   "late:show" (the same, its answer comes at "arrive"), "press:show" (a tap on any button by its id), "latepress:show" (the same, answered
+//   at "arrive"), "hold:focus-start" (that button has the keyboard's focus)
 // Prints one JSON object: a snapshot after the start and after every step.
 const fs = require("fs"), vm = require("vm");
 const [file, optionsJson] = process.argv.slice(2);
 const options = JSON.parse(optionsJson || "{}");
 const html = fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
 const code = /<script>([\s\S]*?)<\/script>/.exec(html)[1];
-const PARTS = [...html.matchAll(/<details id="part-(\w+)"/g)].map(m => m[1]);
+const PARTS = [...html.matchAll(/ id="part-(\w+)"/g)].map(m => m[1]);
+const FOLDS = [...html.matchAll(/<details id="part-(\w+)"/g)].map(m => m[1]);
 
 const textOf = el => (typeof el === "string" ? el : el._text + el.children.map(textOf).join(""));
 function makeEl(id) {
@@ -87,7 +89,12 @@ const ticks = async () => { for (let n = 0; n < 12; n++) await new Promise(r => 
 
 const snapshot = what => ({
   what,
-  states: Object.fromEntries(PARTS.map(p => [p, getEl("state-" + p).textContent])),
+  states: Object.fromEntries(FOLDS.map(p => [p, getEl("state-" + p).textContent])),
+  lines: Object.fromEntries(["busy", "sound", "focus"].map(p => [p, getEl(p === "focus" ? "focus-last" : p + "-note").textContent])),
+  switches: Object.fromEntries(["show", "busy", "sound"].map(p => [p, getEl(p).attrs["aria-checked"]])),
+  disabled: ["show", "busy", "sound"].filter(p => getEl(p).disabled),
+  buttons: ["photo-btn", "find", "focus-start", "focus-skip", "focus-stop"].filter(id => !getEl(id).hidden),
+  focused: ["focus-start", "focus-stop"].filter(id => getEl(id).focused),
   running: PARTS.filter(p => getEl("part-" + p).classes.has("is-running")),
   open: PARTS.filter(p => getEl("part-" + p).open),
   order: Object.fromEntries(["on", "lights", "timers"].map(g => [g, getEl("more-" + g).children.map(c => (c.id === "auto-box" ? "auto" : c.id.slice(4)))])),
@@ -115,6 +122,8 @@ const snapshot = what => ({
     else if (kind === "late") { lateNext = true; getEl("stop-" + arg).onclick(); }
     else if (kind === "arrive") arrive();
     else if (kind === "press") getEl(arg).onclick();
+    else if (kind === "latepress") { lateNext = true; getEl(arg).onclick(); }
+    else if (kind === "hold") { document.activeElement = getEl(arg); }
     await ticks();
     out.snapshots.push(snapshot(step));
   }

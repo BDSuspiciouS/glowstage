@@ -527,9 +527,17 @@
     if (FRESH) return [];     // (nothing has happened yet)
     const now = Date.now() / 1000;
     return [{ at: now - 240, what: "Look Candle", by: "Schedule 19:00" }, { at: now - 700, what: "Discord wants your attention", by: "Program flash", kind: "pulse", lights: ["Desk strip"] },
-      { at: now - 1500, what: "Brightness 40%", by: "Phone" }, { at: now - 2400, what: "Internet is down: showing it on Desk strip", by: "Internet watch", kind: "signal", lights: ["Desk strip"] },
+      { at: now - 1500, what: "Brightness 40%", by: "Phone", step: 4 }, { at: now - 2400, what: "Internet is down: showing it on Desk strip", by: "Internet watch", kind: "signal", lights: ["Desk strip"] },
       { at: now - 3600, what: "Preset Movie night", by: "Game: Counter-Strike 2 is over" }, { at: now - 5400, what: "All off", by: "Night limit" },
-      { at: now - 7200, what: "Color on Desk", by: "You, in the window" }, { at: now - 100000, what: "All off", by: "Hotkey" }];
+      { at: now - 7200, what: "Color on Desk", by: "You, in the window", step: 2 }, { at: now - 100000, what: "All off", by: "Hotkey", step: 1 }];
+  };
+  // The changes above that can be taken back (their "step"), and one with no line of its own; ?undone adds what Redo brings back.
+  const HISTORY = () => {
+    const now = Date.now() / 1000;
+    const steps = FRESH ? [] : [{ id: 4, what: "From your phone: Brightness 40%", at: now - 1500 }, { id: 3, what: "Breathing exercise", at: now - 2000 },
+      { id: 2, what: "Color on Desk", at: now - 7200 }, { id: 1, what: "All off", at: now - 100000 }];
+    const redo = /[?&]undone(?=&|$)/.test(location.search) ? [{ id: 5, what: "Preset Cozy", at: now - 120 }, { id: 6, what: "All on", at: now - 60 }] : [];
+    return { steps, redo };
   };
   // "Coming up" on Home: what upcoming.py says. ?upcoming gives four sample rows (the first schedule's next time is skipped, as in
   // Setup → Schedule), ?upcoming=none gives none; without the flag the list is worked out from the sample schedules, the night limit
@@ -844,6 +852,7 @@
     pause_hotkeys: () => ok(), resume_hotkeys: () => ok(),
     get_state: () => { const state = JSON.parse(JSON.stringify(data)), f = state.focus;
       state.countdown = countdownState();
+      state.history = HISTORY();
       state.automaticCount = AUTOMATIC().length;
       { const all = CHANGES(), real = all.find(c => !c.kind), top = all[0];     // (like the app: the newest real change, or a pulse or signal that is newer and under a minute old; the list is change_log)
         state.lastChange = !top ? null : (!real || (top !== real && Date.now() / 1000 - top.at < 60)) ? top : real; }

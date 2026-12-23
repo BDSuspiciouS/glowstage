@@ -17,7 +17,7 @@ HINT_WORDS = 25            # (one short line: about a line and a half in the dia
 SETUP_DIALOGS = ["renderWizard", "openHotkeys", "openCheck", "openPairDialog", "openDmxEditor", "openBalanceDialog",
                  "openGroupDialog", "confirmDeleteGroup", "confirmLoad", "openReport", "openBackups"]
 APP_DIALOGS = ["openKeys", "openSavePreset", "openPresetMenu", "openSleepTimer", "openCycle", "openFocus",
-               "openCountdown", "openBreathe", "openSupport", "openDropAdvice", "openHistory", "openChanges",
+               "openCountdown", "openBreathe", "openSupport", "openDropAdvice", "openChanges",
                "openAutomatic", "openCodeImport", "openPasteColors", "openUseLook", "openHueScenes"]
 
 

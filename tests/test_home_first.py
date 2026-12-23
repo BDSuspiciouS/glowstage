@@ -52,7 +52,7 @@ class TheOrder(unittest.TestCase):
 
     def test_the_last_change_is_still_reachable_from_the_automatic_list_and_the_search(self):
         js = page("app.js")
-        self.assertIn('["changes", "What changed", openChanges]', js[js.index("function whyBody("):js.index("async function openHistory(")])
+        self.assertIn('["changes", "What changed", openChanges]', js[js.index("function whyBody("):js.index("const whyFocus")])
         self.assertIn('whyBody("automatic", content)', js[js.index("async function openAutomatic("):])
         self.assertIn('add(0, "Why did my lights change?", openChanges', js)
 

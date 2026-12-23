@@ -30,12 +30,12 @@ class RolesKeepTheirMeaning(unittest.TestCase):
                     with self.subTest(file=name, call=call[:80]):
                         self.assertIn(role.group(1), ("radio", "tab", "switch", "menuitem", "checkbox"))
 
-    def test_the_undo_history_rows_are_list_items_around_buttons(self):
+    def test_the_change_rows_are_list_items_around_buttons(self):
         app = JS["app.js"]
-        row = app[app.index("async function openHistory("):]
+        row = app[app.index("async function openChanges("):]
         row = row[:row.index("const content")]
-        self.assertRegex(row, r'h\("div",\s*\{\s*class: "history-row",\s*role:\s*"listitem"\s*\}')       # (the list item holds a button, it is not one)
-        self.assertRegex(row, r'h\("button",\s*\{\s*class: "btn btn-sm btn-quiet history-act",\s*type: "button"')
+        self.assertRegex(row, r'h\("div",\s*\{\s*class: "history-row change-row"[^}]*role:\s*"listitem"\s*\}')      # (the list item holds buttons, it is not one)
+        self.assertRegex(row, r'h\("button",\s*\{\s*class: "btn btn-sm history-act"[^,]*,\s*type: "button"')
 
     def test_a_canvas_that_only_decorates_a_card_is_hidden(self):
         self.assertRegex(JS["app.js"], r'h\("canvas",\s*\{\s*height:\s*"14",\s*"aria-hidden":\s*"true"\s*\}')

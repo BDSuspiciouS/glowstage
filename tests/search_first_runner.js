@@ -61,7 +61,7 @@ process.stdin.on("end", () => {
     openSleepTimer: () => record("openSleepTimer"),
     go: page => record("go", page),
     ...Object.fromEntries(("openCycle stopCycle openFocus stopFocus openCountdown doneCountdown stopCountdown sayBusy sayFree openBreathe stopBreathe "
-      + "resumeAutomatic pauseAutomatic stopWallpaperFollow fromPicture openFromCode fromWallpaper undoNow redoNow openHistory switchMyGroup "
+      + "resumeAutomatic pauseAutomatic stopWallpaperFollow fromPicture openFromCode fromWallpaper undoNow redoNow switchMyGroup "
       + "openUseLook openChanges openAutomatic openReport openKeys selectStrip noLights toggleStrip send sendTargets showNew goToSection findSetting")
       .split(" ").map(name => [name, (...a) => record(name, ...a)])),
     callRaw: (...a) => { record(...a); return Promise.resolve({ ok: true }); },

@@ -75,12 +75,13 @@ if (input.case === "refusedSwitch") {
     box = all(tree, n => n.attrs["data-find"] === "autostart")[0].kids.find(k => k.tag === "input");
   } else if (name === "autoUpdateRows") {
     tree = h("div", {}, ctx.f({ auto_update: false, check_updates: false }));
-    box = all(tree, n => n.tag === "input")[0];
+    box = all(tree, n => n.tag === "select")[0];
+    vm.runInContext(cut(src, "async function saveTogether(", "}"), ctx);
   } else {
     tree = ctx.f();
     box = all(tree, n => n.tag === "input" && n.attrs.type === "checkbox")[0];
   }
-  box.on.change({ target: { checked: true } }).then(() => {
+  box.on.change({ target: { checked: true, value: "install" } }).then(() => {
     done({ sig: S.settingsSig, refreshed, toasts });
   });
 } else if (input.case === "serviceLine") {

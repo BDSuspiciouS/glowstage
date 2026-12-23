@@ -5,6 +5,12 @@
 - *Setup* says under its title what needs you, and the tab it is in has an orange dot. The tabs stay in place when you switch between them.
 - *Setup → Games* says in a few words what each game shows on your lights, and *Phone & home* is shorter while both are off.
 - *Light show* says which lights move and why the others don't ("6 moving · 2 have their own color · Floor lamp isn't paired"), and *Add them* brings them in with one click. *Set them* next to *Calmer at night* sets your quiet hours right there.
+- Try one look after another: the name, speed and *Settings* of the look that is on stay in sight while you go down the list. *Built-in effects* says which effect runs, and shows its speed and palette when they do something.
+- *What changed* and *Undo history* are one list: what changed your lights, what did it, and *Undo* or *Go back* on every change you can take back. Click what did it to go to its setting.
+- Dragging a color is one step for *Undo*. Every color you passed was a step of its own before, so one drag could push out all your earlier changes.
+- *Setup → App* is shorter: one choice for new versions (*Install by themselves*, *Tell me*, *Only when I check*) and one for what goes off when Windows shuts down. The command line options have their own window, and the strobe switch is only on the *Light show* page.
+- On the phone, *More* takes one tap instead of two: the light show, *Busy* and sound alerts are switches in the list, and a photo, *Find my lights* and the focus timer have their button there.
+- A small menu, like *Timers*, closes when you go on with the keyboard. It stayed open on top of the next page.
 
 Glowstage 0.9.17: Setup reads like plain sentences. *Automatic* is one list that says what each thing does, a time in *Schedule* tells you what will happen and when, and everything about your keyboard has a tab of its own.
 

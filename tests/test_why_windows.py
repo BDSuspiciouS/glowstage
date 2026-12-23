@@ -1,6 +1,6 @@
-"""The three windows that belong together (What's switched on, Why did my lights change?, Undo history), run with
-the page's own h(): tabs between them, a switch that acts at once and goes back when the app says no, headings per
-day, a button to the setting only where the cause is known, and never a word like "undefined"."""
+"""The two windows that belong together (What's switched on, Why did my lights change?), run with the page's own h():
+tabs between them, a switch that acts at once and goes back when the app says no, headings per day, a cause that goes to
+its setting only where it is known, the way back on the changes Undo can reach, and never a word like "undefined"."""
 import datetime
 import json
 import re
@@ -99,7 +99,7 @@ class Windows(unittest.TestCase):
                    "steps": [["open", "automatic"], ["switch", 0], ["tab", "changes"], ["tab", "automatic"]]})
         changes, back = got["shots"][2], got["shots"][3]
         self.assertEqual(changes["title"], "Why did my lights change?")
-        self.assertEqual(changes["tabs"], [["Switched on", "false"], ["What changed", "true"], ["Undo history", "false"]])
+        self.assertEqual(changes["tabs"], [["Switched on", "false"], ["What changed", "true"]])
         self.assertEqual(changes["focus"], "What changed")
         self.assertEqual([r["parts"]["automatic-detail"] for r in back["rows"]], ["Off", APPS["detail"]])
         self.assertEqual(got["closed"], 0)
@@ -133,11 +133,12 @@ class Windows(unittest.TestCase):
         shot = got["shots"][0]
         self.assertEqual(shot["heads"], ["Today", "Yesterday", "Tuesday 15 December"])
         first = shot["rows"][0]
-        self.assertEqual((first["parts"]["history-what"], first["parts"]["history-by"]), ("Look Candle", "Schedule 19:00"))
+        self.assertEqual((first["parts"]["history-what"], first["parts"]["history-by"].rstrip("\u203a")), ("Look Candle", "Schedule 19:00"))
         self.assertRegex(first["parts"]["history-time"], r"\d")
-        self.assertEqual(first["buttons"], ["Settings: Schedule 19:00"])
+        self.assertEqual(first["buttons"], ["Schedule 19:00: open its setting"])
+        self.assertEqual(shot["rows"][1]["buttons"], ["Program flash: open its setting"])
         self.assertIn("Pulse", shot["rows"][1]["text"])
-        self.assertEqual(shot["rows"][2]["buttons"], [])
+        self.assertEqual(shot["rows"][2]["buttons"], [])                 # (you, in the window: nothing to go to)
         self.clean(got)
 
     def test_one_day_that_is_today_has_no_heading(self):
@@ -147,7 +148,7 @@ class Windows(unittest.TestCase):
 
     def test_the_button_goes_to_the_setting(self):
         got = run({"changes": [{"at": at(22, 19), "what": "All off", "by": "Night limit"}],
-                   "steps": [["open", "changes", {"now": NOW}], ["press", 0, "Settings"]]})
+                   "steps": [["open", "changes", {"now": NOW}], ["press", 0, "Night limit"]]})
         self.assertEqual(got["jumps"], ["night-limit"])
 
     def test_only_a_cause_that_is_certain_gets_a_setting(self):
@@ -166,20 +167,55 @@ class Windows(unittest.TestCase):
             if not key.startswith(("home:", "presets:")):
                 self.assertIn(f'"{key}"', SETUP, key)
 
-    def test_undo_history_rows_have_their_action(self):
-        history = {"steps": [{"id": 2, "what": "Preset Cozy", "at": at(22, 19)}], "redo": [{"id": 3, "what": "All off", "at": at(22, 19, 5)}]}
-        got = run({"data": {"history": history}, "steps": [["open", "history"], ["press", 1, "Go back"]]})
-        redo, step = got["shots"][0]["rows"]
-        self.assertEqual(redo["buttons"], ["Redo it: All off"])
-        self.assertEqual(step["buttons"], ["Go back to before it: Preset Cozy"])
-        self.assertIn(["undoTo", 2], got["calls"])
+    def changes(self, changes, steps, redo=(), more=()):
+        return run({"data": {"history": {"steps": steps, "redo": list(redo)}}, "changes": changes,
+                    "steps": [["open", "changes", {"now": NOW}], *more]})
+
+    def test_the_newest_step_says_undo_and_the_older_ones_go_back(self):
+        changes = [{"at": at(22, 19), "what": "Preset Cozy", "by": "You, in the window", "step": 2},
+                   {"at": at(22, 18), "what": "Color on Desk", "by": "Phone", "step": 1}]
+        steps = [{"id": 2, "what": "Preset Cozy", "at": at(22, 19)}, {"id": 1, "what": "Color on Desk", "at": at(22, 18)}]
+        got = self.changes(changes, steps, more=[["press", 1, "Go back"]])
+        newest, older = got["shots"][0]["rows"]
+        self.assertEqual(newest["buttons"], ["Undo: put your lights back as they were before: Preset Cozy"])
+        self.assertEqual(older["buttons"], ["Phone: open its setting",
+                                            "Go back: put your lights back as they were before: Color on Desk. The changes after it are taken back too"])
+        self.assertIn("Undo", newest["text"])
+        self.assertIn("Go back", older["text"])
+        self.assertIn("Put your lights back as they were before: Color on Desk. The changes after it are taken back too", got["shots"][0]["texts"])     # (the tooltip)
+        self.assertEqual(got["calls"], [["change_log"], ["undoTo", 1]])
+        self.assertEqual(got["closed"], 1)
         self.clean(got)
 
-    def test_nothing_to_go_back_to_is_one_line(self):
-        got = run({"data": {"history": {"steps": [], "redo": []}}, "steps": [["open", "history"]]})
-        self.assertEqual(got["shots"][0]["rows"], [])
-        self.assertIn("Nothing to go back to yet.", got["shots"][0]["text"])
+    def test_a_step_without_an_entry_has_its_own_row_at_its_own_time_and_every_step_is_there_once(self):
+        changes = [{"at": at(22, 19), "what": "All off", "by": "Phone"},
+                   {"at": at(22, 17), "what": "Color on Desk", "by": "You, in the window", "step": 1},
+                   {"at": at(22, 16), "what": "All on", "by": "Tray", "step": 99}]        # (a step that is gone meanwhile)
+        steps = [{"id": 2, "what": "Breathing exercise", "at": at(22, 18)}, {"id": 1, "what": "Color on Desk", "at": at(22, 17)}]
+        got = self.changes(changes, steps)
+        rows = got["shots"][0]["rows"]
+        self.assertEqual([r["parts"]["history-what"] for r in rows], ["All off", "Breathing exercise", "Color on Desk", "All on"])
+        self.assertNotIn("history-by", rows[1]["parts"])
+        self.assertEqual(rows[1]["buttons"], ["Undo: put your lights back as they were before: Breathing exercise"])
+        self.assertEqual(rows[3]["buttons"], [])
+        self.assertEqual(sum("put your lights" in b for r in rows for b in r["buttons"]), 2)
+        self.clean(got)
 
+    def test_what_you_undid_stays_on_top(self):
+        redo = [{"id": 3, "what": "All off", "at": at(22, 19, 5)}, {"id": 4, "what": "All on", "at": at(22, 19, 6)}]
+        got = self.changes([{"at": at(22, 19), "what": "Undo", "by": "You, in the window"}], [], redo, [["press", 0, "Redo"]])
+        shot = got["shots"][0]
+        self.assertEqual(shot["heads"], ["Undone", "Today"])
+        self.assertEqual(shot["rows"][0]["buttons"], ["Redo it: All off"])
+        self.assertIn("1 more after it: redo again for the next one.", shot["text"])
+        self.assertIn(["redo"], got["calls"])
+        self.clean(got)
+
+    def test_nothing_changed_is_one_line(self):
+        got = self.changes([], [])
+        self.assertEqual(got["shots"][0]["rows"], [])
+        self.assertIn("Nothing has changed your lights since Glowstage started.", got["shots"][0]["text"])
+        self.assertNotIn("Newest first", got["shots"][0]["text"])
 
 if __name__ == "__main__":
     unittest.main()

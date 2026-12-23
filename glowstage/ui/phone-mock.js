@@ -128,8 +128,9 @@
     const line = `${last.work} min of work, ${last.rest} min breaks, ${last.rounds} round${last.rounds === 1 ? "" : "s"}`;
     if (!f) return { phase: "", label: "", text: "", last: line };
     const span = (f.phase === "work" ? f.work : f.rest) * 60, left = Math.max(0, span - (now() - f.since));
-    return { phase: f.phase, label: f.phase === "work" ? `Work, round ${f.round} of ${f.rounds}` : `Break after round ${f.round}`,
-      text: f.phase === "work" ? `${clockText(left)} left, then a break of ${f.rest} minutes.` : `${clockText(left)} left: stretch, drink some water.`, last: line };
+    const min = Math.max(1, Math.ceil(left / 60));       // (the words the PC uses: focus.py)
+    return { phase: f.phase, label: f.phase === "work" ? `Focus · ${min} min left · round ${f.round} of ${f.rounds}` : `Break · ${min} min left`,
+      text: f.phase === "work" ? `Then a break of ${f.rest} minutes.` : "Your lights go back to your work light when it's over.", last: line };
   };
   const breatheState = () => {
     const b = S.breathe, last = S.breatheLast, p = patterns.find(x => x.id === last.pattern);
@@ -162,7 +163,7 @@
     const b = S.busy, kind = !b.light ? "" : b.said === "busy" ? "busy" : b.said === "free" ? "free" : b.call && b.said === "" ? "busy" : "";
     const source = kind === "busy" ? (b.said === "busy" ? "you" : "call") : kind === "free" ? "you" : "";
     const until = kind === "busy" && source === "you" && b.until ? b.until : 0;
-    return { on: b.light, light: b.light ? "wled:1" : "", state: kind, source, until, call: b.call, free: false,
+    return { on: b.light, light: b.light ? "desk" : "", state: kind, source, until, call: b.call, free: false,
       text: kind === "free" ? "Free" : kind === "busy" ? (source === "call" ? "Busy: on a call" : until ? `Busy until ${hhmm(until)}` : "Busy") : "", shown: kind === "busy" };
   };
   const state = () => {

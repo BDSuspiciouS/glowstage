@@ -431,10 +431,12 @@ function openActionMenu(anchor, items, name) {
   const watch = typeof MutationObserver === "function" && body ? new MutationObserver(() => { if (!anchor.isConnected) closeActionMenu(false); }) : null;
   if (watch) watch.observe(body, { childList: true, subtree: true });
   document.addEventListener("pointerdown", outside, true);
+  document.addEventListener("focusin", outside);           // (a window, or a page reached with the keyboard, took the focus)
   window.addEventListener("resize", shut);
   window.addEventListener("scroll", shut, true);
   const off = () => {
     document.removeEventListener("pointerdown", outside, true);
+    document.removeEventListener("focusin", outside);
     window.removeEventListener("resize", shut);
     window.removeEventListener("scroll", shut, true);
     if (watch) watch.disconnect();
@@ -3185,22 +3187,31 @@ function hotkeyGlowRows() {
     + (s.hotkeys ? "Nothing is logged." : "Needs hotkeys from any program, above."), "hotkey_keys_glow")];
 }
 
+/* "New versions": one choice for two settings (check_updates: online.py asks once a day; auto_update: updater.py
+   downloads what is known and installs it at a quiet moment). */
 function autoUpdateRows(s) {
   const can = !!(S.data.updating || {}).canInstall;
   const service = S.data.service || {};     // Glowstage Service: only the app the setup installed has a line about it
   const stuck = !!service.running && service.reachable === false;      // (it runs, but the last call to it got no answer)
   const restartable = !!service.setup && service.installed !== false && (!service.running || stuck);
+  const installs = can && !!s.auto_update, asks = s.check_updates !== false;
+  const chosen = !asks ? "check" : installs ? "install" : "tell";     // (installing with the daily check off: it only hears of one when you check)
+  const says = {
+    install: "Asks GitHub daily; sends nothing about you. Installs when you quit"
+      + (s.restore_on_launch !== false ? ", or after 20 idle minutes." : "."),
+    tell: "Asks GitHub daily; sends nothing about you. " + (can ? "Goes in when you click Update now." : "You download it yourself."),
+    check: installs ? "Asks only when you check; sends nothing about you. A version it finds installs by itself."
+      : "Asks GitHub only when you check; sends nothing about you.",
+  };
+  const save = { install: { check_updates: true, auto_update: true }, tell: { check_updates: true, auto_update: false },
+    check: { check_updates: false, auto_update: false } };
   return [
-    h("label", { class: "toggle-row", "data-find": "auto-update" }, h("span", { text: "Install updates by themselves" }),
-      h("input", { type: "checkbox", class: "switch", checked: !!s.auto_update && can, disabled: !can,
-        onchange: async e => {
-          const done = await callDone("set_setting", "auto_update", e.target.checked);
-          if (done && e.target.checked && !s.check_updates) {     // (it only hears of a new version through that check)
-            if (await callDone("set_setting", "check_updates", true)) toast("Checking once a day for a new version is on too");
-          }
-          S.settingsSig = "";
-          refresh(true);
-        } })),
+    h("label", { class: "toggle-row", "data-find": "auto-update" },
+      h("span", {}, h("span", { text: "New versions" }), h("small", { class: "row-sub", text: says[chosen] })),
+      h("select", { "aria-label": "New versions", onchange: e => saveTogether(save[e.target.value]) },
+        [["install", "Install by themselves"], ["tell", "Tell me"], ["check", "Only when I check"]]
+          .filter(([v]) => can || v !== "install")
+          .map(([v, t]) => h("option", { value: v, text: t, selected: v === chosen })))),
     !can ? h("p", { class: "hint", text: "This copy of Glowstage can't update itself (it isn't the installed app, or its folder can't be written to)." })
       : null,
     // (one row: what the service does or what is missing, and a button when a restart can help; Windows asks once)
@@ -3224,16 +3235,14 @@ function autoUpdateRows(s) {
         S.settingsSig = "";
         refresh(true);
       } }) : null) : null,
-    can && s.auto_update ? h("p", { class: "hint", text: "A new version goes in when you quit, or after 20 idle minutes with nothing running if “Restore my lights when the app starts” is on; never while you use the window." }) : null,
   ];
 }
 
-/** Setup → App → Command line: every option with what it does and a button that copies the whole line. */
+/** The Command line window (Setup → App, and Ctrl+K): every option with what it does and a button that copies the whole line. */
 function commandLineRows(info) {
   if (!info || !(info.rows || []).length) return [];
   const copy = async text => toast((await copyText(text)) ? "Copied" : "Couldn't reach the clipboard", false);
   return [
-    mark(h("h4", { class: "set-sub", text: "Command line" }), "command-line"),
     h("p", { class: "hint", text: "Run these from a Stream Deck button, AutoHotkey, Task Scheduler or a shortcut; no window opens. Options can be combined, like --group room --brightness 40." }),
     h("div", { class: "cmd-list" }, info.rows.map(r => h("div", { class: "cmd-row" },
       h("code", { text: r.args }),
@@ -3241,6 +3250,12 @@ function commandLineRows(info) {
       h("button", { class: "btn btn-quiet", type: "button", text: "Copy", "aria-label": `Copy the command for ${r.text}`,
         onclick: () => copy(`${info.prefix} ${r.args}`) })))),
   ];
+}
+
+function openCommandLine() {
+  const rows = commandLineRows((S.data.about || {}).commandLine);
+  if (!rows.length) return toast("That setting isn't shown on this PC");
+  openModal({ title: "Command line", body: h("div", {}, ...rows), ok: "Close", cancel: false, onOk: () => true, wide: true, top: true });
 }
 
 /** Setup → App → "Lights when Windows starts and shuts down": a short line each for what the last boot and the last
@@ -3271,6 +3286,44 @@ function lightsLastLines(last) {
 const APP_NORMAL = { colorblind_signals: false, start_minimized: false, restore_on_launch: true,
   lights_on_at_startup: true, pc_lights_off_at_shutdown: true, room_lights_off_at_shutdown: true };
 const HOTKEY_LIST_OPEN = 6;      // (more keys than this go behind one line)
+
+/* Jumps by a key whose setting shares its row with another one now (app.js, findSetting): where they land. */
+const SETUP_SAME_ROW = { "check_updates": "auto-update", "room_lights_off_at_shutdown": "pc_lights_off_at_shutdown" };
+
+/** One list that stands for two switches: saves the ones that differ. When one is refused, those saved before it are put
+ *  back, and the page is drawn from what is really set, so the list shows that. */
+async function saveTogether(values) {
+  const before = S.data.settings;
+  const changes = Object.entries(values).map(([key, on]) => [key, on, !!before[key]]).filter(([, on, was]) => on !== was);
+  const saved = [];
+  for (const [key, on, was] of changes) {
+    const r = await callRaw("set_setting", key, on);
+    if (!r || r.ok === false) {
+      for (const [k, w] of saved.reverse()) await callRaw("set_setting", k, w);
+      toast((r && r.error) || "Couldn't save that", true);
+      break;
+    }
+    saved.push([key, was]);
+  }
+  S.settingsSig = "";
+  await refresh(true);
+}
+
+/** Setup → App: which of the lights go off when Windows shuts down (two settings, one list). */
+function shutdownRow() {
+  const s = S.data.settings;
+  const pc = s.pc_lights_off_at_shutdown !== false, room = s.room_lights_off_at_shutdown !== false;
+  const chosen = pc ? (room ? "all" : "pc") : room ? "room" : "none";
+  const choices = [["all", "All lights", true, true], ["pc", "The PC's lights", true, false], ["room", "The room lights", false, true],
+    ["none", "Nothing", false, false]];
+  return h("label", { class: "toggle-row", "data-find": "pc_lights_off_at_shutdown" },
+    h("span", { text: "When Windows shuts down, switch off" }),
+    h("select", { "aria-label": "When Windows shuts down, switch off", onchange: e => {
+        const [, , pcOff, roomOff] = choices.find(c => c[0] === e.target.value);
+        return saveTogether({ pc_lights_off_at_shutdown: pcOff, room_lights_off_at_shutdown: roomOff });
+      } },
+      choices.map(([v, t]) => h("option", { value: v, text: t, selected: v === chosen }))));
+}
 
 /** A setting's row: its title with the switch on the right, and a short line under the title inside the row. */
 const settingRow = (key, label, sub) => h("label", { class: "toggle-row", "data-find": key },
@@ -3427,7 +3480,6 @@ function appSection() {
           if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
           S.settingsSig = ""; refresh(true); } },
         UI_ZOOMS.map(v => h("option", { value: String(v), text: v === 100 ? "100% (default)" : v + "%", selected: v === (Number(s.ui_zoom) || 100) })))),
-    row("show_strobe", "Strobe flashes in the light show"),
     row("soft_flashes", "Soften flashes", "For people sensitive to flashing light: no look flashes, no strobes, lights swell and dim softly."),
     ...appTucked("app-look", [["colorblind_signals", "color-blind friendly signals",
       row("colorblind_signals", "Color-blind friendly signals", "Signals that tell red from green use orange and blue instead.")]]),
@@ -3438,15 +3490,15 @@ function appSection() {
       ["start_minimized", "start hidden", row("start_minimized", "Start hidden in the tray")],
       ["restore_on_launch", "restore my lights", row("restore_on_launch", "Restore my lights when the app starts")],
       ["lights_on_at_startup", "lights when Windows starts and shuts down", row("lights_on_at_startup", "Switch all lights on when Windows starts")],
-      ["pc_lights_off_at_shutdown", "lights when Windows starts and shuts down", row("pc_lights_off_at_shutdown", "Switch the PC's lights off when Windows shuts down")],
-      ["room_lights_off_at_shutdown", "lights when Windows starts and shuts down", row("room_lights_off_at_shutdown", "Switch the room lights off when Windows shuts down")],
+      // (one row for both settings: it is in view when either of them was changed)
+      [S.appFirst.shown.includes("room_lights_off_at_shutdown") ? "room_lights_off_at_shutdown" : "pc_lights_off_at_shutdown",
+        "lights when Windows starts and shuts down", shutdownRow()],
     ], [
       service.running ? h("p", { class: "hint", "data-service": "lights",
         text: "With Glowstage Service the PC's lights come on before you sign in and go off reliably when Windows shuts down." }) : null,
       ...(service.running ? lightsLastLines(service.lights) : []).map(t => h("p", { class: "hint", "data-service": "lights-last", text: t }))]),
     h("h4", { class: "set-sub", text: "Updates" }),
     versionRow(),
-    row("check_updates", "Check once a day for a new version", "Asks GitHub; sends nothing about you."),
     ...autoUpdateRows(s),
     h("h4", { class: "set-sub", text: "Help and about" }),
     h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Help" }),
@@ -3462,8 +3514,9 @@ function appSection() {
         h("button", { class: "btn", type: "button", text: "Check my setup", onclick: openCheck }),
         h("button", { class: "btn", type: "button", text: "Report a problem", onclick: openReport }),
         h("button", { class: "btn", type: "button", text: "Restart Glowstage",
-          onclick: async () => { toast("Restarting Glowstage…"); await call("restart_app"); } })),
-      ...commandLineRows(about.commandLine)));
+          onclick: async () => { toast("Restarting Glowstage…"); await call("restart_app"); } }),
+        ((about.commandLine || {}).rows || []).length
+          ? mark(h("button", { class: "btn", type: "button", text: "Command line", onclick: openCommandLine }), "command-line") : null)));
 }
 
 /* "Change keys": every hotkey action with its key (hotkeys.py keeps and checks them). Click a key, or

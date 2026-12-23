@@ -140,6 +140,8 @@ const S = {
   fxBuilt: "",
   fxQuery: "",            // the Effects tab's "Find a look" text
   fxUsed: null,           // ... and its "Used last" looks as they were when the tab opened ({key, ids})
+  fxBar: null,            // ... and the bar with the look that is on ({name, speed}), null without one
+  nativeShow: false,      // the Built-in effects tab has just opened: the effect that is on scrolls into view
   upcoming: null,          // "Coming up" on Home: the list (upcoming.py), null until it was asked for
   upcomingRev: -1,         // the revision it was asked for at
   upcomingFor: "",         // the schedule it was asked for (JSON)
@@ -323,6 +325,7 @@ function icon(name) {
 /* ============================== pages ============================== */
 
 function go(page) {
+  if (typeof closeActionMenu === "function") closeActionMenu(false);      // (a menu belongs to the page it was opened on)
   if (page !== S.page) S.gamesFirst = null;                // (Setup → Games puts its games in order again on each visit)
   if (page !== S.page) S.autoFirst = null;                 // (and Setup → Automatic picks what is in view again)
   if (page !== S.page) { S.appFirst = null; S.updateLook = ""; }   // (so does Setup → App, and an old answer about updates goes)
@@ -3868,10 +3871,10 @@ function syncFxJumps() {
 }
 /** Marks the jump of the group you are looking at: the last title that has reached the top of the list. */
 function markFxJump() {
-  const panel = $("#tab-effects"), head = $("#fx-head"), titles = fxTitles();
+  placeFxBar();
+  const panel = $("#tab-effects"), head = $("#fx-head"), bar = $("#fx-bar"), titles = fxTitles();
   if (!titles.length) return;
-  panel.style.scrollPaddingTop = `${head.offsetHeight + 4}px`;     // (what is scrolled to, or focused, is not under the sticky part)
-  const line = head.getBoundingClientRect().bottom + 24;
+  const line = (S.fxBar && !bar.hidden ? bar : head).getBoundingClientRect().bottom + 24;     // (the list shows from under the bar)
   let at = titles.filter(g => g.getBoundingClientRect().top <= line).pop() || titles[0];
   if (panel.scrollTop > 0 && panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 2) at = titles[titles.length - 1];
   for (const b of $("#fx-jumps").children) {
@@ -3884,6 +3887,49 @@ function jumpToGroup(group) {
   if (!title) return;
   title.scrollIntoView({ block: "start", behavior: smoothScroll() });
   title.focus({ preventScroll: true });          // (Tab goes on into the group, and a screen reader says where you are)
+}
+
+/* ---- the bar under the sticky head: the look that is on, once its settings have scrolled away ----
+   It lies over the list (style.css .fx-bar), so nothing moves when it comes or goes. S.fxBar: {name, speed} or null (fxBarFor). */
+const FX_BAR_HIGH = 40;      // (the height of .fx-bar)
+function placeFxBar() {
+  const panel = $("#tab-effects"), head = $("#fx-head"), bar = $("#fx-bar"), what = S.fxBar;
+  // (what is scrolled to, or focused, is not under the sticky part; the bar counts before it shows: it is there once you arrive)
+  panel.style.scrollPaddingTop = `${head.offsetHeight + 4 + (what ? FX_BAR_HIGH : 0)}px`;
+  let show = false;
+  if (what && panel.scrollTop > 0) {
+    const last = what.speed ? $("#fx-speed-row") : $("#fx-now");       // (gone under the head: then the bar takes over)
+    show = last.getBoundingClientRect().bottom <= head.getBoundingClientRect().bottom;
+  }
+  if (what) {
+    setText($("#fx-bar-name"), what.name);
+    $("#fx-bar-name").title = what.name;
+    $("#fx-bar-speed").hidden = $("#fx-bar-word").hidden = !what.speed;
+    $("#fx-bar-settings").setAttribute("aria-label", `Settings of ${what.name}`);
+  }
+  // (the bar goes, or its slider does, while the keyboard is on it: the focus goes to the same thing above, never to nothing)
+  const held = bar.hidden ? null : document.activeElement;
+  if (held && held === $("#fx-bar-speed") && (!show || !what.speed)) (what && what.speed ? $("#fx-speed") : show ? $("#fx-bar-settings") : $("#fx-now")).focus({ preventScroll: true });
+  else if (held && held === $("#fx-bar-settings") && !show) $("#fx-now").focus({ preventScroll: true });
+  bar.hidden = !show;
+}
+/** What the bar says for the lights the panel is for: null without a look of Glowstage's, or with one that has nothing to set. */
+function fxBarFor(now, st) {
+  if (now.kind !== "look" || st.mode !== "effect") return null;
+  const speed = $("#fx-speed-row").style.display !== "none";
+  const more = ["#fx-mine", "#fx-flow", "#fx-screen", "#fx-weather", "#fx-appcolor", "#fx-follow", "#fx-paint", "#tab-effects .pulse"];
+  return speed || $("#fx-colors").style.display !== "none" || more.some(sel => !$(sel).hidden) ? { name: now.name, speed } : null;
+}
+/** "Settings" in the bar: back to the top part, with the keyboard on its "Now" line (Tab goes on to the settings). */
+function toFxSettings() {
+  $("#fx-now").focus({ preventScroll: true });
+  $("#tab-effects").scrollTo({ top: 0, behavior: smoothScroll() });
+}
+/** The speed slider of the tab and the one in the bar are one setting: the other one moves along. */
+function fxSpeedInput(e) {
+  for (const s of [$("#fx-speed"), $("#fx-bar-speed")]) { if (s !== e.target) s.value = e.target.value; rangeText(s); }
+  $("#fx-speed-val").textContent = e.target.value;
+  sendTargets({ speed: Number(e.target.value) }, "speed");
 }
 
 /* ===== find a look (the Effects tab of the panel) ===== */
@@ -4213,10 +4259,10 @@ function renderEffects() {
   for (const card of document.querySelectorAll("#fx-grid .fx-card")) {
     card.setAttribute("aria-pressed", String(st.mode === "effect" && st.effect === card.dataset.fx));
   }
-  const speed = $("#fx-speed");
-  if (document.activeElement !== speed) speed.value = st.speed;
-  rangeText(speed);
-  $("#fx-speed-val").textContent = st.speed;
+  const speed = $("#fx-speed"), sliders = [speed, $("#fx-bar-speed")];
+  const held = sliders.find(s => document.activeElement === s);       // (a slider you are on is never moved under you)
+  for (const s of sliders) { if (s !== held) s.value = held ? held.value : st.speed; rangeText(s); }
+  $("#fx-speed-val").textContent = held ? held.value : st.speed;
   if (document.activeElement !== $("#fx-c1")) $("#fx-c1").value = hexToRgb(st.color) ? st.color : "#7c4dff";
   if (document.activeElement !== $("#fx-c2")) $("#fx-c2").value = hexToRgb(st.color2) ? st.color2 : "#00e5ff";
   const fx = st.mode === "effect" && S.data.effects.find(e => e.id === st.effect);
@@ -4246,6 +4292,8 @@ function renderEffects() {
   renderPaintCard();
   syncLookFind();                          // (after the cards that hide for the target: those stay hidden whatever is typed)
   renderPaintRow();
+  S.fxBar = fxBarFor(now, st);             // (last: it looks at which settings show)
+  markFxJump();
 }
 
 /* ---- Same as another light (glowstage/follow.py) ----
@@ -5215,9 +5263,9 @@ async function renderNative() {
     S.nativeBuiltFor = sig;
     const items = opts.effects.filter(e => !query || e.name.toLowerCase().includes(query));
     fill(list, ...items.map(e => h("button", {
-      class: "native-item", type: "button", "data-id": e.id, title: e.name, text: e.name,
+      class: "native-item", type: "button", "data-id": e.id, title: e.name,
       onclick: () => send([d.id], { mode: "native", native: e.id, on: true }, "native:" + d.id, true),
-    })));
+    }, h("span", { class: "native-name", text: e.name }), h("span", { class: "fx-on", "aria-hidden": "true", text: "On" }))));
     if (!items.length) list.append(h("p", { class: "hint", text: `No effects match “${query}”.` }));
     const pal = $("#native-palette");
     fill(pal, h("option", { value: "", text: "Effect default" }),
@@ -5225,13 +5273,35 @@ async function renderNative() {
   }
   const cur = d.state.mode === "native" ? String(d.state.native) : null;
   for (const b of list.children) if (b.dataset) b.setAttribute("aria-pressed", String(b.dataset.id === cur));
-  $("#native-palette-wrap").hidden = !opts.palettes.length;
-  $("#native-speed-wrap").hidden = d.kind === "nanoleaf" || d.kind === "qmk";
+  renderNativeNow(cur, opts.effects);
+  // (speed and palette only do something to one of these effects, so they show while one runs)
+  const speedOn = cur !== null && d.kind !== "nanoleaf" && d.kind !== "qmk", palOn = cur !== null && !!opts.palettes.length;
+  const active = document.activeElement;
+  if ((!speedOn && active === $("#native-speed")) || (!palOn && active === $("#native-palette"))) $("#native-search").focus({ preventScroll: true });
+  $("#native-palette-wrap").hidden = !palOn;
+  $("#native-speed-wrap").hidden = !speedOn;
   const pal = $("#native-palette");
   if (document.activeElement !== pal) pal.value = d.state.palette == null ? "" : String(d.state.palette);
   const sp = $("#native-speed");
   if (document.activeElement !== sp) sp.value = d.state.speed;
   rangeText(sp);
+  if (S.nativeShow) {
+    S.nativeShow = false;
+    const on = cur === null ? null : [...list.children].find(b => b.dataset && b.dataset.id === cur);
+    if (on) on.scrollIntoView({ block: "nearest" });
+  }
+}
+
+/** The "Now" line of the Built-in effects tab: the effect that runs, or what these are. Written only when it changes. */
+function renderNativeNow(cur, effects) {
+  const line = $("#native-now"), fx = cur === null ? null : effects.find(e => String(e.id) === cur);
+  const name = cur === null ? "" : fx ? fx.name : "Built-in effect";
+  if (line.dataset.sig === "now:" + name) return;
+  line.dataset.sig = "now:" + name;
+  line.classList.toggle("muted", !name);
+  fill(line, ...(name
+    ? [icon("spark"), h("span", { class: "fx-now-text" }, h("span", {}, "Now: ", h("span", { class: "fx-now-name", text: name })))]
+    : ["Effects the light runs by itself."]));
 }
 
 /* ============================== modal and toasts ============================== */
@@ -5348,7 +5418,7 @@ const undoNow = async () => {
   const hist = undoHistory(), more = [];
   if (hist.steps.length) more.push({ label: "Undo again", run: undoNow });
   if (hist.redo.length) more.push({ label: "Redo", run: redoNow });
-  if (hist.steps.length || hist.redo.length) more.push({ label: "History", run: openHistory });
+  if (hist.steps.length || hist.redo.length) more.push({ label: "History", run: openChanges });
   toast("Your lights are back as they were", false, more);
 };
 const redoNow = async () => {
@@ -5367,17 +5437,17 @@ const undoTo = async step => {
 const undoable = msg => {
   S.undoReady = true;
   const actions = [{ label: "Undo", run: undoNow }];
-  if (undoHistory().steps.length) actions.push({ label: "History", run: openHistory });   // (this change makes two)
+  if (undoHistory().steps.length) actions.push({ label: "History", run: openChanges });   // (this change makes two)
   toast(msg, false, actions);
 };
 
-/* ===== The three windows that belong together: what's switched on, what changed, and the way back ===== */
+/* ===== The two windows that belong together: what's switched on, and what changed (with the way back) ===== */
 
-/** The tabs at the top of the three. Choosing one swaps what the window holds (it stays open). */
+/** The tabs at the top of the two. Choosing one swaps what the window holds (it stays open). */
 function whyBody(current, content) {
-  const tabs = [["automatic", "Switched on", openAutomatic], ["changes", "What changed", openChanges], ["history", "Undo history", openHistory]];
+  const tabs = [["automatic", "Switched on", openAutomatic], ["changes", "What changed", openChanges]];
   return h("div", {},
-    h("div", { class: "tabs why-tabs", role: "tablist", "aria-label": "Switched on, what changed and undo" }, ...tabs.map(([id, label, open]) =>
+    h("div", { class: "tabs why-tabs", role: "tablist", "aria-label": "Switched on and what changed" }, ...tabs.map(([id, label, open]) =>
       h("button", { type: "button", role: "tab", id: `why-tab-${id}`, "aria-selected": id === current ? "true" : "false", "aria-controls": "why-panel",
         tabindex: id === current ? "0" : "-1", text: label, onclick: () => { if (id !== current) open({ tab: true }); } }))),
     h("div", { id: "why-panel", role: "tabpanel", "aria-labelledby": `why-tab-${current}` }, content));
@@ -5388,28 +5458,6 @@ const whyFocus = (current, o) => { if (o && o.tab === true) setTimeout(() => { c
 /** A tab was chosen, but the window was closed before the answer came: it stays closed. (The argument is also the click itself, from Home.) */
 const whyClosed = o => !!o && o.tab === true && $("#modal").hidden;
 
-/** The last big changes, newest first: each with a way to put the lights back as they were just before it. */
-async function openHistory(o) {
-  await refresh(true);
-  if (whyClosed(o)) return;
-  const hist = undoHistory();
-  const row = (step, label, run) => h("div", { class: "history-row", role: "listitem" },
-    h("span", { class: "history-time", text: stepTime(step.at) }),
-    h("span", { class: "history-what", text: step.what }),
-    h("button", { class: "btn btn-sm btn-quiet history-act", type: "button", text: label, "aria-label": `${label}: ${step.what}`,
-      onclick: () => { closeModal(); run(); } }));
-  const content = !hist.steps.length && !hist.redo.length
-    ? h("p", { class: "hint", text: "Nothing to go back to yet." })
-    : h("div", {},
-      hist.redo.length ? h("div", {},
-        h("h3", { class: "why-head", text: "Undone" }),
-        h("div", { class: "history-list", role: "list", "aria-label": "Undone" }, row(hist.redo[0], "Redo it", redoNow)),
-        hist.redo.length > 1 ? h("p", { class: "hint", text: `${hist.redo.length - 1} more after it: redo again for the next one.` }) : null) : null,
-      hist.redo.length && hist.steps.length ? h("h3", { class: "why-head", text: "Changes you made" }) : null,
-      h("div", { class: "history-list", role: "list", "aria-label": "Changes you made" }, ...hist.steps.map(st => row(st, "Go back to before it", () => undoTo(st)))));
-  openModal({ title: "Undo history", body: whyBody("history", content), ok: "Close", cancel: false, onOk: () => true, wide: true, top: true });
-  whyFocus("history", o);
-}
 /* ===== end of Undo ===== */
 
 /* ===== Why did my lights change? The last 30 changes and what did each one ===== */
@@ -5464,31 +5512,61 @@ function dayWord(at, now) {
 }
 
 async function openChanges(o) {
+  await refresh(true);      // (the steps Undo can use and what Redo brings back)
   const list = await call("change_log");
   if (!list || whyClosed(o)) return;
-  const now = (o && o.now) || Date.now();
-  const row = c => {
-    const go = causeSetting(c.by), word = /^(home|presets):/.test(go) ? "Open" : "Settings";
-    return h("div", { class: "history-row change-row" + (c.kind ? " change-" + c.kind : ""), role: "listitem" },
-      h("span", { class: "history-time", text: stepTime(c.at) }),
-      h("span", { class: "history-text" },
-        h("span", { class: "history-what" },
-          c.kind ? h("span", { class: "change-kind", text: kindWord(c), title: "Not a change you can undo" }) : null, c.what),
-        h("span", { class: "history-by", text: c.by })),
-      go ? h("button", { class: "btn btn-sm btn-quiet history-act", type: "button", text: word, "aria-label": `${word}: ${c.by}`,
-        onclick: () => { closeModal(); jumpToAutomatic(go); } }) : null);
+  const now = (o && o.now) || Date.now(), hist = undoHistory();
+  // one list: every change, with its Undo step where it has one; a step no change tells of has a row of its own
+  const open = new Map(hist.steps.map(st => [st.id, st]));
+  const items = list.map(c => {
+    const step = open.get(c.step);
+    if (step) open.delete(c.step);
+    return { ...c, step };
+  }).concat([...open.values()].map(st => ({ at: st.at, what: st.what, step: st }))).sort((a, b) => b.at - a.at);
+  /** A button that closes the window and puts the lights back. */
+  const back = (label, name, run, title) => h("button", { class: "btn btn-sm history-act" + (label === "Go back" ? " btn-quiet" : ""), type: "button", text: label,
+    title, "aria-label": name, onclick: () => { closeModal(); run(); } });
+  const way = c => {
+    const newest = c.step.id === hist.steps[0].id;
+    const does = `Put your lights back as they were before: ${c.what}` + (newest ? "" : ". The changes after it are taken back too");
+    return back(newest ? "Undo" : "Go back", `${newest ? "Undo" : "Go back"}: ${does[0].toLowerCase()}${does.slice(1)}`, () => undoTo(c.step), does);
   };
+  /** What did it: the way to its setting, where the words say which one that is. */
+  const cause = by => {
+    const go = causeSetting(by);
+    if (!go) return h("span", { class: "history-by", text: by });
+    const does = /^(home|presets):/.test(go) ? "open it" : "open its setting";
+    return h("button", { class: "history-by history-cause", type: "button", "aria-label": `${by}: ${does}`, title: does === "open it" ? "Open it" : "Open its setting",
+      onclick: () => { closeModal(); jumpToAutomatic(go); } }, by, h("span", { class: "automatic-arrow", "aria-hidden": "true", text: "\u203a" }));
+  };
+  const row = c => h("div", { class: "history-row change-row" + (c.kind ? " change-" + c.kind : ""), role: "listitem" },
+    h("span", { class: "history-time", text: stepTime(c.at) }),
+    h("span", { class: "history-text" },
+      h("span", { class: "history-what" },
+        c.kind ? h("span", { class: "change-kind", text: kindWord(c), title: "Not a change you can undo" }) : null, c.what),
+      c.by ? cause(c.by) : null),
+    c.step ? way(c) : null);
+  const undone = hist.redo[0];
   const days = [];      // ([the word, its changes]: the list is newest first)
-  for (const c of list) {
+  for (const c of items) {
     const day = dayWord(c.at, now);
     if (!days.length || days[days.length - 1][0] !== day) days.push([day, []]);
     days[days.length - 1][1].push(c);
   }
-  const headed = days.length > 1 || (days.length === 1 && days[0][0] !== "Today");
-  const content = !list.length
+  // (under what you undid even "Today" is said, so the two lists stay apart)
+  const headed = !!undone || days.length > 1 || (days.length === 1 && days[0][0] !== "Today");
+  const content = !items.length && !undone
     ? h("p", { class: "hint", text: "Nothing has changed your lights since Glowstage started." })
     : h("div", {},
-      h("p", { class: "hint why-intro", text: list.some(c => c.kind) ? "Newest first. A pulse or signal only shows for a moment: nothing to undo." : "Newest first." }),
+      undone ? h("div", {},
+        h("h3", { class: "why-head", text: "Undone" }),
+        h("div", { class: "history-list", role: "list", "aria-label": "Undone" },
+          h("div", { class: "history-row", role: "listitem" },
+            h("span", { class: "history-time", text: stepTime(undone.at) }),
+            h("span", { class: "history-text" }, h("span", { class: "history-what", text: undone.what })),
+            back("Redo it", `Redo it: ${undone.what}`, redoNow))),
+        hist.redo.length > 1 ? h("p", { class: "hint", text: `${hist.redo.length - 1} more after it: redo again for the next one.` }) : null) : null,
+      items.length ? h("p", { class: "hint why-intro", text: items.some(c => c.kind) ? "Newest first. A pulse or signal only shows for a moment: nothing to undo." : "Newest first." }) : null,
       ...days.map(([day, changes]) => h("div", {},
         headed ? h("h3", { class: "why-head", text: day }) : null,
         h("div", { class: "history-list", role: "list", "aria-label": headed ? `Changes to your lights, ${day}` : "Changes to your lights" }, ...changes.map(row)))));
@@ -5756,7 +5834,7 @@ function bindRovingKeys() {
  *  chose last, where they have it) or when the built-in effects tab goes away (Effects then): a poll never moves you. */
 function syncTabs() {
   const has = !!ownEffectsLight(), key = JSON.stringify(S.selected);
-  if (key !== S.tabFor) { S.tabFor = key; S.tab = S.tabWanted; }
+  if (key !== S.tabFor) { S.tabFor = key; S.tab = S.tabWanted; S.nativeShow = true; }
   if (S.tab === "native" && !has) S.tab = "effects";
   const third = $("#tabbtn-native");
   const lost = !has && (document.activeElement === third || $("#tab-native").contains(document.activeElement));
@@ -5765,6 +5843,7 @@ function syncTabs() {
     b.setAttribute("aria-selected", String(b.dataset.tab === S.tab));
     b.tabIndex = b.dataset.tab === S.tab ? 0 : -1;      // (one stop in the row; the arrow keys move between the tabs)
   }
+  if (S.tab === "native" && $("#tab-native").hidden) S.nativeShow = true;
   for (const id of ["color", "effects", "native"]) $(`#tab-${id}`).hidden = id !== S.tab;
   if (S.sheetOpen && S.tabsAnew && S.tabsAnew.delete(S.tab)) $(`#tab-${S.tab}`).scrollTop = 0;      // (once it shows: a hidden tab keeps its place whatever you set)
   if (lost) $(`#tabbtn-${S.tab}`).focus({ preventScroll: true });
@@ -5851,7 +5930,8 @@ function bindStatic() {
   }
 
   for (const r of document.querySelectorAll("#fx-speed, #native-speed, .pulse-range")) r.addEventListener("input", () => rangeText(r));
-  $("#fx-speed").addEventListener("input", e => sendTargets({ speed: Number(e.target.value) }, "speed"));
+  for (const id of ["#fx-speed", "#fx-bar-speed"]) $(id).addEventListener("input", fxSpeedInput);
+  $("#fx-bar-settings").addEventListener("click", toFxSettings);
   for (const box of document.querySelectorAll("[data-pulse]")) {      // (the same switch in Color and in Effects)
     $(".pulse-on", box).addEventListener("change", e => sendTargets({ pulse: e.target.checked ? PULSE_DEFAULT : 0 }, "pulse"));
     $(".pulse-range", box).addEventListener("input", e => sendTargets({ pulse: Number(e.target.value) }, "pulse"));
@@ -6031,7 +6111,7 @@ function searchItems() {
   // (the window can't ask the app whether there is something to undo: it knows what it just offered Undo for)
   if (d.canUndo === undefined ? S.undoReady : d.canUndo) add(0, "Undo", undoNow);
   if ((d.history || {}).redo && d.history.redo.length) add(0, "Redo", redoNow);
-  if (undoHistory().steps.length || undoHistory().redo.length) add(0, "Undo history", openHistory, "steps back earlier changes undone redo list");
+  if (undoHistory().steps.length || undoHistory().redo.length) add(0, "Undo history", openChanges, "steps back earlier changes undone redo list");
   for (const g of d.groups || []) {       // (only found when you type: 24 more lines would crowd the first view)
     if (!myGroupIds(g).length) continue;
     add(0, `${g.name} on`, () => switchMyGroup(g.name, true)).quiet = true;
@@ -6312,6 +6392,8 @@ function jumpToEffect(id) {
 /** Where a setting found by Ctrl+K lives (the "go" of commands.js's SETTINGS). */
 function findSetting(where) {
   S.findKey = null;
+  if (typeof SETUP_SAME_ROW !== "undefined") where = SETUP_SAME_ROW[where] || where;     // (setup.js: two settings, one row)
+  if (where === "command-line") return openCommandLine();   // (its own window)
   if (where === "pulse") {                                 // (Color & effects for all lights, at the "Pulse with the music" switch)
     $("#all-color").click();
     switchTab("effects");
@@ -6334,7 +6416,7 @@ function findSetting(where) {
     go("show");
     setTimeout(() => {
       const list = [...document.querySelectorAll(where.slice(5))].filter(el => !el.closest("[hidden]") && !el.hidden);
-      if (list[0]) { if (typeof unfoldTo === "function") unfoldTo(list[0]); landOn(list[0].closest(".show-row, .control") || list[0], list[0]); }      // (a setting folded away in the Settings card opens first)
+      if (list[0]) { if (typeof unfoldTo === "function") unfoldTo(list[0]); landOn(list[0].closest(".show-row, .control") || list[0], list[0].disabled ? null : list[0]); }      // (a setting folded away in the Settings card opens first)
     }, 120);
     return;
   }
@@ -6481,6 +6563,7 @@ function markSearch(scroll) {
 function openSearch() {
   if (QS.open || !S.data) return;
   if (!QS.root) buildSearch();
+  if (typeof closeActionMenu === "function") closeActionMenu(true);       // (first: the focus comes back to the button of the menu)
   QS.from = document.activeElement;
   QS.open = true; QS.active = 0;
   QS.input.value = "";
@@ -6618,7 +6701,7 @@ const WINDOW_KEYS = [
   ["N", "Sleep timer"],
   ["Z", "Undo (again: one step further back)"],
   ["Shift+Z", "Redo"],
-  ["H", "The history of your last changes"],
+  ["H", "What changed, and the way back"],
   ["Ctrl+=  Ctrl+−  Ctrl+0", "Text and control size: bigger, smaller, back to 100%"],
   ["Esc", "Close a window or the color panel"],
   ["?", "This list"],
@@ -6658,7 +6741,7 @@ function windowKey(e) {
   else if (k === "n") openSleepTimer();
   else if (k === "z" && e.shiftKey) { if (undoHistory().redo.length) redoNow(); else toast("There's nothing to redo"); }
   else if (k === "z") { if (S.data.canUndo || S.undoReady) undoNow(); else toast("There's nothing to undo"); }
-  else if (k === "h") openHistory();
+  else if (k === "h") openChanges();
   else if (nudging) nudgeAll(k === "+" || k === "=" ? 10 : -10);
   else if (k === "?") openKeys();
   else return;

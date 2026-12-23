@@ -32,24 +32,24 @@ MARKS = {
     "volume-keys": r'keyRow\("volume-keys"', "timer-keys": r'keyRow\("timer-keys"',
     "game-keys": r'keyRow\("game-keys"', "hotkey-glow": r'keyRow\("hotkey-glow"', "paint-keys": r'"data-find": "paint-keys"',
     "auto-update": r'"data-find": "auto-update"', "change-keys": r'"data-find": "change-keys"',
-    "command-line": r'\), "command-line"\)',
+    "command-line": r'openCommandLine \}\), "command-line"\)',
+    "pc_lights_off_at_shutdown": r'"data-find": "pc_lights_off_at_shutdown"',
 }
 # the plain toggles of App, made by row(key, label): their data-find is the key itself
-ROWS = ["close_to_tray", "autostart", "start_minimized", "restore_on_launch", "lights_on_at_startup",
-        "pc_lights_off_at_shutdown", "room_lights_off_at_shutdown", "show_strobe", "soft_flashes",
-        "colorblind_signals", "check_updates"]
+ROWS = ["close_to_tray", "autostart", "start_minimized", "restore_on_launch", "lights_on_at_startup", "soft_flashes",
+        "colorblind_signals"]
 
 # (heading, what is under it in appSection, in the order they must appear)
 GROUPS = [
-    ("Look and comfort", ['"data-find": "theme"', '"data-find": "ui_zoom"', 'row("show_strobe"', 'row("soft_flashes"',
+    ("Look and comfort", ['"data-find": "theme"', '"data-find": "ui_zoom"', 'row("soft_flashes"',
                           'row("colorblind_signals"']),
     ("Starting and closing", ['row("close_to_tray"', 'row("autostart"', 'row("start_minimized"', 'row("restore_on_launch"',
-                              'row("lights_on_at_startup"', 'row("pc_lights_off_at_shutdown"', 'row("room_lights_off_at_shutdown"']),
-    ("Updates", ["versionRow()", 'row("check_updates"', "autoUpdateRows(s)"]),
+                              'row("lights_on_at_startup"', "shutdownRow()"]),
+    ("Updates", ["versionRow()", "autoUpdateRows(s)"]),
     # (the command line and the checks that look into problems are one fold, "Advanced", at the end)
     ("Help and about", ['text: "Show the welcome tour"', 'text: "Keyboard shortcuts"', 'text: "Project page"', "btn-support",
                         'foldable("app-advanced"', 'text: "Check my setup"',
-                        'text: "Report a problem"', 'text: "Restart Glowstage"', "commandLineRows(about.commandLine)"]),
+                        'text: "Report a problem"', 'text: "Restart Glowstage"', 'text: "Command line"']),
 ]
 
 # what is on Setup -> Keyboard, in order
@@ -126,16 +126,18 @@ class AppLayout(unittest.TestCase):
         self.assertIn('call("set_setting", key, e.target.checked)', SETTING_ROW)
         self.assertIn('"aria-label": `Key for ${sig.label.toLowerCase()}`', WHOLE)
 
-    def test_the_command_line_keeps_its_own_heading_inside_the_advanced_fold(self):
-        cmd = between(SETUP, "function commandLineRows(info)", "function appSection()")
-        self.assertIn('h("h4", { class: "set-sub", text: "Command line" }), "command-line")', cmd)
-        self.assertGreater(BODY.index("commandLineRows("), BODY.index('foldable("app-advanced"'))
+    def test_the_command_line_opens_its_own_window_from_the_advanced_fold(self):
+        window = between(SETUP, "function openCommandLine()", "/** Setup → App → \"Lights when")
+        self.assertIn('openModal({ title: "Command line"', window)
+        self.assertIn("wide: true, top: true", window)
+        self.assertNotIn("commandLineRows(", BODY)
+        self.assertGreater(BODY.index("onclick: openCommandLine"), BODY.index('foldable("app-advanced"'))
 
     def test_ctrl_k_jumps_into_these_sections_land_on_a_row(self):
         for tab, at_least in (("App", 15), ("Keyboard", 11)):
             keys = re.findall(r'where: "Setup · %s", go: "([^"]+)"' % tab, COMMANDS)
             self.assertGreaterEqual(len(keys), at_least, tab)
-            known = set(MARKS) | set(ROWS) | {"hotkeys"}
+            known = set(MARKS) | set(ROWS) | {"hotkeys", "check_updates", "room_lights_off_at_shutdown"}   # (the last two share a row: SETUP_SAME_ROW)
             for key in keys:
                 self.assertIn(key, known, f"Ctrl+K jumps to {key}")
 

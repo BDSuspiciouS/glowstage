@@ -15,7 +15,7 @@ puts it in place of itself.
 Settings, lights and presets live in %APPDATA%\\Glowstage and stay as they are. Only the built
 app (Glowstage.exe) can update itself; from a source checkout the update note links to GitHub.
 
-With "Install updates by themselves" on (AutoUpdate below) steps 1 and 2 run quietly in the
+With "New versions: Install by themselves" (AutoUpdate below) steps 1 and 2 run quietly in the
 background as soon as a new version is known, and step 3 waits for a moment that bothers nobody.
 """
 
@@ -631,7 +631,7 @@ def clean_up() -> None:
 # ---- installing by itself ---------------------------------------------------------------------
 
 class AutoUpdate:
-    """"Install updates by themselves" (Setup > App, off unless chosen). Once a new version is known
+    """"New versions: Install by themselves" (Setup > App, off unless chosen). Once a new version is known
     it is downloaded and checked quietly, and put in place at a moment that bothers nobody:
 
     - when Glowstage is quit from the tray (the new copy swaps in after this one has closed, and
