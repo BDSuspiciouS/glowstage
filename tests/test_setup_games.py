@@ -189,6 +189,29 @@ class AProblemShows(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")
+class WhatYouGet(unittest.TestCase):
+    def test_a_game_that_is_not_connected_or_on_says_in_a_few_words_what_you_will_see(self):
+        for c in games(GAMES_OFF)["cards"]:
+            with self.subTest(game=c["find"]):
+                self.assertTrue(c["what"].startswith(" · "), c["what"])
+                self.assertLessEqual(len(c["what"].split()), 9, c["what"])
+                self.assertEqual(c["hint"], "Your lights follow what happens in your game: health, bombs, goals.")
+
+    def test_once_it_is_connected_or_on_only_its_state_is_said(self):
+        for c in games(GAMES_ON)["cards"]:
+            self.assertEqual(c["what"], "", c["find"])
+
+    def test_connect_is_a_normal_button(self):
+        for c in games(GAMES_OFF)["cards"]:
+            self.assertIn(c["button"], ("", "btn"), c["find"])
+
+    def test_a_narrow_window_drops_the_words_first(self):
+        css = (ROOT / "glowstage" / "ui" / "style.css").read_text(encoding="utf-8")
+        self.assertRegex(css, r"@container \(max-width: \d+px\) \{ \.game-what \{ display: none; \} \}")
+        self.assertRegex(css, r"\.game-what \{ flex: 0 1000 auto;")
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is needed")
 class FewWords(unittest.TestCase):
     def test_the_games_section_is_under_its_budget_with_every_game_on_or_off(self):
         for look, state in (("off", GAMES_OFF), ("on", GAMES_ON)):
@@ -199,10 +222,10 @@ class FewWords(unittest.TestCase):
             for c in games(state)["cards"]:
                 self.assertLessEqual(c["visibleWords"], CARD_BUDGET, (look, c["find"]))
 
-    def test_the_heading_has_no_paragraph_under_it(self):
+    def test_the_heading_has_one_short_line_under_it(self):
         r = games(GAMES_ON)
         self.assertEqual(r["heading"], ["Games"])
-        self.assertEqual(r["sectionHints"], 0)
+        self.assertEqual(r["sectionHints"], 1)
 
     def test_settings_of_a_game_that_is_off_are_not_shown(self):
         off, on = games(GAMES_OFF), games(GAMES_ON)

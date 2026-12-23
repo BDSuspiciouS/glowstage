@@ -162,6 +162,7 @@ def table(m):
         "nudge_brightness": [10],
         "delete_preset": [preset],
         "pair": ["desk"],
+        "retry_lights": [["desk"]],
         "pair_nanoleaf": ["desk"],
         "set_dmx_fixtures": [HUB, [{"id": "f1", "name": "Par", "start": 1, "pixels": 1, "layout": "RGB"}]],
         "add_device": ["wled", {"host": "192.168.1.5"}],
@@ -334,6 +335,7 @@ class ApiInputs(unittest.TestCase):
             mock.patch.object(manager_module.Discovery, "scan_now"),
             mock.patch.object(manager_module.OpenRGBProvider, "restart"),
             mock.patch.object(manager_module.OpenRGBProvider, "kill"),
+            mock.patch.object(DmxHub, "connect"),      # ("Try again" for every light also tries the DMX universe: nothing is broadcast)
             mock.patch.object(games.Games, "_listen"),
             mock.patch.object(games.Games, "_unlisten"),
             mock.patch.object(obs.ObsWatcher, "_reconnect"),

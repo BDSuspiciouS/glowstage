@@ -15,6 +15,7 @@ const h = (tag, attrs = {}, ...kids) => {
   const n = { tag, attrs: {}, kids: [], on: {} };
   n.setAttribute = (k, v) => { n.attrs[k] = v; };
   n.addEventListener = noop;
+  n.querySelector = tag => n.kids.find(k => k && k.tag === tag) || null;   // (a child by its tag: a fold's summary)
   n.append = (...more) => { for (const k of more.flat(Infinity)) if (k != null && k !== false) n.kids.push(k); };
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v == null || v === false) continue;

@@ -33,7 +33,8 @@ const ctx = {
   visible: () => devices, console, JSON, Set, Array, Object, Promise,
 };
 vm.createContext(ctx);
-const lights = "const inShow = d => !(S.data.showExcluded || []).includes(d.id);\n" + cut(app, "/** What the \"Lights in the show\" row says", "/** The line under \"Light show\"");
+const lights = "const inShow = d => !(S.data.showExcluded || []).includes(d.id);\nconst isLocked = () => false, runningShow = () => [];\n"
+  + cut(app, "function quietWords(", "/** The one light the panel is about") + cut(app, "/** Every visible light under one word", "/** What the \"Lights in the show\" row says") + cut(app, "/** What the \"Lights in the show\" row says", "/** The line under \"Light show\"");
 const listen = cut(app, "/* Listen to: what this PC plays", "async function setShowColors(");
 vm.runInContext(lights + listen + "\nthis.showLightsValue = showLightsValue; this.renderListen = renderListen; this.renderShowColors = renderShowColors;", ctx);
 

@@ -271,16 +271,18 @@
           <div class="show-rows">
             <div class="show-col">
               <div class="show-row">
-                <label class="game-row">
-                  <span class="game-main"><strong>Strobe</strong><span class="muted"> · <span id="show-strobe-sub">On the big moments</span></span></span>
+                <div class="game-row">
+                  <span class="game-main"><label for="show-strobe"><strong>Strobe</strong><span class="muted"> · <span id="show-strobe-sub">On the big moments</span></span></label>
+                    <button id="show-strobe-where" class="link-btn" type="button" aria-label="Setup → App: Soften flashes" hidden>Setup → App</button></span>
                   <span class="game-control"><input type="checkbox" id="show-strobe" class="switch" role="switch" aria-label="Strobe"></span>
-                </label>
+                </div>
               </div>
               <div class="show-row" data-find="show_calmer_night" title="While quiet hours are on and it is inside them, the show leaves out its strobes, swells instead of flashing and plays softer. Set quiet hours in Setup → Schedule.">
-                <label class="game-row">
-                  <span class="game-main"><strong>Calmer at night</strong><span class="muted"> · <span id="show-calm-sub">In quiet hours</span></span></span>
+                <div class="game-row">
+                  <span class="game-main"><label for="show-calm"><strong>Calmer at night</strong><span class="muted"> · <span id="show-calm-sub">In quiet hours</span></span></label>
+                    <button id="show-calm-set" class="link-btn" type="button" aria-label="Set them: quiet hours" hidden>Set them</button></span>
                   <span class="game-control"><input type="checkbox" id="show-calm" class="switch" role="switch" aria-label="Calmer at night"></span>
-                </label>
+                </div>
                 <p id="show-calm-note" class="control-hint" role="status" hidden></p>
               </div>
               <div class="show-row" title="Starts the show when music with a beat plays, and puts your lights back after 30 seconds of quiet">
@@ -364,9 +366,10 @@
               </div>
               <div class="show-row">
                 <div class="game-row">
-                  <span class="game-main"><strong>Lights in the show</strong><span class="muted"> · <span id="show-lights-val"></span></span></span>
-                  <span class="game-control"><button id="show-lights-pick" class="btn" type="button">Choose</button></span>
+                  <span class="game-main"><strong>Lights in the show</strong></span>
+                  <span class="game-control"><button id="show-lights-add" class="btn" type="button" hidden>Add them</button><button id="show-lights-pick" class="btn" type="button">Choose</button></span>
                 </div>
+                <p id="show-lights-val" class="show-lights-val muted"></p>
               </div>
             </div>
           </div>
@@ -379,7 +382,7 @@
       <header class="page-head">
         <div>
           <h1 id="setup-title">Setup</h1>
-          <p class="page-sub">Lights and brands, the RGB in your PC, and how Glowstage starts.</p>
+          <button id="setup-need" class="setup-need" type="button" hidden><i class="need-dot" aria-hidden="true"></i><span id="setup-need-text">Needs attention</span></button>
         </div>
         <div id="setup-find" class="setup-find">
           <input id="setup-find-input" class="text-input setup-find-input" type="search" role="combobox" placeholder="Find a setting" aria-label="Find a setting" autocomplete="off" spellcheck="false" aria-expanded="false" aria-controls="setup-find-list" aria-autocomplete="list" aria-activedescendant="">
@@ -406,6 +409,15 @@
       </div>
       <button id="sheet-close" class="icon-btn" type="button" aria-label="Close"><svg aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button>
     </header>
+    <div id="sheet-offline" class="sheet-offline" role="group" aria-labelledby="sheet-offline-title" hidden>
+      <strong id="sheet-offline-title" role="status"></strong>
+      <p id="sheet-offline-tip" class="hint"></p>
+      <p id="sheet-offline-later" class="hint"></p>
+      <div class="sheet-offline-actions">
+        <button id="sheet-retry" class="btn btn-sm btn-primary" type="button">Try again</button>
+        <button id="sheet-fix" class="btn btn-sm" type="button">Show in Setup</button>
+      </div>
+    </div>
     <div class="sheet-controls">
       <div id="sheet-slider" class="slider" role="slider" tabindex="0" aria-label="Brightness" aria-valuemin="0" aria-valuemax="100"><div class="slider-fill"></div></div>
       <button id="sheet-power" class="icon-btn icon-btn-power" type="button" aria-label="On or off"><svg aria-hidden="true" focusable="false"><use href="#i-power"/></svg></button>

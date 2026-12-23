@@ -993,6 +993,15 @@ class Api:
         self._m.search()
 
     @_safe
+    def retry_lights(self, ids=None):
+        """"Try again" for lights that don't answer: all of them (None), or the ones named."""
+        if ids is not None:
+            if not isinstance(ids, list):
+                raise ValueError("Choose a light")
+            ids = [self._light(i) for i in ids]
+        self._m.retry_lights(ids)
+
+    @_safe
     def set_dmx_fixtures(self, hub_id, fixtures):
         self._m.set_dmx_fixtures(hub_id, fixtures)
 

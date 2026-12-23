@@ -151,8 +151,38 @@ function settingsSignature() {
     S.setupTab === "schedule" ? [S.upcomingFor, (S.upcoming || []).filter(it => it.kind === "schedule").map(it => [it.index, it.at, it.skipped])] : null]);
 }
 
+/* ---- what needs you (setupNeeds, app.js): one line under the title, and the same orange dot on the tab it is in ---- */
+
+/** The line under Setup's title: there only while something needs you; a click goes there. */
+function paintSetupNeed() {
+  const line = $("#setup-need");
+  if (!line) return;
+  const need = typeof setupNeeds === "function" ? setupNeeds() : null;
+  line.hidden = !need;
+  const words = $("#setup-need-text"), said = need ? need.text : "";
+  if (words.textContent !== said) words.textContent = said;
+  line.onclick = () => landOnSetupNeed(setupNeeds());
+}
+
+/** A tab with something that needs you has the dot, and says what in its name and its hover text. */
+function paintTabNeed(tab) {
+  const need = typeof setupNeeds === "function" ? setupNeeds() : null;
+  const said = need && need.tabs && need.tabs[tab.getAttribute("data-tab")];
+  const dot = tab.querySelector && tab.querySelector(".need-dot");
+  if (dot) dot.hidden = !said;
+  if (said) {
+    const title = SETUP_TABS.find(t => t.id === tab.getAttribute("data-tab")).title;
+    tab.setAttribute("aria-label", `${title}, ${said}`);
+    tab.setAttribute("title", said);
+  } else if (tab.getAttribute("aria-label") !== null) {
+    tab.removeAttribute("aria-label");
+    tab.removeAttribute("title");
+  }
+}
+
 function renderSettings(force = false) {
   const body = $("#settings-body");
+  paintSetupNeed();                                        // (before the rest: it changes while you type, too)
   const active = document.activeElement;
   if (!force && body.contains(active) && isTextLike(active)) return;
   const sig = settingsSignature();
@@ -263,6 +293,7 @@ function paintSetupTabs(body) {
     const on = b.getAttribute("data-tab") === now;
     b.setAttribute("aria-selected", String(on));
     b.tabIndex = on ? 0 : -1;                              // (one stop in the row; the arrow keys move between the tabs)
+    if (typeof paintTabNeed === "function") paintTabNeed(b);
     if (on) seeTab(b);
   }
 }
@@ -322,7 +353,8 @@ function buildSetupTabs(body) {
   if (tabs.length > 1) {
     const list = h("div", { class: "tabs set-tabs", role: "tablist", "aria-label": "Setup topics", onkeydown: setupTabKeys },
       tabs.map(t => h("button", { type: "button", role: "tab", id: "set-tab-" + t.id, "data-tab": t.id, text: t.title,
-        "aria-controls": t.sections.filter(id => drawn.has(id)).join(" "), "aria-selected": "false", onclick: () => showSetupTab(t.id, true) })));
+        "aria-controls": t.sections.filter(id => drawn.has(id)).join(" "), "aria-selected": "false", onclick: () => showSetupTab(t.id, true) },
+        h("i", { class: "need-dot", "aria-hidden": "true", hidden: "" }))));
     const nav = h("div", { class: "set-tabbar", id: "set-tabbar" }, list);
     body.prepend(nav);
     // (page pixels in, page pixels out: nothing to scale) the space a jump leaves under the bar
@@ -1132,11 +1164,13 @@ const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satu
    what the lights do, how it works for that game (the game's data, what changes on the PC, safety) and its settings. A `note` (something
    still to do, or missing) stays under the closed row. A `problem` marks the dot; with no note to say what it is, it also opens the row
    (until you close it), where the settings that fix it are. */
-function gameCard(find, name, lit, status, line, control, { extra, note, problem } = {}, ...info) {
+function gameCard(find, name, lit, status, line, control, { extra, note, problem, what } = {}, ...info) {
   const dot = "dev-dot" + (problem ? " is-warn" : lit ? " is-on" : "");
   return h("div", { class: "league-card game-card", "data-find": find },
     foldableIf("game:" + find,
-      h("span", { class: "status-line" }, h("span", { class: dot }), h("strong", { text: name }), h("span", { class: "muted", text: " · " + status })),
+      h("span", { class: "status-line" }, h("span", { class: dot }), h("strong", { text: name }), h("span", { class: "muted", text: " · " + status }),
+        // (what you get, only until the game is connected or on: then its state is what counts)
+        what ? h("span", { class: "muted game-what", text: " · " + what }) : null),
       !!problem && !note,
       h("p", { class: "hint game-line", text: line }),
       ...info.map(text => h("p", { class: "hint", text })),
@@ -1167,7 +1201,7 @@ function gameSwitch(label, on, onchange) {
 function gameConnect(g, connect, disconnect) {
   return g.connected
     ? h("button", { class: "btn btn-quiet", type: "button", text: "Disconnect", onclick: disconnect })
-    : h("button", { class: "btn btn-primary", type: "button", text: "Connect", disabled: !g.found, onclick: connect });
+    : h("button", { class: "btn", type: "button", text: "Connect", disabled: !g.found, onclick: connect });
 }
 
 /* The games in use come first, the rest under "N more games" (all of them when none is in use). Which come first is decided when the
@@ -1184,6 +1218,7 @@ function gamesSection() {
   const rest = cards.filter(([key]) => !S.gamesFirst.includes(key));
   return h("section", { class: "set-section", id: "set-games" },
     h("h3", { text: "Games" }),
+    h("p", { class: "hint", text: "Your lights follow what happens in your game: health, bombs, goals." }),
     first.map(([, card]) => card()),
     rest.length ? h("div", { class: "games-more" }, foldableIf("games:more", `${rest.length} more ${rest.length === 1 ? "game" : "games"}`,
       rest.some(([key]) => gameProblem(data[key] || {})), ...rest.map(([, card]) => card()))) : null);
@@ -1201,7 +1236,8 @@ function csCard() {
     gameConnect(c,
       async () => { if (await call("games_connect") !== undefined) toast("Connected: start CS2 and play"); refresh(true); },
       async () => { if (await callDone("games_disconnect")) toast("CS2 is disconnected"); refresh(true); }),
-    { problem: gameFileGone(c), note: gameFileGone(c) ? "The small file in its cfg folder is gone. Disconnect, then Connect to put it back, and restart the game." : "" },
+    { what: c.connected ? "" : "team color, health, kills, bomb",
+      problem: gameFileGone(c), note: gameFileGone(c) ? "The small file in its cfg folder is gone. Disconnect, then Connect to put it back, and restart the game." : "" },
     "Your team's color, your health across the lights, white when you're flashed, the bomb blinking ever faster, a flash for every kill. When you leave the match your own look comes back.",
     "Uses Valve's own game state integration, the way RGB makers and stream overlays do: the game sends what happens to Glowstage on this PC, and nothing reads or changes the game, so it's safe for VAC.",
     "Connecting puts one small file in CS2's cfg folder. If CS2 was already running when you connected, restart it once.");
@@ -1220,7 +1256,7 @@ function leagueCard() {
       S.settingsSig = "";
       refresh(true);
     }),
-    {},
+    { what: l.on ? "" : "team color, health, kills, dragons" },
     "Your side's color, your health across the lights, grey while you wait to respawn, a flash for your kills, your team's dragons, the baron and the herald, and gold when you win.",
     "Nothing to install. It uses Riot's own Live Client Data API: while you play, the game tells Glowstage on this PC your health and what happens in the match. Nothing reads or changes the game.");
 }
@@ -1237,7 +1273,7 @@ function dotaCard() {
     gameConnect(d,
       async () => { if (await call("games_dota_connect") !== undefined) toast("Connected: add the launch option, then start Dota 2"); refresh(true); },
       async () => { if (await callDone("games_dota_disconnect")) toast("Dota 2 is disconnected"); refresh(true); }),
-    { problem: gameFileGone(d), note: gameFileGone(d) ? "The small file in its cfg folder is gone. Disconnect, then Connect to put it back, and restart the game."
+    { what: d.connected ? "" : "side color, day and night, health", problem: gameFileGone(d), note: gameFileGone(d) ? "The small file in its cfg folder is gone. Disconnect, then Connect to put it back, and restart the game."
       : d.connected && !d.receiving && !d.inMatch ? "Still to do: add the launch option -gamestateintegration in Steam, then restart Dota 2." : "" },
     "Your side's color, the day and night of the map, your health across the lights, grey while you wait to respawn, a flash for your kills and for Roshan, and gold when you win.",
     "Uses Valve's own game state integration, like for CS2: the game sends what happens, nothing reads or changes the game. Connecting puts one small file in Dota 2's cfg folder.",
@@ -1256,7 +1292,7 @@ function rocketLeagueCard() {
     gameConnect(r,
       async () => { if (await call("games_rl_connect") !== undefined) toast("Connected: restart Rocket League if it's open, then play"); refresh(true); },
       async () => { if (await callDone("games_rl_disconnect")) toast("Rocket League is disconnected: restart it if it's open"); refresh(true); }),
-    { problem: gameFileGone(r), note: gameFileGone(r) ? "The Stats API setting in its ini file is gone. Disconnect, then Connect to put it back, and restart the game." : "" },
+    { what: r.connected ? "" : "team color, boost, goals, saves", problem: gameFileGone(r), note: gameFileGone(r) ? "The Stats API setting in its ini file is gone. Disconnect, then Connect to put it back, and restart the game." : "" },
     "Your team's color, your boost as a bar across the lights, a ripple while you're supersonic, a sweep when your team scores, a flash for your saves and demolitions, grey while your car is demolished, a slow pulse in overtime, and your color when you win. The lights follow the car your camera follows: when you watch someone else, they play along with that player.",
     "Uses Psyonix's own Stats API, the one stream overlays use: the game tells this PC what happens, nothing reads the game's memory.",
     "Connecting changes one line in one file of the game (PacketSendRate in TAGame/Config/DefaultStatsAPI.ini), and disconnecting puts it back. Restart Rocket League if it's open, so it reads its settings file again.");
@@ -1270,7 +1306,7 @@ function eliteCard() {
     : "Starts when you open the game";
   return gameCard("game-elite", "Elite Dangerous", e.on && e.running, status, "Cockpit glow, drive charge, jumps, shield and danger warnings.",
     gameSwitch("Play along with Elite Dangerous", e.on, async ev => { await call("games_elite", ev.target.checked); S.settingsSig = ""; refresh(true); }),
-    {},
+    { what: e.on ? "" : "cockpit glow, jumps, shields" },
     "The dim orange of your cockpit, redder with your hardpoints out, deep blue in supercruise and warm white when you're docked. A blue swell as the drive charges and streaks of light across the room for a hyperspace jump. A red flash when your shields go down, a gold one for a kill, and slow pulses for overheating, low fuel and danger. Everything goes dark when your ship is destroyed.",
     "Elite Dangerous needs nothing set up. Glowstage only reads the files the game writes itself, in Saved Games, and only while the game runs. It never changes the game or its files.");
 }
@@ -1322,7 +1358,7 @@ function racingCard() {
     step("Gran Turismo 7", "type your PlayStation's address above (on a PS5: Settings, Network, Connection Status) and keep the console on the same network as this PC. Glowstage asks it for the game's telemetry, and nothing is sent anywhere else. The first time, Windows Firewall may ask if Glowstage may use the network: say yes."));
   return gameCard("game-racing", "Racing games", r.on && !r.problem, status, "Your revs as the rev lights of a real wheel, plus race flags.",
     gameSwitch("Play along with racing games", r.on, e => apply(e.target.checked, forza.value, f1.value, gauge.value, gt7.value)),
-    { extra: setup, problem: !!r.problem },
+    { what: r.on ? "" : "rev lights, race flags", extra: setup, problem: !!r.problem },
     `The revs fill the stage from left to right in ${cb ? "blue, yellow and orange" : "green, yellow and red"}, and pulse blue at the limiter. In the F1 games the start lights come on, a yellow flag or the safety car shows as an amber band, DRS as ${cb ? "an ice white" : "a green"} edge, your fastest lap as a purple sweep and the chequered flag as a slow black and white checker.`,
     "Uses the telemetry these games share on purpose: the game tells this PC how the car is doing, by UDP to an address typed into the game or from shared memory (read-only). Nothing reads or changes the game, and Glowstage only listens while this is on. These games send only while you drive.");
 }
@@ -1349,7 +1385,7 @@ function warThunderCard() {
     style: "width:90px", "aria-label": "War Thunder port", onchange: () => apply(st.on, port.value, name.value) });
   return gameCard("game-wt", "War Thunder", w.on, status, "Your throttle or revs as a bar, plus flashes for fuel, kills and losses.",
     gameSwitch("Play along with War Thunder", w.on, e => apply(e.target.checked, port.value, name.value)),
-    { extra: w.on ? h("div", { class: "game-extra" },                // (the name and the port only matter while it is on)
+    { what: w.on ? "" : "throttle or revs, fuel, kills", extra: w.on ? h("div", { class: "game-extra" },                // (the name and the port only matter while it is on)
       h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Your name in the game (optional)" }), name),
       h("div", { class: "toggle-row", style: "cursor:default" }, h("span", { text: "Port" }), port)) : null },
     "Your throttle in an aircraft or your engine's revs in a tank as a bar across the room, olive when it's low, warmer as it rises, with a red edge at the top and a white-hot top in afterburner. Low fuel blinks amber, your kills flash gold, and being shot down flashes red.",
@@ -2787,7 +2823,7 @@ function phoneSection() {
     h("p", { class: "hint", text: "Control your lights from your phone on the same Wi-Fi." }),
     h("label", { class: "toggle-row", "data-find": "phone" }, h("span", { text: "Control Glowstage from my phone" }),
       h("input", { type: "checkbox", class: "switch", checked: !!r.on, onchange: e => set(e.target.checked) })),
-    !r.on ? null : !r.url ? h("p", { class: "hint", text: r.error || "Starting…" })
+    !r.on ? h("p", { class: "hint phone-how", text: "Switch it on, then scan the code with your phone." }) : !r.url ? h("p", { class: "hint", text: r.error || "Starting…" })
       : h("div", { class: "phone-box" }, qr,
         h("div", { class: "phone-text" },
           h("p", { text: "Scan the code with your phone's camera and open the link." }),
@@ -2796,10 +2832,24 @@ function phoneSection() {
             h("button", { class: "btn", type: "button", text: "Copy link", onclick: copy }),
             h("button", { class: "btn btn-quiet", type: "button", text: "New link", title: "The old link stops working",
               onclick: async () => { if (await callDone("remote_new_link")) toast("New link: a phone with the old one has to scan again"); S.settingsSig = ""; refresh(true); } })))),
-    linksPart(r),
-    moreInfo("phone",
-      "From the phone you can switch your lights, set the brightness, pick a preset, start the light show or the sleep timer, or light the room in the colors of a photo you take. Only a phone with this code's link can: it carries a secret key. Add the page to your phone's home screen to keep it at hand.",
-      "The first time, Windows may ask whether Glowstage may use the network: allow it for private networks."));
+    r.on ? [linksPart(r), phoneInfo()] : otherAppsFold());
+}
+
+/** "How it works" of the phone remote. */
+function phoneInfo() {
+  return moreInfo("phone",
+    "From the phone you can switch your lights, set the brightness, pick a preset, start the light show or the sleep timer, or light the room in the colors of a photo you take. Only a phone with this code's link can: it carries a secret key. Add the page to your phone's home screen to keep it at hand.",
+    "The first time, Windows may ask whether Glowstage may use the network: allow it for private networks.");
+}
+
+/** While the remote is off there is nothing to use yet: one closed line. Ctrl+K lands on its summary and opens it. */
+function otherAppsFold() {
+  const fold = foldable("phone-links", "Use from other apps",
+    h("p", { class: "hint", text: "Switch the phone remote on to use these links." }), phoneInfo());
+  const line = fold.querySelector("summary");
+  mark(line, "phone-links");
+  line.setAttribute("tabindex", "0");
+  return fold;
 }
 
 /* Setup → Home Assistant (MQTT): your lights as lights in Home Assistant, through its MQTT broker (mqtt.py). The password goes to Glowstage and never comes back: only "Saved" shows. */
@@ -2870,11 +2920,17 @@ function mqttSection() {
     h("label", { class: "toggle-row", "data-find": "mqtt" }, h("span", { text: "Show my lights in Home Assistant" }),
       h("input", { type: "checkbox", class: "switch", checked: !!q.on, "aria-label": "Show my lights in Home Assistant", onchange: e => apply(e.target.checked) })),
     q.on ? h("div", { class: "status-line" }, h("span", { class: "dev-dot" + (q.status === "connected" ? " is-on" : "") }), h("span", { class: "muted", text: q.text || "" })) : null,
-    q.on ? h("div", {}, ...broker) : foldable("mqtt-broker-fields", "Broker settings", ...broker),
-    moreInfo("mqtt",
+    q.on ? [h("div", {}, ...broker), mqttInfo()]
+      // (off: the two closed lines beside each other)
+      : h("div", { class: "fold-pair" }, foldable("mqtt-broker-fields", "Broker settings", ...broker), mqttInfo()));
+}
+
+/** "How it works" of Home Assistant. */
+function mqttInfo() {
+  return moreInfo("mqtt",
       "Each light, and one for all lights, shows up in Home Assistant under a device called Glowstage on this PC, with on and off, brightness, color and your looks as effects, so the RGB in your PC works in its automations, dashboards and voice assistants. It needs an MQTT broker, such as the Mosquitto add-on.",
       "A command for one light there works like its row on the phone: it reaches the light even when you leave it alone. Commands for all lights skip the lights you leave alone. The same device also has your presets to pick from, a switch for the light show, the buttons All on and All off (which skip those lights too) and an I'm busy switch.",
-      "Home Assistant can see what Glowstage knows too: when the internet is down, rain is on the way, the PC runs on its battery and how full it is, the microphone is muted and the lights are dimmed for being idle. Each of these shows up only while its own setting is on. The password stays protected by Windows."));
+      "Home Assistant can see what Glowstage knows too: when the internet is down, rain is on the way, the PC runs on its battery and how full it is, the microphone is muted and the lights are dimmed for being idle. Each of these shows up only while its own setting is on. The password stays protected by Windows.");
 }
 
 /* "Use from other apps": plain links (remote.py's /do/...) for Stream Deck, AutoHotkey, Home Assistant. */

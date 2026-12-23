@@ -86,7 +86,7 @@ class LightShowPage(unittest.TestCase):
     def test_the_sub_lines_of_the_cards_are_short(self):
         for line in ("Hears the room: for a record player, a party or a band.", "The sound this PC plays. No microphone.",
                      "The cover's colors, changing with each song.", "Every color comes from yours; the moves stay the same.",
-                     "The music picks them, following the chords.", "Needs quiet hours (Setup)"):
+                     "The music picks them, following the chords.", "Needs quiet hours"):
             self.assertIn(f'"{line}"', APP)
             self.assertLessEqual(words(line), LINE_BUDGET, line)
 
@@ -142,7 +142,7 @@ class PresetsAndHome(unittest.TestCase):
         self.assertIn("open.title = d.name;", tile)                    # (the tooltip shows the whole name)
         self.assertIn("`${d.name}${isLocked(d.id) ? \", left alone\" : \"\"}, open color and effects`", tile)
         group = APP[APP.index("function makeGroupCard("):APP.index("function makeGroupCard(") + 900]
-        self.assertIn('h("div", { class: "tile-text", title: name }', group)
+        self.assertIn('h("button", { class: "tile-text tile-open", type: "button", title: name }', group)
 
     def test_the_card_does_not_grow_much(self):
         # (a name takes at most two lines at 14 px; the card has no fixed height to break)

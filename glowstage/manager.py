@@ -671,6 +671,28 @@ class DeviceManager:
         else:
             self._connect_async(target)
 
+    def retry_lights(self, ids: list[str] | None = None, wait: float = 6.0) -> None:
+        """"Try again": the lights (and bridges) that don't answer are tried now instead of at the next look (_monitor_once),
+        and this returns once they have answered or given up (at most `wait` seconds). `ids`: only these lights (and their
+        bridge). The ones that reconnect by themselves (OpenRGB, Razer, SteelSeries, the graphics card) are left to it."""
+        with self.lock:
+            hubs = [h for h in self.hubs.values() if not h.online and h.paired
+                    and (ids is None or any(i == h.id or i.startswith(h.id + ":") for i in ids))]
+            devs = [d for d in self.devices.values() if (ids is None or d.id in ids) and not d.online
+                    and (is_network(d) or d.kind == "qmk") and getattr(d, "paired", True)]
+        for hub in hubs:
+            self._connect_hub_async(hub)
+        for dev in devs:
+            self._connect_async(dev)
+        asked = {x.id for x in [*hubs, *devs]}
+        until = time.monotonic() + wait
+        while time.monotonic() < until:
+            with self.lock:
+                if not asked & self._connecting:
+                    return
+            if self._stop.wait(0.05):
+                return
+
     def _monitor(self) -> None:
         last_error, last_logged = "", float("-inf")
         while not self._stop.wait(15):

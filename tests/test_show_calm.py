@@ -110,8 +110,8 @@ class Values(unittest.TestCase):
         self.assertEqual(run({"colors": True, "data": album})["colors"], "From the album cover")
 
     def test_lights_in_the_show_counts_the_lights_that_join(self):
-        lights = [{"id": f"l{i}"} for i in range(8)]
-        self.assertEqual(run({"lights": True, "devices": lights, "data": {"showExcluded": ["l1", "l5"]}})["lights"], "6 of 8")
+        lights = [{"id": f"l{i}", "online": True} for i in range(8)]
+        self.assertEqual(run({"lights": True, "devices": lights, "data": {"showExcluded": ["l1", "l5"]}})["lights"], "6 of 8 · 2 sit it out")
         self.assertEqual(run({"lights": True, "devices": lights})["lights"], "8 of 8")
         self.assertEqual(run({"lights": True, "devices": []})["lights"], "No lights yet")
 

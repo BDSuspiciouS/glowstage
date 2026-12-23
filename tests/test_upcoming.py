@@ -8,6 +8,7 @@ time (Monday 30 November 2026 is the first day), and the timers get their moment
 started that talks to anything."""
 import datetime
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -491,13 +492,38 @@ class TheCard(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")
 class TheCardDrawn(unittest.TestCase):
+    def test_the_list_says_where_an_item_comes_from_only_when_that_adds_something(self):
+        rows = [row(0),
+                row(1),                                                                            # "Schedule: 11:00" at 11:00
+                row(2, source="Schedule: sunset-30"),
+                row(3, when="Tomorrow 06:30", what="Wake-up light, ready at 07:00", source="Schedule: 07:00"),
+                row(4, what="Night limit ends", source="Night limit", canSkip=False),
+                row(5, what="Lights off", source="Sleep timer", canSkip=False),
+                row(6, source="Schedule: 09:00")]
+        got = card({"case": "card", "upcoming": rows})
+        said = got["text"][1:]
+        self.assertNotIn("Schedule", said[0])
+        self.assertIn("Schedule: sunset-30", said[1])
+        self.assertNotIn("Schedule", said[2])
+        self.assertEqual(said[3].count("Night limit"), 1)
+        self.assertIn("Sleep timer", said[4])
+        self.assertIn("Schedule: 09:00", said[5])
+        self.assertIn("Schedule: 11:00", got["buttons"][1][0]["label"])         # (the name of the button still says it)
+
+    def test_the_list_is_one_line_an_item_with_the_times_in_a_column(self):
+        css = page("style.css")
+        self.assertRegex(css, r"\.upcoming-time \{[^}]*width: [\d.]+em")
+        text = re.search(r"\.upcoming-text \{([^}]*)\}", css).group(1)
+        self.assertNotIn("column", text)
+        self.assertRegex(css, r"#upcoming-list \.upcoming-open \{[^}]*min-height: 30px")
+
     def test_one_line_for_the_next_one_and_the_rest_under_n_more(self):
         got = card({"case": "card", "upcoming": [row(n) for n in range(6)]})
         self.assertEqual((got["hidden"], got["lead"], got["rows"], got["more"], got["foldHidden"]), (False, 1, 5, "5 more", False))
         self.assertEqual(set(got["rowTags"]), {"li"})
         self.assertIn("upcoming-lead", got["leadClass"][0])
         self.assertEqual(got["text"][0], "Next:  Today 10:00 · Lights off 0 Skip")
-        self.assertIn("Schedule: 11:00", got["text"][1])                  # (the opened list keeps the "Schedule: ..." details)
+        self.assertNotIn("Schedule: 11:00", got["text"][1])              # (the time is there already)
         self.assertIn("Lights off 5", got["text"][5])
 
     def test_one_item_has_no_fold(self):
@@ -510,7 +536,7 @@ class TheCardDrawn(unittest.TestCase):
         self.assertEqual([b["text"] for b in first], ["Next:  Today 11:00 · Lights off 1", "Skip"])
         self.assertEqual(first[0]["label"], "Lights off 1, Today 11:00, Schedule: 11:00. Open its setting")
         self.assertEqual(first[1]["label"], "Skip: Lights off 1, Today 11:00")
-        self.assertEqual([b["text"] for b in skipped], ["Today 12:00 Lights off 2 Schedule: 12:00", "Undo"])
+        self.assertEqual([b["text"] for b in skipped], ["Today 12:00 Lights off 2", "Undo"])
         self.assertEqual(skipped[0]["label"], "Lights off 2, Today 12:00, skipped, Schedule: 12:00. Open its setting")
         self.assertEqual(skipped[1]["label"], "Undo skip: Lights off 2, Today 12:00")
         self.assertIn("Skipped", got["text"][1])

@@ -145,6 +145,22 @@ class OtherSections(unittest.TestCase):
         self.assertNotIn("Broker settings", on["folds"])
         self.assertIn("mqtt-broker", on["visible"])
 
+    def test_the_phone_remote_off_is_the_switch_how_it_goes_and_one_closed_line(self):
+        off = draw("phoneSection", "off", dump=True)
+        self.assertIn("Switch it on, then scan the code with your phone.", off["texts"])
+        self.assertEqual(off["folds"][0], "Use from other apps")
+        self.assertNotIn("Switch the phone remote on to use these links.", off["texts"])
+        self.assertIn("Switch the phone remote on to use these links.", off["inside"])
+        self.assertIn("phone-links", off["visible"])                  # (Ctrl+K lands on the closed line, which opens)
+        on = draw("phoneSection", "on", dump=True)
+        self.assertNotIn("Use from other apps", on["folds"])
+        self.assertNotIn("Switch it on, then scan the code with your phone.", on["texts"])
+        self.assertIn("phone-links", on["visible"])
+
+    def test_home_assistant_off_has_its_two_closed_lines_side_by_side(self):
+        self.assertIn('h("div", { class: "fold-pair" }, foldable("mqtt-broker-fields", "Broker settings", ...broker), mqttInfo())', SETUP)
+        self.assertEqual(draw("mqttSection", "off")["folds"], ["Broker settings", "How it works"])
+
     def test_razer_lists_its_devices_only_while_it_is_on(self):
         self.assertEqual(draw("razerSection", "off")["controls"], 1)
         on = draw("razerSection", "on")

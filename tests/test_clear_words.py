@@ -71,6 +71,14 @@ class SetupDot(unittest.TestCase):
         self.assertEqual(r["need"], "2 things need you in Setup")
 
 
+class TheTabs(unittest.TestCase):
+    def test_each_tab_that_needs_you_says_its_own_part(self):
+        both = run({"data": {"devices": [light("A", paired=False)], "service": {"installed": True, "running": False}}})
+        self.assertEqual(both["tabNeeds"], {"lights": "A isn't paired yet", "app": "Glowstage Service isn't running"})
+        self.assertEqual(run({"data": {"service": {"installed": True, "running": True, "reachable": False}}})["tabNeeds"],
+                         {"app": "Glowstage Service doesn't answer"})
+
+
 class TheClick(unittest.TestCase):
     def test_lands_on_the_first_light_that_needs_pairing(self):
         r = run({"data": {"devices": [light("A", paired=False), light("B", paired=False)]}, "buttons": ["Pair B", "Pair A"]})

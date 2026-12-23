@@ -1,3 +1,11 @@
+**Coming in the next version**
+- *Try again* for a light that doesn't answer now really tries that light. On Home it only looked for a new version of Glowstage.
+- Open a light that isn't answering and its panel says so first, with what to check, *Try again* and *Show in Setup*. What you pick meanwhile is kept and shows when the light answers again. A light that isn't paired yet has *Pair* right there.
+- Your groups on Home look and work like your lights: click one to open its colors and effects. *In your PC* and *In your room* open theirs with a click on the title, and the list under *N more* is one line per time.
+- *Setup* says under its title what needs you, and the tab it is in has an orange dot. The tabs stay in place when you switch between them.
+- *Setup → Games* says in a few words what each game shows on your lights, and *Phone & home* is shorter while both are off.
+- *Light show* says which lights move and why the others don't ("6 moving · 2 have their own color · Floor lamp isn't paired"), and *Add them* brings them in with one click. *Set them* next to *Calmer at night* sets your quiet hours right there.
+
 Glowstage 0.9.17: Setup reads like plain sentences. *Automatic* is one list that says what each thing does, a time in *Schedule* tells you what will happen and when, and everything about your keyboard has a tab of its own.
 
 **Install:** download `GlowstageSetup-0.9.17.exe` and run it: one Windows prompt, and Glowstage is in Program Files, the Start menu and Windows' list of apps. Windows may say the publisher is unknown: choose *More info → Run anyway*. For a portable copy, download `Glowstage-0.9.17-windows.zip` instead, unzip it anywhere and run `Glowstage.exe`. **Updating?** From 0.9.4, click *Update now* on Home; with the installed app, Glowstage Service puts it in place. To move a copy from the zip to the installed app, run the setup: your lights and settings stay.

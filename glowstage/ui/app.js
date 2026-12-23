@@ -523,7 +523,7 @@ function offlineNote(gone) {
   const many = gone.length > 1;
   const check = async () => {
     S.offChecking = true; renderHomeNotes();
-    try { await call("check_online"); } finally { S.offChecking = false; }
+    try { await call("retry_lights"); } finally { S.offChecking = false; }
     refresh(true);
   };
   return h("div", { class: "note card note-offline", role: "status" },
@@ -1441,7 +1441,8 @@ function renderChrome() {
 }
 
 /** What needs you in Setup, for the orange dot: its words ("Floor lamp isn't paired yet", "2 lights need pairing"), and where a click on
- *  Setup lands (the first light that isn't paired, else the first hub, else Glowstage Service). null when nothing does. */
+ *  Setup lands (the first light that isn't paired, else the first hub, else Glowstage Service); `tabs` says per Setup tab what needs you
+ *  there (each tab in it gets the dot). null when nothing does. */
 function setupNeeds() {
   const d = S.data;
   const lights = (d.devices || []).filter(x => x.paired === false && !x.hidden);
@@ -1451,16 +1452,19 @@ function setupNeeds() {
   const hubName = hb => hb.name || ((typeof driverOf === "function" && driverOf(hb.kind)) || {}).title || hb.kind;
   const pairing = lights.length + hubs.length;
   if (!pairing && !service) return null;
-  let text;
-  if (!pairing) text = sv.running === false ? "Glowstage Service isn't running" : "Glowstage Service doesn't answer";
-  else if (service) text = `${pairing + 1} things need you in Setup`;
-  else if (pairing === 1) text = `${lights.length ? lights[0].name : hubName(hubs[0])} isn't paired yet`;
-  else if (pairing === 2) text = `${[...lights.map(x => x.name), ...hubs.map(hubName)].join(" and ")} need pairing`;   // ("Floor lamp and Hue bridge need pairing")
-  else text = `${pairing} ${hubs.length && !lights.length ? "bridges" : hubs.length ? "lights and bridges" : "lights"} need pairing`;
+  const serviceText = !service ? "" : sv.running === false ? "Glowstage Service isn't running" : "Glowstage Service doesn't answer";
+  let pairText = "";
+  if (pairing === 1) pairText = `${lights.length ? lights[0].name : hubName(hubs[0])} isn't paired yet`;
+  else if (pairing === 2) pairText = `${[...lights.map(x => x.name), ...hubs.map(hubName)].join(" and ")} need pairing`;   // ("Floor lamp and Hue bridge need pairing")
+  else if (pairing) pairText = `${pairing} ${hubs.length && !lights.length ? "bridges" : hubs.length ? "lights and bridges" : "lights"} need pairing`;
+  const text = pairing && service ? `${pairing + 1} things need you in Setup` : pairText || serviceText;
+  const tabs = {};
+  if (pairing) tabs.lights = pairText;
+  if (service) tabs.app = serviceText;
   const target = lights.length ? { tab: "lights", label: `Pair ${lights[0].name}` }
     : hubs.length ? { tab: "lights", label: `Pair ${hubName(hubs[0])}` }
     : { tab: "app", find: "[data-service]" };
-  return { text, target };
+  return { text, target, tabs };
 }
 
 /** A click on Setup while the orange dot shows: the Lights tab at the first thing that needs you (the app tab's service row for the service). */
@@ -1753,7 +1757,7 @@ function updateTile(node, d) {
   node.classList.toggle("is-locked", isLocked(d.id));
   const power = $(".tile-power", node);
   power.hidden = needsPair;
-  power.classList.toggle("is-on", !!st.on);
+  power.classList.toggle("is-on", on);      // (a light that doesn't answer lights nothing, whatever it was last told)
   power.setAttribute("aria-label", st.on ? `Turn ${d.name} off` : `Turn ${d.name} on`);
   power.title = st.on ? "Turn off" : "Turn on";
   const slider = $(".slider", node);
@@ -1772,16 +1776,18 @@ function renderTiles() {
       const slider = h("div", { class: "slider", role: "slider", tabindex: "0", "aria-valuemin": "0", "aria-valuemax": "100", "aria-label": `Brightness, lights ${where}` },
         h("div", { class: "slider-fill" }));
       const power = h("button", { class: "tile-power", type: "button" }, icon("power"));
-      const look = h("button", { class: "btn btn-sm", type: "button", text: "Color & effects", "aria-label": `Color and effects for the lights ${where}` });
-      const tools = h("div", { class: "group-tools" }, slider, power, look);
-      const sec = h("section", { class: "light-group" }, h("div", { class: "section-head" }, h("h2", {}, title, count), tools), grid);
+      // (the title is the button that opens the panel for these lights, with an arrow after it like the rows of "What's switched on")
+      const open = h("button", { class: "section-open", type: "button", "aria-label": `Color and effects for the lights ${where}`, title: "Color & effects for these lights" },
+        h("span", { class: "section-title", text: title }), count, h("span", { class: "section-arrow", "aria-hidden": "true", text: "\u203a" }));
+      const tools = h("div", { class: "group-tools" }, slider, power);
+      const sec = h("section", { class: "light-group" }, h("div", { class: "section-head" }, h("h2", {}, open), tools), grid);
       S.groups[key] = { sec, grid, count, slider, power, where };
       bindSlider(slider, "__" + key, v => send(groupIds(key), { brightness: v }, "bri:__" + key));
       power.addEventListener("click", () => toggleGroup(key));
-      look.addEventListener("click", () => {
+      open.addEventListener("click", () => {
         const ids = unlocked(groupIds(key));       // (a group's look skips the lights you leave alone: pick one of those to change it)
         if (!ids.length) return toast("Every light here is left alone. Pick one to change it.");
-        S.selected = ids; openSheet();
+        S.selected = ids; S.targetName = ""; openSheet();
       });
       host.append(sec);
     }
@@ -1869,22 +1875,26 @@ function makeGroupCard(name) {
   const power = h("button", { class: "tile-power", type: "button" }, icon("power"));
   const slider = h("div", { class: "slider", role: "slider", tabindex: "0", "aria-valuemin": "0", "aria-valuemax": "100", "aria-label": `Brightness, ${name}` },
     h("div", { class: "slider-fill" }));
-  const look = h("button", { class: "btn btn-sm", type: "button", text: "Color & effects", "aria-label": `Color and effects for ${name}` });
-  const card = h("div", { class: "tile group-card", "data-name": name },
+  // (built like a light's tile: a group of controls, in which the name and the details are the button that opens the panel)
+  const open = h("button", { class: "tile-text tile-open", type: "button", title: name }, h("span", { class: "tile-name", text: name }), h("span", { class: "tile-meta" }));
+  const card = h("div", { class: "tile group-card", "data-name": name, role: "group", "aria-label": name },
     h("div", { class: "tile-top" },
       h("span", { class: "tile-icon" }, icon("presets")),
-      h("div", { class: "tile-text", title: name }, h("span", { class: "tile-name", text: name }), h("span", { class: "tile-meta" })),
-      power),
-    slider, look);
+      open, power),
+    slider);
   const ids = () => { const g = myGroup(name); return g ? myGroupIds(g) : []; };
   bindSlider(slider, "__g:" + name, v => send(ids(), { brightness: v }, "bri:__g:" + name));
   power.addEventListener("click", () => toggleMyGroup(name));
-  look.addEventListener("click", () => {
-    const free = unlocked(ids());
+  card.addEventListener("click", e => {
+    if (e.target.closest(".tile-power, .slider")) return;
+    const here = ids();
+    if (!here.length) return;          // (all its lights are gone: there is nothing to open)
+    const free = unlocked(here);
     if (!free.length) return toast("Every light in this group is left alone. Pick one to change it.");
+    if (!e.target.closest(".tile-open")) open.focus({ preventScroll: true });      // (a click beside the name: the panel still keeps this tile in place, and gives the focus back to it)
     S.selected = free; S.targetName = name; openSheet();
   });
-  return { card, power, slider, look };
+  return { card, power, slider, open };
 }
 
 function renderMyGroups(host) {
@@ -1915,8 +1925,14 @@ function renderMyGroups(host) {
     c.card.classList.toggle("is-offline", !members.length);
     c.card.style.setProperty("--c", lit.length ? glowColor(lit[0]) : shown.length ? glowColor(shown[0]) : "#888");
     c.card.style.setProperty("--lit", shown.length ? (0.35 + 0.65 * avg / 100).toFixed(2) : 0);
-    $(".tile-meta", c.card).textContent = !members.length ? "No lights right now" : `${shown.length} of ${members.length} on${left ? ` · ${left} left alone` : ""}`;
-    c.power.hidden = c.slider.hidden = c.look.hidden = !members.length;
+    const meta = !members.length ? "No lights right now" : `${shown.length} of ${members.length} on${left ? ` · ${left} left alone` : ""}`;
+    $(".tile-meta", c.card).textContent = meta;
+    const picked = !!S.selected && S.targetName === g.name;      // (the panel is open for this group)
+    c.card.classList.toggle("is-selected", picked);
+    c.open.setAttribute("aria-label", members.length ? `${g.name}, ${meta}, open color and effects` : `${g.name}, ${meta.toLowerCase()}`);
+    c.open.setAttribute("aria-pressed", String(picked));
+    c.open.disabled = !members.length;
+    c.power.hidden = c.slider.hidden = !members.length;
     c.power.classList.toggle("is-on", lit.length > 0);
     c.power.setAttribute("aria-label", `Turn ${g.name} ${lit.length ? "off" : "on"}`);
     c.power.title = lit.length ? "Turn off" : "Turn on";
@@ -2862,16 +2878,77 @@ function closeSheet() {
   if (was && lost && back && back.isConnected && typeof back.focus === "function") back.focus({ preventScroll: true });
 }
 
+/** Who of several lights can't be reached, in a few words for one line: "Floor lamp isn't answering", "2 aren't answering · 1 not paired". */
+function quietWords(devs) {
+  const silent = devs.filter(d => !d.online && d.paired !== false), unpaired = devs.filter(d => d.paired === false);
+  if (silent.length + unpaired.length === 1) return silent.length ? `${silent[0].name} isn't answering` : `${unpaired[0].name} isn't paired`;
+  return [silent.length ? `${silent.length} ${silent.length === 1 ? "isn't" : "aren't"} answering` : "",
+    unpaired.length ? `${unpaired.length} not paired` : ""].filter(Boolean).join(" \u00b7 ");
+}
+
+/** The one light the panel is about, if it is about one. */
+const sheetLight = () => (S.selected && S.selected.length === 1 ? byId(S.selected[0]) : null) || null;
+/* "Try again" helps for lights Glowstage reaches over the network, and a keyboard that was plugged in again. The others
+   (OpenRGB, Razer, SteelSeries, the graphics card) reconnect by themselves. */
+const canRetry = d => d.kind === "qmk" || !!driverOf(d.kind);
+
+/** The box at the top of the panel of one light that doesn't answer, or isn't paired yet: what is wrong, what to do, and
+ *  what happens with what you pick meanwhile (it is kept, and sent when the light connects: manager.py, _came_online). */
+function renderSheetOffline(d) {
+  const box = $("#sheet-offline"), retry = $("#sheet-retry"), fix = $("#sheet-fix");
+  const unpaired = !!d && d.paired === false, silent = !!d && !unpaired && !d.online;
+  const active = document.activeElement, held = box.contains(active);
+  box.hidden = !(unpaired || silent);
+  if (!box.hidden) {
+    setText($("#sheet-offline-title"), unpaired ? `${d.name} isn't paired yet` : `${d.name} isn't answering`);
+    setText($("#sheet-offline-tip"), unpaired ? "Glowstage can't change it until it is paired." : offlineTip(d));
+    setText($("#sheet-offline-later"), unpaired ? "What you pick here shows once it is paired." : "What you pick here shows when it answers again.");
+    retry.hidden = unpaired || !canRetry(d);
+    const checking = S.sheetRetry === d.id;
+    setText(retry, checking ? "Checking\u2026" : "Try again");
+    retry.setAttribute("aria-disabled", String(checking));      // (not disabled: it keeps the focus)
+    setText(fix, unpaired ? "Pair" : "Show in Setup");
+    fix.classList.toggle("btn-primary", unpaired);
+    fix.setAttribute("aria-label", unpaired ? `Pair ${d.name}` : `Show ${d.name} in Setup`);
+  }
+  // (the light answers again while you are in the box: the focus goes on to the panel's tab, never to nothing)
+  const tab = $(`#tabbtn-${S.tab}`);
+  if (held && (box.hidden || active.hidden)) tab.focus({ preventScroll: true });
+  if (box.hidden && modalFrom && box.contains(modalFrom)) modalFrom = tab;      // (paired from here: the window closes onto the tab)
+}
+
+async function retrySheetLight() {
+  const d = sheetLight();
+  if (!d || S.sheetRetry === d.id) return;
+  S.sheetRetry = d.id;
+  renderTarget();
+  try { await call("retry_lights", [d.id]); } finally { if (S.sheetRetry === d.id) S.sheetRetry = null; }
+  refresh(true);
+}
+
+/** The panel's second button: pair the light, or go to its row in Setup. */
+function fixSheetLight() {
+  const d = sheetLight();
+  if (!d) return;
+  if (d.paired === false) return openPairDialog(d);
+  closeSheet();
+  go("setup");
+  showSetupTab("lights");
+  const row = [...$("#settings-body").querySelectorAll(".dev-row")].find(r => { const n = r.querySelector(".dev-name"); return n && n.textContent === d.name; });
+  if (row) landOn(row, row.querySelector(".btn-more"));
+}
+
 function renderTarget() {
   const ids = targetIds(), devs = ids.map(byId).filter(Boolean);
   const one = S.selected && devs.length === 1 ? devs[0] : null;
   const named = S.selected && !one && S.targetName && myGroup(S.targetName) ? S.targetName : "";   // (one of your groups)
   $("#target-name").textContent = !S.selected ? "All lights" : one ? one.name : named || nLights(devs.length);
-  const offline = devs.filter(d => !d.online).length;
-  $("#target-meta").textContent = !S.selected
-    ? `${nLights(devs.length)}${offline ? ` · ${offline} offline` : ""}`
+  const quiet = one ? "" : quietWords(devs), meta = $("#target-meta");
+  setText(meta, !S.selected || named ? [nLights(devs.length), quiet].filter(Boolean).join(" · ")
     : one ? [kindTitle(one), stripMeta(one).text].filter(Boolean).join(" · ")
-    : named ? nLights(devs.length) : devs.map(d => d.name).join(", ");
+    : [quiet, devs.map(d => d.name).join(", ")].filter(Boolean).join(" · "));     // (the trouble first: the end of the line is what is cut off)
+  meta.title = meta.textContent;
+  renderSheetOffline(one);
   // (one light: "Leave alone" always, "Copy to other lights…" when there are other lights: one light's look on others)
   $("#sheet-use").hidden = !one;
   $("#use-look").hidden = !(one && visible().length > 1);
@@ -4592,7 +4669,9 @@ const runningShow = () => visible().filter(d => d.state.on && d.state.mode === "
 
 /** Why Start the show can't do anything right now ("" when it can): none answering, or every light sits it out (no lights at all is noLights()). */
 function showStartProblem() {
-  if (!visible().length || showLights().length) return "";
+  const lights = showLights();
+  if (!visible().length || lights.some(d => !isLocked(d.id))) return "";
+  if (lights.length) return "Every light that would join is left alone. Use the padlock on Home to let Glowstage change one.";
   return visible().some(d => d.online) ? "Every light sits this show out. Press Choose next to Lights in the show to bring some back."
     : "No light is answering right now, so the show has nothing to run on.";
 }
@@ -4605,19 +4684,55 @@ function toggleShow() {
   if (problem) return toast(problem);      // (an empty list would mean every light to the app, also the ones that sit the show out)
   send(showLights().map(d => d.id), { mode: "effect", on: true, effect: "music_show" }, "fx:show");
 }
-/** What the "Lights in the show" row says: how many of your lights join ("6 of 8"). */
+/** Every visible light under one word for the Light show page. Each is in one list only, so the row's parts add up to the
+ *  total in the line under the title. With no show running, the ones that would join are in `join`; with one, `moving` runs it
+ *  and `own` (a color or look of its own) and `off` (switched off) are the ones "Add them" brings in. */
+function showParts() {
+  const running = new Set(runningShow().map(d => d.id));
+  const p = { moving: [], own: [], off: [], out: [], left: [], gone: [], join: [] };
+  for (const d of visible()) {
+    p[!d.online ? "gone" : running.has(d.id) ? "moving" : isLocked(d.id) ? "left" : !inShow(d) ? "out"
+      : !running.size ? "join" : d.state.on ? "own" : "off"].push(d);
+  }
+  return p;
+}
+/** What the "Lights in the show" row says: how many join ("6 of 8 · 2 sit it out"), or what each is doing while it runs. */
 function showLightsValue() {
   const total = visible().length;
-  return total ? `${visible().filter(inShow).length} of ${total}` : "No lights yet";
+  if (!total) return "No lights yet";
+  const p = showParts(), n = p.moving.length;
+  const first = !runningShow().length ? `${p.join.length} of ${total}`
+    : n === total ? (total === 1 ? "Your light is moving" : `All ${total} moving`) : n ? `${n} moving` : "None moving";
+  const said = (list, one, many) => !list.length ? "" : list.length === 1 ? `${list[0].name} ${one}` : `${list.length} ${many}`;
+  const what = p.own.every(d => d.state.mode === "color") ? "color" : "look";
+  return [first, said(p.own, `has its own ${what}`, `have their own ${what}`), said(p.off, "is off", "are off"),
+    said(p.out, "sits it out", "sit it out"), said(p.left, "is left alone", "left alone"),
+    quietWords(p.gone)].filter(Boolean).join(" · ");
 }
-/** The line under "Light show": what the show uses (or runs on). */
-function showCount(running, all, out, total, answering = running) {
-  if (running && !answering) return "Set to run, but no light is answering right now";
+/** The lights "Add them" starts the show on: in the show and answering, but showing something else while it runs. */
+function showAddList() {
+  if (!runningShow().length) return [];
+  const p = showParts(), wanted = new Set([...p.own, ...p.off]);
+  return visible().filter(d => wanted.has(d));
+}
+/** Start the show on those lights only, as Start the show does, with an Undo. */
+async function addToShow() {
+  const lights = showAddList();
+  if (!lights.length) return;
+  const done = await applyNow(lights.map(d => d.id), { mode: "effect", on: true, effect: "music_show" });
+  if (done) undoable(lights.length === 1 ? `${lights[0].name} joined the show` : `${lights.length} lights joined the show`);
+}
+/** The line under "Light show": what the show uses (or runs on). out: lights that sit it out, left: ones you leave alone,
+ *  others: with a show that nothing answering runs, how many other lights do answer. */
+function showCount(running, all, out, total, answering = running, left = 0, others = 0) {
+  if (running && !answering) return others ? "Set to run, but the lights running it aren't answering" : "Set to run, but no light is answering right now";
   if (running) return `Running on ${answering} of ${nLights(Math.max(all, answering))}`;
   if (!total) return "No lights yet";
-  if (!all) return out ? "Every light sits the show out" : "No light is answering right now";
-  if (out) return `Uses ${nLights(all)}, ${out} sit${out === 1 ? "s" : ""} it out`;
-  return all === 1 ? "Uses your light" : `Uses all ${all} lights`;
+  if (!all) return out === total ? "Every light sits the show out" : left === total ? "Every light is left alone"
+    : out || left ? "No light can join the show right now" : "No light is answering right now";
+  if (all === total) return all === 1 ? "Uses your light" : `Uses all ${all} lights`;
+  if (total - all === out) return `Uses ${nLights(all)}, ${out} sit${out === 1 ? "s" : ""} it out`;
+  return `Uses ${all} of ${nLights(total)}`;
 }
 
 /* Which lights join the show: the rest keep their own look while it runs. */
@@ -4644,23 +4759,47 @@ function openShowLights() {
   pick.sync();
 }
 
+/** Quiet hours from the Light show page: the two times, saved and switched on; the rest of the setting stays as it is
+ *  (Setup → Schedule has it all). The app checks the times and says what is wrong. */
+function openShowQuiet() {
+  const q = S.data.quietHours || { from: "23:00", to: "07:00", baby: true, scripts: false, same_as_night: false, nightOn: false };
+  const same = !!(q.same_as_night && q.nightOn), hours = same ? q.nightHours : [q.from, q.to];
+  const time = (label, value) => h("input", { type: "time", class: "text-input night-time", value, disabled: same, "aria-label": label });
+  const from = time("Quiet from", hours[0]), to = time("Quiet until", hours[1]);
+  openModal({
+    title: "Quiet hours",
+    body: [h("p", { class: "hint", text: "In these hours the show plays calmer, and nothing else flashes your lights by itself." }),
+      h("div", { class: "night-row" }, h("span", { text: "From" }), from, h("span", { text: "until" }), to),
+      same ? h("p", { class: "hint", text: "These are the night limit's hours." }) : null],
+    ok: "Save",
+    onOk: async () => {
+      const r = await callRaw("set_quiet_hours", true, same ? q.from : from.value, same ? q.to : to.value, q.baby, q.scripts, q.same_as_night);
+      if (!r || r.ok === false) return (r && r.error) || "Couldn't save the quiet hours";
+      S.settingsSig = "";
+      await refresh(true);
+      setTimeout(() => $("#show-calm").focus(), 0);      // ("Set them" is gone now: the focus goes to the switch it was for)
+      return true;
+    },
+  });
+}
+
 function renderShow() {
-  const running = runningShow(), all = showLights();
+  const running = runningShow(), parts = showParts(), total = visible().length;
   const btn = $("#show-start");
   btn.textContent = running.length ? "Stop the show" : "Start the show";
   btn.classList.toggle("btn-primary", !running.length);
   btn.classList.toggle("is-running", !!running.length);
   const audio = S.data.audio || {};
-  const out = visible().filter(d => d.online && !inShow(d)).length;
   $("#show-sub").textContent = (running.length && S.data.auto === "music"
       ? `Started by itself for the music · back to your lights after 30 s of quiet`
-      : showCount(running.length, all.length, out, visible().length, running.filter(d => d.online).length))
+      : running.length ? showCount(running.length, total, 0, total, parts.moving.length, 0, total - parts.gone.length)
+      : showCount(0, parts.join.length, parts.out.length, total, 0, parts.left.length))
     + (!visible().length ? "" : audio.app ? (audio.app.state === "not_running" ? ` · ${audio.app.name} isn't running`
                     : audio.app.state === "fallback" ? ` · listening to ${audio.device || "your PC's sound output"} (${audio.app.name} can't be heard alone)`
                     : ` · listening to ${audio.app.name} only`)
       : audio.source ? (audio.missing ? " · The microphone isn't there" : ` · listening to ${audio.device || "your microphone"}`)
                     : ` · listening to ${audio.device || "your PC's sound output"}`);
-  const p = running[0] || all[0];
+  const p = running[0] || showLights()[0];
   if (S.dragging !== "__intensity") {
     const v = p ? p.state.speed : 70;
     setSlider($("#show-intensity"), v, null, false);
@@ -4670,14 +4809,25 @@ function renderShow() {
   $("#show-strobe").checked = S.data.settings.show_strobe !== false && !soft;
   $("#show-strobe").disabled = soft;
   const calm = S.data.showCalm || { on: true, quietOn: false, active: false, until: "" };      // (Calmer at night: it follows quiet hours, showcalm.py)
-  $("#show-strobe-sub").textContent = soft ? "Off: flashes are softened (Setup → App)"
+  $("#show-strobe-where").hidden = !soft;
+  $("#show-strobe-sub").textContent = soft ? "Off: flashes are softened"
     : calm.active && $("#show-strobe").checked ? "Off tonight: the show is calmer in quiet hours" : "On the big moments";
   $("#show-calm").checked = S.data.settings.show_calmer_night !== false;
-  $("#show-calm-sub").textContent = calm.quietOn ? "In quiet hours" : "Needs quiet hours (Setup)";      // (Setup → Schedule is in the row's tooltip)
+  const quiet = S.data.quietHours || {}, hours = quiet.hours || [quiet.from, quiet.to];
+  $("#show-calm-sub").textContent = quiet.on ? `In quiet hours, ${hours[0]} to ${hours[1]}` : "Needs quiet hours";
+  $("#show-calm-set").hidden = !!quiet.on;
   $("#show-calm-note").hidden = !calm.active;
   $("#show-calm-note").textContent = calm.active ? `Calmer now: quiet hours until ${calm.until}` : "";
   $("#show-auto").checked = !!S.data.settings.auto_show;
-  $("#show-lights-val").textContent = showLightsValue();
+  const said = showLightsValue(), row = $("#show-lights-val");
+  setText(row, said);
+  row.title = said;      // (two lines are reserved for it; a longer one can be read here)
+  const add = $("#show-lights-add"), join = showAddList();
+  // (the button leaves once its lights have joined: the focus goes to its neighbour, not to nothing)
+  if (!join.length && document.activeElement === add) $("#show-lights-pick").focus();
+  add.hidden = !join.length;
+  setText(add, join.length === 1 ? "Add it" : "Add them");
+  add.setAttribute("aria-label", `${join.length === 1 ? "Add it" : "Add them"} to the show: ${join.map(d => d.name).join(", ")}`);
   renderShowColors();
   const g = S.data.genreAi;
   const hears = audio.app ? `Listens to the sound of ${audio.app.name} only (the sound is analyzed on this PC as it plays and thrown away: nothing is recorded, saved or sent)`
@@ -5474,8 +5624,12 @@ async function openAutomatic(o) {
     schedule, "Skip" (its next time doesn't run) or "Skipped" with "Undo". `on` has open, skip and undo, each given the item. */
 function upcomingRow(it, on = {}, lead = false) {
   const key = `${it.kind}|${it.at}|${it.what}`, said = `${it.what}, ${it.when}`;
+  // (where it comes from is written in the list only when the line doesn't say it yet: not "Schedule: 21:30" beside 21:30,
+  // or beside "ready at 07:00", and not "Night limit" under "Night limit ends")
+  const own = /^Schedule: (\d\d:\d\d)$/.exec(it.source);
+  const adds = !(own && (it.when.endsWith(own[1]) || it.what.includes(`ready at ${own[1]}`))) && !it.what.toLowerCase().startsWith(it.source.toLowerCase());
   const open = h("button", { class: "upcoming-open", type: "button", "data-row": key, "data-act": "open",
-    "aria-label": `${said}${it.skipped ? ", skipped" : ""}, ${it.source}. Open its setting`, title: `${it.source}. Open its setting`,
+    "aria-label": `${said}${it.skipped ? ", skipped" : ""}, ${it.source}. Open its setting`, title: `${it.what} \u00b7 ${it.source}. Open its setting`,
     onclick: () => on.open && on.open(it) },
     // (the lead is the one line on Home: "Next: Today 17:00 · Focus preset"; where it comes from is in its title)
     ...(lead ? [h("span", { class: "upcoming-text" },
@@ -5483,7 +5637,7 @@ function upcomingRow(it, on = {}, lead = false) {
       h("span", { class: "upcoming-time num", text: it.when }),
       h("span", { class: "upcoming-text" },
         h("span", { class: "upcoming-what", text: it.what }),
-        h("span", { class: "upcoming-source", text: it.source }))]));
+        adds ? h("span", { class: "upcoming-source", text: it.source }) : null)]));
   const tail = it.skipped
     ? h("span", { class: "upcoming-tail" },
       h("span", { class: "upcoming-skipped", text: "Skipped" }),
@@ -5653,6 +5807,8 @@ function bindStatic() {
   $("#sheet-close").addEventListener("click", closeSheet);
   $("#use-look").addEventListener("click", () => { if (S.selected && S.selected.length === 1) openUseLook(S.selected[0]); });
   $("#sheet-lock").addEventListener("click", () => { if (S.selected && S.selected.length === 1) toggleLock(S.selected[0]); });
+  $("#sheet-retry").addEventListener("click", retrySheetLight);
+  $("#sheet-fix").addEventListener("click", fixSheetLight);
   $("#sheet-power").addEventListener("click", () => {
     const anyOn = targetIds().map(byId).some(d => d && d.state.on && d.online);
     sendTargets({ on: !anyOn }, "on:sheet");
@@ -5739,6 +5895,9 @@ function bindStatic() {
   $("#hue-scenes").addEventListener("click", openHueScenes);
   $("#show-start").addEventListener("click", toggleShow);
   $("#show-lights-pick").addEventListener("click", openShowLights);
+  $("#show-lights-add").addEventListener("click", addToShow);
+  $("#show-calm-set").addEventListener("click", openShowQuiet);
+  $("#show-strobe-where").addEventListener("click", () => findSetting("soft_flashes"));
   bindSlider($("#show-intensity"), "__intensity", v => {
     $("#show-int-val").textContent = `${v}%`;
     const running = runningShow();

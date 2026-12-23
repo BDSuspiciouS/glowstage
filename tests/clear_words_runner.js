@@ -40,6 +40,7 @@ ctx.renderChrome();
 const need = ctx.setupNeeds();
 const out = {
   need: need && need.text,
+  tabNeeds: need && need.tabs,
   badgeHidden: els["#nav-badge"].hidden, badgeLabel: els["#nav-badge"].attrs["aria-label"], badgeTitle: els["#nav-badge"].title,
   setupName: els["#nav-badge"].parentElement.attrs["aria-label"],
   liveHidden: els["#nav-live"].hidden, liveLabel: els["#nav-live"].attrs["aria-label"], liveTitle: els["#nav-live"].title,

@@ -1296,6 +1296,7 @@
     },
     support_answer: () => ok(),
     // "Check for updates" (Setup → App): looks for a moment; ?lookfound finds a newer version, ?lookfail can't look
+    retry_lights: () => new Promise(done => setTimeout(() => done({ ok: true, result: null }), 600)),
     check_online: () => { data.looking = true;
       setTimeout(() => { data.looking = false;
         if (/[?&]lookfound\b/.test(location.search)) { data.update = { version: "0.9.18", url: "https://github.com/example/glowstage/releases/tag/v0.9.18" }; data.revision++; }

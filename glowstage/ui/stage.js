@@ -257,7 +257,7 @@ function fixtureBox(f) {
    name changes, never for the colors: the names stand still while the lights move. */
 function stageText(ctx, wallText) {
   const W = ST.w, H = ST.h, B = ST.bands;
-  const sig = JSON.stringify([W, H, wallText, ...ST.fixtures.map(f => [f.d.name, f.d.online, f.type, f.layer, f.x0, f.x1, f.y])]);
+  const sig = JSON.stringify([W, H, wallText, ...ST.fixtures.map(f => [f.d.name, f.d.online, f.d.paired, f.type, f.layer, f.x0, f.x1, f.y])]);
   if (ST.text && ST.text.sig === sig) return ST.text;
   ctx.save();
   const width = (font, text) => { ctx.font = font; return ctx.measureText(text).width; };
@@ -279,7 +279,7 @@ function stageText(ctx, wallText) {
 
   const order = ST.fixtures.slice().sort((p, q) => p.x0 - q.x0);
   const labels = order.map(f => {
-    const text = f.d.name + (f.d.online ? "" : " · offline");
+    const text = f.d.name + (f.d.online ? "" : f.d.paired === false ? " · not paired" : " · offline");
     const tw = Math.min(width(LABEL_FONT, text) + 4, Math.max(60, W - 40));
     const home = { x: f.type === "bulb" ? (f.x0 + f.x1) / 2 - tw / 2 : f.x0,
       y: f.layer === "back" ? f.y + 13 : f.y + (f.type === "keys" ? 21 : f.type === "pc" ? 19 : 14) };
@@ -469,8 +469,10 @@ function renderInspector() {
   // (the buttons are drawn anew when the light changes: the one you pressed must keep the focus, or a keyboard and a screen reader start over)
   const keepFocus = () => { if (kept !== null) (box.querySelector(`[data-act="${kept}"]`) || box.querySelector('[data-act="move"]') || cv).focus(); };
   if (!d) {
-    fill(box, h("span", { class: "hint",
-      text: "Click a light to pick it, drag it sideways to move it, drag its ends to make it wider or narrower. Lights on the back wall glow together as one wash behind you. With the keyboard: Tab to the stage, Up and Down pick a light, Left and Right move it, Plus and Minus make it wider or narrower." }));
+    fill(box, h("span", { class: "hint", text: "Drag a light to move it, drag its ends to make it wider." }),
+      foldable("stage:more", "More",
+        h("p", { class: "hint", text: "With the keyboard: Tab to the stage, Up and Down pick a light, Left and Right move it, Plus and Minus make it wider or narrower." }),
+        h("p", { class: "hint", text: "Lights on the back wall glow together as one wash behind you." })));
     keepFocus();
     return;
   }
