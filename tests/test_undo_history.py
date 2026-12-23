@@ -338,14 +338,15 @@ class EveryWayBackIsOneStep(Base):
         self.assertEqual(self.words()[0], "Preset Warm white")
         items["All lights off"](None)
         self.assertEqual(self.words()[:2], ["All off", "Preset Warm white"])
-        items["Undo"](None)                 # (one step back: the lights are on again, the preset still shows)
+        undo = lambda: next(i for i in tray._items() if str(i.text).startswith("Undo"))
+        undo()(None)                        # (one step back: the lights are on again, the preset still shows)
         self.assertTrue(self.m.any_on())
         self.assertEqual(self.config["settings"]["active_preset"], "Warm white")
-        items["Undo"](None)
+        undo()(None)
         self.assertEqual(self.color(), "#000003")
-        items = {getattr(i, "text", None): i for i in tray._items()}
-        self.assertTrue(items["Redo"].visible)
-        items["Redo"](None)
+        redo = next(i for i in tray._items() if str(i.text).startswith("Redo"))
+        self.assertTrue(redo.visible)
+        redo(None)
         self.assertEqual(self.config["settings"]["active_preset"], "Warm white")
 
     def test_the_phone_and_its_links(self):

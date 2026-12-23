@@ -111,6 +111,10 @@ class _Item:
     ringing_since: float | None = None
     next_pulse: float = 0.0
 
+    @property
+    def name(self) -> str:
+        return self.label or f"{self.minutes} min"
+
 
 class Countdown:
     def __init__(self, manager, clock=time.monotonic, wall=time.time):
@@ -140,6 +144,13 @@ class Countdown:
         """What the tray menu depends on: which countdowns there are and which of them ring."""
         return tuple((it.id, it.ringing_since is not None) for it in list(self._items))
 
+    def listed(self) -> list[tuple[int, str, bool, float]]:
+        """(number, name, rings, when it ends on the wall clock) of each, for the tray's menu; one without a name of
+        its own is "countdown of 20 min". No lock: the menu is built on the tray's thread, which never waits."""
+        now, wall = self._clock(), self._wall()
+        return [(it.id, it.label or f"countdown of {it.name}", it.ringing_since is not None, wall + it.end - now)
+                for it in list(self._items)]
+
     def describe(self, now: float | None = None, wall: float | None = None) -> dict | None:
         """For the window, the phone and the tray: None when there is no countdown. `at` is when it ends
         on the wall clock (an estimate: the window counts down from it), `left` the seconds to go."""
@@ -152,7 +163,7 @@ class Countdown:
             for it in self._items:
                 ringing = it.ringing_since is not None
                 left = 0 if ringing else max(0, math.ceil(it.end - now))
-                name = it.label or f"{it.minutes} min"
+                name = it.name
                 items.append({"id": it.id, "label": it.label, "name": name, "minutes": it.minutes,
                               "state": "ringing" if ringing else "running", "left": left,
                               "at": wall + (0 if ringing else it.end - now), "clock": clock_text(left),

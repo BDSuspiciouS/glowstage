@@ -11,6 +11,13 @@
 - *Setup → App* is shorter: one choice for new versions (*Install by themselves*, *Tell me*, *Only when I check*) and one for what goes off when Windows shuts down. The command line options have their own window, and the strobe switch is only on the *Light show* page.
 - On the phone, *More* takes one tap instead of two: the light show, *Busy* and sound alerts are switches in the list, and a photo, *Find my lights* and the focus timer have their button there.
 - A small menu, like *Timers*, closes when you go on with the keyboard. It stayed open on top of the next page.
+- *Setup → Lights* is one line per light: what it is, where it is and *Find*. Click a line for everything about that light: its name, its balance, where it stands (left, middle, right or the back wall), leaving it alone, hiding it, and its address. *Missing a light?* is right under the list.
+- *Setup → Keyboard* is one list too, with your hotkeys first and the things that are on above the rest. Without a keyboard Glowstage can color, it only shows what works for you.
+- A right-click on the icon by the clock reaches everything: each light and group with a tick when it is on, your timers, the light show, and a *Stop* on top for whatever runs. *Undo* says what it takes back.
+- Deleting a preset or a group says what else uses it ("Also used by: 07:00 on weekdays, A game is full screen") and what happens there without it.
+- A time in *Schedule*, or an automatic look, whose preset or group is gone is marked in orange, and *Setup* takes you to it. Before, it silently did nothing and still showed under *Coming up*.
+- *While you're away* saves again after you delete one of its groups, and an app's look can be changed again when another one's preset is gone.
+- A color's code ("#7C4DFF") is no longer cut off in a smaller window, the list of *Built-in effects* stays under your pointer when *Speed* and *Palette* appear, and *Setup* no longer creeps down a little each time it draws itself again.
 
 Glowstage 0.9.17: Setup reads like plain sentences. *Automatic* is one list that says what each thing does, a time in *Schedule* tells you what will happen and when, and everything about your keyboard has a tab of its own.
 

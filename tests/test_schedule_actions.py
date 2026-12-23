@@ -316,6 +316,7 @@ class Overview(Base):
         self.assertEqual(self.detail(self.entry("sleep:30")), "1 schedule. Next: Fade off at 23:00.")
 
     def test_some_lights(self):
+        self.m.config.data["groups"] = [{"name": "Desk", "ids": []}]     # (a time for a group that is gone isn't "Next")
         self.assertIn("Next: Room lights off at 23:30.", self.detail(self.entry("off", "room", time="23:30")))
         self.assertIn("Next: PC lights on at 23:30.", self.detail(self.entry("on", "pc", time="23:30")))
         self.assertIn("Next: Desk lights off at 23:30.", self.detail(self.entry("off", "group:Desk", time="23:30")))

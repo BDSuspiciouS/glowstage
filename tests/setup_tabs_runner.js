@@ -62,7 +62,8 @@ function page(input) {
   details.append(new Node("div", {}, [deep]));
   for (const id of input.sections || ALL) {
     const sec = new Node("section", { id, class: "set-section" }, [new Node("h3", { text: id })]);
-    if (id === "set-connections") for (const row of ["set-hubs", "add-section", "set-pc", "set-razer", "set-steelseries"]) sec.append(new Node("div", { id: row }));   // (the parts keep their ids on their rows)
+    if (id === "set-connections") for (const row of ["set-hubs", "set-pc", "set-razer", "set-steelseries"]) sec.append(new Node("div", { id: row }));   // (the parts keep their ids on their rows)
+    if (id === "set-lights") sec.append(new Node("div", { id: "add-section" }));
     if (id === (input.foldIn || "set-app")) sec.append(details);
     body.append(sec);
   }

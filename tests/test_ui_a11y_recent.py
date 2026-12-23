@@ -105,7 +105,7 @@ class SetupRows(unittest.TestCase):
     def test_every_sub_heading_is_a_real_heading(self):
         subs = re.findall(r'h\("h4", \{ class: "set-sub", text: "([^"]+)"', SETUP)
         for name in ("A look for each OBS scene",
-                     "Look and comfort", "Starting and closing", "Updates", "Hotkeys", "Help and about"):
+                     "Look and comfort", "Starting and closing", "Updates", "Help and about"):
             with self.subTest(heading=name):
                 self.assertIn(name, subs)
         self.assertRegex(CSS, r"\.set-sub\s*\{[^}]*font-weight: 600")
@@ -131,7 +131,8 @@ class SetupRows(unittest.TestCase):
         self.assertIn('"aria-label": `${label} on ${d.name}`', SETUP)
 
     def test_signal_key_pickers_name_their_signal(self):
-        self.assertIn('"aria-label": `Key for ${sig.label.toLowerCase()}`', SETUP)
+        self.assertIn('return keyPick(`${sig.label}:`, sig.setting, keys, now || "", `Key for ${sig.label.toLowerCase()}`);', SETUP)
+        self.assertIn('"aria-label": aria, onchange: e => saveKeySetting(key', SETUP)
 
     def test_text_and_control_size_has_a_name_and_a_hint(self):
         self.assertIn('"aria-label": "Text and control size"', SETUP)

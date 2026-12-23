@@ -62,8 +62,8 @@ function moreInfo(key, ...body) {
 
 /** Opens what hides `el` on Setup, so a jump to it (Ctrl+K, a link) can land: every fold around it, and its tab. */
 function unfoldTo(el) {
-  const ownRow = el && el.classList && el.classList.contains("game-card") && el.querySelector(":scope > details");
-  if (ownRow) ownRow.open = true;                        // (a game's settings are inside its row)
+  const ownRow = el && el.classList && (el.classList.contains("game-card") || el.classList.contains("light-row")) && el.querySelector(":scope > details");
+  if (ownRow) ownRow.open = true;                        // (a game's and a light's settings are inside its row)
   for (let d = el && el.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
   // (and its tab: a section of another tab is hidden)
   const body = $("#settings-body");
@@ -190,6 +190,7 @@ function renderSettings(force = false) {
   if (!force && sig === S.settingsSig) return;
   S.settingsSig = sig;
   const scroll = body.scrollTop;
+  const page = $(".main"), pageTop = page ? page.scrollTop : 0;      // (what scrolls: the whole page)
   const back = body.contains(active) && active !== body ? focusLocator(active) : null;
   // (in the order of the tabs: SETUP_TABS)
   fill(body, lightsSection(), connectionsSection(), gamesSection(), automaticSection(), scheduleSection(), phoneSection(), mqttSection(), keyboardSection(), appSection(), backupSection());
@@ -199,6 +200,8 @@ function renderSettings(force = false) {
   body.scrollTop = scroll;
   buildSetupTabs(body);
   const again = back && refocus(body, back);
+  // (last: the tab bar is put back after the sections, and the browser would scroll along with it, a little at every redraw)
+  if (page) page.scrollTop = pageTop;
   if (!again) refindSetting(body);
 }
 
@@ -226,7 +229,7 @@ function focusLocator(el) {
 /** Puts the focus back on the control a locator describes; true when it was found. */
 function refocus(body, loc) {
   let el = null;
-  if (loc.fold) el = body.querySelector(`details[data-fold="${loc.fold}"] > summary`);
+  if (loc.fold) el = body.querySelector(`details[data-fold="${loc.fold.replace(/["\\]/g, "\\$&")}"] > summary`);      // (a light's key holds its id)
   if (!el && loc.id) el = body.querySelector("#" + CSS.escape(loc.id));
   if (!el && loc.label) {
     const named = [...body.querySelectorAll(loc.tag.toLowerCase())].filter(x => x.getAttribute("aria-label") === loc.label);
@@ -258,8 +261,8 @@ const SETUP_TABS = [
   { id: "keyboard", title: "Keyboard", sections: ["set-keyboard"] },
   { id: "app", title: "App", sections: ["set-app", "set-backups"] },
 ];
-/* The parts of Connections keep their own ids on their rows (Ctrl+K, the menu and the code look them up): the section each one sits in. */
-const SETUP_ROWS = { "set-hubs": "set-connections", "add-section": "set-connections", "set-pc": "set-connections",
+/* The parts of Lights and Connections keep their own ids on their rows (Ctrl+K, the menu and the code look them up): the section each one sits in. */
+const SETUP_ROWS = { "set-hubs": "set-connections", "add-section": "set-lights", "set-pc": "set-connections",
   "set-razer": "set-connections", "set-steelseries": "set-connections" };
 const SETUP_TAB_KEY = "glowstage.setupTab";
 
@@ -313,6 +316,7 @@ function showSetupTab(id, top = false) {
   if (S.setupTab === "lights" && id !== "lights") { S.connFirst = null; S.settingsSig = ""; }     // (Connections are put in order again)
   if (S.setupTab === "games" && id !== "games") { S.gamesFirst = null; S.settingsSig = ""; }     // (the games are put in order again, out of sight)
   if (S.setupTab === "automatic" && id !== "automatic") { S.autoFirst = null; S.settingsSig = ""; }     // (and what is in view on Automatic)
+  if (S.setupTab === "keyboard" && id !== "keyboard") { S.keysFirst = null; S.settingsSig = ""; }     // (and what is on top on Keyboard)
   if (S.setupTab === "schedule" && id !== "schedule") { S.schedFirst = null; S.settingsSig = ""; }     // (and so are the times)
   if (S.setupTab === "schedule" && id !== "schedule") S.schedParts = null;              // (and which of its parts are in view)
   if (S.setupTab === "app" && id !== "app") { S.appFirst = null; S.updateLook = ""; S.settingsSig = ""; }     // (and what is in view on App)
@@ -386,16 +390,11 @@ function closeActionMenu(back = true) {
 }
 
 /** Opens a menu of `items` under `anchor`. An item is { text, icon, label, title, hint, disabled, quiet, rule, run }; one with
-    `rule: true` has a line above it, and { note } is a line of words to read. Choosing one closes the menu, puts the focus back on `anchor`, then runs it. */
+    `rule: true` has a line above it. Choosing one closes the menu, puts the focus back on `anchor`, then runs it. */
 function openActionMenu(anchor, items, name) {
   closeActionMenu(false);
   const menu = h("div", { class: "pop-menu", role: "menu", "aria-label": name, tabindex: "-1" });
   for (const it of items) {
-    if (it.note) {                                         // (words above the items, nothing to choose: read with the menu's name)
-      menu.append(h("p", { class: "pop-note", id: "pop-note", role: "none", text: it.note }));
-      menu.setAttribute("aria-describedby", "pop-note");
-      continue;
-    }
     menu.append(h("button", {
       class: "pop-item" + (it.quiet ? " is-quiet" : "") + (it.rule ? " has-rule" : "") + (it.icon ? " has-icon" : ""), type: "button", role: "menuitem", tabindex: "-1",
       disabled: !!it.disabled, title: it.title, "aria-label": it.label,
@@ -456,27 +455,7 @@ function moreButton(name, items) {
   return btn;
 }
 
-/** What else a light can do, in the order of its More menu (each does what its button did on the row). */
-function lightActions(d) {
-  const dr = driverOf(d.kind), child = hubOf(d);
-  const balance = balanceHint(d);
-  const kept = isLocked(d.id), address = lightAddress(d);
-  return [
-    address ? { note: address } : null,
-    { text: "Rename…", label: `Rename ${d.name}`, title: "Change the name of this light", run: () => openRenameDialog(d) },
-    { text: "Balance…", label: `Balance ${d.name}: its white and its brightness at full`, hint: balance || null,
-      title: "Make this light match the others: its white, and how bright it is at full", run: () => openBalanceDialog(d) },
-    { text: kept ? "Stop leaving alone" : "Leave alone", label: `${kept ? "Let Glowstage change this light again" : "Leave this light alone"}, ${d.name}`,
-      title: kept ? "Let Glowstage change this light again" : "All lights, groups, presets and everything automatic skip this light", run: () => toggleLock(d.id) },
-    { text: d.hidden ? "Show again" : "Hide", label: `${d.hidden ? "Show" : "Hide"} ${d.name}${d.hidden ? " again" : ""}`,
-      title: d.hidden ? "Show it on the stage and in the fader bank" : "Hide it from the stage and the fader bank",
-      run: async () => { await call("set_hidden", d.id, !d.hidden); refresh(true); } },
-    dr && !child ? { text: "Forget", label: `Forget ${d.name}`, quiet: true, rule: true, title: "Remove it; it comes back if Glowstage finds it again",
-      run: async () => { await call("forget", d.id); refresh(true); } } : null,
-  ].filter(Boolean);
-}
-
-/** The window to rename a light (it used to be a box in its row). */
+/** The window to rename a light. */
 function openRenameDialog(d) {
   const input = h("input", { class: "text-input", style: "width:100%", value: d.name, maxlength: "40", "aria-label": `Name of ${d.name}` });
   openModal({
@@ -495,14 +474,14 @@ function openRenameDialog(d) {
   input.addEventListener("keydown", e => { if (e.key === "Enter") $("#modal-ok").click(); });
 }
 
-/** A light's address and firmware version: not what most people look for, so they're at the top of its More menu
-    (and in the hover text of its row). */
+/** A light's address and firmware version: not what most people look for, so they're in the quiet line of details of its
+    open row (and in the hover text of its line). */
 function lightAddress(d) {
   const version = d.version || d.firmware || (/^WLED (\d\S*)$/.exec(d.label || "") || [])[1];
   return [d.host ? "Address " + d.host : "", version ? "Firmware " + version : ""].filter(Boolean).join(" · ");
 }
 
-/** What a light says it is, after its brand on the row: without the brand said twice and without a firmware version. */
+/** What a light says it is, after its brand in the details: without the brand said twice and without a firmware version. */
 function lightModel(d, brand) {
   const label = d.label || "";
   if (/^WLED( \d\S*)?$/.test(label)) return "";
@@ -539,19 +518,86 @@ function channelsOf(d) {
   return { said, warn, grid };
 }
 
-/** What a light has to set up (LED counts, segments, touch actions): a quiet button on its row that opens the block under
-    it. The block is a fold without a line of its own, so it stays open through a redraw and a jump to a setting in it
-    (unfoldTo) opens it. `name` is the button's full name and holds the word `text` it shows. */
-function rowFold(key, text, name, { title, warn, on } = {}, ...body) {
-  const fold = foldable(key, name, ...body);
-  const id = "row-" + key.replace(/[^\w-]/g, "-");
-  fold.setAttribute("class", "fold light-fold");
-  fold.setAttribute("id", id);
-  const button = h("button", { class: "btn btn-quiet light-open" + (warn ? " is-warn" : on ? " is-on" : ""), type: "button", id: "open-" + id,
-    text, title: title || null, "aria-label": name, "aria-expanded": String(S.unfolded.has(key)), "aria-controls": id,
-    onclick: () => { fold.open = !fold.open; button.setAttribute("aria-expanded", String(!!fold.open)); } });
-  fold.addEventListener("toggle", () => button.setAttribute("aria-expanded", String(!!fold.open)));
-  return { button, fold };
+/** The brand of a light, as a person says it: "Philips Hue (beta)", "WLED". */
+function lightBrand(d) {
+  const dr = driverOf(d.kind);
+  if (dr) return dr.title.replace(/ \(.*\)$/, "") + (dr.beta ? " (beta)" : "");
+  return d.kind === "openrgb" ? "OpenRGB" : kindTitle(d).replace(/^PC · /, "");
+}
+
+const LIGHT_WORDS = { COOLER: "Cooler", GPU: "Graphics card", MOTHERBOARD: "Motherboard", DRAM: "Memory", KEYBOARD: "Keyboard", MOUSE: "Mouse",
+  MOUSEMAT: "Mouse mat", HEADSET: "Headset", HEADSET_STAND: "Headset stand", GAMEPAD: "Controller", LEDSTRIP: "LED strip", SPEAKER: "Speaker",
+  CASE: "PC case", KEYPAD: "Keypad", STORAGE: "Drive", MICROPHONE: "Microphone", MONITOR: "Monitor", LAPTOP: "Laptop" };
+
+/** One or two words for what a light is, on its closed line: the thing when Glowstage knows it, else its brand. */
+function lightWord(d) {
+  // (a header of the motherboard that is a light of its own has a fan chain or a strip on it, not a motherboard)
+  if (d.deviceType === "MOTHERBOARD" && !/^Motherboard/.test(d.label || "")) return "Motherboard header";
+  const known = LIGHT_WORDS[d.deviceType] || (d.kind === "asrock_gpu" ? "Graphics card" : d.kind === "qmk" ? "Keyboard" : "");
+  if (known) return known;
+  if (d.kind === "nanoleaf" && /^Nanoleaf /.test(d.label || "")) return d.label.split(" · ")[0];
+  return lightBrand(d);
+}
+
+/** Brand, model, LEDs, channels, address and firmware: for who needs them. */
+function lightDetails(d, channels) {
+  const brand = kindTitle(d), dr = driverOf(d.kind);
+  const model = lightModel(d, brand);
+  const leds = d.pixels && !/\d (LEDs|keys|zones|panels)/.test(model) ? plural(d.pixels, "LED") : "";
+  return [brand + (dr && dr.beta ? " (beta)" : ""), model, leds, channels ? channels.said : "", lightAddress(d)].filter(Boolean).join(" · ");
+}
+
+/** A switch in a light's open row, with one line under its name about what it means. */
+function lightSwitch(label, means, on, name, onchange) {
+  return h("label", { class: "toggle-row" }, h("span", {}, label, h("span", { class: "row-sub", text: means })),
+    h("input", { type: "checkbox", class: "switch", checked: on, "aria-label": name, onchange }));
+}
+
+/** What a light's line holds when it is open: what you do with it, where it is, leaving it alone and hiding it, what only some
+    lights have, the details and Forget. */
+function lightBody(d, channels, firstOfWled) {
+  const dr = driverOf(d.kind), balance = balanceHint(d);
+  const act = (text, name, title, onclick) => h("button", { class: "btn", type: "button", text, title, "aria-label": name, onclick });
+  const actions = h("div", { class: "light-actions" },
+    act("Rename…", `Rename ${d.name}`, "Change the name of this light", () => openRenameDialog(d)),
+    act("Balance…", `Balance ${d.name}: its white and its brightness at full`,
+      "Make this light match the others: its white, and how bright it is at full", () => openBalanceDialog(d)),
+    act("Color & effects", `Color & effects of ${d.name}`, "Open its panel on Home", () => { go("home"); selectStrip(d.id); }));
+  const buttons = placeButtons(d, at => wizardPut(d.id, at, S.placeWas));
+  paintPlace(buttons, d);
+  const place = h("div", { class: "light-place" }, h("span", { text: "Where it is" }),
+    h("div", { class: "seg place-seg", role: "group", "aria-label": `Where ${d.name} is` }, buttons));
+  // (a hidden light is on neither Home nor the stage: these wait, in their places, so hiding it moves nothing)
+  if (d.hidden) for (const b of [actions.lastChild, ...buttons]) { b.disabled = true; b.setAttribute("title", "Show it again first"); }
+  let leds = null;
+  if (channels) {
+    const long = d.zones.filter(z => z.resizable).length > 2;          // (more than two channels make a long block: folded)
+    leds = long ? foldableIf("zones:" + d.id, "LEDs per channel · " + channels.said, !!channels.warn, channels.grid)
+      : h("div", { class: "light-part" }, h("p", { class: "light-part-name", text: "LEDs per channel" }), channels.grid);
+  }
+  // A WLED can run several strips as segments: "Use its segments as separate lights" (on the first of its rows).
+  const segments = firstOfWled ? h("div", { class: "light-part" },
+    h("label", { class: "toggle-row", "data-find": "wled_segments" },
+      h("span", {}, "Use its segments as separate lights",
+        h("span", { class: "row-sub", text: d.segments ? "Each segment is a light of its own." : "Off: the whole WLED is one light." })),
+      h("input", { type: "checkbox", class: "switch", checked: !!d.segments, "aria-label": `Use the segments of ${d.name} as separate lights`,
+        onchange: async e => {
+          const r = await callRaw("set_wled_segments", d.controller, e.target.checked);
+          if (!r || r.ok === false) toast((r && r.error) || "Couldn't change that", true);
+          S.settingsSig = ""; refresh(true); } }))) : null;
+  const forget = dr && !hubOf(d) ? h("div", { class: "light-forget" }, h("button", { class: "btn btn-quiet", type: "button", text: "Forget",
+    title: "Remove it; it comes back if Glowstage finds it again", "aria-label": `Forget ${d.name}`,
+    onclick: async () => { await call("forget", d.id); refresh(true); } })) : null;
+  return [actions,
+    balance ? h("p", { class: "hint light-balance", text: balance }) : null,
+    place,
+    lightSwitch("Leave this light alone", "All lights, groups, presets and everything automatic skip it.", isLocked(d.id),
+      `Leave this light alone, ${d.name}`, () => toggleLock(d.id)),
+    lightSwitch("Hide it", "Gone from Home, the stage, your phone and the tray; all lights and groups skip it.", !!d.hidden,
+      `Hide ${d.name}`, async e => { await call("set_hidden", d.id, e.target.checked); refresh(true); }),
+    leds, segments, d.touch ? touchBlock(d) : null,
+    h("p", { class: "hint light-details", text: lightDetails(d, channels) }),
+    forget];
 }
 
 /** The settings under the lights that aren't at how Glowstage starts out: those stay in view (as on the App tab). */
@@ -570,60 +616,41 @@ function lightsSection() {
     ? [`${all.length} light${all.length === 1 ? "" : "s"}`, unpaired ? `${unpaired} needs pairing` : "", silent ? `${silent} not answering` : "",
       dropping ? `${dropping} keep${dropping === 1 ? "s" : ""} dropping off` : ""].filter(Boolean).join(" · ")
     : "";
+  // (where each light was before you first moved it here: picking that place again gives exactly it back)
+  if (!S.placeWas || S.page !== "setup" || S.setupTab !== "lights") S.placeWas = {};
   const rows = sorted.map(d => {
     const meta = stripMeta(d);
     const dropped = drops(d);
-    const dr = driverOf(d.kind), brand = kindTitle(d);
     const channels = channelsOf(d);
-    // A WLED can run several strips as segments: "Use its segments as separate lights" (on the first of its rows).
     const firstOfWled = d.controller && S.data.devices.find(x => x.controller === d.controller) === d;
     const warnDot = (!d.online && meta.warn) || dropped;
     const dotClass = "dev-dot" + (warnDot ? " is-warn" : d.online ? " is-on" : "");
     const dotWord = !d.online ? (meta.warn ? "Needs attention" : "Not connected") : dropped ? "Keeps dropping off" : "Connected";
-    // (one line: the brand and what matters; what you set comes before the model, which is cut off first)
-    const sub = [brand + (dr && dr.beta ? " (beta)" : ""), isLocked(d.id) ? "Left alone" : "", d.hidden ? "Hidden" : "",
-      d.touch && d.touch.on ? "Touch actions on" : "", d.online ? lightModel(d, brand) : "", channels ? channels.said : ""].filter(Boolean).join(" · ");
+    // (one line: what it is, then only what is out of the ordinary)
+    const word = lightWord(d);          // (not said again under a light that is called just that: "Keyboard")
+    const said = [word.toLowerCase() === d.name.toLowerCase() ? "" : word, isLocked(d.id) ? "Left alone" : "", d.hidden ? "Hidden" : "",
+      d.touch && d.touch.on ? "Touch actions on" : ""].filter(Boolean).join(" · ");
     const why = [!d.online ? meta.text : "",
       dropped ? `Dropped ${d.drops.count} times ${dropWhen(d)}, last at ${clockTime(d.drops.last)}` : "",
       channels ? channels.warn : ""].filter(Boolean).join(" · ");
-    const folds = [];
-    if (channels) folds.push(rowFold("zones:" + d.id, channels.warn ? "Set LEDs" : "LEDs",
-      `${channels.warn ? "Set LEDs" : "LEDs"} per channel of ${d.name}`, { title: `LEDs per channel · ${channels.said}`, warn: !!channels.warn }, channels.grid));
-    if (firstOfWled) folds.push(rowFold("seg:" + d.controller, "Segments", `Segments of ${d.name}`,
-      { title: `Segments · ${d.segments ? "separate lights" : "one light"}` },
-      h("label", { class: "toggle-row", "data-find": "wled_segments" },
-        h("span", { text: "Use its segments as separate lights" }),
-        h("input", { type: "checkbox", class: "switch", checked: !!d.segments, "aria-label": `Use the segments of ${d.name} as separate lights`,
-          onchange: async e => {
-            const r = await callRaw("set_wled_segments", d.controller, e.target.checked);
-            if (!r || r.ok === false) toast((r && r.error) || "Couldn't change that", true);
-            S.settingsSig = ""; refresh(true); } })),
-      h("p", { class: "hint", style: "font-size: 12px",
-        text: d.segments ? "Each segment is a light of its own." : "Off: the whole WLED is one light." })));
-    if (d.touch) folds.push(rowFold("touch:" + d.id, d.touch.on ? "Touch on" : "Touch",
-      d.touch.on ? `Touch on: touch actions of ${d.name} (beta)` : `Touch actions of ${d.name} (beta)`,
-      { title: `Touch actions (beta) · ${d.touch.on ? "on" : "off"}`, on: d.touch.on }, touchBlock(d)));
-    // (a light that needs you keeps its call to action on the row; the rest is under More)
-    const side = h("div", { class: "dev-side" }, placeTape(d),
+    const line = h("span", { class: "light-line" },
+      h("span", { class: dotClass, role: "img", "aria-label": dotWord, title: dotWord }),
+      h("span", { class: "light-words" }, h("span", { class: "dev-name", text: d.name }),
+        h("span", { class: "dev-sub", text: said, title: [said, lightAddress(d)].filter(Boolean).join(" · ") })));
+    const fold = foldable("light:" + d.id, line, ...lightBody(d, channels, firstOfWled));
+    if (why) fold.querySelector("summary").append(h("span", { class: "dev-sub is-warn dev-why", text: why }));
+    // (beside the line, not in it: a summary holds no controls. What needs you stays on the row.)
+    const side = h("div", { class: "dev-side light-side" }, placeTape(d),
       d.paired === false ? h("button", { class: "btn btn-primary", type: "button", text: "Pair", "aria-label": `Pair ${d.name}`, onclick: () => openPairDialog(d) }) : null,
       dropped ? h("button", { class: "btn", type: "button", text: "What to do", "aria-label": `What to do about ${d.name} dropping off`,
         onclick: () => openDropAdvice([d]) }) : null,
-      folds.map(f => f.button),
       h("button", {
         class: "btn", type: "button", text: "Find", disabled: !d.online,
         title: "Flash this light for a few seconds so you can see which one it is",
         "aria-label": `Find ${d.name}: flash it for a few seconds`,
         onclick: () => findLight(d),
-      }),
-      moreButton(d.name, () => lightActions(d)));
-    return h("div", { class: "dev-row" },
-      h("div", { class: "dev-head" },
-        h("div", { class: "dev-main" },
-          h("div", { class: "dev-line" }, h("span", { class: dotClass, role: "img", "aria-label": dotWord, title: dotWord }), h("span", { class: "dev-name", text: d.name })),
-          h("div", { class: "dev-sub", text: sub, title: [sub, lightAddress(d)].filter(Boolean).join(" · ") }),
-          why ? h("div", { class: "dev-sub is-warn dev-why", text: why }) : null),
-        side),
-      folds.map(f => f.fold));
+      }));
+    return h("div", { class: "dev-row light-row" + (d.paired === false ? " has-pair" : "") + (dropped ? " has-advice" : "") }, fold, side);
   });
   const settings = S.data.settings;
   if (!S.lightsFirst || S.page !== "setup" || S.setupTab !== "lights") S.lightsFirst = lightsChanged(settings);
@@ -644,9 +671,10 @@ function lightsSection() {
         onclick: async () => { if (await callDone("search")) toast("Looking for lights on your network…"); } }))),
     countLine ? h("p", { class: "hint light-count", text: countLine }) : null,
     rows.length ? rows : h("p", { class: "hint", text: "No lights found yet. Check that they are on and on the same Wi-Fi or network as this PC, then press Find new lights." }),
+    addSection(),
     rows.length ? groupsPart() : null,
     appTucked("lights-more", [["glide", "how lights change", glide], ["white_leds", "white LEDs", white]], [moreInfo("lights",
-      "Rename a light, balance it, leave it alone or hide it under More in its row, where its address is too. Set the LED count of a fan channel under LEDs on its row. A light that doesn't show up can be added by its IP address under Add a light.",
+      "Open a light's line to rename or balance it, say where it is, leave it alone or hide it, and set the LED count of a fan channel. Its address is at the bottom. A light that doesn't show up can be added by its IP address with Add by address.",
       "Dragging a slider or the color wheel always follows your hand at once, and effects move by themselves. Some lights (Govee, WiZ, Elgato, Magic Home, Twinkly) change at once whatever you pick.",
       "Warm white, Reading, Follow the sun and other whites are made by the white LEDs of Hue, LIFX, WiZ, Govee, Yeelight, Nanoleaf and Shelly RGBW lights: brighter and cleaner than a white mixed from red, green and blue. Any other color is sent as before. Switch the white LEDs off if you prefer the mixed white.")],
       { shown: S.lightsFirst, also: ["how it works"] }));
@@ -688,7 +716,9 @@ function groupsPart() {
 function confirmDeleteGroup(name) {
   openModal({
     title: `Delete “${name}”?`,
-    body: h("p", { class: "hint", text: "The group is removed from Home, your phone and the tray menu. Your lights don't change." }),
+    body: h("div", {}, h("p", { class: "hint", text: "The group is removed from Home, your phone and the tray menu. Your lights don't change." }),
+      usedByLine("group_uses", name)),
+    onClose: usedByGone,
     ok: "Delete group",
     onOk: async () => { await call("delete_group", name); refresh(true); return true; },
   });
@@ -736,6 +766,7 @@ function touchBlock(d) {
     .concat(presetGroups(p => "preset:" + p.name, p => "Preset " + p.name));
   const selects = {};
   const save = async () => {
+    if (toggle.checked && !t.on) (S.unfolded = S.unfolded || new Set()).add("touch:" + d.id);      // (switched on: its choices show)
     const actions = {};
     for (const [g] of TOUCH_GESTURES) actions[g] = selects[g].value;
     const r = await callRaw("set_nanoleaf_touch", d.id, toggle.checked, actions);
@@ -754,7 +785,7 @@ function touchBlock(d) {
     h("p", { class: "hint", style: "font-size: 12px",
       text: t.on ? "With a double tap set, a single tap waits a moment to see if a second one follows."
         : "Needs panels that feel touch (Shapes, Canvas, Lines, Elements)." }),
-    t.on ? rows : null);
+    t.on ? foldable("touch:" + d.id, "Taps and swipes", ...rows) : null);
 }
 
 /** "Balanced: warmer, 70% at full, colors in GRB order" for a light that has something set; nothing for one that hasn't. */
@@ -920,10 +951,10 @@ function openBalanceDialog(d) {
 
 /* Setup → Lights → Connections: a short list, one line per connection (a bridge or hub, OpenRGB, Razer, SteelSeries): name, state and its
    button. What needs you comes first (a bridge to pair or one that doesn't answer, OpenRGB that failed or isn't running, Razer or
-   SteelSeries that is on and not connected), then what is connected, then "Add a light". What you don't use (OpenRGB not installed, Razer
-   or SteelSeries off) is together under "More to connect: …", open when nothing is connected. The rest of a row (ticks, restart, how it
+   SteelSeries that is on and not connected), then what is connected. What you don't use (OpenRGB not installed, Razer
+   or SteelSeries off) is together under "More to connect: …", open when nothing is connected. The rest of a row (ticks, stop, restart, how it
    works) is behind the row's own line; a bridge's other actions are in its More menu. Each part keeps its own id (set-hubs on the first
-   bridge, add-section, set-pc, set-razer, set-steelseries), and SETUP_ROWS says which section it sits in.
+   bridge, set-pc, set-razer, set-steelseries), and SETUP_ROWS says which section it sits in.
    Where a row goes is decided when the tab is drawn anew and then held while you look at it (S.connFirst), so switching one on never
    moves it away from under the pointer. */
 function connPlaces() {
@@ -954,7 +985,7 @@ function connectionsSection() {
   return h("section", { class: "set-section", id: "set-connections" },
     h("h3", { text: "Connections" }),
     h("p", { class: "hint", text: "Bridges, hubs and the apps that light your PC." }),
-    where("needs").map(x => x.row), where("up").map(x => x.row), addSection(),
+    where("needs").map(x => x.row), where("up").map(x => x.row),
     more.length ? h("div", { class: "conn-more" }, foldableIf("conn:more", "More to connect: " + more.map(x => x.short).join(", "), open,
       more.map(x => x.row))) : null);
 }
@@ -976,9 +1007,11 @@ function hubsSection() {
   return (S.data.hubs || []).map(hb => {
     const dr = driverOf(hb.kind);
     const hubName = hb.name || (dr ? dr.title : hb.kind);
-    const status = hb.paired === false ? "Not paired" : hb.online ? `Connected · ${hb.lights} light${hb.lights === 1 ? "" : "s"}` : (hb.error || "Offline");
     const what = [dr ? dr.title : hb.kind, hb.host].filter(Boolean).join(" · ");
-    const row = connRow(null, hubName, hb.online, status, hb.paired === false || !hb.online ? what : "",
+    // (one line: what is wrong and which bridge it is, together)
+    const status = hb.paired === false ? "Not paired · " + what : hb.online ? `Connected · ${hb.lights} light${hb.lights === 1 ? "" : "s"}`
+      : [hb.error || "Offline", what].join(" · ");
+    const row = connRow(null, hubName, hb.online, status, "",
       [hb.paired === false ? h("button", { class: "btn btn-primary", type: "button", text: "Pair", "aria-label": `Pair ${hubName}`, onclick: () => openPairDialog(hb) }) : null,
         hb.kind === "dmx" ? h("button", { class: "btn", type: "button", text: "Edit fixtures", "aria-label": `Edit fixtures of ${hubName}`, onclick: () => openDmxEditor(hb) }) : null,
         moreButton(hubName, () => [{ text: "Forget…", label: `Forget ${hubName}`, hint: what, quiet: true,
@@ -1000,6 +1033,7 @@ function confirmForgetHub(hb, hubName) {
   });
 }
 
+/** "Missing a light?" under the last light: its button opens the form to add one by its address. */
 function addSection() {
   const list = S.data.drivers || [];
   if (!list.find(x => x.kind === S.addForm.kind) && list.length) S.addForm.kind = list[0].kind;
@@ -1040,13 +1074,12 @@ function addSection() {
       text: `${dr.title} support is new: if something doesn't work, open an issue on the project page.` }) : null,
     dr && dr.pairing ? h("div", { class: "pairing", text: dr.pairing }) : null,
     h("div", { class: "form-actions" }, add));
-  // (the button opens and closes the form under the row: the brand, where it is, and Add light)
+  // (the button opens and closes the form under the line: the brand, where it is, and Add light)
   const open = h("button", { class: "btn", type: "button", text: "Add by address", "aria-expanded": String(S.unfolded.has("conn:add")),
     onclick: () => { form.open = !form.open; open.setAttribute("aria-expanded", String(form.open)); if (form.open) kind.focus(); } });
   form.addEventListener("toggle", () => open.setAttribute("aria-expanded", String(form.open)));   // (a jump opens it too)
-  const row = connRow("add-section", "Add a light", false, "By address", "", open);
-  row.append(form);
-  return row;
+  return h("div", { id: "add-section", class: "add-light", "data-find": "add-section" },
+    h("div", { class: "add-line" }, h("span", { text: "Missing a light?" }), open), form);
 }
 
 function openrgbSection() {
@@ -1063,10 +1096,9 @@ function openrgbSection() {
   const status = ok ? `Connected · ${pcCount ? `${pcCount} PC device${pcCount === 1 ? "" : "s"}` : "no PC devices found yet"}`
     : !o.path ? "Not installed" : "Not connected";
   const line = ok || getting ? "" : (o.message || o.status);                 // (only what you can act on)
-  // (the one button on the row: Get OpenRGB while it isn't here, else Stop, or Start when it isn't running)
+  // (the one button on the line: Get OpenRGB while it isn't here, or Start when it isn't running; Stop is in the fold)
   const control = getting ? installButton(o)
-    : ok ? h("button", { class: "btn btn-quiet", type: "button", text: "Stop OpenRGB", onclick: async () => { await call("openrgb_stop"); refresh(true); } })
-    : h("button", { class: "btn btn-primary", type: "button", text: "Start OpenRGB", onclick: restart(false) });
+    : ok ? null : h("button", { class: "btn btn-primary", type: "button", text: "Start OpenRGB", onclick: restart(false) });
   const body = [
     getting ? null : h("p", { class: "hint", text: "OpenRGB lights the RGB inside your PC." }),     // (the install block says it itself)
     o.portNote ? h("p", { class: "hint", text: o.portNote }) : null,
@@ -1075,9 +1107,10 @@ function openrgbSection() {
       text: o.pawnio
         ? "Memory (RAM) and some motherboard lighting need OpenRGB as administrator."
         : "Memory (RAM) lighting needs the PawnIO driver (pawnio.eu) and OpenRGB as administrator." }) : null,
-    o.path ? h("div", { class: "dev-actions", style: "padding-left:0" },
-      h("button", { class: "btn btn-primary", type: "button", text: "Restart as administrator", onclick: restart(true) }),
-      h("button", { class: "btn", type: "button", text: "Restart normally", onclick: restart(false) })) : null,
+    o.path || ok ? h("div", { class: "dev-actions", style: "padding-left:0" },
+      o.path ? [h("button", { class: "btn btn-primary", type: "button", text: "Restart as administrator", onclick: restart(true) }),
+        h("button", { class: "btn", type: "button", text: "Restart normally", onclick: restart(false) })] : null,
+      ok ? h("button", { class: "btn btn-quiet", type: "button", text: "Stop OpenRGB", onclick: async () => { await call("openrgb_stop"); refresh(true); } }) : null) : null,
     o.path ? h("label", { class: "toggle-row" }, h("span", { text: "Start OpenRGB automatically" }), auto) : null,
     o.path ? h("p", { class: "path mono", text: o.path }) : null];
   return connRow("set-pc", "PC lighting (OpenRGB)", ok, status, line, control, { key: "conn:pc", needed: getting || !ok, body });
@@ -1401,6 +1434,12 @@ function warThunderCard() {
    the others under "You can also switch on" (with nothing on the list just starts). Which group a line is in is worked out
    when the tab is drawn anew and then held while you look at it (S.autoFirst, like S.gamesFirst), so switching a line never
    moves it away from under the pointer. */
+/** A look that is a preset which was deleted. */
+const presetIsGone = v => String(v || "").startsWith("preset:") && !(S.data.presets || []).some(p => p.name === v.slice(7));
+
+/** A list of looks with the chosen preset in it when that is gone, so the list doesn't show "Nothing" in its place. */
+const withGone = (options, value) => presetIsGone(value) ? [...options, [value, `${value.slice(7)} (preset removed)`]] : options;
+
 /** What is switched on, by the key of its line. */
 function autoUsed() {
   const d = S.data, s = d.settings, o = d.obs || {}, b = d.battery || {};
@@ -1432,18 +1471,31 @@ function autoOpens(key, on) {
 }
 
 /* One line: `key` is its data-find (and its fold is "auto:" + key), `control` is the choice list, switch or button on the
-   right. `does` says what your lights do then, in a few words, until there is a `state` to tell. With nothing in `body` there
-   is no chevron, and a click on the name goes to the control. */
+   right (a list of buttons when there is one per keyboard). `does` says what happens then, in a few words, until there is a
+   `state` to tell. With nothing in `body` there is no chevron, and a click on the name goes to the control. Setup → Keyboard
+   is made of these lines too. */
 function autoLine(key, name, control, { does, state = does, body = [], problem } = {}) {
   const id = "auto-ctl-" + key;
-  control.setAttribute("id", id);
+  const several = Array.isArray(control);
+  if (!several) control.setAttribute("id", id);
   const more = body.filter(Boolean);
   const words = h("span", { class: "status-line" }, problem ? h("span", { class: "dev-dot is-warn" }) : null,
     h("strong", { text: name }), state ? h("span", { class: problem ? "muted auto-problem" : "muted", text: " · " + state }) : null);
-  const kind = control.type === "checkbox" ? " has-switch" : more.length || control.tagName !== "BUTTON" ? "" : " has-button";
+  const kind = several ? " has-buttons" : control.type === "checkbox" ? " has-switch" : more.length || control.tagName !== "BUTTON" ? "" : " has-button";
   return h("div", { class: "game-card auto-line" + kind, "data-find": key },
-    more.length ? foldableIf("auto:" + key, words, !!problem, ...more) : h("label", { class: "auto-head", for: id }, words),
+    more.length ? foldableIf("auto:" + key, words, !!problem, ...more)
+      : h(several ? "div" : "label", { class: "auto-head", for: several ? null : id }, words),
     h("div", { class: "game-control" }, control));
+}
+
+/** The lines of a list in its two groups: those in `first` under "On", the others under "You can also switch on" (with none
+    in the first group it is just one list). `items` are [key, draw the line] pairs. */
+function autoGroups(items, first) {
+  const lines = group => group.map(([, line]) => line()).filter(Boolean);        // (no battery line on a PC without one)
+  const on = lines(items.filter(([key]) => first.includes(key)));
+  const off = lines(items.filter(([key]) => !first.includes(key)));
+  const group = (title, list) => !list.length ? [] : [title ? h("h4", { class: "set-sub", text: title }) : null, h("div", { class: "auto-list" }, ...list)];
+  return [...group(on.length ? "On" : "", on), ...group(on.length ? "You can also switch on" : "", off)];
 }
 
 function automaticSection() {
@@ -1457,13 +1509,14 @@ function automaticSection() {
     refresh(true);
   };
   const select = (label, options, value, onpick) => h("select", { class: "auto-look", "aria-label": label,
-    onchange: e => onpick(e.target.value) }, optionNodes(options, value));
+    onchange: e => onpick(e.target.value) }, optionNodes(withGone(options, value), value));
   // (a setting inside an opened line)
   const pick = (key, label, options, value) => h("label", { class: "toggle-row", "data-find": key }, h("span", { text: label }),
     select(label, options, value, v => save(key, v)));
   // (a line whose control is one setting's choice list)
   const choice = (key, name, label, options, value, more) => autoLine(key, name,
-    select(name + ": " + label, options, value, v => save(key, key === "auto_show" ? v === "show" : v)), more);
+    select(name + ": " + label, options, value, v => save(key, key === "auto_show" ? v === "show" : v)),
+    presetIsGone(value) ? { ...more, state: "preset removed", problem: true } : more);
   const items = [
     ["auto_game", () => choice("auto_game", "A game is full screen", "the look", looks, s.auto_game || "")],
     ["auto_video", () => choice("auto_video", "A video is full screen", "the look (a browser or video player)", looks, s.auto_video || "")],
@@ -1488,10 +1541,6 @@ function automaticSection() {
     const on = Object.entries(autoUsed()).filter(([, used]) => used).map(([key]) => key);
     S.autoFirst = { pause: on.length > 0, keys: on };
   }
-  const lines = group => group.map(([, line]) => line()).filter(Boolean);        // (no battery line on a PC without one)
-  const on = lines(items.filter(([key]) => S.autoFirst.keys.includes(key)));
-  const off = lines(items.filter(([key]) => !S.autoFirst.keys.includes(key)));
-  const group = (title, list) => !list.length ? [] : [title ? h("h4", { class: "set-sub", text: title }) : null, h("div", { class: "auto-list" }, ...list)];
   return h("section", { class: "set-section", id: "set-automatic" },
     h("h3", { text: "Automatic" }),
     h("p", { class: "hint", text: "Your lights change by themselves and go back afterwards." }),
@@ -1502,8 +1551,7 @@ function automaticSection() {
           h("div", { class: "form-actions", style: "margin:0" },
             h("button", { class: "btn btn-quiet", type: "button", text: "For an hour", onclick: () => pauseAutomatic(60) }),
             h("button", { class: "btn btn-quiet", type: "button", text: "Until tomorrow", onclick: () => pauseAutomatic("tomorrow") }))) : null,
-    ...group(on.length ? "On" : "", on),
-    ...group(on.length ? "You can also switch on" : "", off),
+    ...autoGroups(items, S.autoFirst.keys),
     automaticInfo());
 }
 
@@ -1899,7 +1947,7 @@ function obsLooks(pick) {
   const sceneRow = (name, missing) => h("label", { class: "toggle-row", style: missing ? "opacity:.55" : "" },
     h("span", { text: missing ? `${name} (not in OBS now)` : name }),
     h("select", { class: "auto-look", "aria-label": `Look for the scene ${name}`, onchange: e => setScene(name, e.target.value) },
-      optionNodes(presetOptions, saved[name] || "")));
+      optionNodes(withGone(presetOptions, saved[name] || ""), saved[name] || "")));
   const main = h("input", { type: "checkbox", class: "switch", checked: !!o.on, "aria-label": "You stream or record (OBS): Connect to OBS Studio",
     onchange: e => { autoOpens("obs", e.target.checked); apply(e.target.checked, port.value, st.when); } });
   const body = [
@@ -1922,7 +1970,8 @@ function obsLooks(pick) {
       ? (inObs.length || gone.length ? h("div", {}, ...inObs.map(n => sceneRow(n, false)), ...gone.map(n => sceneRow(n, true)))
           : h("p", { class: "hint", text: "OBS has no scenes yet." }))
       : h("p", { class: "hint", text: "Scenes show here once OBS is connected." })];
-  return autoLine("obs", "You stream or record (OBS)", main, { state: (o.on && o.text) || "a look while you're live", body });
+  const lost = !!o.on && [s.auto_live, ...Object.values(saved)].some(presetIsGone);
+  return autoLine("obs", "You stream or record (OBS)", main, { state: (o.on && o.text) || "a look while you're live", body, problem: lost });
 }
 
 /* What the lines of Automatic do, one short paragraph each, under one How it works at the end of the section. */
@@ -1975,12 +2024,12 @@ function appLooks() {
     h("span", { class: "app-look-name", text: `While ${a.name} is open`, title: a.exe }),
     h("select", { class: "auto-look", "aria-label": `Look while ${a.name} is open`,
       onchange: e => { a.action = e.target.value; save(); } },
-      optionNodes(looks, a.action)),
+      optionNodes(withGone(looks, a.action), a.action)),
     h("button", { class: "icon-btn", type: "button", "aria-label": `Remove ${a.name}`, title: "Remove",
       onclick: () => { items.splice(i, 1); save(); } }, icon("x")));
   const main = h("button", { class: "btn", type: "button", text: "Add an app", "aria-label": "Add an app: its own look while it is open", onclick: add });
   const state = items.length ? `${items.length} ${items.length === 1 ? "app" : "apps"}` : "a look for that app";
-  return autoLine("app-looks", "An app is open", main, { state,
+  return autoLine("app-looks", "An app is open", main, { state, problem: items.some(a => presetIsGone(a.action)),
     body: items.length ? [h("div", { class: "app-looks" }, h("div", { class: "sched-list" }, items.map(row)))] : [] });
 }
 
@@ -2300,14 +2349,17 @@ function scheduleSection() {
   const next = scheduleNext();
   const tagsOf = s => [
     next[items.indexOf(s)] ? [next[items.indexOf(s)], false, "is-next"] : null,
-    thenGone(s) ? ["preset removed", true] : null,
+    presetGone(s) || thenGone(s) ? ["preset removed", true] : null,
     groupGone(s) ? ["group removed", true] : null,
     hasDate(s) && !s.ran && dateStatus(s).startsWith("Didn't run") ? ["didn't run", true] : null,
     s.ran ? ["ran", false] : null,
     s.enabled === false ? ["paused", false] : null,
     skipWhen(s) ? ["skips " + skipWhen(s).replace(/^\S+ /, ""), false] : null].filter(Boolean);
   const tagEl = ([t, warn, more]) => h("span", { class: "sched-tag" + (warn ? " is-warn" : "") + (more ? " " + more : ""), text: t });
+  // (switched on, not over, and its preset or group is gone: the same orange dot as a light that needs you)
+  const doesNothing = s => s.enabled !== false && !isOver(s) && (presetGone(s) || groupGone(s));
   const sumOf = s => h("span", { class: "sched-sum" },
+    doesNothing(s) ? h("i", { class: "dev-dot is-warn sched-dot", "aria-hidden": "true" }) : null,
     h("span", { class: "sched-clock", text: clockText(s) }),
     h("span", { class: "sched-rest" },
       h("span", { class: "sched-sum-text", text: [whenText(s), daysText(s), whatText(s)].filter(Boolean).join(" · ") }),
@@ -2380,7 +2432,7 @@ function scheduleSection() {
   const field = (label, ...kids) => [h("span", { class: "sched-label", text: label }), h("div", { class: "sched-field" }, ...kids)];
   // One line per entry, its switch and Remove beside it; the line opens the editor: a small form with a word before each line.
   const row = (s, i) => h("div", { class: "sched-row" + (s.enabled === false ? " is-paused" : "") + (s.ran ? " is-done" : ""),
-    role: "group", "aria-label": `Schedule entry ${i + 1}, ${s.time}` },
+    role: "group", "aria-label": `Schedule entry ${i + 1}, ${s.time}`, "data-i": String(i) },
     foldable("sched-" + keys[i], sumOf(s),
     h("div", { class: "sched-form" },
     field("When", h("div", { class: "sched-line" },
@@ -2591,8 +2643,9 @@ function newYearPart() {
    slightly different time each day (presence.py). */
 function awayPart() {
   const p = S.data.presence || { on: false, lights: "room", groups: [], when: "sunset", at: "17:30", off: "23:30" };
-  const fields = { on: p.on, lights: p.lights, groups: [...(p.groups || [])], when: p.when, at: p.at, off: p.off };
   const groups = S.data.groups || [];
+  // (a group that was deleted is left out: saving with its name would be refused, and it has no checkbox to untick)
+  const fields = { on: p.on, lights: p.lights, groups: (p.groups || []).filter(n => groups.some(g => g.name === n)), when: p.when, at: p.at, off: p.off };
   const save = async () => {
     const r = await callRaw("set_presence", fields.on, fields.lights, fields.groups, fields.when, fields.at, fields.off);
     if (!r || r.ok === false) toast((r && r.error) || "Couldn't save that", true);
@@ -3046,14 +3099,20 @@ function confirmLoad(title, text, ok, run) {
   });
 }
 
-/* The rows of Setup → Keyboard: a short name, one muted line that says what you see, the control on the right. What can
-   be chosen once it is on sits in a fold under the row. */
-function keyRow(find, name, sub, key) {
-  return h("label", { class: "toggle-row", "data-find": find },
-    h("span", {}, h("span", { text: name }), h("small", { class: "row-sub", text: sub })),
-    h("input", { type: "checkbox", class: "switch", checked: !!S.data.settings[key], onchange: e => saveKeySetting(key, e.target.checked) }));
+/* Setup → Keyboard is one list, like Automatic (autoLine): a line for each thing with what it does in a few words, and what
+   can be chosen for it under the line. keyRow is a line with a switch: its `body` shows while it is on, and with `opens`
+   switching it on opens the line. */
+function keyRow(find, name, does, key, body = [], opens = true) {
+  const on = !!S.data.settings[key];
+  const sw = h("input", { type: "checkbox", class: "switch", checked: on, "aria-label": name,
+    onchange: e => { if (opens) autoOpens(find, e.target.checked); saveKeySetting(key, e.target.checked); } });
+  return autoLine(find, name, sw, { does, body: on ? body : [] });
 }
-const keyOptions = (fold, line, ...body) => h("div", { class: "key-options" }, foldable(fold, line, ...body));
+
+/** What a setting of the keyboard can be chosen from: a row with its name and a list. */
+const keyPick = (label, key, options, current, aria = label) => h("label", { class: "toggle-row" }, h("span", { text: label }),
+  h("select", { class: "auto-look", "aria-label": aria, onchange: e => saveKeySetting(key, e.target.value) },
+    options.map(([v, t]) => h("option", { value: v, text: t, selected: v === current }))));
 
 /** Saves a setting of a key row and draws Setup again (a refused one: the control goes back). */
 async function saveKeySetting(key, value) {
@@ -3071,66 +3130,62 @@ const LOCK_COLORS = [["", "White"], ["#ffb400", "Amber"], ["#00ff64", "Green"], 
 function lockKeysRows() {
   const s = S.data.settings, lk = S.data.lockKeys || {}, boards = lk.keyboards || [];
   const which = lk.which || LOCK_CHOICES.map(c => c[0]);
-  const out = [keyRow("lock-keys", "Caps Lock and Num Lock", "Their keys light up while the lock is on.", "lock_keys")];
-  if (!s.lock_keys) return out;
-  out.push(keyOptions("keys-locks", "Which locks, and their color",
+  return keyRow("lock-keys", "Caps Lock and Num Lock", "their keys light up while on", "lock_keys", [
     ...LOCK_CHOICES.map(([id, label]) => h("label", { class: "toggle-row" }, h("span", { text: label }),
       h("input", { type: "checkbox", checked: which.includes(id),
         onchange: e => saveKeySetting("lock_keys_which", LOCK_CHOICES.map(c => c[0]).filter(c => c === id ? e.target.checked : which.includes(c))) }))),
-    h("label", { class: "toggle-row" }, h("span", { text: "Color of the key" }),
-      h("select", { onchange: e => saveKeySetting("lock_keys_color", e.target.value) },
-        LOCK_COLORS.map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.lock_keys_color || "") })))),
+    keyPick("Color of the key", "lock_keys_color", LOCK_COLORS, s.lock_keys_color || ""),
     h("p", { class: "hint", text: (boards.length ? `Works on ${boards.map(b => `${b.name} (${b.locks.join(", ")})`).join("; ")}. ` : "")
-      + "A keyboard that runs its own lighting isn't drawn on." })));
-  return out;
+      + "A keyboard that runs its own lighting isn't drawn on." })]);
 }
 
 /* "Show it when my microphone is muted": a key on the keyboard and/or one light turns red while the
-   Windows mute is on. The mute itself is the hotkey "Mute the microphone" under Change keys (micmute.py). */
+   Windows mute is on. The mute itself is the hotkey "Mute the microphone" under Change keys (micmute.py). Two choices,
+   so its line has a button that opens it; the line says what is chosen. */
 const MIC_COLORS = [["", "Red"], ["#ffb400", "Amber"], ["#00ff64", "Green"], ["#2d9cff", "Blue"], ["#ffffff", "White"]];
 
 function micMuteRows() {
   const s = S.data.settings, mm = S.data.micMute || {}, boards = mm.keyboards || [];
-  const pick = (label, key, options, current) => h("select", { "aria-label": label, onchange: e => saveKeySetting(key, e.target.value) },
-    options.map(([v, t]) => h("option", { value: v, text: t, selected: v === current })));
+  const keyId = s.mic_mute_key || "", lightId = s.mic_mute_light || "", keyed = paintableBoards().length > 0 || !!keyId;
   const lights = S.data.devices.filter(d => !d.hidden).map(d => [d.id, d.name]);
   const stop = s.colorblind_signals ? "orange" : "red";     // ("Color-blind friendly signals": a mute shows orange)
-  const out = [h("div", { class: "toggle-row key-mic", style: "cursor:default", "data-find": "mic-mute" },
-    h("span", {}, h("span", { text: "Microphone muted" }),
-      h("small", { class: "row-sub", text: `A key, a light or both turn ${stop}. Choose the key that mutes it under Change keys.` })),
-    h("div", { class: "form-actions", style: "margin:0" },
-      pick("Key that shows the muted microphone", "mic_mute_key", [["", "No key"], ...(mm.keys || []).map(k => [k.id, k.label])], s.mic_mute_key || ""),
-      pick("Light that shows the muted microphone", "mic_mute_light", [["", "No light"], ...lights], s.mic_mute_light || "")))];
-  if (!s.mic_mute_key && !s.mic_mute_light) return out;
-  out.push(keyOptions("keys-mic", "Only during a call, and the color",
+  const color = s.mic_mute_color ? ((MIC_COLORS.find(c => c[0] === s.mic_mute_color) || [])[1] || "its color").toLowerCase() : stop;
+  const chosen = [keyId && (((mm.keys || []).find(k => k.id === keyId) || {}).label || "A key"),
+    lightId && ((S.data.devices.find(d => d.id === lightId) || {}).name || "A light that isn't here")].filter(Boolean);
+  const does = chosen.length ? `${chosen.join(" and ")} ${chosen.length > 1 ? "turn" : "turns"} ${color}`
+    : `${keyed ? "a key or a light" : "a light"} turns ${color}`;
+  const choose = h("button", { class: "btn", type: "button", text: chosen.length ? "Change" : "Choose",
+    "aria-label": `${chosen.length ? "Change" : "Choose"} what shows the muted microphone`,
+    onclick: e => {
+      autoOpens("mic-mute", true);
+      const fold = e.currentTarget.closest(".auto-line").querySelector("details");
+      fold.open = true;
+      fold.querySelector("select").focus();
+    } });
+  return autoLine("mic-mute", "Microphone muted", choose, { does, body: [
+    keyed ? keyPick("Key", "mic_mute_key", [["", "No key"], ...(mm.keys || []).map(k => [k.id, k.label])], keyId,
+      "Key that shows the muted microphone") : null,
+    keyPick("Light", "mic_mute_light", [["", "No light"], ...lights], lightId, "Light that shows the muted microphone"),
     h("label", { class: "toggle-row" }, h("span", { text: "Only during a call (while a program uses the microphone)" }),
       h("input", { type: "checkbox", class: "switch", checked: !!s.mic_mute_call, onchange: e => saveKeySetting("mic_mute_call", e.target.checked) })),
-    h("label", { class: "toggle-row" }, h("span", { text: "Color" }),
-      pick("Color", "mic_mute_color", [["", s.colorblind_signals ? "Orange" : "Red"], ...MIC_COLORS.slice(1)], s.mic_mute_color || "")),
-    h("p", { class: "hint", text: (boards.length ? `The key works on ${boards.map(b => `${b.name} (${b.keys.join(", ")})`).join("; ")}. ` : "")
-      + "The light goes back to its own look when you unmute." })));
-  return out;
+    keyPick("Color", "mic_mute_color", [["", s.colorblind_signals ? "Orange" : "Red"], ...MIC_COLORS.slice(1)], s.mic_mute_color || ""),
+    h("p", { class: "hint", text: (keyed && boards.length ? `The key works on ${boards.map(b => `${b.name} (${b.keys.join(", ")})`).join("; ")}. ` : "")
+      + "The light goes back to its own look when you unmute. Choose the key that mutes it under Change keys." })] });
 }
 
 /* "Show signals on keys of my keyboard": busy, internet down, rain on the way and a low battery, one key each, in the
    colors those signals have on a light (signalkeys.py). A key is one of a short list that nothing else lights, or none. */
 function signalKeysRows() {
   const s = S.data.settings, sk = S.data.signalKeys || {}, boards = sk.keyboards || [];
-  const out = [keyRow("signal-keys", "Signals on keys", "Busy, internet down, rain and low battery light one key each. Switch each signal on under Automatic.",
-    "signal_keys")];
-  if (!s.signal_keys) return out;
   const keys = [["", "No key"], ...(sk.keys || []).map(k => [k.id, k.label])];
-  out.push(keyOptions("keys-signals", "Which key shows which signal",
+  return keyRow("signal-keys", "Signals on keys", "busy, internet down, rain, low battery", "signal_keys", [
     ...(sk.signals || []).map(sig => {
       const now = s[sig.setting] === undefined ? sig.key : s[sig.setting];
-      return h("label", { class: "toggle-row" }, h("span", { text: `${sig.label}:` }),
-        h("select", { "aria-label": `Key for ${sig.label.toLowerCase()}`, onchange: e => saveKeySetting(sig.setting, e.target.value) },
-          keys.map(([v, t]) => h("option", { value: v, text: t, selected: v === (now || "") }))));
+      return keyPick(`${sig.label}:`, sig.setting, keys, now || "", `Key for ${sig.label.toLowerCase()}`);
     }),
-    h("p", { class: "hint", text: (boards.length ? `Works on ${boards.map(b => b.name).join(", ")}. ` : "")
+    h("p", { class: "hint", text: "Switch each signal on under Automatic. " + (boards.length ? `Works on ${boards.map(b => b.name).join(", ")}. ` : "")
       + `Each key is steady, in the same ${s.colorblind_signals ? "orange and blue" : "red and green"} as a light, on top of any look. `
-      + "The internet, rain and battery signals need no light for this; busy needs a light or a key." })));
-  return out;
+      + "The internet, rain and battery signals need no light for this; busy needs a light or a key." })]);
 }
 
 /* "Show the volume on my keyboard": the number keys 1 to 0 fill up like a bar for a moment when the
@@ -3139,22 +3194,19 @@ const VOLUME_COLORS = [["", "White"], ["#ffb400", "Amber"], ["#00ff64", "Green"]
 
 function volumeRows() {
   const s = S.data.settings, vk = S.data.volumeKeys || {}, boards = vk.keyboards || [];
-  const out = [keyRow("volume-keys", "Volume on the number keys",
-    `Keys 1 to 0 fill up for a moment when the volume changes, ${s.colorblind_signals ? "orange" : "red"} when muted.`, "volume_keys")];
-  if (!s.volume_keys) return out;
-  out.push(keyOptions("keys-volume", "Color of the volume keys",
-    h("label", { class: "toggle-row" }, h("span", { text: "Color of the keys" }),
-      h("select", { onchange: e => saveKeySetting("volume_color", e.target.value) },
-        VOLUME_COLORS.map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.volume_color || "") })))),
-    h("p", { class: "hint", text: (boards.length ? `Works on ${boards.map(b => b.name).join(", ")}. ` : "") + "Glowstage only reads the volume." })));
-  return out;
+  return keyRow("volume-keys", "Volume on the number keys", `they fill up, ${s.colorblind_signals ? "orange" : "red"} when muted`, "volume_keys", [
+    keyPick("Color of the keys", "volume_color", VOLUME_COLORS, s.volume_color || ""),
+    h("p", { class: "hint", text: "Keys 1 to 0 show the volume for a moment when it changes. "
+      + (boards.length ? `Works on ${boards.map(b => b.name).join(", ")}. ` : "") + "Glowstage only reads the volume." })]);
 }
 
 /* "Show my timers on F1 to F12": the F-keys empty as the focus or sleep timer runs (timerkeys.py). */
 function timerKeysRows() {
   const brk = (S.data.settings || {}).colorblind_signals ? "blue" : "green";
-  return [keyRow("timer-keys", "Timers on F1 to F12", `The F-keys empty as a timer runs: white for focus, ${brk} for a break, amber for sleep.`,
-    "timer_keys")];
+  const boards = (S.data.timerKeys || {}).keyboards || [];
+  return keyRow("timer-keys", "Timers on F1 to F12", "they empty as a timer runs", "timer_keys", [
+    h("p", { class: "hint", text: `White for focus, ${brk} for a break, amber for sleep.`
+      + (boards.length ? ` Works on ${boards.map(b => b.name).join(", ")}.` : "") })], false);     // (nothing to choose: it doesn't open by itself)
 }
 
 /* "Light up my game keys while I play": W, A, S and D glow while a game is on; a color and more keys to add (gamekeys.py). */
@@ -3164,27 +3216,25 @@ const GAME_KEY_COLORS = [["", "Warm white"], ["#ffb400", "Amber"], ["#00ff64", "
 function gameKeysRows() {
   const s = S.data.settings, gk = S.data.gameKeys || {}, boards = gk.keyboards || [];
   const more = Array.isArray(s.game_keys_more) ? s.game_keys_more : [];
-  const out = [keyRow("game-keys", "W, A, S and D in a game", "They glow while a game is full screen or one from the Games tab is on.",
-    "game_keys")];
-  if (!s.game_keys) return out;
-  out.push(keyOptions("keys-game", "More keys, and their color",
+  return keyRow("game-keys", "W, A, S and D in a game", "they glow while you play", "game_keys", [
+    h("p", { class: "hint", text: "They glow while a game is full screen or one from the Games tab is on." }),
     ...GAME_KEY_MORE.map(([id, label]) => h("label", { class: "toggle-row" }, h("span", { text: `Also ${label}` }),
       h("input", { type: "checkbox", checked: more.includes(id),
         onchange: e => saveKeySetting("game_keys_more", GAME_KEY_MORE.map(c => c[0]).filter(c => c === id ? e.target.checked : more.includes(c))) }))),
-    h("label", { class: "toggle-row" }, h("span", { text: "Color of the keys" }),
-      h("select", { onchange: e => saveKeySetting("game_keys_color", e.target.value) },
-        GAME_KEY_COLORS.map(([v, t]) => h("option", { value: v, text: t, selected: v === (s.game_keys_color || "") })))),
+    keyPick("Color of the keys", "game_keys_color", GAME_KEY_COLORS, s.game_keys_color || ""),
     h("p", { class: "hint", text: (boards.length ? `Works on ${boards.map(b => b.name).join(", ")}. ` : "")
-      + "Caps Lock, the volume, a timer, a muted microphone and your hotkey keys go before them on a key they share." })));
-  return out;
+      + "Caps Lock, the volume, a timer, a muted microphone and your hotkey keys go before them on a key they share." })]);
 }
 
 /* "Show my Glowstage keys on the keyboard while I hold Ctrl+Alt+Shift": the keys with a hotkey light up (hotkeyglow.py).
-   It needs the hotkeys themselves; the row stays while they are off and says so. */
+   It belongs to the hotkeys, so it is a row inside their line; it needs them and says so while they are off. */
 function hotkeyGlowRows() {
   const s = S.data.settings, mods = (S.data.hotkeyGlow || {}).mods || "Ctrl+Alt+Shift";
-  return [keyRow("hotkey-glow", "Hotkeys glow", `Hold ${mods} and the keys with a hotkey light up. `
-    + (s.hotkeys ? "Nothing is logged." : "Needs hotkeys from any program, above."), "hotkey_keys_glow")];
+  return h("label", { class: "toggle-row", "data-find": "hotkey-glow" },
+    h("span", {}, h("span", { text: "Hotkeys glow" }), h("small", { class: "row-sub",
+      text: `Hold ${mods} and the keys with a hotkey light up. ` + (s.hotkeys ? "Nothing is logged." : "Needs hotkeys to be on.") })),
+    h("input", { type: "checkbox", class: "switch", checked: !!s.hotkey_keys_glow,
+      onchange: e => saveKeySetting("hotkey_keys_glow", e.target.checked) }));
 }
 
 /* "New versions": one choice for two settings (check_updates: online.py asks once a day; auto_update: updater.py
@@ -3428,33 +3478,47 @@ const paintFromSetup = d => openPaintKeys(d.id, () => {
 });
 
 function paintRow(boards) {
-  return h("div", { class: "toggle-row", style: "cursor:default", "data-find": "paint-keys" },
-    h("span", {}, h("span", { text: "Paint your keyboard" }),
-      h("small", { class: "row-sub", text: "Every key its own color. You see it on the keyboard from the first key you paint." })),
-    h("div", { class: "form-actions", style: "margin:0" }, boards.map(d => h("button", { class: "btn", type: "button",
-      text: boards.length > 1 ? `Paint ${d.name}…` : "Paint the keys…", onclick: () => paintFromSetup(d) }))));
+  return autoLine("paint-keys", "Paint your keyboard", boards.map(d => h("button", { class: "btn", type: "button",
+    text: boards.length > 1 ? `Paint ${d.name}…` : "Paint the keys…", onclick: () => paintFromSetup(d) })), { does: "every key its own color" });
 }
 
-function keyboardSection() {
-  const s = S.data.settings, boards = paintableBoards();
-  return h("section", { class: "set-section", id: "set-keyboard" },
-    h("h3", { text: "Keyboard" }),
-    h("h4", { class: "set-sub", text: "Hotkeys" }),
-    settingRow("hotkeys", "Hotkeys from any program", "Your lights, presets and timers from a key, also in a game."),
-    s.hotkeys && (S.data.hotkeysTaken || []).length
-      ? h("p", { class: "hint", text: `Another program already uses ${S.data.hotkeysTaken.map(t => `${t.key} (${t.label})`).join(", ")}: that doesn't work here. Choose another key under Change keys.` }) : null,
-    h("div", { class: "toggle-row", style: "cursor:default", "data-find": "change-keys" }, h("span", { text: "Your hotkeys" }),
+/** The first line: the hotkeys' switch, and under it your keys, "Change keys" (also while they are off) and, with `glow`,
+    "Hotkeys glow". A key another program has is a problem: the line says so and opens. */
+function hotkeysLine(glow) {
+  const s = S.data.settings, taken = (s.hotkeys && S.data.hotkeysTaken) || [];
+  const sw = h("input", { type: "checkbox", class: "switch", checked: !!s.hotkeys, "aria-label": "Hotkeys",
+    onchange: e => { autoOpens("hotkeys", e.target.checked); saveKeySetting("hotkeys", e.target.checked); } });
+  const problem = taken.length ? `another program uses ${taken[0].key}` + (taken.length > 1 ? ` and ${taken.length - 1} more` : "") : "";
+  return autoLine("hotkeys", "Hotkeys", sw, { state: problem || "your lights, presets and timers from a key, also in a game", problem: !!problem, body: [
+    taken.length ? h("p", { class: "hint", text: `Another program already uses ${taken.map(t => `${t.key} (${t.label})`).join(", ")}: that doesn't work here. Choose another key under Change keys.` }) : null,
+    h("div", { class: "toggle-row", style: "cursor:default", "data-find": "change-keys" }, h("span", { text: "Your keys" }),
       h("button", { class: "btn", type: "button", text: "Change keys", onclick: openHotkeys })),
     s.hotkeys ? hotkeyList() : null,
-    h("h4", { class: "set-sub", text: "Keys that light up on your keyboard" }),
-    boards.length ? paintRow(boards) : h("p", { class: "hint", text: "These need a keyboard whose keys Glowstage can color one by one, and none is found: MCHOSE GX87, Razer through Synapse, or OpenRGB with named keys." }),
-    ...lockKeysRows(),
-    ...micMuteRows(),
-    ...signalKeysRows(),
-    ...volumeRows(),
-    ...timerKeysRows(),
-    ...gameKeysRows(),
-    ...hotkeyGlowRows());
+    glow ? hotkeyGlowRows() : null] });
+}
+
+/** What the keys can show and is switched on, by the key of its line. */
+function keysUsed() {
+  const s = S.data.settings;
+  return { "lock-keys": !!s.lock_keys, "mic-mute": !!(s.mic_mute_key || s.mic_mute_light), "signal-keys": !!s.signal_keys,
+    "volume-keys": !!s.volume_keys, "timer-keys": !!s.timer_keys, "game-keys": !!s.game_keys, "hotkey-glow": !!s.hotkey_keys_glow };
+}
+
+/* Setup → Keyboard: the hotkeys, painting, and then what the keys can show, what is on first. As on Automatic, which group a
+   line is in is held while you look at the tab (S.keysFirst). Without a keyboard whose keys can be colored the tab is short:
+   only what a light can show too, and what is still switched on. */
+function keyboardSection() {
+  const boards = paintableBoards(), used = keysUsed();
+  if (!S.keysFirst || S.page !== "setup" || S.setupTab !== "keyboard") S.keysFirst = Object.keys(used).filter(k => used[k]);
+  const shows = key => boards.length > 0 || used[key] || S.keysFirst.includes(key);
+  const items = [["lock-keys", lockKeysRows], ["mic-mute", micMuteRows], ["signal-keys", signalKeysRows], ["volume-keys", volumeRows],
+    ["timer-keys", timerKeysRows], ["game-keys", gameKeysRows]].filter(([key]) => key === "mic-mute" || shows(key));
+  return h("section", { class: "set-section", id: "set-keyboard" },
+    h("h3", { text: "Keyboard" }),
+    h("div", { class: "auto-list" }, hotkeysLine(shows("hotkey-glow")), boards.length ? paintRow(boards) : null),
+    ...autoGroups(items, S.keysFirst),
+    boards.length ? null : h("p", { class: "hint", "data-find": "no-keyboard",
+      text: "With a keyboard whose keys Glowstage can color one by one (MCHOSE GX87, Razer through Synapse, OpenRGB with named keys) you can paint it and show signals, timers and more." }));
 }
 
 function appSection() {
@@ -4057,13 +4121,22 @@ function wizardSpan(s, type, place, width) {
   const a = place === "left" ? 0 : place === "right" ? 1 - w : (1 - w) / 2;
   return s.start > s.end ? [a + w, a, "front"] : [a, a + w, "front"];
 }
-/** A click on a place. The place the light had when you first changed it here gives exactly that back. */
-function wizardPut(id, place) {
+/** The four places as buttons (the welcome tour and a light's row in Setup); `put` runs on a click. paintPlace() marks the one it is at. */
+function placeButtons(d, put) {
+  return WIZ_PLACES.map(([place, text]) => h("button", { type: "button", text, "data-key": `place:${d.id}:${place}`,
+    "aria-label": `${d.name}: ${text}`, onclick: () => put(place) }));
+}
+function paintPlace(buttons, d) {
+  const chosen = wizardPlace(stageOf(d), fixtureType(d));
+  buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(WIZ_PLACES[i][0] === chosen)));
+}
+/** A click on a place. The place the light had when you first changed it here (`before`) gives exactly that back. */
+function wizardPut(id, place, before = S.wiz.was) {
   const d = byId(id);
   if (!d) return;
   const s = stageOf(d), type = fixtureType(d), now = wizardPlace(s, type);
   if (place === now) return;                 // (the chosen one: nothing is written)
-  const was = S.wiz.was[id] || (S.wiz.was[id] = { place: now, span: s.custom ? [s.start, s.end, s.layer] : null,
+  const was = before[id] || (before[id] = { place: now, span: s.custom ? [s.start, s.end, s.layer] : null,
     width: s.layer === "back" ? 0.34 : Math.abs(s.end - s.start) });      // (0.34: what a light pulled off the wall gets on the stage)
   setStage(id, place === was.place ? was.span : wizardSpan(s, type, place, was.width));
 }
@@ -4182,12 +4255,8 @@ function wizardPlaces(devs) {
   const title = wizardHeading("Where are they?");
   if (!devs.length) return [title, h("p", { class: "hint", text: "Once a light is found, you say here where it is in your room." })];
   const rows = devs.map(d => {
-    const buttons = WIZ_PLACES.map(([place, text]) => h("button", { type: "button", text, "data-key": `place:${d.id}:${place}`,
-      "aria-label": `${d.name}: ${text}`, onclick: () => { wizardPut(d.id, place); renderWizard(); } }));
-    S.wiz.paint.push(() => {
-      const now = byId(d.id) || d, chosen = wizardPlace(stageOf(now), fixtureType(now));
-      buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(WIZ_PLACES[i][0] === chosen)));
-    });
+    const buttons = placeButtons(d, place => { wizardPut(d.id, place); renderWizard(); });
+    S.wiz.paint.push(() => paintPlace(buttons, byId(d.id) || d));
     return wizardRow(d, wizardFind(d), h("div", { class: "seg", role: "group", "aria-label": `Where ${d.name} is` }, buttons));
   });
   return [

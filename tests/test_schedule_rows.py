@@ -92,8 +92,10 @@ class TheLines(unittest.TestCase):
     def test_a_warning_stays_on_the_line(self):
         gone = self.rows([{"time": "09:00", "days": [5, 6], "action": "wake:15", "then": "Old sunrise", "enabled": True}])[0]
         self.assertEqual(gone["warns"], ["preset removed"])
+        show = self.rows([{"time": "19:15", "days": EVERY, "action": "preset:Old evening", "enabled": True}])[0]
+        self.assertEqual((show["line"], show["warns"]), ("Every day · Old evening", ["", "preset removed"]))
         group = self.rows([{"time": "07:30", "days": EVERY, "action": "on", "lights": "group:Gone", "enabled": True}])[0]
-        self.assertEqual(group["warns"], ["group removed"])
+        self.assertEqual(group["warns"], ["", "group removed"])
         self.assertEqual(group["line"], "Every day · Lights on (Gone)")     # (the tag says it once)
         past = self.rows([{"time": "20:00", "days": EVERY, "date": "2001-01-01", "action": "on", "enabled": True}])[0]
         self.assertEqual(past["warns"], ["didn't run"])

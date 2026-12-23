@@ -243,7 +243,7 @@ function renderStart() {
   paintFind();
 }
 
-/** Setup → Lights → Add a light, its form open and the keyboard in the address field. */
+/** Setup → Lights → Add by address, its form open and the keyboard in the address field. */
 function addByAddress() {
   goToSection("add-section");
   setTimeout(() => {
@@ -328,6 +328,7 @@ function go(page) {
   if (typeof closeActionMenu === "function") closeActionMenu(false);      // (a menu belongs to the page it was opened on)
   if (page !== S.page) S.gamesFirst = null;                // (Setup → Games puts its games in order again on each visit)
   if (page !== S.page) S.autoFirst = null;                 // (and Setup → Automatic picks what is in view again)
+  if (page !== S.page) S.keysFirst = null;                 // (and so does Setup → Keyboard)
   if (page !== S.page) { S.appFirst = null; S.updateLook = ""; }   // (so does Setup → App, and an old answer about updates goes)
   if (page !== S.page) S.schedFirst = null;                // (and Setup → Schedule its times)
   if (page !== S.page) S.schedParts = null;                // (and which of its parts are in view)
@@ -1443,9 +1444,38 @@ function renderChrome() {
   }
 }
 
+/** What is switched on and silently does nothing because its preset or group was deleted: the times of Schedule (`times`: each with
+ *  its place `i` and what is gone), While you're away when all its groups are (`away`), and the automatic looks (`looks`: their words
+ *  and where they are). A wake-up whose "then" preset is gone still works, and a time that is switched off or over doesn't count. */
+function brokenUses(d) {
+  const presets = (d.presets || []).map(p => p.name), groups = (d.groups || []).map(g => g.name.toLowerCase());
+  const s = d.settings || {}, now = new Date(), p2 = n => String(n).padStart(2, "0");
+  const today = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`;
+  const gone = v => typeof v === "string" && v.startsWith("preset:") && !presets.includes(v.slice(7));
+  const noGroup = n => !groups.includes(String(n).toLowerCase());
+  const times = [];
+  (d.schedules || []).forEach((t, i) => {
+    const date = String(t.date || "");
+    if (t.enabled === false || (date.length === 10 && (t.ran || date < today))) return;
+    const lights = String(t.lights || "all");
+    if (gone(t.action)) times.push({ i, time: t.time, what: "preset" });
+    else if ((t.action === "on" || t.action === "off") && lights.startsWith("group:") && noGroup(lights.slice(6))) times.push({ i, time: t.time, what: "group" });
+  });
+  const here = d.presence || {};
+  const away = !!here.on && here.lights === "groups" && !!(here.groups || []).length && here.groups.every(noGroup);
+  const looks = [], obs = !!(d.obs || {}).on;
+  for (const [key, words] of [["auto_game", "A game is full screen"], ["auto_video", "A video is full screen"], ["auto_call", "You're in a call"], ["auto_live", "You're on air"]])
+    if (gone(s[key]) && (key !== "auto_live" || obs))
+      looks.push({ words, find: key === "auto_live" ? "[data-find=\"auto_live\"] select" : `[data-find="${key}"] select` });
+  for (const a of d.appLooks || []) if (gone(a.action)) looks.push({ words: `${a.name} is open`, find: "[data-find=\"app-looks\"]", label: `Look while ${a.name} is open` });
+  if (obs) for (const [scene, look] of Object.entries(s.obs_scenes || {}))
+    if (gone(look)) looks.push({ words: `The OBS scene ${scene}`, find: "[data-find=\"obs\"]", label: `Look for the scene ${scene}` });
+  return { times, away, looks };
+}
+
 /** What needs you in Setup, for the orange dot: its words ("Floor lamp isn't paired yet", "2 lights need pairing"), and where a click on
- *  Setup lands (the first light that isn't paired, else the first hub, else Glowstage Service); `tabs` says per Setup tab what needs you
- *  there (each tab in it gets the dot). null when nothing does. */
+ *  Setup lands (the first light that isn't paired, else the first hub, else Glowstage Service, else the first time or automatic look
+ *  whose preset or group is gone); `tabs` says per Setup tab what needs you there (each tab in it gets the dot). null when nothing does. */
 function setupNeeds() {
   const d = S.data;
   const lights = (d.devices || []).filter(x => x.paired === false && !x.hidden);
@@ -1454,19 +1484,37 @@ function setupNeeds() {
   const service = !!sv.installed && (sv.running === false || sv.reachable === false);
   const hubName = hb => hb.name || ((typeof driverOf === "function" && driverOf(hb.kind)) || {}).title || hb.kind;
   const pairing = lights.length + hubs.length;
-  if (!pairing && !service) return null;
+  const broken = brokenUses(d), dead = broken.times.length + (broken.away ? 1 : 0), looks = broken.looks.length;
+  if (!pairing && !service && !dead && !looks) return null;
   const serviceText = !service ? "" : sv.running === false ? "Glowstage Service isn't running" : "Glowstage Service doesn't answer";
   let pairText = "";
   if (pairing === 1) pairText = `${lights.length ? lights[0].name : hubName(hubs[0])} isn't paired yet`;
   else if (pairing === 2) pairText = `${[...lights.map(x => x.name), ...hubs.map(hubName)].join(" and ")} need pairing`;   // ("Floor lamp and Hue bridge need pairing")
   else if (pairing) pairText = `${pairing} ${hubs.length && !lights.length ? "bridges" : hubs.length ? "lights and bridges" : "lights"} need pairing`;
-  const text = pairing && service ? `${pairing + 1} things need you in Setup` : pairText || serviceText;
+  const first = broken.times[0];
+  const timeText = !dead ? "" : dead > 1 ? `${dead} ${broken.away ? "things" : "times"} in your schedule do nothing`
+    : first ? `The ${/^\d/.test(first.time) ? `time ${first.time}` : `${first.time} time`} uses a ${first.what} you removed`
+    : "While you're away uses only groups you removed";
+  const lookText = !looks ? "" : looks > 1 ? `${looks} automatic looks do nothing` : `“${broken.looks[0].words}” uses a preset you removed`;
+  let text = pairing && service ? `${pairing + 1} things need you in Setup` : pairText || serviceText;
+  if (dead || looks) {
+    const kinds = [pairing ? (pairing === 1 ? `${lights.length ? lights[0].name : hubName(hubs[0])} needs pairing` : `${pairing} need pairing`) : "",
+      service ? "Glowstage Service is off" : "",
+      dead ? (dead > 1 ? `${dead} ${broken.away ? "things" : "times"} in your schedule do nothing` : first ? "1 time does nothing" : "While you're away does nothing") : "",
+      looks ? (looks > 1 ? `${looks} automatic looks do nothing` : "1 automatic look does nothing") : ""].filter(Boolean);
+    text = kinds.length > 1 ? `${kinds.slice(0, -1).join(", ")} and ${kinds[kinds.length - 1]}` : timeText || lookText;
+  }
   const tabs = {};
   if (pairing) tabs.lights = pairText;
   if (service) tabs.app = serviceText;
+  if (dead) tabs.schedule = timeText;
+  if (looks) tabs.automatic = lookText;
   const target = lights.length ? { tab: "lights", label: `Pair ${lights[0].name}` }
     : hubs.length ? { tab: "lights", label: `Pair ${hubName(hubs[0])}` }
-    : { tab: "app", find: "[data-service]" };
+    : service ? { tab: "app", find: "[data-service]" }
+    : first ? { tab: "schedule", find: `.sched-row[data-i="${first.i}"] ${first.what === "preset" ? ".sched-action" : ".sched-lights"}` }
+    : broken.away ? { tab: "schedule", find: ".away-part select" }
+    : { tab: "automatic", find: broken.looks[0].find, label: broken.looks[0].label };
   return { text, target, tabs };
 }
 
@@ -1475,10 +1523,15 @@ function landOnSetupNeed(need) {
   if (!need || typeof showSetupTab !== "function") return false;
   showSetupTab(need.target.tab);
   const body = $("#settings-body");
-  const el = need.target.label ? [...body.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === need.target.label)
-    : body.querySelector(need.target.find);
+  const { label, find } = need.target;
+  // (a named control, else the place; an OBS scene that isn't listed now lands on its line)
+  const el = (label ? [...body.querySelectorAll("button, select")].find(b => b.getAttribute("aria-label") === label) : null)
+    || (find ? body.querySelector(find) : null);
   if (!el) return false;
-  return landOn(el.closest(".dev-row, .conn-row, .toggle-row") || el, el.matches("button") ? el : null);
+  const control = el.matches("button, select") ? el : null;
+  // (a time's form and a line's settings are folded away inside the row: open around the control itself)
+  if (control && typeof unfoldTo === "function") unfoldTo(control);
+  return landOn(el.closest(".dev-row, .conn-row, .toggle-row, .sched-row, .night-part, .game-card") || el, control);
 }
 
 /* ============================== how a light looks ============================== */
@@ -2570,10 +2623,39 @@ function presetGone(words) {
   } });
 }
 
+/** The line of a delete window that says what else uses the preset or group (manager.preset_uses, group_uses): empty when nothing
+ *  does. It comes in a moment after the window, which then grows upward so its buttons stay under the pointer. */
+function usedByLine(method, name) {
+  const line = h("p", { class: "hint used-by", role: "status" });
+  Promise.resolve(callRaw(method, name)).then(r => {
+    const got = r && r.ok !== false ? r.result : null;
+    if (!got || !got.uses || !got.uses.length || line.isConnected === false) return;
+    const card = line.closest && line.closest(".modal-card"), before = card ? card.offsetHeight : 0;
+    setText(line, usedByWords(got));
+    if (!card) return;
+    // (the window is centered: as much room below it as it grew keeps its bottom where it was, as far as the screen has room above)
+    const grown = card.offsetHeight - before;
+    card.style.marginBottom = Math.max(0, Math.min(grown, 2 * (card.offsetTop - 8))) + "px";
+  });
+  return line;
+}
+
+/** "Also used by: A, B, C, D and 3 more. Those will do nothing without it." */
+function usedByWords({ uses, after }) {
+  const shown = uses.slice(0, 4), more = uses.length - shown.length;
+  const list = shown.join(shown.some(u => u.includes(",")) ? "; " : ", ") + (more ? ` and ${more} more` : "");
+  return `Also used by: ${list}. ${after}`;
+}
+
+/** A delete window has closed: the room usedByLine made under it goes. */
+const usedByGone = () => { const card = $(".modal-card"); if (card && card.style) card.style.marginBottom = ""; };
+
 function confirmDeletePreset(name) {
   openModal({
     title: `Delete “${name}”?`,
-    body: h("p", { class: "hint", text: "The preset is removed from the app and the tray menu. Your lights don't change." }),
+    body: h("div", {}, h("p", { class: "hint", text: "The preset is removed from the app and the tray menu. Your lights don't change." }),
+      usedByLine("preset_uses", name)),
+    onClose: usedByGone,
     ok: "Delete preset",
     onOk: async () => {
       const r = await callRaw("delete_preset", name);
@@ -2938,7 +3020,7 @@ function fixSheetLight() {
   go("setup");
   showSetupTab("lights");
   const row = [...$("#settings-body").querySelectorAll(".dev-row")].find(r => { const n = r.querySelector(".dev-name"); return n && n.textContent === d.name; });
-  if (row) landOn(row, row.querySelector(".btn-more"));
+  if (row) landOn(row, row.querySelector("summary"));      // (its line opens: landOn does, through unfoldTo)
 }
 
 function renderTarget() {
@@ -5259,7 +5341,8 @@ async function renderNative() {
   const query = $("#native-search").value.trim().toLowerCase();
   const sig = d.id + "|" + query;
   const list = $("#native-list");
-  if (S.nativeBuiltFor !== sig) {
+  const fresh = S.nativeBuiltFor !== sig, stood = list.offsetTop;
+  if (fresh) {
     S.nativeBuiltFor = sig;
     const items = opts.effects.filter(e => !query || e.name.toLowerCase().includes(query));
     fill(list, ...items.map(e => h("button", {
@@ -5280,6 +5363,9 @@ async function renderNative() {
   if ((!speedOn && active === $("#native-speed")) || (!palOn && active === $("#native-palette"))) $("#native-search").focus({ preventScroll: true });
   $("#native-palette-wrap").hidden = !palOn;
   $("#native-speed-wrap").hidden = !speedOn;
+  $(".native-tools").hidden = !palOn && !speedOn;
+  // (they come and go above the list you are clicking in: the list stays where it is under the pointer)
+  if (!fresh && list.offsetTop !== stood) $("#tab-native").scrollTop += list.offsetTop - stood;
   const pal = $("#native-palette");
   if (document.activeElement !== pal) pal.value = d.state.palette == null ? "" : String(d.state.palette);
   const sp = $("#native-speed");
@@ -6363,7 +6449,8 @@ function foundFlash(el) {
 /** Scroll to it, put the keyboard focus on its control (or on it) and highlight it. */
 function landOn(el, control) {
   if (!el) return false;
-  if (el.closest("#settings-body") && typeof unfoldTo === "function") unfoldTo(el);    // (a setting folded away on Setup opens first)
+  // (a setting folded away on Setup opens first; a button that is on the row itself, like Pair, needs nothing opened)
+  if (el.closest("#settings-body") && typeof unfoldTo === "function") unfoldTo(control && !control.closest("details") && el.contains(control) ? control : el);
   el.scrollIntoView({ block: "center", behavior: smoothScroll() });
   const focus = control || (typeof gameFocus === "function" && gameFocus(el)) || (el.matches("input, select, button, textarea, [tabindex]") ? el
     : el.querySelector("input:not([type=hidden]):not(:disabled), select:not(:disabled), button:not(:disabled), textarea:not(:disabled)"));
@@ -6388,6 +6475,8 @@ function jumpToEffect(id) {
     }
   }, 140);
 }
+
+const KEYBOARD_ONLY = ["paint-keys", "lock-keys", "signal-keys", "volume-keys", "timer-keys", "game-keys"];
 
 /** Where a setting found by Ctrl+K lives (the "go" of commands.js's SETTINGS). */
 function findSetting(where) {
@@ -6425,7 +6514,8 @@ function findSetting(where) {
   go("setup");
   setTimeout(() => {
     const at = key => document.querySelector(`#settings-body [data-find="${key}"]`);
-    const row = at(where) || (where === "set-hubs" ? at("add-section") : null);       // (no bridge yet: where you add one)
+    const row = at(where) || (where === "set-hubs" ? at("add-section") : null)        // (no bridge yet: where you add one)
+      || (KEYBOARD_ONLY.includes(where) ? at("no-keyboard") : null);                  // (no keyboard to color: the line that says what one adds)
     if (!landOn(row)) toast("That setting isn't shown on this PC");
   }, 80);
 }

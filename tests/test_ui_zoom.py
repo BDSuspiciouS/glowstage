@@ -263,7 +263,9 @@ class EveryPlaceThatMeasuresPixels(unittest.TestCase):
             # (the jumps of the Effects tab, markFxJump: the group titles and the sticky part are compared on the screen's scale;
             # the sticky part's height goes back as a page length; clientHeight only tells whether the list is at its end)
             # (the bar with the look that is on, placeFxBar: the settings and the sticky part, both on the screen's scale)
-            ("app.js", "offsetHeight"): 1, ("app.js", "clientHeight"): 1,
+            # (usedByLine adds two offsetHeight: how much a delete window's card grew, and its offsetTop how much room there is
+            # above it; both in page pixels, and go back as a page length)
+            ("app.js", "offsetHeight"): 3, ("app.js", "clientHeight"): 1,
             # (setup.js: the Search index bar's height, and the More menu of a row: it sits under its button, which is on the screen's
             # scale, so the button's place and the window's size are divided by uiZoom() before they become the menu's place on the page;
             # where the page beside the side bar starts is divided by it too)

@@ -31,6 +31,7 @@ const h = (tag, attrs = {}, ...kids) => {
   n.addEventListener = (ev, fn) => { n.on[ev] = fn; };
   n.setAttribute = (k, v) => { n.attrs[k] = v; };
   n.select = () => {};
+  n.querySelector = tag => n.kids.find(k => k && k.tag === tag) || null;     // (a child by its tag: a fold's summary)
   for (const k of kids.flat(Infinity)) if (k != null && k !== false) n.kids.push(k);
   return n;
 };
@@ -49,8 +50,9 @@ const src = read("setup.js");
 const FOLDS = cut(src, "function foldable(", "}") + "\n" + cut(src, "function moreInfo(", "}") + "\n" + cut(src, "function foldableIf(", "}")
   + "\n" + cut(src, "function connRow(", "}") + "\n" + cut(src, "function installNeeded(", "}") + "\n" + cut(src, "function installButton(", "}");
 /** What Setup → Lights draws its rows and settings with. */
-const LIGHT_ROWS = ["function lightAddress(", "function lightModel(", "function channelsOf(", "function rowFold(", "function appTucked("]
-  .map(f => cut(src, f, "}")).join("\n") + "\nconst lightsChanged = () => [];";
+const LIGHT_ROWS = ["function lightAddress(", "function lightModel(", "function channelsOf(", "function lightBrand(", "function lightWord(",
+  "function lightDetails(", "function lightSwitch(", "function lightBody(", "function appTucked("]
+  .map(f => cut(src, f, "}")).join("\n") + "\nconst lightsChanged = () => []; const LIGHT_WORDS = {};";
 const done = out => console.log(JSON.stringify(out));
 
 if (input.case === "refusedSwitch") {
@@ -166,16 +168,18 @@ if (input.case === "refusedSwitch") {
     hubOf: () => null, kindTitle: () => "WLED", stripMeta: () => ({ warn: false, text: "" }), balanceHint: () => "", placeTape: () => null,
     isLocked: () => false, toggleLock: noop, openRenameDialog: noop, groupsPart: () => null, icon: () => null, callRaw: async () => ({ ok: true }), call: async () => null,
     callDone: async () => true, toast: noop, refresh: async () => {}, clamp: (v, a, b) => Math.min(b, Math.max(a, v)), byId: () => null,
-    openPairDialog: noop, openBalanceDialog: noop, openDmxEditor: noop, touchBlock: () => null };
-  // (what a light's More menu holds counts as its buttons: the menu itself is drawn when it opens)
+    openPairDialog: noop, openBalanceDialog: noop, openDmxEditor: noop, touchBlock: () => null, addSection: () => null, placeButtons: () => [], paintPlace: noop,
+    go: noop, selectStrip: noop, wizardPut: noop, plural: (n, w) => `${n} ${w}` };
+  // (what a bridge's More menu holds counts as its buttons: the menu itself is drawn when it opens)
   const menus = [];
   ctx.moreButton = (name, items) => { menus.push(...items().filter(i => !i.note)); return h("button", { text: "More", "aria-label": `More for ${name}` }); };
   vm.createContext(ctx);
   vm.runInContext(FOLDS, ctx);
-  vm.runInContext(LIGHT_ROWS + "\n" + cut(src, "function lightActions(d) {", "}") + "\n" + cut(src, "function lightsSection() {", "}") + "\n" + cut(src, "function hubsSection() {", "}") + "\nthis.l = lightsSection; this.hb = hubsSection;", ctx);
-  const names = tree => all(tree, n => n.tag === "button").map(b => [b.attrs.text || b.textContent, b.attrs["aria-label"] || ""]);
-  const lights = names(ctx.l()).concat(menus.map(m => [m.text.replace("…", ""), m.label]));
-  menus.length = 0;
+  vm.runInContext(LIGHT_ROWS + "\n" + cut(src, "function lightsSection() {", "}") + "\n" + cut(src, "function hubsSection() {", "}") + "\nthis.l = lightsSection; this.hb = hubsSection;", ctx);
+  // (a light's switches count too: "Hide it" is one)
+  const names = tree => all(tree, n => n.tag === "button" || (n.tag === "input" && /^Hide /.test(n.attrs["aria-label"])))
+    .map(b => [b.attrs.text || b.textContent || b.attrs["aria-label"].split(" ")[0], b.attrs["aria-label"] || ""]);
+  const lights = names(ctx.l());
   const rows = names({ kids: ctx.hb().map(x => x.row) });
   done({ lights, hubs: rows.concat(menus.map(m => [m.text.replace("…", ""), m.label])) });
 } else if (input.case === "balance") {

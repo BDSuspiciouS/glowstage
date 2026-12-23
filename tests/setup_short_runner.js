@@ -74,6 +74,7 @@ const ctx = { S, h, call: async () => undefined, callRaw: async () => ({ ok: tru
   pausedUntil: () => "tomorrow", pauseAutomatic: noop, resumeAutomatic: noop, anywhereKeys: () => Array.from({ length: 12 }, (_, i) => [`Ctrl+Alt+${i}`, `Does thing number ${i}`]), openSupport: noop,
   stripMeta: () => ({ warn: false, text: "" }), paintLock: noop, isLocked: () => false, byId: id => S.data.devices.find(d => d.id === id),
   clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)), $: () => ({}), visible: () => S.data.devices, navigator: {},
+  stageOf: () => ({ start: 0, end: 1, layer: "front" }), fixtureType: () => "strip",      // (stage.js: where a light is, on its line in Setup)
   UI_ZOOMS: [90, 100, 115, 130, 150], JSON, Object, Set, Map, Array, Number, String, Math, Date, Promise, console };
 vm.createContext(ctx);
 vm.runInContext(src + `

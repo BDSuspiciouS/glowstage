@@ -652,18 +652,18 @@ class TheWindow(unittest.TestCase):
         return self.setup[start:self.setup.index("\n}\n", start)]
 
     def test_the_block_is_in_setup_keyboard_next_to_the_other_key_rows(self):
-        self.assertLess(self.setup.index("...micMuteRows(),"), self.setup.index("...signalKeysRows(),"))
-        self.assertLess(self.setup.index("...signalKeysRows(),"), self.setup.index("...volumeRows(),"))
+        self.assertLess(self.setup.index("micMuteRows]"), self.setup.index("signalKeysRows]"))
+        self.assertLess(self.setup.index("signalKeysRows]"), self.setup.index("volumeRows]"))
 
     def test_a_switch_and_one_row_per_signal_with_a_name(self):
         block = self.block()
         self.assertIn('keyRow("signal-keys", "Signals on keys"', block)
-        self.assertIn('"signal_keys")', block)
+        self.assertIn('"signal_keys", [', block)
         self.assertIn("(sk.signals || []).map(sig =>", block)
         self.assertIn("`Key for ${sig.label.toLowerCase()}`", block)
         self.assertIn("sig.setting", block)
         self.assertIn('["", "No key"]', block)
-        self.assertIn("if (!s.signal_keys) return out;", block)         # (off: only the switch)
+        self.assertIn("body: on ? body : []", self.setup)               # (off: only the switch)
 
     def test_the_texts(self):
         block = self.block()
@@ -676,7 +676,9 @@ class TheWindow(unittest.TestCase):
     def test_a_save_that_fails_says_why(self):
         start = self.setup.index("async function saveKeySetting(")
         self.assertIn("toast((r && r.error) || \"Couldn't save that\", true)", self.setup[start:self.setup.index("\n}\n", start)])
-        self.assertIn("saveKeySetting(sig.setting, e.target.value)", self.block())
+        self.assertIn("keyPick(`${sig.label}:`, sig.setting,", self.block())
+        pick = self.setup[self.setup.index("const keyPick = "):self.setup.index("async function saveKeySetting(")]
+        self.assertIn("saveKeySetting(key, e.target.value)", pick)
 
     def test_the_window_redraws_when_the_keys_change(self):
         self.assertIn('signalKeys: ["keys", "signals", "keyboards"]', self.setup)

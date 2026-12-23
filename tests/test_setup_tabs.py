@@ -166,7 +166,7 @@ class JumpsSwitchTheTab(unittest.TestCase):
 
     def test_land_on_goes_through_unfold_to(self):
         land = APP[APP.index("function landOn("):APP.index("function jumpToEffect")]
-        self.assertLess(land.index("unfoldTo(el)"), land.index("scrollIntoView"))
+        self.assertLess(land.index(" unfoldTo("), land.index("scrollIntoView"))
 
     def test_a_switch_does_not_draw_the_page_again(self):
         body = SETUP[SETUP.index("function showSetupTab("):SETUP.index("function showSetupSection(")]

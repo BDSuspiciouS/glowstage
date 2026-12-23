@@ -51,7 +51,7 @@ const app = read("app.js"), setup = read("setup.js");
 const FOLDS = cut(setup, "function foldable(", "}") + "\n" + cut(setup, "function moreInfo(", "}") + "\n" + cut(setup, "function foldableIf(", "}")
   + "\n" + cut(setup, "function connRow(", "}") + "\n" + cut(setup, "function installNeeded(", "}") + "\n" + cut(setup, "function installButton(", "}");
 /** What Setup → Lights draws its rows and settings with. */
-const LIGHT_ROWS = ["function lightAddress(", "function lightModel(", "function channelsOf(", "function rowFold(", "function appTucked("]
+const LIGHT_ROWS = ["function lightAddress(", "function channelsOf(", "function appTucked("]
   .map(f => cut(setup, f, "}")).join("\n") + "\nconst lightsChanged = () => [];";
 const done = out => console.log(JSON.stringify(out));
 const dev = (id, o = {}) => ({ id, name: id, online: true, hidden: false, group: "room", state: { on: true, brightness: 100, mode: "color" }, ...o });
@@ -135,7 +135,7 @@ if (input.case === "words") {
   const S = { data: { devices: input.devices, groups: [], settings: {}, openrgb: input.openrgb, hubs: [] } };
   const ctx = { S, h, plural: (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`, JSON, Object, Math, callRaw: async () => ({ ok: true }), callDone: async () => true,
     call: async () => {}, refresh: () => {}, toast: t => toasts.push(t), installBlock: () => null, icon: () => null, byId: () => null,
-    groupsPart: () => null, placeTape: () => null, lockButton: () => null, driverOf: () => null, kindTitle: () => "", clamp: Math.min };
+    groupsPart: () => null, placeTape: () => null, driverOf: () => null, clamp: Math.min, lightWord: () => "", lightBody: () => [], addSection: () => null };
   vm.createContext(ctx);
   vm.runInContext(FOLDS, ctx);
   vm.runInContext(LIGHT_ROWS, ctx);

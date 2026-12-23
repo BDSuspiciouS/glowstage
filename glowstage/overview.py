@@ -366,7 +366,7 @@ def _outlook(manager, now: datetime.datetime):
     best, skipped = None, []
     for s in _list(manager.config.data.get("schedules")):
         try:
-            if not isinstance(s, dict) or s.get("enabled", True) is False:
+            if not isinstance(s, dict) or s.get("enabled", True) is False or manager.schedule_does_nothing(s):
                 continue
             coming = []
             for moment in manager.schedule_moments(s, now, started=True):

@@ -22,6 +22,7 @@
      ?alloffline  every light has stopped answering
      ?drops       the Desk strip has dropped off 7 times today: Home's quiet note, and a row in Check my setup (?check opens it; ?check=fine opens it with nothing to look at)
      ?nopresets   every preset deleted
+     ?gone        two times in Schedule use a preset and a group that were removed (Setup has the orange dot)
    Import Hue scenes (Presets page): ?huescenes the Hue bridge is paired and has six scenes (one with lights Glowstage doesn't have, one whose name is taken),
    ?huescenes=none it has no scenes, ?huescenes=down it doesn't answer. Without it the bridge is not paired. */
 (() => {
@@ -82,6 +83,7 @@
     return { device: "Headphones (WH-1000XM4)", listening: false, kind: "bluetooth", source: `app:${exe}`, missing: false, appsOk,
       app: { exe, name, state: exe === "discord.exe" ? "not_running" : "listening" }, sync: { ms: 200, auto: true } };
   };
+  const GONE = /[?&]gone\b/.test(location.search);   // ?gone: two times in Schedule use a preset and a group that were removed
   // ?groups: two of your own groups to start with (Setup → Lights → Your groups; Home; the phone)
   const groupDefs = /[?&]groups\b/.test(location.search)
     ? [{ name: "Desk", ids: ["wled:1", "wled:2", "qmk:gx87"] }, { name: "Evening", ids: ["wled:1", "nanoleaf:1", "hue:001788:3", "gone:lamp"] }] : [];
@@ -100,10 +102,11 @@
       { time: "01:00", days: [0, 1, 2, 3, 6], action: "off", enabled: true },
       // a leeway: up to 5, 15, 30 or 60 minutes later, a minute picked each day (the server says today's time, scheduleToday below)
       { time: "22:00", days: [0, 1, 2, 3, 4, 5, 6], action: "on", lights: "room", leeway: 15, enabled: true },
-      // a fade off (the sleep timer, started by a schedule) and on or off for some lights: "pc", "room" or "group:<name>" (shows "(group removed)" without ?groups)
+      // a fade off (the sleep timer, started by a schedule) and on or off for some lights: "pc", "room" or "group:<name>" (?gone: one shows "(group removed)")
       { time: "23:30", days: [0, 1, 2, 3, 4, 5, 6], action: "sleep:30", enabled: true },
       { time: "23:45", days: [4, 5], action: "off", lights: "room", enabled: true },
       { time: "07:30", days: [0, 1, 2, 3, 4], action: "on", lights: "group:Desk", enabled: true },
+      ...(GONE ? [{ time: "19:15", days: [0, 1, 2, 3, 4, 5, 6], action: "preset:Old evening", enabled: true }] : []),
       // for a date: "03-14" every year, "2026-12-24" once (and "ran" once it has)
       { time: "08:00", days: [0, 1, 2, 3, 4, 5, 6], date: "03-14", action: "preset:Focus", enabled: true },
       { time: "sunset", offset: 0, days: [0, 1, 2, 3, 4, 5, 6], date: mockDay(10), action: "preset:Late night", enabled: true },
@@ -117,9 +120,9 @@
     activePreset: "",
     devices: [
       { id: "openrgb:Corsair Commander Core", kind: "openrgb", group: "pc", name: "Commander Core", online: true, error: null,
-        pixels: 131, hasNative: false, label: "Cooler · 131 LEDs", zones, state: st({ mode: "effect", effect: "music_show", speed: 70 }), hidden: false },
+        pixels: 131, hasNative: false, label: "Cooler · 131 LEDs", deviceType: "COOLER", zones, state: st({ mode: "effect", effect: "music_show", speed: 70 }), hidden: false },
       { id: "openrgb:QCK", kind: "openrgb", group: "pc", name: "QCK Prism XL", online: true, error: null, pixels: 2,
-        hasNative: false, label: "Mousemat · 2 LEDs", zones: [], state: st({ color: "#ff0090" }), hidden: false },
+        hasNative: false, label: "Mousemat · 2 LEDs", deviceType: "MOUSEMAT", zones: [], state: st({ color: "#ff0090" }), hidden: false },
       { id: "asrock_gpu:0", kind: "asrock_gpu", group: "pc", name: "Graphics card", online: true, error: null, pixels: 12,
         hasNative: false, label: "ASRock · 12 LEDs", state: st({ mode: "effect", effect: "music_show", speed: 70 }), hidden: false },
       { id: "qmk:gx87", kind: "qmk", group: "pc", name: "Keyboard", online: true, error: null, pixels: 92, keys: !/[?&]nokeys/.test(location.search),
@@ -411,6 +414,8 @@
       shown: kind === "busy" || (kind === "free" && !!s.busy_free) });
   }
   busyMock();
+  // (without ?groups there is no Desk group: only ?gone shows that time as one whose group was removed)
+  if (!groupDefs.length && !GONE) Object.assign(data.schedules.find(s => s.lights === "group:Desk") || {}, { lights: "pc" });
   const STAGE_AUTO = JSON.parse(JSON.stringify(data.stage));      // (the first guesses, for set_stage's "put it back")
   // The empty states (see the top): the same sample data with the lights, and what hangs on them, taken away.
   const FRESH = /[?&]fresh\b/.test(location.search), NOLIGHTS = FRESH || /[?&]nolights\b/.test(location.search);
@@ -543,6 +548,17 @@
   // Setup → Schedule), ?upcoming=none gives none; without the flag the list is worked out from the sample schedules, the night limit
   // and the sleep timer, like the app does it (a window of 24 hours from now).
   const UPCOMING_FLAG = (location.search.match(/[?&]upcoming(?:=(\w+))?(?=&|$)/) || []);
+  const doesNothing = s => (s.action.startsWith("preset:") && !data.presets.some(p => p.name === s.action.slice(7)))
+    || (String(s.lights || "").startsWith("group:") && !groupDefs.some(g => g.name.toLowerCase() === s.lights.slice(6).toLowerCase()));
+  // What uses a preset or a group (manager.preset_uses): the sample's times and automatic looks. ?uses=1 and ?uses=6 give that many.
+  const usesOf = (name, times, kind) => {
+    const n = (location.search.match(/[?&]uses=(\d)/) || [])[1];
+    let uses = times.map(x => `${x.time} ${x.days.length === 7 ? "every day" : "on weekdays"}`);
+    if (kind === "preset") for (const [key, words] of [["auto_game", "A game is full screen"], ["auto_call", "You're in a call"], ["auto_live", "You're on air"]])
+      if (data.settings[key] === "preset:" + name) uses.push(words);
+    if (n !== undefined) uses = ["07:00 on weekdays", "A game is full screen", "Adobe Photoshop 2025 is open", "Ctrl+Alt+Shift+4", "Presets in turn", "You're on air"].slice(0, +n);
+    return { uses, after: uses.length ? `${uses.length === 1 ? "That" : "Those"} will do nothing without it.` : "" };
+  };
   const UPCOMING = () => {
     if (UPCOMING_FLAG[1] === "none") return [];
     const now = new Date(), end = new Date(+now + 864e5), p2 = n => String(n).padStart(2, "0");
@@ -561,7 +577,7 @@
       row(next(23, 0), "Night limit starts: lights stay under 30%", "Night limit", "night_limit", "night-limit"),
       sched(3, 6, 30, "Wake-up light, ready at 07:00, then Focus")].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
     data.schedules.forEach((s, i) => {
-      if (s.enabled === false || s.date) return;
+      if (s.enabled === false || s.date || doesNothing(s)) return;
       const sun = (data.sun[s.time] || s.time).split(":").map(Number);      // (sunrise and sunset at the times Setup shows)
       const early = /^wake:(\d+)/.test(s.action) ? +s.action.slice(5) : 0, mins = sun[0] * 60 + sun[1] + (s.offset || 0) - early;
       for (const day of [0, 1]) {
@@ -891,6 +907,8 @@
       g.name = name; data.revision++; }),
     set_group_lights: (name, ids) => grp(() => { const g = findGroup(name), on = ticked(ids);
       g.ids = [...on, ...g.ids.filter(i => !data.devices.some(d => d.id === i && !d.hidden))]; data.revision++; }),
+    preset_uses: name => ok(usesOf(name, data.schedules.filter(x => x.enabled !== false && x.action === "preset:" + name), "preset")),
+    group_uses: name => ok(usesOf(name, data.schedules.filter(x => x.enabled !== false && String(x.lights) === "group:" + name), "group")),
     delete_group: name => grp(() => { groupDefs.splice(groupDefs.indexOf(findGroup(name)), 1); data.revision++; }),
     move_group: (name, step) => grp(() => { const at = groupDefs.indexOf(findGroup(name)), [g] = groupDefs.splice(at, 1);
       groupDefs.splice(Math.max(0, Math.min(groupDefs.length, at + step)), 0, g); data.revision++; }),
@@ -1012,7 +1030,8 @@
       if (at < 0) data.presets.splice(was.at, 0, was.preset); else data.presets[at] = was.preset;
       data.revision++; return ok(was.preset.name); },
     pair_nanoleaf: () => Promise.resolve({ ok: false, error: "The panels aren't in pairing mode." }),
-    add_device: () => ok(), rename: () => ok(), set_hidden: () => ok(), forget: () => ok(), set_wled_segments: () => ok(), identify: () => ok(), resize_zone: () => ok(),
+    add_device: () => ok(), rename: () => ok(), forget: () => ok(), set_wled_segments: () => ok(), identify: () => ok(), resize_zone: () => ok(),
+    set_hidden: (id, hidden) => { const d = data.devices.find(x => x.id === id); if (d) { d.hidden = !!hidden; data.revision++; } return ok(); },
     set_nanoleaf_touch: (id, on, actions) => { const d = data.devices.find(x => x.id === id);
       if (d && d.touch) { d.touch = { on: !!on, listening: !!on && d.online, actions: { ...actions } }; data.revision++; } return ok(); },
     set_balance: (id, warmth, max) => { const d = data.devices.find(x => x.id === id);
@@ -1301,6 +1320,7 @@
     set_stage: (id, span) => {
       if (span) data.stage[id] = { start: span[0], end: span[1], layer: span[2], custom: true };
       else data.stage[id] = { ...STAGE_AUTO[id] };      // (back where Glowstage puts it)
+      data.revision++;
       return ok();
     },
     support_answer: () => ok(),

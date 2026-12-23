@@ -471,6 +471,7 @@ class OverTheKey(Rig):
             self.assertEqual(e.code, 403)
 
     def test_the_entry_of_a_schedule_note_fits_the_request_limit(self):
+        self.config.data["presets"] = [{"name": "x" * 40}]      # (a time for a preset that is gone has no note)
         self.schedules(entry(action="preset:" + "x" * 40, lights="group:" + "y" * 40, then="z" * 40))
         body = json.dumps({"do": "note", "id": "skip", **self.drawn()})
         self.assertLess(len(body), 4096)

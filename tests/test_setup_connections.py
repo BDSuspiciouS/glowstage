@@ -69,9 +69,9 @@ class OneRowPerConnection(unittest.TestCase):
         r = draw(ALL_ON)
         self.assertEqual((r["tag"], r["section"], r["heading"]), ("section", "set-connections", "Connections"))
         self.assertEqual(r["nestedSections"], 0)
-        self.assertEqual([x["id"] for x in r["rows"]], ["set-hubs", None, "set-pc", "set-razer", "set-steelseries", "add-section"])
+        self.assertEqual([x["id"] for x in r["rows"]], ["set-hubs", None, "set-pc", "set-razer", "set-steelseries"])
         self.assertEqual(names(r), ["Hue bridge", "Art-Net universe 0", "PC lighting (OpenRGB)", "Razer devices (beta)",
-                                    "SteelSeries devices (beta)", "Add a light"])
+                                    "SteelSeries devices (beta)"])
         self.assertIsNone(r["more"])
 
     def test_every_row_has_a_name_a_status_and_a_control(self):
@@ -79,7 +79,8 @@ class OneRowPerConnection(unittest.TestCase):
             with self.subTest(x["name"]):
                 self.assertTrue(x["name"])
                 self.assertTrue(x["status"])
-                self.assertGreaterEqual(len(x["controls"]), 1)
+                if x["id"] != "set-pc":                              # (a connected OpenRGB has no button on its line)
+                    self.assertGreaterEqual(len(x["controls"]), 1)
 
     def test_the_statuses_say_what_is_going_on(self):
         r = draw()
@@ -89,18 +90,27 @@ class OneRowPerConnection(unittest.TestCase):
         self.assertEqual(row(r, "set-steelseries")["status"], "Off")
         self.assertIn("no PC devices found yet", row(draw({"devices": []}), "set-pc")["status"])
         self.assertEqual(row(draw(NOT_INSTALLED), "set-pc")["status"], "Not installed")
-        self.assertEqual(row(draw({"hubs": [HUE_UNPAIRED]}), "set-hubs")["status"], "Not paired")
-        self.assertEqual(row(draw({"hubs": [dict(HUE_UNPAIRED, paired=True, error="No answer")]}), "set-hubs")["status"], "No answer")
+        self.assertEqual(row(draw({"hubs": [HUE_UNPAIRED]}), "set-hubs")["status"], "Not paired · Philips Hue · 192.168.1.41")
+        self.assertEqual(row(draw({"hubs": [dict(HUE_UNPAIRED, paired=True, error="No answer")]}), "set-hubs")["status"],
+                         "No answer · Philips Hue · 192.168.1.41")
 
     def test_the_main_controls_are_one_button_and_forget_is_in_the_menu(self):
         r = draw()
         self.assertEqual(r["rows"][0]["controls"], ["More for Hue bridge"])
         self.assertEqual(r["rows"][1]["controls"], ["Edit fixtures of Art-Net universe 0", "More for Art-Net universe 0"])
-        self.assertEqual(row(r, "add-section")["controls"], ["Add by address"])
-        self.assertEqual(row(r, "set-pc")["controls"], ["Stop OpenRGB"])
+        self.assertEqual(row(r, "set-pc")["controls"], [])                        # (Stop OpenRGB is in the fold)
         self.assertEqual(row(r, "set-razer")["controls"], ["Light my Razer devices through Synapse"])
         self.assertEqual(row(r, "set-steelseries")["controls"], ["Light my SteelSeries devices through GG"])
         self.assertEqual(draw({"hubs": [HUE_UNPAIRED]})["rows"][0]["controls"], ["Pair Hue bridge", "More for Hue bridge"])
+
+    def test_adding_a_light_is_a_line_on_the_lights_card_without_a_dot(self):
+        add = draw()["add"]
+        self.assertEqual((add["words"], add["controls"], add["dots"]), ("Missing a light?Add by address", ["Add by address"], 0))
+        self.assertEqual((add["key"], add["open"]), ("conn:add", False))
+        lights = SETUP[SETUP.index("function lightsSection()"):SETUP.index("function groupsPart")]
+        self.assertLess(lights.index('rows.length ? rows'), lights.index("addSection(),"))     # (right under the last light)
+        self.assertLess(lights.index("addSection(),"), lights.index("groupsPart()"))
+        self.assertIn('"add-section": "set-lights"', SETUP)
 
     def test_openrgb_has_the_button_that_fits_its_state(self):
         self.assertEqual(row(draw({"openrgb": {"status": "offline"}}), "set-pc")["controls"], ["Start OpenRGB"])
@@ -116,13 +126,13 @@ class OneRowPerConnection(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")
 class WhatNeedsYouComesFirst(unittest.TestCase):
-    def test_the_order_is_what_needs_you_then_what_is_connected_then_add_a_light(self):
+    def test_the_order_is_what_needs_you_then_what_is_connected(self):
         r = draw({"hubs": [BASE["hubs"][0], dict(HUE_UNPAIRED, id="hue:2", name="Second bridge")],
                   "openrgb": {"status": "offline", "message": "OpenRGB isn't running."},
                   "razer": {"on": True, "status": "waiting", "text": "Razer Synapse isn't running"},
                   "steelseries": {"on": True, "status": "connected", "message": "Connected"}})
         self.assertEqual(names(r), ["Second bridge", "PC lighting (OpenRGB)", "Razer devices (beta)", "Hue bridge",
-                                    "SteelSeries devices (beta)", "Add a light"])
+                                    "SteelSeries devices (beta)"])
         self.assertEqual(r["rows"][0]["id"], "set-hubs")
 
     def test_a_line_of_text_only_where_there_is_something_to_act_on(self):
@@ -130,7 +140,7 @@ class WhatNeedsYouComesFirst(unittest.TestCase):
             with self.subTest(x["name"]):
                 self.assertEqual(x["line"], "")
         down = draw({"hubs": [HUE_UNPAIRED], "openrgb": {"status": "offline", "message": "OpenRGB isn't running."}})
-        self.assertEqual(row(down, "set-hubs")["line"], "Philips Hue · 192.168.1.41")
+        self.assertEqual(row(down, "set-hubs")["line"], "")                      # (a bridge is one line)
         self.assertEqual(row(down, "set-pc")["line"], "OpenRGB isn't running.")
 
     def test_what_you_do_not_use_is_together_under_a_line_that_names_it(self):
@@ -143,7 +153,7 @@ class WhatNeedsYouComesFirst(unittest.TestCase):
     def test_that_fold_is_open_when_nothing_is_connected(self):
         r = draw({**NOT_INSTALLED, "hubs": []})
         self.assertTrue(r["more"]["open"])
-        self.assertEqual(names(r), ["Add a light"])
+        self.assertEqual(names(r), [])
         self.assertFalse(draw(NOT_INSTALLED)["more"]["open"])            # (the Hue bridge is connected)
 
     def test_a_row_stays_where_it_is_while_you_look_at_the_tab(self):
@@ -204,8 +214,8 @@ class LongPartsAreFolded(unittest.TestCase):
         pc = row(draw(), "set-pc")
         self.assertIn("PC lighting (OpenRGB)", pc["folds"][0]["summary"])
         self.assertFalse(pc["folds"][0]["open"])
-        self.assertEqual(pc["folds"][0]["controls"], 3)      # (Restart as administrator, Restart normally, start automatically)
-        for text in ('"Restart as administrator"', '"Restart normally"', '"Start OpenRGB automatically"', 'text: o.path'):
+        self.assertEqual(pc["folds"][0]["controls"], 4)      # (Restart as administrator, Restart normally, Stop, start automatically)
+        for text in ('"Restart as administrator"', '"Restart normally"', '"Stop OpenRGB"', '"Start OpenRGB automatically"', 'text: o.path'):
             self.assertIn(text, SETUP)
 
     def test_razer_and_steelseries_keep_their_ticks_behind_the_line_while_on(self):
@@ -218,7 +228,7 @@ class LongPartsAreFolded(unittest.TestCase):
         r = draw(click={"text": "Add by address", "fold": "conn:add"})
         self.assertFalse(r["before"])
         self.assertTrue(r["after"])
-        self.assertGreaterEqual(row(r, "add-section")["folds"][0]["controls"], 3)      # (brand, address, Add light)
+        self.assertGreaterEqual(r["add"]["inForm"], 3)      # (brand, address, Add light)
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")
@@ -229,7 +239,8 @@ class OpenOnlyWhenItNeedsYou(unittest.TestCase):
 
     def test_everything_fine_means_every_fold_is_closed(self):
         r = draw(ALL_ON)
-        for id in ("add-section", "set-pc", "set-razer", "set-steelseries"):
+        self.assertFalse(r["add"]["open"])
+        for id in ("set-pc", "set-razer", "set-steelseries"):
             with self.subTest(id):
                 self.assertFalse(self.opened(r, id))
 

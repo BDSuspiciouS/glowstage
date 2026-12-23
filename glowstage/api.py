@@ -927,6 +927,11 @@ class Api:
         self._m.set_group_lights(name, ids)
 
     @_safe
+    def group_uses(self, name):
+        """Like preset_uses, for one of your groups."""
+        return self._m.group_uses(name)
+
+    @_safe
     def delete_group(self, name):
         self._m.delete_group(name)
 
@@ -970,6 +975,11 @@ class Api:
     def nudge_brightness(self, delta):
         """Every light that is on a bit brighter or darker (the + and - keys in the window)."""
         self._m.nudge_brightness(_number(delta, -100, 100, "The step"))
+
+    @_safe
+    def preset_uses(self, name):
+        """Where a preset is used and what happens there without it, for the window that asks to delete it."""
+        return self._m.preset_uses(name)
 
     @_safe
     def delete_preset(self, name):

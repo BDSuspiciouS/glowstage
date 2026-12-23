@@ -106,6 +106,13 @@ class BuiltInEffects(unittest.TestCase):
                         {"device": light(), "options": OPTIONS, "focus": "#native-speed"}])["native"]
         self.assertEqual((r[1]["speed"], r[1]["palette"], r[1]["focus"]), (False, False, "#native-search"))
 
+    def test_the_list_stays_under_the_pointer_when_speed_and_palette_come_and_go(self):
+        idle, runs = ({"device": light(**state), "options": OPTIONS} for state in ({}, {"mode": "native", "native": "66"}))
+        r = run(native=[idle, idle, runs, runs, idle])["native"]
+        self.assertEqual([x["tools"] for x in r], [False, False, True, True, False])
+        first = r[0]["tabScroll"]                          # (the list was just made: nothing to hold still yet)
+        self.assertEqual([x["tabScroll"] - first for x in r], [0, 0, 78, 78, 0])
+
     def test_kinds_without_a_speed_stay_without(self):
         for kind in ("nanoleaf", "qmk"):
             r = run(native=[{"device": light(kind, mode="native", native="9"), "options": {**OPTIONS, "palettes": []}}])["native"][0]
@@ -124,6 +131,13 @@ class Markup(unittest.TestCase):
         self.assertIn('.fx-bar[hidden], .fx-bar input[hidden] { display: none; }', CSS)
         # (focus on the head's controls doesn't scroll the list: they lie inside the scroll padding)
         self.assertIn(".fx-head input, .fx-head button { scroll-margin-top: -200px; }", CSS)
+
+    def test_the_color_code_is_never_cut_off(self):
+        """A panel of 300 px (a window of 1024) showed "#7C4I": the button beside the box took its room."""
+        row = INDEX[INDEX.index('<div class="field-row hex-row">'):]
+        self.assertLess(row.index('id="hex"'), row.index('id="eyedropper"'))
+        self.assertIn(".hex-row .hex-input { flex: 1 1 92px;", CSS)
+        self.assertIn(".hex-row { flex-wrap: wrap;", CSS)
 
     def test_the_built_in_tab_says_it_like_the_effects_tab(self):
         tab = INDEX[INDEX.index('<section id="tab-native"'):]

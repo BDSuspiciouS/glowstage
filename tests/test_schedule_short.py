@@ -109,7 +109,7 @@ class TheRest(unittest.TestCase):
 
     def test_a_redraw_keeps_the_focus_on_a_line_that_opens_a_fold(self):
         self.assertIn('el.tagName === "SUMMARY" ? el.parentElement.getAttribute("data-fold") : ""', SETUP)
-        self.assertIn('details[data-fold="${loc.fold}"] > summary', SETUP)
+        self.assertIn('details[data-fold="${loc.fold.replace(', SETUP)       # (escaped: a light's key holds its id)
 
     def test_the_times_are_one_list_and_an_app_look_keeps_its_card(self):
         self.assertRegex(CSS, r"#set-schedule \.sched-list \{ gap: 0;")

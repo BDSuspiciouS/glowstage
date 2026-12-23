@@ -79,6 +79,8 @@ def _schedule_what(manager, s: dict, at: datetime.datetime) -> str:
         return f"Fade off over {action[6:]} min"
     if action.startswith("wake:"):
         then = s.get("then")
+        if then not in manager.preset_names():     # (a preset that is gone: the wake-up just ends)
+            then = None
         return f"Wake-up light, ready at {at:%H:%M}" + (f", then {then}" if isinstance(then, str) and then else "")
     return "Light show starts" if action == "show" else ""
 
@@ -96,6 +98,8 @@ def _schedules(manager, now: datetime.datetime, end: datetime.datetime) -> list[
     for index, s in enumerate(manager.config.data.get("schedules") or []):
         try:
             if not isinstance(s, dict) or s.get("enabled", True) is False:
+                continue
+            if manager.schedule_does_nothing(s):    # (its preset or group is gone: nothing will happen)
                 continue
             what = None
             once = bool(schedule_dates.once_day(str(s.get("date") or "")))

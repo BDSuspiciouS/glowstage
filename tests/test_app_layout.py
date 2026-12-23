@@ -21,16 +21,16 @@ def between(text, start, end):
 # the function alone: the order of the groups and of the calls that build the rows
 BODY = between(SETUP, "function appSection()", "/* \"Change keys\": every hotkey action")
 # the whole section: the function and the helpers that build its rows
-WHOLE = between(SETUP, "/* The rows of Setup → Keyboard", "function appSection()")
+WHOLE = between(SETUP, "/* Setup → Keyboard is one list", "function appSection()")
 SETTING_ROW = between(SETUP, "const settingRow = ", "const appChanged")
-KEYBOARD = between(SETUP, "function keyboardSection()", "function appSection()")
+KEYBOARD = between(SETUP, "function hotkeysLine(", "function appSection()")
 
 # every mark of the two sections, but for the plain toggles: key -> how its row is written
 MARKS = {
     "theme": r'"data-find": "theme"', "ui_zoom": r'"data-find": "ui_zoom"',
-    "lock-keys": r'keyRow\("lock-keys"', "mic-mute": r'"data-find": "mic-mute"', "signal-keys": r'keyRow\("signal-keys"',
+    "lock-keys": r'keyRow\("lock-keys"', "mic-mute": r'autoLine\("mic-mute"', "signal-keys": r'keyRow\("signal-keys"',
     "volume-keys": r'keyRow\("volume-keys"', "timer-keys": r'keyRow\("timer-keys"',
-    "game-keys": r'keyRow\("game-keys"', "hotkey-glow": r'keyRow\("hotkey-glow"', "paint-keys": r'"data-find": "paint-keys"',
+    "game-keys": r'keyRow\("game-keys"', "hotkey-glow": r'"data-find": "hotkey-glow"', "paint-keys": r'autoLine\("paint-keys"',
     "auto-update": r'"data-find": "auto-update"', "change-keys": r'"data-find": "change-keys"',
     "command-line": r'openCommandLine \}\), "command-line"\)',
     "pc_lights_off_at_shutdown": r'"data-find": "pc_lights_off_at_shutdown"',
@@ -52,10 +52,10 @@ GROUPS = [
                         'text: "Report a problem"', 'text: "Restart Glowstage"', 'text: "Command line"']),
 ]
 
-# what is on Setup -> Keyboard, in order
-KEYBOARD_ORDER = ['text: "Hotkeys" }', 'settingRow("hotkeys"', '"data-find": "change-keys"', "hotkeyList()",
-                  'text: "Keys that light up on your keyboard" }', "paintRow(boards)", "lockKeysRows()", "micMuteRows()",
-                  "signalKeysRows()", "volumeRows()", "timerKeysRows()", "gameKeysRows()", "hotkeyGlowRows()"]
+# what is on Setup -> Keyboard, in order: the hotkeys' line and what it opens, the lines of the list, then what is drawn
+KEYBOARD_ORDER = ['autoLine("hotkeys"', '"data-find": "change-keys"', "hotkeyList()", "hotkeyGlowRows()", "function keyboardSection()",
+                  "lockKeysRows]", "micMuteRows]", "signalKeysRows]", "volumeRows]", "timerKeysRows]", "gameKeysRows]",
+                  'h("h3", { text: "Keyboard" })', "hotkeysLine(shows(", "paintRow(boards)", "autoGroups(items", '"data-find": "no-keyboard"']
 
 
 class AppLayout(unittest.TestCase):
@@ -107,7 +107,7 @@ class AppLayout(unittest.TestCase):
     def test_every_mark_is_still_there_exactly_once(self):
         for key, pattern in MARKS.items():
             self.assertEqual(len(re.findall(pattern, BODY + WHOLE)), 1, key)
-        self.assertIn('"data-find": "paint-keys"', WHOLE)
+        self.assertIn('autoLine("paint-keys"', WHOLE)
         self.assertIn('const row = settingRow;', BODY)
         self.assertIn('"data-find": key', SETTING_ROW)      # (the toggles' own mark is their setting key)
 
@@ -124,7 +124,7 @@ class AppLayout(unittest.TestCase):
             self.assertIn(needle, BODY, needle)
         self.assertIn("onclick: openHotkeys", KEYBOARD)
         self.assertIn('call("set_setting", key, e.target.checked)', SETTING_ROW)
-        self.assertIn('"aria-label": `Key for ${sig.label.toLowerCase()}`', WHOLE)
+        self.assertIn('`Key for ${sig.label.toLowerCase()}`', WHOLE)
 
     def test_the_command_line_opens_its_own_window_from_the_advanced_fold(self):
         window = between(SETUP, "function openCommandLine()", "/** Setup → App → \"Lights when")
@@ -154,7 +154,7 @@ class AppLayout(unittest.TestCase):
         mock = (UI / "mock.js").read_text(encoding="utf-8")
         for flag in ["signalkeys", "zoom=", "theme="]:
             self.assertIn(flag, mock)
-        self.assertIn("signalKeysRows()", KEYBOARD)
+        self.assertIn("signalKeysRows]", KEYBOARD)
 
 
 if __name__ == "__main__":

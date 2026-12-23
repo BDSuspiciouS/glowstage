@@ -556,7 +556,7 @@ class Wiring(unittest.TestCase):
         cls.manager = (ROOT / "glowstage" / "manager.py").read_text(encoding="utf-8")
 
     def test_the_block_is_on_the_light_row_with_names_for_screen_readers(self):
-        self.assertIn("touchBlock(d))", self.setup)
+        self.assertIn("d.touch ? touchBlock(d) : null", self.setup)      # (in the light's open line)
         self.assertIn('h("span", { text: "Touch actions (beta)" })', self.setup)
         self.assertIn('"aria-label": `Touch actions on ${d.name}`', self.setup)
         self.assertIn('"aria-label": `${label} on ${d.name}`', self.setup)

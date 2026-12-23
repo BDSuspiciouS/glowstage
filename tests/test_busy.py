@@ -1200,9 +1200,13 @@ class Hotkey(unittest.TestCase):
 
 
 class Tray(Rig):
-    def test_the_menu_has_the_four_entries(self):
+    def test_the_menu_has_the_entries_and_im_free_only_while_busy(self):
+        three = ["I'm busy", "Busy for 30 minutes", "Busy for an hour"]
         item = by_text(build_items(self.m), "Busy")
-        self.assertEqual([s.text for s in item.submenu.items], ["I'm busy", "Busy for 30 minutes", "Busy for an hour", "I'm free"])
+        self.assertEqual([s.text for s in item.submenu.items], three)
+        self.b.busy()
+        item = by_text(build_items(self.m), "Busy")
+        self.assertEqual([s.text for s in item.submenu.items], three + ["I'm free"])
 
     def test_they_do_what_they_say(self):
         item = by_text(build_items(self.m), "Busy")
@@ -1213,17 +1217,15 @@ class Tray(Rig):
         self.assertEqual(self.b.line(), "Busy until " + at(WALL + 30 * 60))
         entries["Busy for an hour"](None)
         self.assertEqual(self.b.line(), "Busy until " + at(WALL + 3600))
+        entries = {s.text: s for s in by_text(build_items(self.m), "Busy").submenu.items}
         entries["I'm free"](None)
         self.assertEqual(self.b.state(), ("free", "you"))
 
-    def test_without_a_light_they_are_greyed_out_and_say_where_to_choose_one(self):
-        self.settings(busy_light="")
+    def test_without_a_light_there_is_no_busy_entry(self):
         item = by_text(build_items(self.m), "Busy")
-        texts = [getattr(s, "text", None) for s in item.submenu.items]
-        self.assertEqual(texts[:4], ["I'm busy", "Busy for 30 minutes", "Busy for an hour", "I'm free"])
-        self.assertIn("Choose a light in Setup, Automatic", texts)
-        self.assertFalse(any(s.enabled for s in item.submenu.items[:4]))
-        item.submenu.items[0](None)                         # (a click that came in anyway: no error)
+        self.settings(busy_light="")
+        self.assertNotIn("Busy", [i.text for i in build_items(self.m)])
+        item.submenu.items[0](None)                         # (a click on a menu built before: no error)
         self.assertEqual(self.sent, [])
 
     def test_the_tooltip_line_says_it_while_busy(self):

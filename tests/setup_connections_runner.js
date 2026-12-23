@@ -1,5 +1,5 @@
 "use strict";
-/* Draws Setup -> Lights -> Connections (connectionsSection of glowstage/ui/setup.js, the real file) with a very small stand-in for
+/* Draws Setup -> Lights -> Connections and the "Missing a light?" line (connectionsSection and addSection of glowstage/ui/setup.js, the real file) with a very small stand-in for
    the page, for tests/test_setup_connections.py: reads one JSON case from stdin ({data, shut, click, then, leave, jump, forget}), prints
    each row of the section: its id, name, status, line, the controls on its right, its folds (summary, open, controls inside, words
    inside) and whether it is in "More to connect". `then` changes the data and draws again (`leave`: after a visit to another tab). */
@@ -39,14 +39,16 @@ const ctx = { icon: noop, localStorage: { setItem: (k, v) => { store[k] = v; }, 
   refresh: noop, toast: noop, openModal: m => modals.push(m), openPairDialog: noop, openDmxEditor: noop, setTimeout: noop, $: () => null,
   JSON, Object, Set, Map, Array, Number, String, Math, Date, Promise, console };
 vm.createContext(ctx);
-vm.runInContext(src + "\nthis.sec = connectionsSection; this.showTab = showSetupTab; this.jump = showSetupSection;", ctx);
+vm.runInContext(src + "\nthis.sec = connectionsSection; this.add = addSection; this.showTab = showSetupTab; this.jump = showSetupSection;", ctx);
 ctx.openActionMenu = (anchor, items, name) => menus.push({ anchor, items, name });
 S.addForm = { kind: "wled", values: {} };
-tree = ctx.sec();
+// (the "Missing a light?" line is on the Lights card now: drawn after the connections, so a jump and a look find both)
+const draw = () => { const sec = ctx.sec(); sec.append(ctx.add()); return sec; };
+tree = draw();
 if (input.then) {
   if (input.leave) { ctx.showTab("games"); ctx.showTab("lights"); }
   Object.assign(S.data, input.then);
-  tree = ctx.sec();
+  tree = draw();
 }
 
 const words = s => (String(s).match(/\S+/g) || []).length;
@@ -77,7 +79,11 @@ const link = (n, parent) => { if (!n || typeof n !== "object") return; n.parentE
 link(tree, null);
 const more = all(tree, k => k.tag === "details" && k.attrs["data-fold"] === "conn:more")[0];
 const rows = all(tree, k => cls(k, "conn-row")).map(r => rowOf(r, r.closest("details") === more && !!more));
-const out = { section: tree.attrs.id, tag: tree.tag, heading: text(all(tree, k => k.tag === "h3")[0]), rows,
+const addLine = all(tree, k => k.attrs.id === "add-section")[0];
+const addForm = all(addLine, k => k.tag === "details")[0];
+const add = { words: text(all(addLine, k => cls(k, "add-line"))[0]), controls: all(all(addLine, k => cls(k, "add-line"))[0], isControl).map(c => c.attrs.text),
+  dots: all(addLine, k => cls(k, "dev-dot")).length, key: addForm.attrs["data-fold"], open: addForm.open, inForm: all(addForm, isControl).length };
+const out = { add, section: tree.attrs.id, tag: tree.tag, heading: text(all(tree, k => k.tag === "h3")[0]), rows,
   more: more ? { summary: text(more.kids.find(k => k.tag === "summary")), open: more.open } : null,
   addExpanded: (all(tree, k => k.tag === "button" && k.attrs.text === "Add by address")[0] || { attrs: {} }).attrs["aria-expanded"],
   nestedSections: all(tree, k => k.tag === "section").length - 1 };

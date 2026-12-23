@@ -1682,7 +1682,10 @@ class DeviceManager:
 
     def set_app_looks(self, items) -> None:
         """Setup → Automatic → Apps: a look while an app is open (automations.py)."""
-        self.config.data["app_looks"] = clean_app_looks(items, self.preset_names())
+        # (an app whose preset is gone keeps that choice while you change another one: it is fixed one at a time)
+        kept = [str(a.get("action", ""))[7:] for a in self.config.data.get("app_looks") or []
+                if isinstance(a, dict) and str(a.get("action", "")).startswith("preset:")]
+        self.config.data["app_looks"] = clean_app_looks(items, self.preset_names() + kept)
         self.config.save_soon()
         self._changed()
 
@@ -3156,6 +3159,141 @@ class DeviceManager:
         self._keep_preset(before)
         self.config.save_soon()
         self._changed()
+
+    # ---- what uses a preset or a group (the delete windows say it) -------------------------------
+
+    def schedule_does_nothing(self, s: dict) -> str:
+        """"preset" or "group" when a schedule entry can't do anything because that is gone, else "".
+        (A wake-up whose "then" preset is gone still works: it ends in warm white.)"""
+        action, lights = str(s.get("action", "")), str(s.get("lights", "all"))
+        if action.startswith("preset:"):
+            return "" if action[7:] in self.preset_names() else "preset"
+        if action in ("on", "off") and lights.startswith("group:"):
+            return "" if self.find_group(lights[6:]) is not None else "group"
+        return ""
+
+    def _live_schedules(self, today: datetime.date):
+        """The entries that can still run: switched on, and not for a date that is over."""
+        for s in list(self.config.data.get("schedules") or []):
+            if not isinstance(s, dict) or not s.get("enabled", True):
+                continue
+            date = str(s.get("date") or "")
+            if schedule_dates.once_day(date) and (s.get("ran") or date < today.isoformat()):
+                continue
+            yield s
+
+    @staticmethod
+    def _schedule_words(s: dict) -> str:
+        """An entry's time in words: "07:00 on weekdays", "30 min before sunset every day"."""
+        time_ = str(s.get("time", ""))
+        if time_ in ("sunrise", "sunset"):
+            off = s.get("offset") if isinstance(s.get("offset"), int) else 0
+            time_ = f"{abs(off)} min {'before' if off < 0 else 'after'} {time_}" if off else f"at {time_}"
+            time_ = time_[0].upper() + time_[1:]
+        date = str(s.get("date") or "")
+        if date:
+            try:
+                parts = [int(p) for p in date.split("-")]
+                day = f"{parts[-1]} {datetime.date(2000, parts[-2], 1):%b}"
+                return f"{time_} on {day} {parts[0]}" if len(parts) == 3 else f"{time_} on {day} every year"
+            except (ValueError, IndexError):
+                return time_
+        days = sorted(d for d in s.get("days", range(7)) if d in range(7))
+        named = {(0, 1, 2, 3, 4, 5, 6): "every day", (0, 1, 2, 3, 4): "on weekdays", (5, 6): "at weekends"}.get(tuple(days))
+        if named:
+            return f"{time_} {named}"
+        short = [("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[d] for d in days]
+        return f"{time_} on {', '.join(short[:-1]) + ' and ' if len(short) > 1 else ''}{short[-1] if short else ''}".rstrip()
+
+    @staticmethod
+    def _used(nothing: list[str], others: list[tuple[str, str]]) -> dict:
+        """{"uses": [phrases], "after": what happens to them}. nothing: the ones that will do nothing;
+        others: (phrase, sentence) for the ones where something else happens."""
+        special = list(dict.fromkeys(sentence for _, sentence in others))
+        if nothing:
+            who = "The rest" if special else "That" if len(nothing) == 1 else "Those"
+            special.append(f"{who} will do nothing without it.")
+        return {"uses": nothing + [phrase for phrase, _ in others], "after": " ".join(special)}
+
+    def preset_uses(self, name: str, now: datetime.datetime | None = None) -> dict:
+        """Where a preset is chosen, in the words the window uses, and what happens there once it is
+        deleted (see _used). Only what is switched on. It only reads."""
+        s, data = self.config["settings"], self.config.data
+        action = f"preset:{name}"
+        times = list(self._live_schedules((now or datetime.datetime.now()).date()))
+        nothing = [self._schedule_words(e) for e in times if e.get("action") == action]
+        obs_on = bool(self.obs.settings.get("on"))
+        nothing += [words for key, words in (("auto_game", "A game is full screen"), ("auto_video", "A video is full screen"),
+                                             ("auto_call", "You're in a call"), ("auto_live", "You're on air"))
+                    if s.get(key) == action and (key != "auto_live" or obs_on)]
+        nothing += [f"{a.get('name') or a.get('exe')} is open" for a in data.get("app_looks") or []
+                    if isinstance(a, dict) and a.get("action") == action]
+        if obs_on:
+            nothing += [f"The OBS scene {scene}" for scene, look in (s.get("obs_scenes") or {}).items() if look == action]
+        others = []
+        for e in times:
+            if str(e.get("action", "")).startswith("wake:") and e.get("then") == name:
+                at = self._schedule_words(e)
+                at = f"at {at}" if at[:1].isdigit() else at[:1].lower() + at[1:]
+                others.append((f"The wake-up {at}", "A wake-up that ends on it will end in warm white."))
+        if self.cycle.active and name in self.cycle.names:
+            left = len([n for n in self.cycle.names if n != name])
+            others.append(("Presets in turn", "Presets in turn will go on without it." if left > 1 else "Presets in turn will stop."))
+        last = s.get("focus_last")
+        if isinstance(last, dict) and last.get("look") == name:
+            others.append(("The focus timer", "The focus timer goes back to Keep my lights."))
+        key = hotkeys.keys_from(s, [name]).get(hotkeys.named(name)) if s.get("hotkeys") else ""
+        if key:
+            others.append((key, "Its hotkey goes with it."))
+        gestures = {"tap": "A tap", "double": "A double tap", "up": "A swipe up", "down": "A swipe down",
+                    "left": "A swipe left", "right": "A swipe right"}
+        for dev_id in list(data.get("nanoleaf_touch") or {}):
+            touch = self.nanotouch.settings(dev_id)
+            if touch["on"]:
+                dev = self.devices.get(dev_id)
+                others += [(f"{gestures[g]} on {dev.name if dev else 'a Nanoleaf'}", "Its Nanoleaf touch goes back to Nothing.")
+                           for g, a in touch["actions"].items() if a == action]
+        return self._used(nothing, others)
+
+    def group_uses(self, name: str, now: datetime.datetime | None = None) -> dict:
+        """Where one of your groups is chosen, and what happens there once it is deleted. Like preset_uses."""
+        found = self.find_group(name)
+        if found is None:
+            return self._used([], [])
+        s = self.config["settings"]
+        same = lambda value: isinstance(value, str) and value.strip().casefold() == found.casefold()
+        picks = lambda value: isinstance(value, str) and value.startswith("group:") and same(value[6:])
+        nothing = [self._schedule_words(e) for e in self._live_schedules((now or datetime.datetime.now()).date())
+                   if e.get("action") in ("on", "off") and picks(e.get("lights"))]
+        everything, others = [], []
+        if s.get("attention") and picks(s.get("attention_lights")):
+            everything.append("A program wants your attention")
+        alerts = s.get("sound_alerts") if isinstance(s.get("sound_alerts"), dict) else {}
+        if alerts.get("on"):
+            if picks(alerts.get("lights")):
+                everything.append("Doorbell and other sounds")
+            elif any(isinstance(k, dict) and picks(k.get("lights")) for k in (alerts.get("kinds") or {}).values()):
+                others.append(("A sound with lights of its own", "That sound will use the same lights as the others."))
+        breaks = s.get("break_reminders") if isinstance(s.get("break_reminders"), dict) else {}
+        if picks(breaks.get("lights")) and any(isinstance(k, dict) and k.get("on") for k in breaks.values()):
+            everything.append("Break reminders")
+        breathing = s.get("breathe_last")
+        if isinstance(breathing, dict) and same(breathing.get("group")):
+            everything.append("The breathing exercise")
+        if everything:
+            words = f"{', '.join(everything[:-1])} and {everything[-1]}" if len(everything) > 1 else everything[0]
+            others = [(one, f"{words} will use all lights instead.") for one in everything] + others
+        clap = s.get("clap") if isinstance(s.get("clap"), dict) else {}
+        if clap.get("on") and picks(clap.get("lights")):
+            where = "the room's lights" if "room" in self.groups_present() else "all lights"
+            others.append(("Clap twice", f"Clap twice will switch {where} instead."))
+        here = s.get("presence") if isinstance(s.get("presence"), dict) else {}
+        chosen = here.get("groups") if isinstance(here.get("groups"), list) else []
+        if here.get("on") and here.get("lights") == "groups" and any(same(g) for g in chosen):
+            left = any(not same(g) and self.find_group(g) is not None for g in chosen)
+            others.append(("While you're away", "While you're away will go on with your other groups." if left
+                           else "While you're away will have no lights to play with."))
+        return self._used(nothing, others)
 
     # ---- a preset you saved over or deleted, back as it was --------------------------------------
 

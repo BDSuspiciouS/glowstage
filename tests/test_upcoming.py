@@ -74,6 +74,7 @@ class Schedules(Base):
         self.assertEqual((got["when"], got["what"]), ("Tomorrow 07:00", "Lights on"))
 
     def test_what_each_action_says(self):
+        self.m.config.data["groups"] = [{"name": "Desk", "ids": []}]     # (a time for a group that is gone isn't listed)
         self.put(self.entry("13:00", "preset:Cozy"), self.entry("13:10", "preset:Cozy", over=30), self.entry("13:20", "show"),
                  self.entry("13:30", "sleep:30"), self.entry("13:40", "off", lights="pc"), self.entry("13:50", "on", lights="group:Desk"),
                  self.entry("14:00", "off", lights="room"))
@@ -89,11 +90,11 @@ class Schedules(Base):
 
     def test_the_window_is_24_hours_across_midnight(self):
         now = at(30, 23, 0)
-        self.put(self.entry("23:30"), self.entry("00:30", "on"), self.entry("22:59", "show"), self.entry("23:00", "preset:Late"))
+        self.put(self.entry("23:30"), self.entry("00:30", "on"), self.entry("22:59", "show"), self.entry("23:00", "preset:Cozy"))
         got = self.get(now)
         self.assertEqual([(i["when"], i["what"]) for i in got],
                          [("Today 23:30", "Lights off"), ("Tomorrow 00:30", "Lights on"), ("Tomorrow 22:59", "Light show starts"),
-                          ("Tomorrow 23:00", "Late preset")])      # (23:00 now is not "coming": it is this very minute; the next one is in exactly 24 hours)
+                          ("Tomorrow 23:00", "Cozy preset")])      # (23:00 now is not "coming": it is this very minute; the next one is in exactly 24 hours)
         self.assertEqual(self.get(at(30, 23, 0, 1))[-1]["when"], "Tomorrow 23:00")
         self.assertEqual(len(self.get(at(30, 22, 0))), 4)          # (an hour earlier the 23:00 one is today's)
 

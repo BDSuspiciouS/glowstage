@@ -21,6 +21,7 @@ const h = (tag, attrs = {}, ...kids) => {
     else if (k === "text") { n.textContent = v; n.attrs.text = v; }
     else n.attrs[k] = v;
   }
+  n.append = (...more) => n.kids.push(...more);
   for (const k of kids.flat(Infinity)) if (k != null && k !== false) n.kids.push(k);
   return n;
 };
@@ -37,11 +38,12 @@ const ctx = { S, h, JSON, Object, Math, calls, toasts,
   callDone: async (...a) => { calls.push(a); return true; },
   placeTape: stub, lockButton: stub, driverOf: () => null, kindTitle: () => "Light", isLocked: () => false, clamp: Math.min,
   stripMeta: d => d.paired === false ? { text: "Not paired", warn: true } : !d.online ? { text: d.error || "Offline", warn: true } : { text: "Off" },
-  moreButton: () => h("button", { text: "More" }), lightActions: () => [], openPairDialog: stub, openGroupDialog: stub, openModal: stub,
-  confirmDeleteGroup: stub, touchBlock: stub, foldable: (k, s, ...b) => Object.assign(h("details", {}, h("summary", { text: s }), b), { setAttribute() {}, addEventListener() {} }), moreInfo: () => null,
+  moreButton: () => h("button", { text: "More" }), openPairDialog: stub, openGroupDialog: stub, openModal: stub,
+  lightWord: () => "Light", lightBody: () => [], addSection: stub,     // (what is behind a light's line: tests/test_setup_lights.py)
+  confirmDeleteGroup: stub, touchBlock: stub, foldable: (k, s, ...b) => Object.assign(h("details", {}, h("summary", {}, s), b), { setAttribute() {}, addEventListener() {}, querySelector() { return this.kids[0]; } }), moreInfo: () => null,
   appTucked: () => null, visible: () => [], $: stub };
 vm.createContext(ctx);
-const helpers = ["function lightAddress(", "function lightModel(", "function channelsOf(", "function rowFold("].map(f => cut(setup, f, "}")).join("\n")
+const helpers = ["function lightAddress(", "function channelsOf("].map(f => cut(setup, f, "}")).join("\n")
   + "\nconst lightsChanged = () => [];\n";
 vm.runInContext("const MAX_GROUPS = 12;\n" + helpers + cut(setup, "function lightsSection() {", "}") + "\n" + cut(setup, "function groupsPart() {", "}")
   + "\nthis.lights = lightsSection; this.groups = groupsPart;", ctx);
@@ -49,7 +51,7 @@ vm.runInContext("const MAX_GROUPS = 12;\n" + helpers + cut(setup, "function ligh
 (async () => {
   const sec = ctx.lights();
   const kids = sec.kids;
-  const rows = kids.filter(k => k && k.attrs && k.attrs.class === "dev-row");
+  const rows = kids.filter(k => k && k.attrs && k.attrs.class && k.attrs.class.split(" ").includes("light-row"));
   const names = rows.map(r => all(r, n => n.attrs && n.attrs.class === "dev-name")[0].textContent);
   const groupsAt = kids.findIndex(k => k && k.attrs && k.attrs.class === "your-groups");
   const firstRowAt = kids.indexOf(rows[0]);

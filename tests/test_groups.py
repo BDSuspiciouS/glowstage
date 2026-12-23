@@ -453,20 +453,22 @@ class TrayGroups(Base):
         item = next(i for i in tray_items(self.m) if getattr(i, "text", None) == "Lights")
         return item, {s.text: s for s in item.submenu.items}
 
-    def test_each_group_has_on_and_off_after_pc_and_room(self):
+    def test_each_group_has_one_line_after_pc_and_room(self):
         self.m.create_group("Desk", ["desk", "lamp"])
         self.m.create_group("Bed", ["strip"])
         _, menu = self.lights_menu()
-        self.assertEqual(list(menu), ["PC lights on", "PC lights off", "Room lights on", "Room lights off",
-                                      "Desk on", "Desk off", "Bed on", "Bed off"])
+        self.assertEqual(list(menu)[:5], ["In your PC", "In your room", "Desk", "Bed", "- - - -"])
 
     def test_choosing_one_switches_that_group_with_undo(self):
         self.m.create_group("Desk", ["desk", "lamp"])
         _, menu = self.lights_menu()
-        menu["Desk off"](None)
+        self.assertTrue(menu["Desk"].checked)
+        menu["Desk"](None)
         self.assertEqual([self.m.states[i].on for i in ("desk", "case", "lamp", "strip")], [False, True, False, True])
         self.assertTrue(self.m.can_undo())
-        menu["Desk on"](None)
+        _, menu = self.lights_menu()
+        self.assertFalse(menu["Desk"].checked)
+        menu["Desk"](None)
         self.assertTrue(self.m.states["desk"].on)
 
     def test_a_group_with_no_lights_has_no_entry(self):
@@ -474,7 +476,7 @@ class TrayGroups(Base):
         self.m.devices.pop("strip")
         self.m.states.pop("strip")
         _, menu = self.lights_menu()
-        self.assertNotIn("Bed on", menu)
+        self.assertNotIn("Bed", menu)
 
     def test_the_menu_shows_without_pc_or_room_lights_when_a_group_exists(self):
         self.m.create_group("Bed", ["strip"])
@@ -486,12 +488,13 @@ class TrayGroups(Base):
         self.m.create_group("Desk", ["desk"])
         _, menu = self.lights_menu()
         self.m.delete_group("Desk")
-        menu["Desk off"](None)                      # (no error)
+        menu["Desk"](None)                          # (no error)
         self.assertTrue(self.m.states["desk"].on)
 
-    def test_no_groups_leaves_the_menu_as_it_was(self):
+    def test_no_groups_gives_the_two_sides_and_the_lights(self):
         _, menu = self.lights_menu()
-        self.assertEqual(list(menu), ["PC lights on", "PC lights off", "Room lights on", "Room lights off"])
+        self.assertEqual(list(menu)[:3], ["In your PC", "In your room", "- - - -"])
+        self.assertEqual(len(menu), 7)
 
 
 class Diagnostics(Base):

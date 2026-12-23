@@ -93,13 +93,15 @@ class AppFolds(unittest.TestCase):
             with self.subTest(row=key):
                 self.assertIn(key, got)
 
-    def test_every_key_row_is_in_view_on_the_keyboard_tab(self):
-        for state in ("off", "on"):
+    def test_every_key_row_has_its_line_on_the_keyboard_tab(self):
+        # (the sample has no keyboard: with everything off only the hotkeys and the microphone are there)
+        for state, keys in (("off", ["mic-mute"]), ("on", KEY_ROWS[:-1])):
             got = draw("keyboardSection", state)
-            for key in KEY_ROWS + ["hotkeys", "change-keys"]:
+            for key in keys + ["hotkeys"]:
                 with self.subTest(row=key, everything=state):
                     self.assertIn(key, got["visible"])
                     self.assertNotIn(key, got["folded"])
+            self.assertIn("change-keys", got["folded"])           # (inside the hotkeys' line)
 
 
 @unittest.skipUnless(shutil.which("node"), "Node is needed")
@@ -117,7 +119,7 @@ class AutomaticRows(unittest.TestCase):
     def test_the_explanations_are_in_one_fold_at_the_end(self):
         self.assertEqual(draw("automaticSection", "on")["folds"][-1], "How it works")
         a = SETUP.index("function automaticSection()")
-        self.assertLess(SETUP.index("...group(", a), SETUP.index("automaticInfo());", a))
+        self.assertLess(SETUP.index("...autoGroups(", a), SETUP.index("automaticInfo());", a))
 
     def test_what_a_privacy_note_said_is_still_said(self):
         # (something that leaves the PC, the microphone, the camera: it is said inside the line, which opens when you switch it on)
@@ -170,11 +172,10 @@ class OtherSections(unittest.TestCase):
         self.assertEqual(draw("razerSection", "off")["foldedControls"], 0)
 
     def test_lights_keep_their_buttons(self):
-        # (a light is one row now: Find and More on it, the rest of its buttons in its More menu (tests/test_setup_lights.py):
-        # 4 lights, 2 buttons each, and the search and the choices)
+        # (a light is one line: Find beside it, everything else about it behind the line (tests/test_setup_lights.py))
         r = draw("lightsSection")                      # (the two settings at their default are behind one line now)
-        self.assertGreaterEqual(r["controls"] + r["foldedControls"], 12)
-        self.assertEqual(r["foldedControls"], 2)
+        self.assertEqual(r["controls"], 7)             # (Find new lights, a Find for each of the 4, Add by address, Make a group or not)
+        self.assertGreaterEqual(r["foldedControls"], 4 * 9)
 
     def test_the_service_line_still_says_what_does_not_work_and_how_to_fix_it(self):
         texts = draw("appSection", "off", dump=True)["texts"]

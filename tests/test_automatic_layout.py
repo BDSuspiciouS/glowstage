@@ -22,7 +22,7 @@ def between(text, start, end):
 # the whole Automatic section: the function and the helpers that build its rows
 WHOLE = between(SETUP, "function automaticSection()", "function scheduleSection()")
 # the function alone: the order of the lines
-BODY = between(SETUP, "function automaticSection()", "/* \"When you're idle: dim the lights\"")
+BODY = between(SETUP, "/** The lines of a list in its two groups", "/* \"When you're idle: dim the lights\"")
 
 # every mark the section has: key -> how its line or row is written
 MARKS = {
@@ -55,9 +55,9 @@ class AutomaticLayout(unittest.TestCase):
         self.assertRegex(CSS, r"\.set-sub \{")
 
     def test_the_pause_row_and_the_intro_stay_above_the_list(self):
-        first = BODY.index("...group(")
+        first = BODY.index("...autoGroups(")
         for needle in ["Your lights change by themselves", "pauseAutomatic(60)", "resumeAutomatic"]:
-            self.assertLess(BODY.rindex(needle), BODY.rindex("...group("), needle)
+            self.assertLess(BODY.rindex(needle), BODY.rindex("...autoGroups("), needle)
         self.assertGreater(first, 0)
 
     def test_the_lines_are_listed_in_order(self):

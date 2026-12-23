@@ -10,13 +10,12 @@ from tests.test_tray_menu import Groups
 
 OLD_TOP_LEVEL = [
     "Open Glowstage", "All lights on", "All lights off", "Brightness", "Lights", "Start the light show", "Presets",
-    "Color & looks", "Sleep timer", "Busy", "Start focus timer", "Countdown", "Breathe", "Pause automatic looks",
-    "Undo", "Restart Glowstage", "Quit",
+    "Color && looks", "Pause automatic looks", "Undo", "Restart Glowstage", "Quit",
 ]
-EVERYDAY = ["Open Glowstage", "All lights on", "All lights off", "Presets", "Start the light show", "Brightness",
-            "More", "Undo", "Redo", "Quit"]
-MORE = ["Lights", "Color & looks", "Sleep timer", "Busy", "Start focus timer", "Countdown", "Breathe",
-        "Pause automatic looks", "Restart Glowstage"]
+EVERYDAY = ["Open Glowstage", "All lights on", "All lights off", "Lights", "Presets", "Timers", "Start the light show",
+            "Brightness", "More", "Undo", "Quit"]
+MORE = ["Color && looks", "Pause automatic looks", "Restart Glowstage"]     # (Busy: only with a light chosen for it)
+TIMERS = ["Focus timer", "Countdown", "Breathe", "Sleep timer"]
 
 
 class Calls:
@@ -51,10 +50,14 @@ class Short(Groups):
 
     @staticmethod
     def names(items):
-        return [str(i.text) for i in items if i is not Menu.SEPARATOR and getattr(i, "text", None)]
+        return [str(i.text) for i in items if i is not Menu.SEPARATOR and getattr(i, "text", None) and i.visible]
 
     def more(self):
         item = next(i for i in self.top() if getattr(i, "text", None) == "More")
+        return list(item.submenu.items)
+
+    def timers(self):
+        item = next(i for i in self.top() if getattr(i, "text", None) == "Timers")
         return list(item.submenu.items)
 
     def find(self, text):
@@ -65,8 +68,8 @@ class Short(Groups):
 
     def test_the_top_level_is_short_with_nothing_running(self):
         names = self.names(self.top())
-        self.assertLessEqual(len(names), 12, names)
-        self.assertEqual(names, EVERYDAY)
+        self.assertLessEqual(len(names), 11, names)
+        self.assertEqual(names, EVERYDAY)                # (Redo shows only after an Undo)
 
     def test_more_keeps_the_rest_in_order(self):
         self.assertEqual(self.names(self.more()), MORE)
@@ -96,10 +99,10 @@ class Short(Groups):
         self.assertTrue(self.m.any_on())
         next(s for s in self.find("Brightness").submenu.items if s.text == "25%")(None)
         self.assertEqual(self.m.brightness_on(), (25,))
-        next(s for s in self.find("Lights").submenu.items if s.text == "PC lights off")(None)
+        next(s for s in self.find("Lights").submenu.items if s.text == "In your PC")(None)
         self.assertFalse(self.on("desk"))
         self.assertTrue(self.m.can_undo())
-        self.find("Undo")(None)
+        next(i for i in self.top() if str(i.text).startswith("Undo"))(None)
         self.assertTrue(self.on("desk"))
         # (a long list is grouped: the preset is in its group's submenu)
         flat = [x for s in self.find("Presets").submenu.items for x in (s.submenu.items if s.submenu else [s])]
@@ -129,15 +132,17 @@ class Short(Groups):
         m.cycle = SimpleNamespace(active=True, cancel=lambda: stops.append("cycle"))
         m.wallpaper = SimpleNamespace(active=True, cancel=lambda: stops.append("wallpaper"))
         real = m.countdown
-        m.countdown = SimpleNamespace(ringing=True, done=lambda: stops.append("done"), signature=real.signature,
-                                      describe=real.describe, start=real.start, cancel=real.cancel)
+        m.countdown = SimpleNamespace(listed=lambda: [(1, "Tea", True, 0.0)], signature=real.signature,
+                                      describe=real.describe, start=real.start,
+                                      cancel=lambda number: stops.append("done"))
         m.automations = SimpleNamespace(paused_until=lambda: time.time() + 3600,
                                         resume=lambda: stops.append("resume"))
+        m.sleep = SimpleNamespace(active=True, until=time.time() + 1800, cancel=lambda: stops.append("sleep"))
         return stops
 
     def test_stop_entries_only_while_their_thing_runs(self):
         names = self.names(self.top())
-        for text in ("Done", "Stop the light show", "Stop focus timer", "Stop breathing exercise",
+        for text in ("Done with Tea", "Stop the light show", "Stop focus timer", "Stop breathing exercise",
                      "Stop presets in turn", "Stop following my wallpaper"):
             self.assertNotIn(text, names)
         self.assertFalse([n for n in names if n.startswith("Automatic looks paused")])
@@ -145,20 +150,20 @@ class Short(Groups):
         top = self.top()
         names = self.names(top)
         self.assertEqual(names[0], "Open Glowstage")
-        self.assertEqual(names[1:8], ["Done", "Stop the light show", "Stop focus timer", "Stop breathing exercise",
-                                      "Stop presets in turn", "Stop following my wallpaper", names[7]])
-        self.assertTrue(names[7].startswith("Automatic looks paused until "))
-        self.assertTrue(names[7].endswith(": resume"))
-        for text in names[1:8]:
+        self.assertEqual(names[1:5], ["Done with Tea", "Stop the light show", "Stop focus timer", "Stop breathing exercise"])
+        self.assertTrue(names[5].startswith("Stop sleep timer (off at "))
+        self.assertEqual(names[6:8], ["Stop presets in turn", "Stop following my wallpaper"])
+        self.assertTrue(names[8].startswith("Automatic looks paused until "))
+        self.assertTrue(names[8].endswith(": resume"))
+        for text in names[1:9]:
             next(i for i in top if str(i.text) == text)(None)
-        self.assertEqual(stops, ["done", "show", "focus", "breathe", "cycle", "wallpaper", "resume"])
+        self.assertEqual(stops, ["done", "show", "focus", "breathe", "sleep", "cycle", "wallpaper", "resume"])
 
-    def test_the_starts_leave_more_while_they_run(self):
+    def test_the_starts_leave_the_menu_while_they_run(self):
+        self.assertEqual(self.names(self.timers()), TIMERS)
         self.running()
-        more = self.names(self.more())
-        for text in ("Start focus timer", "Breathe", "Pause automatic looks"):
-            self.assertNotIn(text, more)
-        self.assertIn("Countdown", more)
+        self.assertEqual(self.names(self.timers()), ["Countdown"])
+        self.assertNotIn("Pause automatic looks", self.names(self.more()))
         self.assertNotIn("Start the light show", self.names(self.top()))
 
     def test_a_stop_runs_as_the_tray(self):

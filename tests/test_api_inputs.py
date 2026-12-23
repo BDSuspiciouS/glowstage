@@ -161,6 +161,8 @@ def table(m):
         "use_look_on": ["desk", {"kind": "lights", "ids": ["case"]}, False],
         "nudge_brightness": [10],
         "delete_preset": [preset],
+        "preset_uses": [preset],
+        "group_uses": ["Mine"],
         "pair": ["desk"],
         "retry_lights": [["desk"]],
         "pair_nanoleaf": ["desk"],

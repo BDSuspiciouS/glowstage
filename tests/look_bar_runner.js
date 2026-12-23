@@ -85,6 +85,9 @@ const barOut = (job.bar || []).map(step => {
 
 (async () => {
   const nativeOut = [];
+  // (where the list starts: Speed and Palette above it take room while they show)
+  Object.defineProperty($("#native-list"), "offsetTop", { get: () =>
+    100 + ($("#native-speed-wrap").hidden ? 0 : 36) + ($("#native-palette-wrap").hidden ? 0 : 42) });
   for (const step of job.native || []) {
     ctx.S.data = { devices: [step.device] };
     ctx.S.selected = [step.device.id];
@@ -99,7 +102,7 @@ const barOut = (job.bar || []).map(step => {
       speed: !$("#native-speed-wrap").hidden, palette: !$("#native-palette-wrap").hidden,
       pressed: items.filter(b => b.attrs["aria-pressed"] === "true").map(b => b.textContent),
       items: items.map(b => b.textContent), scrolled: items.filter(b => b.scrolled).map(b => b.dataset.id),
-      focus: doc.activeElement ? doc.activeElement.sel || "" : "",
+      focus: doc.activeElement ? doc.activeElement.sel || "" : "", tools: !$(".native-tools").hidden, tabScroll: $("#tab-native").scrollTop,
     });
     items.forEach(b => { b.scrolled = null; });
   }

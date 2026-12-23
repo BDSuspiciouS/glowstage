@@ -77,7 +77,7 @@ const api = {
     presets.find(p => p.name === old).name = name; },
   move_preset: (name, step) => { const i = presets.findIndex(p => p.name === name), [p] = presets.splice(i, 1); presets.splice(i + step, 0, p); },
   duplicate_preset: name => { const i = presets.findIndex(p => p.name === name), copy = { ...presets[i], name: name + " copy" }; presets.splice(i + 1, 0, copy); return { result: copy.name }; },
-  save_preset: () => {}, preset_shortcut: name => ({ result: "Glowstage - " + name }), delete_preset: () => {}, undo_preset: () => input.refuse ? "There's no preset to bring back" : { result: calls.filter(c => c[0] !== "undo_preset").at(-1)[1] },
+  save_preset: () => {}, preset_shortcut: name => ({ result: "Glowstage - " + name }), delete_preset: () => {}, preset_uses: () => ({ result: { uses: [], after: "" } }), undo_preset: () => input.refuse ? "There's no preset to bring back" : { result: calls.filter(c => c[0] !== "undo_preset").at(-1)[1] },
   set_setting: (k, v) => { if (input.refuse) return "Couldn't save that"; settings[k] = v; },
   get_hotkeys: () => ({ result: hotkeyList() }),
   set_hotkey: (id, key) => { keys.find(k => k.id === id).key = key; keys.find(k => k.id === id).taken = false; return { result: hotkeyList() }; },
@@ -88,7 +88,7 @@ const api = {
   pause_hotkeys: () => {}, resume_hotkeys: () => {},
 };
 const callRaw = async (fn, ...args) => {
-  calls.push([fn, ...args]);
+  if (fn !== "preset_uses") calls.push([fn, ...args]);     // (asking what uses a preset changes nothing)
   const r = api[fn](...args);
   return typeof r === "string" ? { ok: false, error: r } : { ok: true, result: r && r.result };
 };
@@ -104,7 +104,7 @@ vm.runInContext([cut(app, "function h(tag"), line(app, "function setText("), lin
   line(app, "const isMusicPreset = "), cut(app, "function presetSections("), cut(app, "function presetSets("), cut(app, "function presetKey("),
   cut(app, "function presetNameMatches("), cut(app, "const WINDOW_KEYS = [", "\n];\n"), cut(app, "function anywhereKeys("),
   cut(app, "let modalOk = null;", "\nfunction closeModal() {"), app.slice(app.indexOf("  const wasOpen = !$(\"#modal\").hidden;"), app.indexOf("/** Tab and Shift+Tab")),
-  cut(app, "function openPresetMenu("), cut(app, "function openKeys("), cut(app, "function presetGone("), cut(app, "function confirmDeletePreset("),
+  cut(app, "function openPresetMenu("), cut(app, "function openKeys("), cut(app, "function presetGone("), cut(app, "function usedByLine("), cut(app, "function usedByWords("), line(app, "const usedByGone = "), cut(app, "function confirmDeletePreset("),
   cut(setup, "function foldable("), cut(setup, "function foldableIf("), cut(setup, "function moreInfo("),
   cut(setup, "function hotkeyName("), cut(setup, "const HK_CODES = ", " };\n"),
   cut(setup, "let hotkeysOpening = false;"),

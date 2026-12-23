@@ -573,12 +573,12 @@ class RealManager(unittest.TestCase):
         more = next(i for i in items if str(i.text) == "More")
         return items + list(more.submenu.items)
 
+    def countdown_menu(self):
+        timers = next(i for i in self.tray()._items() if str(i.text) == "Timers")
+        return next(i for i in timers.submenu.items if str(i.text) == "Countdown")
+
     def test_the_tray_menu_starts_one(self):
-        items = self.with_more()
-        texts = [str(i.text) for i in items]
-        self.assertIn("Countdown", texts)
-        self.assertNotIn("Done", texts)
-        menu = next(i for i in items if str(i.text) == "Countdown")
+        menu = self.countdown_menu()
         entries = list(menu.submenu.items)
         self.assertEqual([str(i.text) for i in entries], ["5 minutes", "10 minutes", "15 minutes", "30 minutes"])
         entries[1](None)
@@ -588,21 +588,23 @@ class RealManager(unittest.TestCase):
     def test_the_tray_menu_stops_one_and_says_done_while_one_rings(self):
         self.m.countdown.start(1, "Tea & toast")
         self.m.countdown.start(20, "Laundry")
-        menu = next(i for i in self.with_more() if str(i.text) == "Countdown")
-        texts = [str(i.text) for i in menu.submenu.items if str(i.text)]
-        self.assertTrue(any(t.startswith("Stop Tea && toast (until ") for t in texts), texts)
+        texts = [str(i.text) for i in self.tray()._items()]
+        self.assertTrue(texts[1].startswith("Stop Tea && toast (until "), texts)
+        self.assertTrue(texts[2].startswith("Stop Laundry (until "), texts)
         self.clock.advance(60)
         self.m.countdown.tick()
         items = list(self.tray()._items())
         texts = [str(i.text) for i in items]
-        self.assertEqual(texts[1], "Done")                       # (at the top level, right under "Open")
-        self.assertEqual(texts.count("Done"), 1)
-        next(i for i in items if str(i.text) == "Done")(None)
+        self.assertEqual(texts[1], "Done with Tea && toast")     # (at the top level, right under "Open")
+        next(i for i in items if str(i.text) == texts[1])(None)
         self.assertEqual([i["label"] for i in self.m.countdown.describe()["items"]], ["Laundry"])
-        self.assertNotIn("Done", [str(i.text) for i in self.tray()._items()])
+        self.assertFalse([t for t in (str(i.text) for i in self.tray()._items()) if t.startswith("Done")])
+        items = list(self.tray()._items())
+        next(i for i in items if str(i.text).startswith("Stop Laundry"))(None)
+        self.assertIsNone(self.m.countdown.describe())
 
     def test_the_tray_start_entries_are_greyed_out_when_three_run(self):
-        menu = next(i for i in self.with_more() if str(i.text) == "Countdown")
+        menu = self.countdown_menu()
         for _ in range(3):
             self.m.countdown.start(5)
         self.assertFalse(any(i.enabled for i in list(menu.submenu.items)[:4]))

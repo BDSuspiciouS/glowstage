@@ -122,13 +122,13 @@ class TrayItems(Groups):
     def test_lights_menu_leaves_out_an_empty_group(self):
         self.m.set_hidden("lamp", True)
         item = by_text(build_items(self.m), "Lights")
-        self.assertEqual([s.text for s in item.submenu.items], ["PC lights on", "PC lights off"])
+        self.assertEqual([s.text for s in item.submenu.items], ["desk", "tower"])     # (one side only: no line for it)
 
     def test_lights_menu_has_both_groups(self):
         item = by_text(build_items(self.m), "Lights")
         self.assertEqual([s.text for s in item.submenu.items],
-                         ["PC lights on", "PC lights off", "Room lights on", "Room lights off"])
-        next(s for s in item.submenu.items if s.text == "PC lights off")(None)
+                         ["In your PC", "In your room", "- - - -", "desk", "lamp", "tower"])
+        next(s for s in item.submenu.items if s.text == "In your PC")(None)
         self.assertFalse(self.on("desk"))
         self.assertTrue(self.on("lamp"))
 
